@@ -147,12 +147,14 @@ class _AppFormScreenState extends State<AppFormScreen> {
       'name': _nameCtrl.text.trim(),
       'description': _descriptionCtrl.text.trim(),
       'version': _versionCtrl.text.trim(),
-      'author': _authorCtrl.text.trim(),
       'icon': _iconCtrl.text,
       'requires_confirmation': _requiresConfirmation,
       'timeout_seconds': int.tryParse(_timeoutCtrl.text.trim()) ?? 30,
     };
     if (_isNew) {
+      // `author` is only set at registration. PUT /apps/{app_id} does not accept
+      // it, so never send it on edit (the field is read-only there too).
+      body['author'] = _authorCtrl.text.trim();
       body['app_id'] = _appIdCtrl.text.trim();
       body['directory'] = _directoryCtrl.text.trim().isEmpty
           ? null
@@ -233,7 +235,15 @@ class _AppFormScreenState extends State<AppFormScreen> {
                   Expanded(
                     child: TextFormField(
                       controller: _authorCtrl,
-                      decoration: const InputDecoration(labelText: 'Author'),
+                      decoration: InputDecoration(
+                        labelText: 'Author',
+                        // The backend sets `author` only at registration:
+                        // PUT /apps/{app_id} ignores it. Keep the value visible
+                        // when editing but read-only, so a change is not
+                        // silently discarded after a successful-looking save.
+                        helperText: _isNew ? null : 'Fixed at registration',
+                      ),
+                      readOnly: !_isNew,
                     ),
                   ),
                 ],
