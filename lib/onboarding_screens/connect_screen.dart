@@ -280,9 +280,21 @@ class _ConnectContentState extends State<ConnectContent> {
 
     if (token != null) {
       widget.backendService.setToken(token);
-      widget.backendService.saveCredentials(username, password);
       widget.apiClient.setToken(token);
-      await widget.backendService.saveUrl(url);
+      // Persistence is best-effort: the authenticated session is already live
+      // in memory once we have a token. A secure-storage / SharedPreferences
+      // failure here must not strand the user on the "Logging in..." spinner —
+      // onConnected is what swaps the app to the dashboard (or pops the
+      // Settings reconnect route), so it has to run regardless. This is the
+      // same fire-and-forget treatment _testConnection gives these writes,
+      // but awaited inside a catch so the error stays handled.
+      try {
+        await widget.backendService.saveCredentials(username, password);
+        await widget.backendService.saveUrl(url);
+      } catch (_) {
+        // Credentials just won't be restored automatically next launch; the
+        // current session still works, so continue into the app.
+      }
       if (!mounted) return;
       widget.onConnected();
     } else {
