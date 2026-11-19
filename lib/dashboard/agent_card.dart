@@ -114,16 +114,23 @@ class AgentCard extends StatelessWidget {
                 ),
               ],
               const Divider(height: 20),
-              Row(
+              // Every value here comes from the backend: the note/diary/alarm
+              // and app counts can grow large, and contextWindow can be a
+              // long number. A single Row of fixed-width chips plus a trailing
+              // label has no width bound, so at narrow widths or large OS
+              // text-scaling it overflows with a RenderFlex error — the same
+              // crash already guarded against in the connect card and the
+              // dashboard/stats detail rows. Flow the chips onto a second line
+              // instead of overflowing so every count stays visible.
+              Wrap(
+                spacing: 12,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   _miniChip(theme, Icons.note, '${runtime.notesCount}'),
-                  const SizedBox(width: 12),
                   _miniChip(theme, Icons.book, '${runtime.diaryCount}'),
-                  const SizedBox(width: 12),
                   _miniChip(theme, Icons.alarm, '${runtime.alarmsCount}'),
-                  const SizedBox(width: 12),
                   _miniChip(theme, Icons.apps, '${runtime.enabledAppsCount}/${runtime.installedAppsCount}'),
-                  const Spacer(),
                   Text(
                     'CW: ${a.contextWindow}',
                     style: theme.textTheme.bodySmall?.copyWith(
