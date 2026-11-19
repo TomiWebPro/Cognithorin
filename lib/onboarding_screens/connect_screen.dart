@@ -193,13 +193,39 @@ class _ConnectContentState extends State<ConnectContent> {
   }
 
   Future<void> _pickAndScanQr() async {
-    final result = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['png', 'jpg', 'jpeg'],
-    );
-    if (result == null || result.files.single.path == null) return;
+    // `pickFiles` can throw (unsupported platform / plugin error) and can also
+    // return a non-null result with no files. Neither case was handled: `.single`
+    // on an empty list throws a StateError, and a thrown platform error surfaced
+    // as an unhandled async exception with no error banner — leaving the user
+    // staring at the manual-entry form with no explanation and no retry. Surface
+    // real failures through the existing error state while keeping a plain
+    // cancellation quiet.
+    FilePickerResult? result;
+    try {
+      result = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['png', 'jpg', 'jpeg'],
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'Could not open the file picker: $e';
+      });
+      return;
+    }
 
-    final path = result.files.single.path!;
+    if (!mounted) return;
+    // A null/empty pick is a user cancellation, not a failure.
+    if (result == null || result.files.isEmpty) return;
+
+    final path = result.files.first.path;
+    if (path == null) {
+      setState(() {
+        _error = 'Could not decode QR code from file';
+      });
+      return;
+    }
+
     final text = await decodeQrFromFile(path);
 
     if (!mounted) return;
