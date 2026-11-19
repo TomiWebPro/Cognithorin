@@ -228,110 +228,195 @@ class _SettingsScreenState extends State<SettingsScreen>
     // requires context_window to be an integer. Use a Form with inline
     // validators so bad input is reported here instead of silently falling back
     // to defaults (or, for an empty name, closing nothing and doing nothing).
+    // The router also accepts model_ref / backup_model_ref,
+    // agent_can_change_max_past_actions and show_time on create — expose them
+    // so a new agent is fully configured in one pass instead of requiring an
+    // immediate second edit in the Agents tab. (`show_context_window` /
+    // `show_notes` / `show_diary` are NOT forwarded by the router, so they are
+    // intentionally left out of the payload and the backend applies defaults.)
     final formKey = GlobalKey<FormState>();
     final nameCtrl = TextEditingController();
     final cwCtrl = TextEditingController(text: '4096');
     final paCtrl = TextEditingController(text: '15');
+
+    // Reuse the same "provider::model" refs the link dialog builds, so a model
+    // picked here is exactly what the Agents tab would have stored later.
+    final modelRefs = <String>[];
+    for (final p in _providers) {
+      for (final m in p.models.keys) {
+        modelRefs.add('${p.name}::$m');
+      }
+    }
+
+    // Local dialog state — StatefulBuilder rebuilds only this dialog subtree.
+    String primaryModel = '';
+    String backupModel = '';
+    bool canChangePa = false;
+    bool showTime = true;
+
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add Agent'),
-        content: Form(
-          key: formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                controller: nameCtrl,
-                decoration: const InputDecoration(
-                    labelText: 'Name', border: OutlineInputBorder(), isDense: true),
-                autofocus: true,
-                validator: (v) =>
-                    v == null || v.trim().isEmpty ? 'Required' : null,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Add Agent'),
+          content: SingleChildScrollView(
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'Name', border: OutlineInputBorder(), isDense: true),
+                    autofocus: true,
+                    validator: (v) =>
+                        v == null || v.trim().isEmpty ? 'Required' : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: cwCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'Context Window', border: OutlineInputBorder(), isDense: true),
+                    keyboardType: TextInputType.number,
+                    validator: (v) {
+                      final value = int.tryParse(v?.trim() ?? '');
+                      if (value == null || value < 1) {
+                        return 'Enter a positive whole number';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: paCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'Past Actions Limit (min 3)', border: OutlineInputBorder(), isDense: true),
+                    keyboardType: TextInputType.number,
+                    validator: (v) {
+                      final value = int.tryParse(v?.trim() ?? '');
+                      if (value == null || value < 3) {
+                        return 'Must be at least 3';
+                      }
+                      return null;
+                    },
+                  ),
+                  if (modelRefs.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: primaryModel,
+                      decoration: const InputDecoration(
+                          labelText: 'Primary Model', border: OutlineInputBorder(), isDense: true),
+                      items: [
+                        const DropdownMenuItem<String>(value: '', child: Text('(none)')),
+                        for (final ref in modelRefs)
+                          DropdownMenuItem<String>(
+                              value: ref,
+                              child: Text(ref,
+                                  style: const TextStyle(fontSize: 13))),
+                      ],
+                      onChanged: (v) =>
+                          setDialogState(() => primaryModel = v ?? ''),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: backupModel,
+                      decoration: const InputDecoration(
+                          labelText: 'Backup Model', border: OutlineInputBorder(), isDense: true),
+                      items: [
+                        const DropdownMenuItem<String>(value: '', child: Text('(none)')),
+                        for (final ref in modelRefs)
+                          DropdownMenuItem<String>(
+                              value: ref,
+                              child: Text(ref,
+                                  style: const TextStyle(fontSize: 13))),
+                      ],
+                      onChanged: (v) =>
+                          setDialogState(() => backupModel = v ?? ''),
+                    ),
+                  ] else
+                    const Padding(
+                      padding: EdgeInsets.only(top: 12),
+                      child: Text(
+                        'No models available yet — add a provider to link models at creation.',
+                        style: TextStyle(fontSize: 11, color: Colors.grey),
+                      ),
+                    ),
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Agent can change past actions',
+                        style: TextStyle(fontSize: 13)),
+                    value: canChangePa,
+                    onChanged: (v) => setDialogState(() => canChangePa = v),
+                  ),
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Time tab',
+                        style: TextStyle(fontSize: 13)),
+                    value: showTime,
+                    onChanged: (v) => setDialogState(() => showTime = v),
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: cwCtrl,
-                decoration: const InputDecoration(
-                    labelText: 'Context Window', border: OutlineInputBorder(), isDense: true),
-                keyboardType: TextInputType.number,
-                validator: (v) {
-                  final value = int.tryParse(v?.trim() ?? '');
-                  if (value == null || value < 1) {
-                    return 'Enter a positive whole number';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: paCtrl,
-                decoration: const InputDecoration(
-                    labelText: 'Past Actions Limit (min 3)', border: OutlineInputBorder(), isDense: true),
-                keyboardType: TextInputType.number,
-                validator: (v) {
-                  final value = int.tryParse(v?.trim() ?? '');
-                  if (value == null || value < 3) {
-                    return 'Must be at least 3';
-                  }
-                  return null;
-                },
-              ),
-            ],
+            ),
           ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () async {
+                if (!formKey.currentState!.validate()) return;
+                final name = nameCtrl.text.trim();
+                final cw = int.tryParse(cwCtrl.text.trim()) ?? 4096;
+                final pa = int.tryParse(paCtrl.text.trim()) ?? 15;
+                final primaryRef = primaryModel.isEmpty ? null : primaryModel;
+                final backupRef = backupModel.isEmpty ? null : backupModel;
+                Navigator.pop(ctx);
+
+                final tempId = '__temp_${DateTime.now().millisecondsSinceEpoch}';
+                final tempAgent = AgentRecord(
+                  agentId: tempId,
+                  name: name,
+                  status: 'active',
+                  contextWindow: cw,
+                  maxPastActions: pa < 3 ? 3 : pa,
+                  modelRef: primaryRef,
+                  backupModelRef: backupRef,
+                  showContextWindow: true,
+                  agentCanChangeMaxPastActions: canChangePa,
+                  showNotes: true,
+                  showDiary: true,
+                  showTime: showTime,
+                );
+                setState(() => _agents.add(tempAgent));
+
+                try {
+                  final agent = await _agentService.createAgent({
+                    'name': name,
+                    'context_window': cw,
+                    'max_past_actions': pa < 3 ? 3 : pa,
+                    'agent_can_change_max_past_actions': canChangePa,
+                    'show_time': showTime,
+                    'model_ref': ?primaryRef,
+                    'backup_model_ref': ?backupRef,
+                  });
+                  _cache.invalidateGroup('agents');
+                  if (!mounted) return;
+                  setState(() {
+                    _agents.removeWhere((a) => a.agentId == tempId);
+                    _agents.add(agent);
+                  });
+                  _showSuccess('Agent $name created');
+                } catch (e) {
+                  setState(() => _agents.removeWhere((a) => a.agentId == tempId));
+                  _showError(e.toString());
+                }
+              },
+              child: const Text('Create'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () async {
-              if (!formKey.currentState!.validate()) return;
-              final name = nameCtrl.text.trim();
-              final cw = int.tryParse(cwCtrl.text.trim()) ?? 4096;
-              final pa = int.tryParse(paCtrl.text.trim()) ?? 15;
-              Navigator.pop(ctx);
-
-              final tempId = '__temp_${DateTime.now().millisecondsSinceEpoch}';
-              final tempAgent = AgentRecord(
-                agentId: tempId,
-                name: name,
-                status: 'active',
-                contextWindow: cw,
-                maxPastActions: pa < 3 ? 3 : pa,
-                modelRef: null,
-                backupModelRef: null,
-                showContextWindow: true,
-                agentCanChangeMaxPastActions: false,
-                showNotes: true,
-                showDiary: true,
-                showTime: true,
-              );
-              setState(() => _agents.add(tempAgent));
-
-              try {
-                final agent = await _agentService.createAgent({
-                  'name': name,
-                  'context_window': cw,
-                  'max_past_actions': pa < 3 ? 3 : pa,
-                  'show_context_window': true,
-                  'show_notes': true,
-                  'show_diary': true,
-                  'show_time': true,
-                });
-                _cache.invalidateGroup('agents');
-                if (!mounted) return;
-                setState(() {
-                  _agents.removeWhere((a) => a.agentId == tempId);
-                  _agents.add(agent);
-                });
-                _showSuccess('Agent $name created');
-              } catch (e) {
-                setState(() => _agents.removeWhere((a) => a.agentId == tempId));
-                _showError(e.toString());
-              }
-            },
-            child: const Text('Create'),
-          ),
-        ],
       ),
     );
   }
