@@ -693,10 +693,30 @@ class _AppsTabState extends State<AppsTab> {
                                       color: Colors.red,
                                     ),
                                   ] else ...[
-                                    IconButton(
-                                      icon: const Icon(Icons.download, size: 18),
-                                      onPressed: () => _installApp(agent.agentId, app.appId),
-                                      visualDensity: VisualDensity.compact,
+                                    // POST /agents/{id}/apps rejects an app whose
+                                    // registry record has is_available=false with
+                                    // 400 "App is not available". The list is loaded
+                                    // with /apps/all, so unavailable apps are shown
+                                    // here; offering an install button for them was
+                                    // an action that could never succeed. Gate the
+                                    // button on is_available and point the user to
+                                    // the Edit form's Available switch (the existing
+                                    // PUT /apps/{id} control for that flag).
+                                    Tooltip(
+                                      message: app.isAvailable
+                                          ? 'Install for ${agent.name}'
+                                          : 'Unavailable — enable this app in the Edit form first',
+                                      child: IconButton(
+                                        icon: Icon(
+                                          Icons.download,
+                                          size: 18,
+                                          color: app.isAvailable ? null : Colors.grey,
+                                        ),
+                                        onPressed: app.isAvailable
+                                            ? () => _installApp(agent.agentId, app.appId)
+                                            : null,
+                                        visualDensity: VisualDensity.compact,
+                                      ),
                                     ),
                                   ],
                                 ],
