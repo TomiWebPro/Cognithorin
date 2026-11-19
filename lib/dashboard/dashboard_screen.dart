@@ -220,9 +220,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final preloader = DataPreloader(widget.apiClient);
       await preloader.preloadSettingsData();
       if (!_isSessionCurrent(fingerprint)) {
-        _cache.invalidateGroup('providers');
-        _cache.invalidateGroup('agents');
-        _cache.invalidateGroup('apps');
+        // Drop exactly the entries this prefetch can have written, using their
+        // real cache keys (`settings:<group>`), so the next Settings screen
+        // fetches from the current session instead of restoring another
+        // backend's providers/agents/apps. These were previously
+        // `invalidateGroup('providers'|'agents'|'apps')` calls, which silently
+        // removed nothing: DataCache.invalidateGroup matches a *key prefix*
+        // (`providers:`), but DataPreloader stores these entries under
+        // `settings:providers` / `settings:agents` / `settings:apps` — the
+        // group name is only a TTL selector passed to `set(..., group:)`.
+        // A late prefetch from the old session could therefore reseed those
+        // keys after main.dart's swap-time invalidateAll and have them shown
+        // under the new session with no staleness indication. Exact-key
+        // invalidate calls (as used by the other session guards here) fix the
+        // race while leaving any fresh `dashboard:runtimes` snapshot intact.
+        _cache.invalidate('settings:providers');
+        _cache.invalidate('settings:agents');
+        _cache.invalidate('settings:apps');
       }
     } catch (_) {
       // Best-effort only: the screens fetch their own data on a miss.
