@@ -315,8 +315,15 @@ class _AppsTabState extends State<AppsTab> {
     }
   }
 
-  void _openConfigDialog(AgentRecord agent, AgentAppRecord installed,
-      AppRecord app, List<dynamic> configSchema) {
+  void _openConfigDialog(
+    AgentRecord agent,
+    AgentAppRecord installed,
+    AppRecord app,
+    List<dynamic> configSchema, {
+    String? title,
+    String? saveLabel,
+    Future<void> Function(Map<String, dynamic> values)? onSave,
+  }) {
     if (configSchema.isEmpty) {
       _showError('This app has no configurable settings');
       return;
@@ -361,7 +368,7 @@ class _AppsTabState extends State<AppsTab> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('Configure ${app.name} for ${agent.name}'),
+        title: Text(title ?? 'Configure ${app.name} for ${agent.name}'),
         content: SizedBox(
           width: double.maxFinite,
           child: Form(
@@ -476,8 +483,8 @@ class _AppsTabState extends State<AppsTab> {
             onPressed: () async {
               if (!formKey.currentState!.validate()) return;
               // Persist every field with the type its schema declares. The
-              // backend replaces the whole config object on PUT, so even
-              // untouched fields must be sent — and sent correctly typed.
+              // backend stores the whole config object on both PUT and install,
+              // so even untouched fields must be sent — and typed correctly.
               final values = <String, dynamic>{};
               for (final field in configSchema) {
                 final fname = field['name'] as String? ?? '';
@@ -486,14 +493,22 @@ class _AppsTabState extends State<AppsTab> {
               }
               Navigator.pop(ctx);
               try {
-                await widget.appService.setAppConfig(agent.agentId, app.appId, values);
-                _showSuccess('Configuration saved');
-                _backgroundRefresh();
+                // The default path edits an existing installation. An install
+                // hands an `onSave` callback that persists the same values
+                // atomically with POST /agents/{id}/apps instead.
+                if (onSave != null) {
+                  // The install callback reports success and refreshes itself.
+                  await onSave(values);
+                } else {
+                  await widget.appService.setAppConfig(agent.agentId, app.appId, values);
+                  _showSuccess('Configuration saved');
+                  _backgroundRefresh();
+                }
               } catch (e) {
                 _showError(e.toString());
               }
             },
-            child: const Text('Save'),
+            child: Text(saveLabel ?? 'Save'),
           ),
         ],
       ),
@@ -713,7 +728,7 @@ class _AppsTabState extends State<AppsTab> {
                                           color: app.isAvailable ? null : Colors.grey,
                                         ),
                                         onPressed: app.isAvailable
-                                            ? () => _installApp(agent.agentId, app.appId)
+                                            ? () => _prepareInstall(agent, app)
                                             : null,
                                         visualDensity: VisualDensity.compact,
                                       ),
@@ -760,9 +775,51 @@ class _AppsTabState extends State<AppsTab> {
     );
   }
 
-  Future<void> _installApp(String agentId, String appId) async {
+  /// POST /agents/{id}/apps accepts an optional `config` that is stored on the
+  /// installation atomically. Apps with a config schema used to be installed
+  /// empty and only configurable via a second PUT — leaving a window where an
+  /// agent could run an unconfigured app. When a schema exists, collect the
+  /// values first and hand them to [onSave] so install and configure are one
+  /// step; apps without a schema install directly as before.
+  Future<void> _prepareInstall(AgentRecord agent, AppRecord app) async {
+    List<dynamic> configSchema = _manifestConfigSchema(app);
     try {
-      await widget.appService.installApp(agentId, appId);
+      final data =
+          await widget.apiClient.get('/apps/${app.appId}/config-schema');
+      final fetched = data['config_schema'] as List<dynamic>?;
+      if (fetched != null && fetched.isNotEmpty) configSchema = fetched;
+    } catch (_) {
+      // Keep the manifest-derived schema as fallback.
+    }
+    if (!mounted) return;
+    if (configSchema.isEmpty) {
+      return _installApp(agent.agentId, app.appId);
+    }
+    // A placeholder installation with no saved config makes the dialog seed
+    // each field from its schema default instead of an edit-time value.
+    final placeholder = AgentAppRecord(agentId: agent.agentId, appId: app.appId);
+    _openConfigDialog(
+      agent,
+      placeholder,
+      app,
+      configSchema,
+      title: 'Configure & install ${app.name} for ${agent.name}',
+      saveLabel: 'Install',
+      onSave: (values) => _installApp(agent.agentId, app.appId, config: values),
+    );
+  }
+
+  Future<void> _installApp(
+    String agentId,
+    String appId, {
+    Map<String, dynamic>? config,
+  }) async {
+    try {
+      await widget.appService.installApp(
+        agentId,
+        appId,
+        config: config != null ? jsonEncode(config) : null,
+      );
       _showSuccess('App installed');
       _backgroundRefresh();
     } catch (e) {
