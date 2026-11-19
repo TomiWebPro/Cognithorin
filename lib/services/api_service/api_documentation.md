@@ -653,7 +653,10 @@ dependencies:
 
 ## Security Notes
 
-- **JWT is never persisted** — in-memory only. On app restart, user re-logs in.
+- **JWT is never persisted** — in-memory only. `BackendConnectionService` writes
+  only the username/password to `FlutterSecureStorage`, never the JWT (which is
+  the source of the AES-256-GCM key). On app restart, the user re-logins with the
+  stored credentials, yielding a fresh JWT and a freshly derived key.
 - **Token TTL**: 30s to 10min (configurable via backend settings).
 - **Single-session**: each login bumps the token version. Only the latest session is valid — previous ones get 401 on next request.
 - **Backend URL** is stored in SharedPreferences (plain text — low risk, just a LAN address).

@@ -158,7 +158,6 @@ class BackendConnectionService extends ChangeNotifier {
   static const _keySavedUrl = 'backend_url';
   static const _keySecureUsername = 'secure_username';
   static const _keySecurePassword = 'secure_password';
-  static const _keySecureToken = 'secure_token';
   static const _defaultUrls = [
     'http://localhost:4464',
     'http://localhost:8000',
@@ -241,18 +240,9 @@ class BackendConnectionService extends ChangeNotifier {
     return (username, password);
   }
 
-  Future<void> saveToken(String token) async {
-    await _secureStorage.write(key: _keySecureToken, value: token);
-  }
-
-  Future<String?> loadToken() async {
-    return await _secureStorage.read(key: _keySecureToken);
-  }
-
   Future<void> clearCredentials() async {
     await _secureStorage.delete(key: _keySecureUsername);
     await _secureStorage.delete(key: _keySecurePassword);
-    await _secureStorage.delete(key: _keySecureToken);
   }
 
   Future<void> loadSavedUrl() async {
@@ -482,7 +472,6 @@ class BackendConnectionService extends ChangeNotifier {
       if (newToken == null) return false;
 
       _token = newToken;
-      await saveToken(newToken);
       _apiClient?.setToken(newToken);
 
       try {
@@ -501,6 +490,11 @@ class BackendConnectionService extends ChangeNotifier {
     }
   }
 
+  /// `POST /token` (the **login** tier — plain JSON, never the AES envelope).
+  ///
+  /// The returned JWT stays in memory only: it is the source of the AES-256-GCM
+  /// key and is deliberately not written to secure storage. On restart the app
+  /// re-logins with the stored credentials, which yields a fresh JWT (and key).
   Future<String?> login(String username, String password) async {
     if (_currentUrl == null) return null;
     try {
@@ -517,9 +511,6 @@ class BackendConnectionService extends ChangeNotifier {
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         final token = data['access_token'] as String?;
-        if (token != null) {
-          await saveToken(token);
-        }
         return token;
       }
       return null;
