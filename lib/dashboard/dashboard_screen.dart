@@ -190,6 +190,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _prefetchSettings() async {
+    // This runs fire-and-forget from initState, so it can still be in flight
+    // when the session changes underneath it: an explicit Disconnect/Reconnect,
+    // or an in-place token swap from an unauthorized recovery. main.dart's
+    // connection listener invalidates the whole cache at that moment, but when
+    // these writes finally land they repopulate the process-wide DataCache with
+    // the *previous* session's providers/agents/apps — the cache is keyed only
+    // by names like `settings:agents`, with no notion of which backend produced
+    // them. A Settings screen opened under the new session then takes its
+    // cached fast-path and renders another backend's data with no way to tell
+    // it is stale. Remember the session that started this prefetch and, if it
+    // is no longer current (or we are disconnected) when the writes finish,
+    // drop exactly the entries this prefetch can have written. Mirror
+    // main.dart's _prefetchDashboard guard, but invalidate only the settings
+    // groups (not invalidateAll) so a fresh `dashboard:runtimes` snapshot that
+    // a concurrent _load may have written is left untouched.
+    final fingerprint = _sessionFingerprint();
     // This runs fire-and-forget from initState, so there is no caller awaiting
     // it to catch a thrown error. DataPreloader swallows its own request
     // failures today, but the cache writes it performs (and Future.wait's
@@ -203,6 +219,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     try {
       final preloader = DataPreloader(widget.apiClient);
       await preloader.preloadSettingsData();
+      if (!_isSessionCurrent(fingerprint)) {
+        _cache.invalidateGroup('providers');
+        _cache.invalidateGroup('agents');
+        _cache.invalidateGroup('apps');
+      }
     } catch (_) {
       // Best-effort only: the screens fetch their own data on a miss.
     }
