@@ -4,6 +4,7 @@ import '../services/api_service/api_client.dart';
 import '../services/api_service/provider_service.dart';
 import '../services/api_service/agent_service.dart';
 import '../services/api_service/runtime_service.dart';
+import '../services/api_service/stats_service.dart';
 import '../services/api_service/settings_service.dart';
 import '../services/api_service/app_service.dart';
 import '../services/api_service/models.dart';
@@ -45,6 +46,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   late final ProviderService _providerService;
   late final AgentService _agentService;
   late final RuntimeService _runtimeService;
+  late final StatsService _statsService;
   late final SettingsService _settingsService;
   late final AppService _appService;
   late final TabController _tabController;
@@ -68,6 +70,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     _providerService = ProviderService(widget.apiClient);
     _agentService = AgentService(widget.apiClient);
     _runtimeService = RuntimeService(widget.apiClient);
+    _statsService = StatsService(widget.apiClient);
     _settingsService = SettingsService(widget.apiClient);
     _appService = AppService(widget.apiClient);
     _tabController = TabController(length: 10, vsync: this);
@@ -628,6 +631,25 @@ class _SettingsScreenState extends State<SettingsScreen>
   Future<void> _viewFleetRuntime() async {
     try {
       final runtimes = await _runtimeService.getAllRuntimes();
+
+      // GET /stats/timing/by-agent is a separate backend capability from the
+      // runtime overview. Surface its per-agent 24h breakdown here so every
+      // agent row answers both "what is it doing?" and "where did its time
+      // go?". Stats are best-effort: a stats outage must not hide runtime data.
+      final timingByAgent = <String, TimingBreakdown>{};
+      try {
+        final stats =
+            await _statsService.getTimingByAgent(periods: const ['24h']);
+        final agents = stats['agents'] as Map<String, dynamic>? ?? {};
+        for (final entry in agents.entries) {
+          final periods = entry.value as Map<String, dynamic>?;
+          final breakdown = periods?['24h'];
+          if (breakdown is Map<String, dynamic>) {
+            timingByAgent[entry.key] = TimingBreakdown.fromJson(breakdown);
+          }
+        }
+      } catch (_) {}
+
       if (!mounted) return;
       showDialog(
         context: context,
@@ -642,6 +664,16 @@ class _SettingsScreenState extends State<SettingsScreen>
                     itemCount: runtimes.length,
                     itemBuilder: (ctx, i) {
                       final r = runtimes[i];
+                      final timing = timingByAgent[r.agent.agentId];
+                      // The backend groups timing by agent id. Agents with no
+                      // recorded runs are absent from that map, so show an
+                      // explicit "no data" instead of a misleading 0ms row.
+                      final timingLine = timing == null
+                          ? '24h timing: no data'
+                          : '24h timing  ·  gen ${timing.generatingLabel}'
+                              '  ·  harness ${timing.harnessLabel}'
+                              '  ·  wait ${timing.waitLabel}'
+                              '  ·  idle ${timing.idlePct.toStringAsFixed(0)}%';
                       return Card(
                         margin: const EdgeInsets.only(bottom: 6),
                         child: ListTile(
@@ -663,7 +695,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                             'CW ${r.contextWindow}  ·  Notes ${r.notesCount}  ·  '
                             'Diary ${r.diaryCount}  ·  Alarms ${r.alarmsCount}\n'
                             'Apps ${r.enabledAppsCount}/${r.installedAppsCount} enabled  ·  '
-                            'Tabs ${r.openTabs.length}  ·  Actions ${r.recentActions.length}',
+                            'Tabs ${r.openTabs.length}  ·  Actions ${r.recentActions.length}\n'
+                            '$timingLine',
                             style: const TextStyle(fontSize: 11),
                           ),
                           isThreeLine: true,
