@@ -1,0 +1,243 @@
+import 'package:flutter/material.dart';
+
+import '../theme/theme.dart';
+import 'status_indicator.dart';
+
+/// A themed, accessible action chip (the "button-like" chip).
+///
+/// Screens repeatedly hand-roll `ActionChip`s with the same defects surfaced by
+/// the audits — the six agent action chips (CW / Past Actions / Primary /
+/// Backup / Diary / Delete) in `agents_tab` are the canonical example:
+///
+///  * the label uses a raw `fontSize: 12` instead of a `textTheme` token, so it
+///    ignores the theme and the OS text-scaling setting (pass-7 #160);
+///  * the Material 3 default chip height is ~32dp, well below the 48dp minimum
+///    touch target, and the actions sit in a tight `Wrap` (pass-7 #160);
+///  * the destructive "Delete" chip is styled identically to the benign chips,
+///    is tinted with hardcoded colours and is not announced distinctly, making
+///    an accidental destructive tap easy (pass-4 #94);
+///  * icon-only / colour-coded affordances carry no accessible name.
+///
+/// [AppActionChip] fixes all of these in one place:
+///
+///  * a [ConstrainedBox] guarantees a >= 48dp target in both dimensions;
+///  * typography is a `textTheme.labelLarge` token and spacing uses [AppSpacing];
+///  * colours come from the ambient [ColorScheme]; pass a [tone] (e.g.
+///    [StatusTone.danger] for "Delete") for a guaranteed-contrast tinted chip
+///    whose state is also spoken, never conveyed by colour alone;
+///  * one labelled `Semantics(button: true)` node is the chip's accessible name
+///    ([semanticLabel], defaulting to the visible [label]); the icon and text
+///    are excluded so nothing is announced twice, and a null [onPressed] yields
+///    a disabled chip.
+///
+/// Pass a null [onPressed] for a disabled action. This is a compact inline
+/// action, not a primary call-to-action — use `LoadingButton` for busy
+/// Save/Add style buttons. Per-screen adoption remains with each owning dept.
+class AppActionChip extends StatelessWidget {
+  const AppActionChip({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.tone,
+    this.semanticLabel,
+  });
+
+  /// The visible text, e.g. 'CW' or 'Delete'.
+  final String label;
+
+  /// Called when the chip is tapped. Pass null to render a disabled chip.
+  final VoidCallback? onPressed;
+
+  /// Optional decorative leading icon, e.g. `Icons.delete_outline`. It is
+  /// excluded from the semantics tree because [semanticLabel] / [label] name
+  /// the action.
+  final IconData? icon;
+
+  /// Optional semantic role that tints the chip with a guaranteed-contrast
+  /// container/foreground pair from the ambient [ColorScheme] and prefixes the
+  /// announcement, e.g. [StatusTone.danger] for a destructive "Delete" chip.
+  /// When omitted the chip uses the neutral, outline-toned styling.
+  final StatusTone? tone;
+
+  /// Overrides the default announcement ([semanticLabel] ?? [label]), e.g.
+  /// 'Delete agent Aurora' for a screen with several agents.
+  final String? semanticLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final style = tone?.style(colors);
+
+    return _ThemedChip(
+      label: label,
+      semanticLabel: semanticLabel ?? label,
+      onTap: onPressed,
+      icon: icon,
+      backgroundColor: style?.container ?? colors.surfaceContainerLowest,
+      foregroundColor: style?.foreground ?? colors.onSurfaceVariant,
+      side: style == null
+          ? BorderSide(color: colors.outline)
+          : BorderSide.none,
+      announcedTone: tone?.announcedTone,
+    );
+  }
+}
+
+/// A themed, accessible filter/selection chip (the "toggle-like" chip).
+///
+/// Screens repeatedly hand-roll `FilterChip`s with the same defects — the
+/// horizontal period selector in `stats_screen` is the canonical example:
+///
+///  * the label uses a raw `fontSize: 13` instead of a `textTheme` token
+///    (pass-3 #74);
+///  * the Material 3 default chip height is ~32dp, below the 48dp minimum
+///    touch target (pass-22 #304);
+///  * the selected period is conveyed by colour alone and never announced to
+///    assistive technology (pass-1 #79);
+///  * the fixed-width row of chips overflows at large OS text-scaling.
+///
+/// [AppFilterChip] fixes these in one place: a >= 48dp target, `labelLarge`
+/// typography, theme-derived selected/unselected colours, and a single
+/// `Semantics(button: true, selected: …)` node so the selected state is spoken.
+/// The chip fills only as much horizontal space as its label needs, so a row
+/// of them can live inside a horizontally scrolling `SingleChildScrollView`.
+///
+/// Pass a null [onSelected] for a disabled chip. Per-screen adoption remains
+/// with each owning dept.
+class AppFilterChip extends StatelessWidget {
+  const AppFilterChip({
+    super.key,
+    required this.label,
+    required this.selected,
+    this.onSelected,
+    this.semanticLabel,
+  });
+
+  /// The visible text, e.g. '24H' or '7D'.
+  final String label;
+
+  /// Whether this chip is currently selected; announced to assistive tech.
+  final bool selected;
+
+  /// Called with the *new* selected value when the chip is tapped. Pass null to
+  /// render a disabled chip. Mirrors `FilterChip.onSelected`.
+  final ValueChanged<bool>? onSelected;
+
+  /// Overrides the default announcement ([semanticLabel] ?? [label]), e.g.
+  /// 'Period: last 24 hours'.
+  final String? semanticLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final enabled = onSelected != null;
+
+    return _ThemedChip(
+      label: label,
+      semanticLabel: semanticLabel ?? label,
+      onTap: enabled ? () => onSelected!(!selected) : null,
+      backgroundColor:
+          selected ? colors.primaryContainer : colors.surfaceContainerLowest,
+      foregroundColor:
+          selected ? colors.onPrimaryContainer : colors.onSurfaceVariant,
+      side: selected ? BorderSide.none : BorderSide(color: colors.outline),
+      selected: selected,
+      showCheckmark: selected,
+    );
+  }
+}
+
+/// Shared visual/semantic surface for [AppActionChip] and [AppFilterChip].
+///
+/// Mirrors the `InlineActionButton` pattern: one labelled [Semantics] node owns
+/// the chip's name/selection/tap, and the entire visual subtree (including the
+/// [InkWell] that handles physical taps) is hidden from the semantics tree so
+/// assistive technology hears the chip exactly once. The outer [Semantics.onTap]
+/// keeps assistive-tech activation flowing to the inner [InkWell].
+class _ThemedChip extends StatelessWidget {
+  const _ThemedChip({
+    required this.label,
+    required this.semanticLabel,
+    required this.onTap,
+    required this.backgroundColor,
+    required this.foregroundColor,
+    required this.side,
+    this.icon,
+    this.selected,
+    this.showCheckmark = false,
+    this.announcedTone,
+  });
+
+  final String label;
+  final String semanticLabel;
+  final VoidCallback? onTap;
+  final Color backgroundColor;
+  final Color foregroundColor;
+  final BorderSide side;
+  final IconData? icon;
+  final bool? selected;
+  final bool showCheckmark;
+  final String? announcedTone;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final enabled = onTap != null;
+    // Prefixing the tone keeps a destructive/status chip's meaning available
+    // without relying on its colour (e.g. "Error: Delete agent Aurora").
+    final announcement = announcedTone == null
+        ? semanticLabel
+        : '$announcedTone: $semanticLabel';
+
+    return Semantics(
+      container: true,
+      button: true,
+      enabled: enabled,
+      selected: selected,
+      label: announcement,
+      onTap: onTap,
+      child: ExcludeSemantics(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(
+            minWidth: AppSpacing.tapTarget,
+            minHeight: AppSpacing.tapTarget,
+          ),
+          child: Material(
+            color: backgroundColor,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppSpacing.sm),
+              side: side,
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (showCheckmark) ...[
+                      Icon(Icons.check, size: 16, color: foregroundColor),
+                      const SizedBox(width: AppSpacing.xxs),
+                    ] else if (icon != null) ...[
+                      Icon(icon, size: 16, color: foregroundColor),
+                      const SizedBox(width: AppSpacing.xxs),
+                    ],
+                    Text(
+                      label,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: foregroundColor,
+                        fontWeight: selected == true ? FontWeight.w600 : null,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
