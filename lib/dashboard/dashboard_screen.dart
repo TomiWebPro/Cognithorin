@@ -586,22 +586,37 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Future<void> _viewContext(AgentRuntime runtime) async {
     if (_contextDialogOpen) return;
-    _contextDialogOpen = true;
     final a = runtime.agent;
     if (!mounted) return;
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => _AgentContextDialog(
-        agentName: a.name,
-        // Pass a provider, not a one-shot Future: the dialog's retry button
-        // must issue a fresh request. A pre-built future re-awaits the same
-        // completed (failed) result, so retry can never recover.
-        load: () => _runtimeService.getAgentContext(a.agentId),
-      ),
-    ).then((_) {
+    // Set the guard only once we know the dialog can actually be shown, and
+    // clear it in `finally` on *every* outcome. It used to be set before the
+    // `mounted` check and cleared only by the dialog's `.then`, so two paths
+    // left it stuck true forever: the `!mounted` early return, and a thrown
+    // `showDialog` (e.g. the context was deactivated mid-tap by a background
+    // connection change that swaps this dashboard for the connect screen).
+    // With a stuck guard every later "View context" tap is a silent no-op —
+    // no dialog, no error — so an agent's context can never be inspected again
+    // until the whole screen is rebuilt: a dead-end in navigation. A failed
+    // push is not worth surfacing (the dialog simply never opened); clearing
+    // the guard below keeps every other card actionable.
+    _contextDialogOpen = true;
+    try {
+      await showDialog(
+        context: context,
+        barrierDismissible: false,
+        builder: (ctx) => _AgentContextDialog(
+          agentName: a.name,
+          // Pass a provider, not a one-shot Future: the dialog's retry button
+          // must issue a fresh request. A pre-built future re-awaits the same
+          // completed (failed) result, so retry can never recover.
+          load: () => _runtimeService.getAgentContext(a.agentId),
+        ),
+      );
+    } catch (_) {
+      // The dialog route failed to open; the guard is reset in `finally`.
+    } finally {
       if (mounted) _contextDialogOpen = false;
-    });
+    }
   }
 
   Future<void> _openStats() async {
