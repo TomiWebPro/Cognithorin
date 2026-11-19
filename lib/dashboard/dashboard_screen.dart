@@ -718,6 +718,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   )
                 else
                   ...runtime.recentActions.map(_activityRow),
+                // The backend includes each agent's live app tabs in every
+                // runtime snapshot (`open_tabs`, already parsed into
+                // `AgentRuntime.openTabs`). The detail dialog used to reduce
+                // them to a bare "Open Tabs: N" count, so there was no way to
+                // see *which* apps/tabs an agent had open without leaving this
+                // screen. Surface the tab list here, following the same
+                // overflow-safe pattern as Recent Activity, with an in-place
+                // empty state for agents that have no tabs open.
+                const Divider(),
+                Text('Open Tabs',
+                    style: Theme.of(context).textTheme.labelLarge),
+                const SizedBox(height: 4),
+                if (runtime.openTabs.isEmpty)
+                  Text(
+                    'No open tabs',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                  )
+                else
+                  ...runtime.openTabs.map(_tabRow),
                 if (runtime.latestDiary != null) ...[
                   const Divider(),
                   Text('Latest Diary',
@@ -854,6 +875,69 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     ),
                   ),
                 ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Render one `open_tabs` entry from the backend runtime snapshot. Each map
+  /// carries `tab_id`, `app_id`, `label` and `persistent` (see the runtime
+  /// endpoints in agents_router). Both `label` and `app_id` are unbounded
+  /// backend strings, so keep them inside an Expanded column and ellipsise
+  /// instead of letting a long value widen the row and overflow the dialog —
+  /// the same guard [_activityRow] and [_detailRow] apply to backend text.
+  /// A persistent tab is marked inline so that bit of backend state is visible
+  /// without needing a (not-yet-exposed) persistence toggle.
+  Widget _tabRow(Map<String, dynamic> tab) {
+    final theme = Theme.of(context);
+    final label = (tab['label'] as String? ?? '').trim();
+    final appId = (tab['app_id'] as String? ?? '').trim();
+    final persistent = tab['persistent'] == true;
+    final title = label.isNotEmpty ? label : (appId.isNotEmpty ? appId : 'Tab');
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            persistent ? Icons.push_pin : Icons.open_in_new,
+            size: 16,
+            color: theme.colorScheme.primary,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium
+                      ?.copyWith(fontWeight: FontWeight.w600),
+                ),
+                if (appId.isNotEmpty && appId != title) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    appId,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+                if (persistent)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      'Persistent',
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),
