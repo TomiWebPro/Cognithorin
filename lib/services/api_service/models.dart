@@ -433,9 +433,18 @@ class DiaryAppendResult {
 
 /// A persistent note attached to an agent.
 ///
-/// Backend responses use `note_id` as the identifier (not `id`). The create
-/// endpoint returns only a subset of fields, so every field except [noteId]
-/// and [agentId] has a safe default.
+/// Backend responses use `note_id` as the identifier (not `id`). Several
+/// endpoints return only a subset of the row:
+///  * `GET /agents/{agent_id}/notes` list rows omit `agent_id` (the owner is
+///    only on the enclosing wrapper), so [NotesService.getNotes] supplies it.
+///  * `POST /agents/{agent_id}/notes` returns an acknowledgement with no
+///    `max_interactions`, so [NotesService.createNote] supplies the requested
+///    budget.
+///
+/// [fromJson] therefore accepts optional [agentId]/[maxInteractions] overrides
+/// for values the service already knows from the request context. A value
+/// present in the JSON always wins, so full rows (`GET /notes/{note_id}`) parse
+/// unchanged.
 class NoteRecord {
   final String noteId;
   final String agentId;
@@ -457,12 +466,18 @@ class NoteRecord {
     this.updatedAt,
   });
 
-  factory NoteRecord.fromJson(Map<String, dynamic> json) => NoteRecord(
+  factory NoteRecord.fromJson(
+    Map<String, dynamic> json, {
+    String? agentId,
+    int? maxInteractions,
+  }) =>
+      NoteRecord(
         noteId: (json['note_id'] ?? json['id']) as String? ?? '',
-        agentId: json['agent_id'] as String? ?? '',
+        agentId: json['agent_id'] as String? ?? agentId ?? '',
         title: json['title'] as String? ?? '',
         content: json['content'] as String? ?? '',
-        maxInteractions: json['max_interactions'] as int? ?? 10,
+        maxInteractions:
+            json['max_interactions'] as int? ?? maxInteractions ?? 10,
         interactionCount: json['interaction_count'] as int? ?? 0,
         createdAt: json['created_at'] as String?,
         updatedAt: json['updated_at'] as String?,

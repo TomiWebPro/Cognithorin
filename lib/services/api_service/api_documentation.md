@@ -247,6 +247,22 @@ the API does not return). The extend route returns a write acknowledgement
 with its own `NoteExtendResult` model — consistent with the other acknowledgement
 models (`DiaryAppendResult`, `AlarmCreateResult`, `AlarmCancelResult`).
 
+Two note responses are partial rows, so the service reconstructs the missing
+fields from the request context rather than letting the model default them:
+
+* `GET /agents/{agent_id}/notes` list rows omit `agent_id` (the owner is only on
+  the enclosing `{agent_id, notes:[…]}` wrapper). `NotesService.getNotes()`
+  passes the path `agent_id` to `NoteRecord.fromJson(agentId:)`, so returned
+  records carry the real owner instead of an empty string.
+* `POST /agents/{agent_id}/notes` acknowledges `{agent_id, note_id, title,
+  content}` but omits `max_interactions`. `NotesService.createNote()` passes the
+  requested `maxInteractions` via `NoteRecord.fromJson(maxInteractions:)`, so a
+  note created with a non-default budget is not misreported as `10`.
+
+`NoteRecord.fromJson()` accepts both overrides as optional named arguments; any
+value actually present in the JSON wins, so the full row from
+`GET /notes/{note_id}` parses unchanged.
+
 The update route likewise returns only a partial acknowledgement
 (`{note_id, content, title}`), with no `agent_id`, `max_interactions` or
 timestamps. It is parsed with `NoteUpdateResult` (`noteId`, `content`, nullable

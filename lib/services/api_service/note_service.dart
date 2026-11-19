@@ -22,8 +22,14 @@ class NotesService {
       cancelToken: cancelToken,
     );
     final notes = (data['notes'] as List<dynamic>?) ?? const [];
+    // The list rows carry no `agent_id` (it is only on the enclosing wrapper),
+    // so inject the owner we already know from the path. Without this every
+    // NoteRecord.agentId comes back empty for GET /agents/{id}/notes.
     return notes
-        .map((e) => NoteRecord.fromJson(e as Map<String, dynamic>))
+        .map((e) => NoteRecord.fromJson(
+              e as Map<String, dynamic>,
+              agentId: agentId,
+            ))
         .toList();
   }
 
@@ -43,7 +49,10 @@ class NotesService {
       },
       cancelToken: cancelToken,
     );
-    return NoteRecord.fromJson(data);
+    // The create acknowledgement echoes agent_id but omits max_interactions,
+    // so carry the requested budget into the typed record instead of letting
+    // it silently fall back to the model's default of 10.
+    return NoteRecord.fromJson(data, maxInteractions: maxInteractions);
   }
 
   Future<NoteRecord> getNote(
