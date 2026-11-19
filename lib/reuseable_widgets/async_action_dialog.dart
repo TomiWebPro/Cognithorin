@@ -40,8 +40,10 @@ import 'status_indicator.dart';
 ///  * the confirm action is a [LoadingButton] — its label never disappears, it
 ///    shows a themed in-progress spinner, keeps a >= 48dp target and blocks
 ///    double submission;
-///  * a failure is rendered as an inline, themed [StatusBanner] (a live region,
-///    so the error is announced) instead of a transient SnackBar;
+///  * a failure is rendered as an inline, themed [StatusBanner] pinned just
+///    above the actions — outside the scrollable form, so it stays visible even
+///    on a tall form or with the keyboard open — and as a live region, so the
+///    error is announced too, instead of a transient SnackBar;
 ///  * [controllers] created for the form are disposed when the dialog closes,
 ///    once, regardless of how it closes (confirm / cancel / barrier);
 ///  * [content] is wrapped in [DialogScrollView] by default so a taller form
@@ -187,22 +189,31 @@ class _AsyncActionDialogState extends State<AsyncActionDialog> {
     Navigator.of(context).pop(true);
   }
 
-  Widget _buildContent(ThemeData theme) {
-    final body = Column(
+  Widget _buildContent() {
+    final sized = SizedBox(width: double.maxFinite, child: widget.content);
+    final form = widget.scrollContent ? DialogScrollView(child: sized) : sized;
+
+    // Pin the failure banner OUTSIDE the scrollable form, directly above the
+    // actions. Inside the scroll view a long form (or the on-screen keyboard at
+    // a large OS text scale) can leave the error below the fold: assistive tech
+    // hears its live-region announcement, but a sighted user sees no visible
+    // feedback and cannot tell why the confirm did nothing. Keeping it here
+    // makes the error always visible and reachable while the form still
+    // scrolls. It remains a single danger-toned StatusBanner live region, so
+    // the spoken announcement is unchanged.
+    return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        widget.content,
+        // Flexible lets the capped form give up height to the pinned banner
+        // instead of overflowing the dialog's own max-height constraint.
+        Flexible(child: form),
         if (_error != null) ...[
           const SizedBox(height: AppSpacing.sm),
-          // A live region: a dynamically appearing failure is announced, and
-          // `danger` gives it a guaranteed-contrast themed treatment.
           StatusBanner(message: _error!, tone: StatusTone.danger),
         ],
       ],
     );
-    final sized = SizedBox(width: double.maxFinite, child: body);
-    return widget.scrollContent ? DialogScrollView(child: sized) : sized;
   }
 
   @override
@@ -227,7 +238,7 @@ class _AsyncActionDialogState extends State<AsyncActionDialog> {
             ),
           ),
         ),
-        content: _buildContent(theme),
+        content: _buildContent(),
         actions: [
           TextButton(
             onPressed: _busy ? null : () => Navigator.of(context).pop(false),
