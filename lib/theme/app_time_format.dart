@@ -75,16 +75,27 @@ abstract final class AppTimeFormat {
   static String _zoneLabel(String? offset) {
     if (offset == null) return '';
     final upper = offset.toUpperCase();
-    if (upper == 'Z' ||
-        upper == '+00:00' ||
-        upper == '+0000' ||
-        upper == '-00:00' ||
-        upper == '-0000') {
-      return 'UTC';
-    }
+    if (upper == 'Z') return 'UTC';
     final normalized = offset.contains(':')
         ? offset
         : '${offset.substring(0, 3)}:${offset.substring(3)}';
-    return 'UTC$normalized';
+    final sign = normalized.substring(0, 1);
+    final parts = normalized.substring(1).split(':');
+    if (parts.length != 2) return '';
+    final hours = int.tryParse(parts[0]);
+    final minutes = int.tryParse(parts[1]);
+    // A numerically out-of-range offset is malformed data, not a real zone.
+    // Bounding it (numeric ISO/RFC-3339 offsets top out at 23:59) keeps a bad
+    // backend value from being echoed into user-facing text as a fabricated
+    // "UTC+99:99" — the same "never leak a raw technical string" contract the
+    // rest of this formatter enforces for date/time components. Such an offset
+    // is treated as absent: the valid wall-clock time is still shown, just
+    // without a zone marker rather than with a nonsense one.
+    if (hours == null || minutes == null || hours > 23 || minutes > 59) {
+      return '';
+    }
+    if (hours == 0 && minutes == 0) return 'UTC';
+    return 'UTC$sign${hours.toString().padLeft(2, '0')}'
+        ':${minutes.toString().padLeft(2, '0')}';
   }
 }
