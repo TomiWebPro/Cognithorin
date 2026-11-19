@@ -4,6 +4,28 @@ Findings observed while writing hermetic tests under `test/`. These are app
 behaviours the test dept cannot fix (lib/** is read-only for this dept).
 Tests lock the current, observable behaviour and reference entries here.
 
+## 2026-11-19 — Health monitor overwrites the specific API error message
+
+**Severity:** low  
+**Location:** `lib/services/backend_service.dart` — `_checkHealth` (lines
+306-310) and `_setDisconnected` (lines 254-259).
+
+**Observed:** When the authenticated `/users/me` probe returns a non-401,
+non-200 status while connected, `_checkHealth` sets
+`_error = 'API error: ${statusCode}'` and then calls `_setDisconnected()`,
+which unconditionally overwrites `_error` with `'Connection lost'`. The
+specific status code is never observable in the normal (connected) path — the
+user always sees the generic message. When the connection was already down,
+`_setDisconnected()` is skipped and `'API error: ...'` does remain visible.
+
+**Expected:** Either don't overwrite an already-set, more-specific error in
+`_setDisconnected()`, or set the specific message after the disconnect call.
+
+**Test impact:** `test/unit/backend_service_health_test.dart` locks both
+observable paths: the connected case asserts `'Connection lost'`, the dropped
+case asserts `'API error: 500'`. Once fixed, strengthen the connected test to
+assert the specific status message.
+
 ## 2026-11-19 — Saving a provider writes it twice (duplicate POST/PUT)
 
 **Severity:** high  
