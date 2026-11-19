@@ -695,15 +695,66 @@ class AgentAppRecord {
       );
 }
 
+/// A recent harness action embedded in the agent runtime summaries
+/// (`GET /agents/runtime`, `GET /agents/{agent_id}/runtime`).
+///
+/// The backend truncates [content] to 200 characters for these embedded rows.
+class RecentAction {
+  final String role;
+  final String summary;
+  final String content;
+  final String? createdAt;
+
+  const RecentAction({
+    this.role = '',
+    this.summary = '',
+    this.content = '',
+    this.createdAt,
+  });
+
+  factory RecentAction.fromJson(Map<String, dynamic> json) => RecentAction(
+        role: json['role'] as String? ?? '',
+        summary: json['summary'] as String? ?? '',
+        content: json['content'] as String? ?? '',
+        createdAt: json['created_at'] as String?,
+      );
+}
+
+/// A truncated note row embedded in the agent runtime summaries.
+///
+/// The backend emits the note id under `id` (not `note_id`) and caps [content]
+/// at 200 characters, so this is a dedicated model rather than a full
+/// [NoteRecord]. [fromJson] accepts both id spellings for robustness.
+class RuntimeNote {
+  final String noteId;
+  final String title;
+  final String content;
+  final String? createdAt;
+
+  const RuntimeNote({
+    required this.noteId,
+    this.title = '',
+    this.content = '',
+    this.createdAt,
+  });
+
+  factory RuntimeNote.fromJson(Map<String, dynamic> json) => RuntimeNote(
+        noteId: (json['note_id'] ?? json['id']) as String? ?? '',
+        title: json['title'] as String? ?? '',
+        content: json['content'] as String? ?? '',
+        createdAt: json['created_at'] as String?,
+      );
+}
+
 class AgentRuntime {
   final AgentRecord agent;
-  final List<Map<String, dynamic>> recentActions;
-  final List<Map<String, dynamic>> notes;
+  final List<RecentAction> recentActions;
+  final List<RuntimeNote> notes;
   final int notesCount;
   final int diaryCount;
   final String? latestDiary;
   final int alarmsCount;
-  final List<Map<String, dynamic>> alarms;
+  final List<AlarmRecord> alarms;
   final List<TabRecord> openTabs;
   final int installedAppsCount;
   final int enabledAppsCount;
@@ -729,11 +780,11 @@ class AgentRuntime {
     return AgentRuntime(
       agent: AgentRecord.fromJson(agentJson),
       recentActions: (json['recent_actions'] as List<dynamic>?)
-              ?.map((e) => e as Map<String, dynamic>)
+              ?.map((e) => RecentAction.fromJson(e as Map<String, dynamic>))
               .toList() ??
           [],
       notes: (json['notes'] as List<dynamic>?)
-              ?.map((e) => e as Map<String, dynamic>)
+              ?.map((e) => RuntimeNote.fromJson(e as Map<String, dynamic>))
               .toList() ??
           [],
       notesCount: json['notes_count'] as int? ?? 0,
@@ -741,7 +792,7 @@ class AgentRuntime {
       latestDiary: json['latest_diary'] as String?,
       alarmsCount: json['alarms_count'] as int? ?? 0,
       alarms: (json['alarms'] as List<dynamic>?)
-              ?.map((e) => e as Map<String, dynamic>)
+              ?.map((e) => AlarmRecord.fromJson(e as Map<String, dynamic>))
               .toList() ??
           [],
       openTabs: (json['open_tabs'] as List<dynamic>?)

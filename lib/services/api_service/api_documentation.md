@@ -397,13 +397,17 @@ values are still parsed from responses for UI state.
 The context endpoint also has a typed variant, `RuntimeService.getAgentContextTyped(agentId)`, which parses `{context, last_updated}` into `AgentContext` (`context`, `lastUpdated`). The raw `getAgentContext()` map is kept for callers that read individual keys.
 
 `AgentRuntime` parses the batched summary shape: `agent` → `AgentRecord`,
-`recent_actions`, `notes`, `notes_count`, `diary_count`, `latest_diary`,
-`alarms`, `alarms_count`, `open_tabs`, `installed_apps_count`,
-`enabled_apps_count`, `context_window`. `open_tabs` rows are parsed to
-`TabRecord`: the runtime endpoints emit `label`/`persistent` for the tab label
-and flag, while `GET /agents/{agent_id}/tabs` emits `tab_label`/`is_persistent`;
-`TabRecord.fromJson()` accepts both spellings. Other list rows stay as raw maps;
-the authoritative agent context is read separately via `getAgentContext()`.
+`recent_actions` → `List<RecentAction>`, `notes` → `List<RuntimeNote>`,
+`alarms` → `List<AlarmRecord>`, `open_tabs` → `List<TabRecord>`, plus the
+`notes_count`, `diary_count`, `latest_diary`, `alarms_count`,
+`installed_apps_count`, `enabled_apps_count` and `context_window` scalars. The
+runtime endpoints truncate embedded action/note `content` to 200 characters;
+`RecentAction` and `RuntimeNote` model those rows (runtime notes use `id` for
+the note id, not `note_id`). `AlarmRecord.fromJson()` accepts the same row shape
+returned by `AlarmService.getAlarms()`. The runtime endpoints emit
+`label`/`persistent` for tab rows while `GET /agents/{agent_id}/tabs` emits
+`tab_label`/`is_persistent`; `TabRecord.fromJson()` accepts both spellings. The
+authoritative agent context is read separately via `getAgentContext()`.
 
 ### Providers (authenticated, AES-256-GCM)
 
