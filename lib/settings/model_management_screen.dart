@@ -31,6 +31,10 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
 
   bool _saving = false;
   String? _testingModel;
+  // Test availability is diagnostic only. It must stay separate from
+  // `_activeModels` (the persisted routing flag written by PUT /providers) —
+  // conflating the two silently changes which model agent requests use.
+  final Map<String, bool> _testResults = {};
 
   @override
   void initState() {
@@ -70,6 +74,7 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
     setState(() {
       _entries.removeAt(index);
       _activeModels.remove(removed.label);
+      _testResults.remove(removed.label);
     });
   }
 
@@ -81,8 +86,9 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
     setState(() => _activeModels[name] = value);
   }
 
-  /// `_activeModels` is keyed by model name, so renaming a model has to carry
-  /// its activation flag over or the flag would be silently lost on save.
+  /// Both maps are keyed by model name, so renaming a model has to carry its
+  /// activation flag (and any diagnostic test result) over or they would be
+  /// silently lost on save.
   void _renameModel(_ModelEntry entry, String value) {
     final newName = value.trim();
     final oldName = entry.label;
@@ -90,6 +96,8 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
     if (oldName == newName) return;
     final active = _activeModels.remove(oldName);
     if (active != null) _activeModels[newName] = active;
+    final tested = _testResults.remove(oldName);
+    if (tested != null) _testResults[newName] = tested;
   }
 
   Future<void> _testModel(_ModelEntry entry) async {
@@ -103,11 +111,12 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
       );
       if (!mounted) return;
       final available = result['available'] as bool? ?? false;
-      setState(() => _activeModels[name] = available);
+      // Record the diagnostic result without touching the routing flag.
+      setState(() => _testResults[name] = available);
       _showTestResult(available, result);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _activeModels[name] = false);
+      setState(() => _testResults[name] = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(e.toString())),
       );
@@ -237,6 +246,16 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
                               ),
                             ),
                             const SizedBox(width: 4),
+                            if (!isTesting && _testResults.containsKey(entry.label))
+                              Icon(
+                                _testResults[entry.label] == true
+                                    ? Icons.check_circle
+                                    : Icons.error_outline,
+                                size: 18,
+                                color: _testResults[entry.label] == true
+                                    ? Colors.green
+                                    : Theme.of(context).colorScheme.error,
+                              ),
                             IconButton(
                               icon: isTesting
                                   ? const SizedBox(

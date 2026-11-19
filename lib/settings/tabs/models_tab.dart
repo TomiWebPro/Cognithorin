@@ -152,7 +152,8 @@ class _ModelEntryState extends State<_ModelEntry> {
           .testModel(widget.providerName, widget.modelName);
       if (!mounted) return;
       final available = result['available'] as bool? ?? false;
-      setState(() => _active = available);
+      // Availability is diagnostic only — never overwrite `_active`, which
+      // mirrors the persisted `active_models` routing flag.
       widget.onReload();
       final latency = result['latency_ms'];
       final error = result['error'];
@@ -192,7 +193,6 @@ class _ModelEntryState extends State<_ModelEntry> {
       );
     } catch (e) {
       if (!mounted) return;
-      setState(() => _active = false);
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
     } finally {
       if (mounted) setState(() => _testing = false);
