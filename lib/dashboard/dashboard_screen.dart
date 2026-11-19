@@ -356,27 +356,55 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   onRetry: _load,
                 )
               : _runtimes.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.smart_toy_outlined,
-                              size: 64, color: Theme.of(context).colorScheme.outline),
-                          const SizedBox(height: 16),
-                          Text('No agents configured',
-                              style: Theme.of(context).textTheme.titleMedium),
-                          const SizedBox(height: 8),
-                          Text('Create agents in Settings to get started',
-                              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                  )),
-                          const SizedBox(height: 16),
-                          FilledButton.icon(
-                            icon: const Icon(Icons.settings),
-                            label: const Text('Open Settings'),
-                            onPressed: _openSettings,
+                  // The empty state used to be a bare Center with no way to
+                  // re-fetch: an empty snapshot (e.g. a transient backend
+                  // hiccup that returned no agents, or agents added from
+                  // another client) left the user with only "Open Settings".
+                  // Route that recovery through Settings just to trigger the
+                  // reload on return is indirect and non-obvious. Give the
+                  // empty state the same pull-to-refresh as the populated list,
+                  // plus an explicit Refresh button for discoverability.
+                  // [_refresh] awaits a real fetch and surfaces failures in a
+                  // SnackBar, so a retry never blanks the accessible state.
+                  ? LayoutBuilder(
+                      builder: (context, constraints) => RefreshIndicator(
+                        onRefresh: _refresh,
+                        child: SingleChildScrollView(
+                          // Always scrollable so the pull gesture works even
+                          // though there is no content to scroll normally.
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                            child: Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.smart_toy_outlined,
+                                      size: 64, color: Theme.of(context).colorScheme.outline),
+                                  const SizedBox(height: 16),
+                                  Text('No agents configured',
+                                      style: Theme.of(context).textTheme.titleMedium),
+                                  const SizedBox(height: 8),
+                                  Text('Create agents in Settings to get started',
+                                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                          )),
+                                  const SizedBox(height: 16),
+                                  FilledButton.icon(
+                                    icon: const Icon(Icons.settings),
+                                    label: const Text('Open Settings'),
+                                    onPressed: _openSettings,
+                                  ),
+                                  TextButton.icon(
+                                    icon: const Icon(Icons.refresh, size: 18),
+                                    label: const Text('Refresh'),
+                                    onPressed: _refresh,
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
-                        ],
+                        ),
                       ),
                     )
                   : RefreshIndicator(
