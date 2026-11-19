@@ -251,6 +251,110 @@ void main() {
     });
   });
 
+  group('coordinator save failures', () {
+    /// The form writes first and only pops on success, so the coordinator's
+    /// *second* write is the only way to reach its error branch. A stateful
+    /// handler lets the form's write succeed and the coordinator's fail — the
+    /// name-uniqueness scenario documented in UX-REVIEW.md ("Saving a provider
+    /// writes it twice"). No real socket or timer is involved.
+    testWidgets('a failed second create shows an error and adds no row',
+        (tester) async {
+      var attempts = 0;
+      fake.handle('POST', '/providers', (_) async {
+        attempts++;
+        return attempts == 1
+            ? FakeHttp.json(200, _providerJson('Acme', id: 9))
+            : FakeHttp.json(500, {'detail': 'name taken'});
+      });
+
+      await withFakeHttp(fake, () async {
+        await openProviders(tester, providers: [_providerJson('Existing', id: 2)]);
+        await tester.tap(find.byType(FloatingActionButton));
+        await settle(tester);
+
+        await fillFormField(tester, 'Name *', 'Acme');
+        await fillFormField(tester, 'Base URL *', 'http://acme.local');
+        await tapFormAction(tester, 'Add Provider');
+
+        expect(fake.callCount('POST', '/providers'), 2);
+        // The form closed, but the coordinator's write failed: no row was
+        // added, no success snackbar, and the error is surfaced instead.
+        expect(find.text('Add Provider'), findsNothing);
+        expect(find.text('Acme'), findsNothing);
+        expect(find.text('Existing'), findsOneWidget);
+        expect(find.text('Acme saved'), findsNothing);
+        expect(find.textContaining('ApiException(500)'), findsOneWidget);
+      });
+    });
+
+    testWidgets('a failed second update shows an error and confirms no save',
+        (tester) async {
+      var attempts = 0;
+      fake.handle('PUT', '/providers/Acme', (_) async {
+        attempts++;
+        return attempts == 1
+            ? FakeHttp.json(200, _providerJson('Acme', id: 1))
+            : FakeHttp.json(500, {'detail': 'conflict'});
+      });
+
+      await withFakeHttp(fake, () async {
+        await openProviders(tester, providers: [_providerJson('Acme', id: 1)]);
+        await chooseMenu(tester, 'Edit');
+        expect(find.text('Edit Provider'), findsOneWidget);
+
+        await tapFormAction(tester, 'Save Changes');
+
+        expect(fake.callCount('PUT', '/providers/Acme'), 2);
+        expect(find.text('Edit Provider'), findsNothing);
+        expect(find.text('Acme'), findsOneWidget);
+        expect(find.text('Acme saved'), findsNothing);
+        expect(find.textContaining('ApiException(500)'), findsOneWidget);
+      });
+    });
+
+    testWidgets('a failed create can be retried successfully', (tester) async {
+      var attempts = 0;
+      fake.handle('POST', '/providers', (_) async {
+        attempts++;
+        // Only the coordinator's first write fails; every other write works.
+        if (attempts == 2) {
+          return FakeHttp.json(500, {'detail': 'name taken'});
+        }
+        return FakeHttp.json(200, _providerJson('Acme', id: 9));
+      });
+
+      await withFakeHttp(fake, () async {
+        await openProviders(tester, providers: [_providerJson('Existing', id: 2)]);
+
+        // First attempt: form succeeds, coordinator fails.
+        await tester.tap(find.byType(FloatingActionButton));
+        await settle(tester);
+        await fillFormField(tester, 'Name *', 'Acme');
+        await fillFormField(tester, 'Base URL *', 'http://acme.local');
+        await tapFormAction(tester, 'Add Provider');
+        expect(fake.callCount('POST', '/providers'), 2);
+        expect(find.text('Acme'), findsNothing);
+
+        // Dismiss the error snackbar so it does not cover the FAB on retry.
+        ScaffoldMessenger.of(tester.element(find.byType(SettingsScreen)))
+            .clearSnackBars();
+        await settle(tester);
+
+        // Retry: both writes succeed and the row now appears.
+        await tester.tap(find.byType(FloatingActionButton));
+        await settle(tester);
+        await fillFormField(tester, 'Name *', 'Acme');
+        await fillFormField(tester, 'Base URL *', 'http://acme.local');
+        await tapFormAction(tester, 'Add Provider');
+
+        expect(fake.callCount('POST', '/providers'), 4);
+        expect(find.text('Acme'), findsOneWidget);
+        expect(find.text('Acme saved'), findsOneWidget);
+        expect(find.textContaining('ApiException(500)'), findsNothing);
+      });
+    });
+  });
+
   group('manage models', () {
     testWidgets('saving models PUTs the provider then reloads the list',
         (tester) async {
