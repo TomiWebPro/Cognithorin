@@ -120,10 +120,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
       );
     } catch (e) {
+      // The request can fail after this screen has been disposed — e.g. the
+      // user disconnects while the update is in flight, swapping the app's home
+      // away from this widget. Guard the optimistic-status revert just like the
+      // success path and the rest of the async handlers, otherwise a failed
+      // pause/resume throws "setState() called after dispose()".
+      if (!mounted) return;
       setState(() {
         _runtimes[idx].agent.status = oldStatus;
       });
-      if (!mounted) return;
       showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
