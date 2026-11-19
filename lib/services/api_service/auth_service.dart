@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:http/http.dart' as http;
+
 import 'api_client.dart';
 import 'models.dart';
 
@@ -45,6 +49,18 @@ class AuthService {
       _client.setToken(result.accessToken);
       return result;
     } on ApiException {
+      // HTTP-level rejection (401 bad credentials, 429 rate limit, …).
+      return null;
+    } on TimeoutException {
+      // Transport failure: the http package's `.timeout(_timeout)` throws a
+      // dart:async TimeoutException, not an ApiException. Without this branch
+      // a slow/unreachable backend would propagate out of authenticate()/login()
+      // despite their documented "null / false on transport failure" contract.
+      return null;
+    } on http.ClientException {
+      // Transport failure: socket/DNS/connection errors from http.post are
+      // wrapped in ClientException. Handle it alongside the timeout so every
+      // network failure is reported the same way as a rejected credential.
       return null;
     }
   }
