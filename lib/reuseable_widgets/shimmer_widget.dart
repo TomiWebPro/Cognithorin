@@ -5,11 +5,21 @@ class ShimmerWidget extends StatefulWidget {
   final double height;
   final double borderRadius;
 
+  /// Optional announcement for assistive technology.
+  ///
+  /// A shimmer box is pure decoration, so by default it is hidden from the
+  /// semantics tree. Aggregate loading views (see [DashboardShimmer] and
+  /// [SettingsShimmer]) instead expose a single live region labelled
+  /// "Loading…", which avoids one announcement per placeholder. Standalone
+  /// shimmers may pass a label when they are the only loading affordance.
+  final String? semanticsLabel;
+
   const ShimmerWidget({
     super.key,
     this.width = double.infinity,
     required this.height,
     this.borderRadius = 8,
+    this.semanticsLabel,
   });
 
   @override
@@ -67,38 +77,48 @@ class _ShimmerWidgetState extends State<ShimmerWidget>
 
     // With "reduce motion" enabled, render a calm, static placeholder instead
     // of the sweeping gradient (the ticker is paused in didChangeDependencies).
-    if (MediaQuery.disableAnimationsOf(context)) {
-      return Container(
-        width: widget.width,
-        height: widget.height,
-        decoration: BoxDecoration(
-          color: baseColor,
-          borderRadius: BorderRadius.circular(widget.borderRadius),
-        ),
-      );
-    }
-
-    return AnimatedBuilder(
-      animation: _animation,
-      builder: (context, child) {
-        return Container(
-          width: widget.width,
-          height: widget.height,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(widget.borderRadius),
-            gradient: LinearGradient(
-              begin: Alignment.centerLeft,
-              end: Alignment.centerRight,
-              colors: [baseColor, highlightColor, baseColor],
-              stops: [
-                _animation.value.clamp(0.0, 1.0),
-                (_animation.value + 0.3).clamp(0.0, 1.0),
-                (_animation.value + 0.6).clamp(0.0, 1.0),
-              ],
+    final Widget placeholder = MediaQuery.disableAnimationsOf(context)
+        ? Container(
+            width: widget.width,
+            height: widget.height,
+            decoration: BoxDecoration(
+              color: baseColor,
+              borderRadius: BorderRadius.circular(widget.borderRadius),
             ),
-          ),
-        );
-      },
+          )
+        : AnimatedBuilder(
+            animation: _animation,
+            builder: (context, child) {
+              return Container(
+                width: widget.width,
+                height: widget.height,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(widget.borderRadius),
+                  gradient: LinearGradient(
+                    begin: Alignment.centerLeft,
+                    end: Alignment.centerRight,
+                    colors: [baseColor, highlightColor, baseColor],
+                    stops: [
+                      _animation.value.clamp(0.0, 1.0),
+                      (_animation.value + 0.3).clamp(0.0, 1.0),
+                      (_animation.value + 0.6).clamp(0.0, 1.0),
+                    ],
+                  ),
+                ),
+              );
+            },
+          );
+
+    // The shimmer geometry carries no meaning on its own, so keep it out of
+    // the semantics tree and surface at most one coherent announcement.
+    final label = widget.semanticsLabel;
+    if (label == null) return ExcludeSemantics(child: placeholder);
+
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      label: label,
+      child: ExcludeSemantics(child: placeholder),
     );
   }
 }
@@ -108,55 +128,74 @@ class DashboardShimmer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ListView.builder(
-      padding: const EdgeInsets.only(top: 8, bottom: 24),
-      itemCount: 4,
-      itemBuilder: (context, index) {
-        return Card(
-          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      label: 'Loading dashboard…',
+      child: ExcludeSemantics(
+        child: ListView.builder(
+          padding: const EdgeInsets.only(top: 8, bottom: 24),
+          itemCount: 4,
+          itemBuilder: (context, index) {
+            return Card(
+              margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const ShimmerWidget(width: 10, height: 10, borderRadius: 5),
-                    const SizedBox(width: 10),
-                    const Expanded(child: ShimmerWidget(height: 18, borderRadius: 4)),
-                    ShimmerWidget(width: 60, height: 22, borderRadius: 8),
+                    Row(
+                      children: [
+                        const ShimmerWidget(
+                          width: 10,
+                          height: 10,
+                          borderRadius: 5,
+                        ),
+                        const SizedBox(width: 10),
+                        const Expanded(
+                          child: ShimmerWidget(height: 18, borderRadius: 4),
+                        ),
+                        ShimmerWidget(width: 60, height: 22, borderRadius: 8),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    const ShimmerWidget(height: 14, borderRadius: 4),
+                    const SizedBox(height: 2),
+                    const ShimmerWidget(
+                      width: 120,
+                      height: 12,
+                      borderRadius: 4,
+                    ),
+                    const SizedBox(height: 12),
+                    const Divider(height: 8),
+                    Row(
+                      children: [
+                        _miniChipShimmer(),
+                        const SizedBox(width: 12),
+                        _miniChipShimmer(),
+                        const SizedBox(width: 12),
+                        _miniChipShimmer(),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        ShimmerWidget(width: 32, height: 32, borderRadius: 16),
+                        const SizedBox(width: 8),
+                        ShimmerWidget(width: 32, height: 32, borderRadius: 16),
+                      ],
+                    ),
                   ],
                 ),
-                const SizedBox(height: 6),
-                const ShimmerWidget(height: 14, borderRadius: 4),
-                const SizedBox(height: 2),
-                const ShimmerWidget(width: 120, height: 12, borderRadius: 4),
-                const SizedBox(height: 12),
-                const Divider(height: 8),
-                Row(
-                  children: [
-                    _miniChipShimmer(),
-                    const SizedBox(width: 12),
-                    _miniChipShimmer(),
-                    const SizedBox(width: 12),
-                    _miniChipShimmer(),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    ShimmerWidget(width: 32, height: 32, borderRadius: 16),
-                    const SizedBox(width: 8),
-                    ShimmerWidget(width: 32, height: 32, borderRadius: 16),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        );
-      },
+              ),
+            );
+          },
+        ),
+      ),
     );
   }
 
@@ -177,22 +216,29 @@ class SettingsShimmer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.all(16),
-      child: Column(
-        children: [
-          ShimmerWidget(height: 14, borderRadius: 4),
-          SizedBox(height: 24),
-          ShimmerWidget(height: 60, borderRadius: 12),
-          SizedBox(height: 12),
-          ShimmerWidget(height: 60, borderRadius: 12),
-          SizedBox(height: 12),
-          ShimmerWidget(height: 60, borderRadius: 12),
-          SizedBox(height: 12),
-          ShimmerWidget(height: 60, borderRadius: 12),
-          SizedBox(height: 12),
-          ShimmerWidget(height: 60, borderRadius: 12),
-        ],
+    return Semantics(
+      container: true,
+      liveRegion: true,
+      label: 'Loading settings…',
+      child: const ExcludeSemantics(
+        child: Padding(
+          padding: EdgeInsets.all(16),
+          child: Column(
+            children: [
+              ShimmerWidget(height: 14, borderRadius: 4),
+              SizedBox(height: 24),
+              ShimmerWidget(height: 60, borderRadius: 12),
+              SizedBox(height: 12),
+              ShimmerWidget(height: 60, borderRadius: 12),
+              SizedBox(height: 12),
+              ShimmerWidget(height: 60, borderRadius: 12),
+              SizedBox(height: 12),
+              ShimmerWidget(height: 60, borderRadius: 12),
+              SizedBox(height: 12),
+              ShimmerWidget(height: 60, borderRadius: 12),
+            ],
+          ),
+        ),
       ),
     );
   }
