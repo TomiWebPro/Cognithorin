@@ -273,6 +273,25 @@ abstract final class AppTheme {
           colorScheme.onSurface.withValues(alpha: 0.12),
         ),
       ),
+      // Text selection was the last common interactive affordance with no
+      // themed default: buttons, icon buttons, toggles, text fields, cards,
+      // dialogs, dividers, tabs, chips, tooltips, progress indicators and
+      // SnackBars all had one, but the cursor, selection highlight and drag
+      // handles of the app's 35+ text fields and its selectable text
+      // (`AppSelectableText`, copyable key/token fields) fell back to the
+      // framework's raw accent palette. That ignores this app's scheme and can
+      // make the highlight vanish against a tinted card/dialog surface in dark
+      // mode. Anchor all three to the ambient [ColorScheme]: the cursor and
+      // handles use `primary` (a high-emphasis, guaranteed scheme role), and
+      // the highlight is `primary` at a translucent alpha so the selected text
+      // keeps its own `onSurface` colour and stays legible on any surface in
+      // either scheme. A widget that sets its own selection colours still wins
+      // — this is only the shared default.
+      textSelectionTheme: TextSelectionThemeData(
+        cursorColor: colorScheme.primary,
+        selectionColor: colorScheme.primary.withValues(alpha: 0.4),
+        selectionHandleColor: colorScheme.primary,
+      ),
     );
   }
 
