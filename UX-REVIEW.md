@@ -249,3 +249,27 @@ current observable contract: a failed initial GET settles to the empty state
 (not a spinner), and a 200 payload with a missing list key falls back to empty.
 Once fixed, strengthen those cases to assert the error/retry affordance instead
 of the plain empty text.
+
+## 2026-11-19 — Invalid agent field values are rejected with no feedback
+
+**Severity:** low  
+**Location:** `lib/settings/settings_screen.dart` — `_editContextWindow` Save
+(lines ~330-335) and `_editPastActions` Save (lines ~360-365).
+
+**Observed:** Both dialogs guard their parsed input with an early `return` that
+does nothing else: `if (cw == null) return;` and
+`if (pa == null || pa < 3) return;`. On invalid input the Save tap is a no-op —
+the dialog stays open, no error text, snackbar or field-level validation message
+appears, and no request is issued. The user is given no indication of what was
+wrong or that the save was refused (the "Past Actions (min 3)" hint is the only
+static clue). The Context Window guard also silently accepts any integer,
+including zero or negative values.
+
+**Expected:** Show inline validation (or a snackbar) explaining the rejected
+value and keep the dialog open until a valid value is entered, so the refused
+save is observable.
+
+**Test impact:** `test/widget/settings_agent_field_dialogs_test.dart` locks the
+current observable behaviour: a non-numeric context window and a past-actions
+value below 3 issue no PUT, leave the dialog open, and show no success message.
+Once fixed, strengthen those cases to assert the visible validation feedback.
