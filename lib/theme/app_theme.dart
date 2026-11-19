@@ -99,6 +99,55 @@ abstract final class AppTheme {
         ),
         closeIconColor: colorScheme.onInverseSurface,
       ),
+      // Separators are the app's most-repeated visual: lists, cards and dialogs
+      // hand-roll `Divider(height: 8/16/20/24)` with a bare line colour, so the
+      // spacing rhythm drifts between features and a colour chosen for light
+      // mode can vanish on a dark surface. Anchoring them here gives every
+      // divider a token-based default space and a contrast-safe line derived
+      // from the ambient scheme; a screen that sets its own `height`/`color`
+      // still wins, so this is only the shared default.
+      dividerTheme: DividerThemeData(
+        color: colorScheme.outlineVariant,
+        thickness: 1,
+        space: AppSpacing.md,
+      ),
+      // The Settings shell's TabBar and the app's filter/action chips were the
+      // last common controls whose text fell back to the raw Material default,
+      // ignoring the app's label tokens. Tab text takes its weight/tracking
+      // from AppTypography (never a raw fontSize) so it scales with the OS
+      // text-size setting, while selected/unselected states and decorative
+      // lines take contrasting colours from the scheme for both themes. Chips
+      // already inherit the same `labelLarge` token via `textTheme` above, so
+      // only their selected checkmark needs an explicit on-container colour.
+      tabBarTheme: TabBarThemeData(
+        labelStyle: AppTypography.textTheme.labelLarge,
+        unselectedLabelStyle: AppTypography.textTheme.labelLarge,
+        labelColor: colorScheme.primary,
+        unselectedLabelColor: colorScheme.onSurfaceVariant,
+        indicatorColor: colorScheme.primary,
+        dividerColor: colorScheme.outlineVariant,
+      ),
+      chipTheme: ChipThemeData(
+        checkmarkColor: colorScheme.onSecondaryContainer,
+      ),
+      // Tooltips are the accessible name for the app's many icon-only actions
+      // (a core part of the sub-48dp-icon findings): the label must stay
+      // legible in dark mode. An inverse-surface bubble with onInverseSurface
+      // text guarantees contrast in both themes, and AppSpacing tokens keep
+      // its inset and corner radius consistent with the rest of the system.
+      tooltipTheme: TooltipThemeData(
+        decoration: BoxDecoration(
+          color: colorScheme.inverseSurface,
+          borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+        ),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.sm,
+          vertical: AppSpacing.xs,
+        ),
+        textStyle: AppTypography.textTheme.bodySmall?.copyWith(
+          color: colorScheme.onInverseSurface,
+        ),
+      ),
       // Text fields are the other big hand-rolled pattern (35+ bare
       // `TextField`s with a copied `InputDecoration`). Just as pass 33 made
       // 48dp tap targets a theme-level default for buttons, this makes
