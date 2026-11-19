@@ -304,8 +304,12 @@ missing.
 | PUT | `/agents/{agent_id}/apps/{app_id}/config` | `AppService.setAppConfig(agentId, appId, config)` | Set app config (JSON map) |
 
 `AppConfigSchema` holds `appId` plus a `List<AppConfigField>`. Each field
-parses `name`, `type`, `label`, `description`, `required` and the raw `default`
-value (which may be a string, int or bool depending on the app manifest).
+parses `name`, `type`, `label`, `description`, `required`, the raw `default`
+value (which may be a string, int or bool depending on the app manifest) and
+the optional `enum` list into `enumValues` (`List<String>`). The backend
+advertises `enum` on select/operation fields (e.g. an `op` field restricted to
+`send|inbox|sent`), so preserving it lets callers render a constrained picker
+rather than dropping the allowed values on parsing.
 
 ### App tabs (authenticated, AES-256-GCM)
 

@@ -532,6 +532,9 @@ class AppParameter {
 ///
 /// Returned by `GET /apps/{app_id}/config-schema`. Defaults are polymorphic in
 /// the backend manifests (string, int or bool), so [defaultValue] is kept raw.
+/// Select fields also advertise an allowed-value list under `enum`
+/// (e.g. an `op` field restricted to `send|inbox|sent`); [enumValues] preserves
+/// it so callers can render a constrained picker instead of a free-text input.
 class AppConfigField {
   final String name;
   final String type;
@@ -539,6 +542,7 @@ class AppConfigField {
   final String description;
   final bool required;
   final Object? defaultValue;
+  final List<String> enumValues;
 
   const AppConfigField({
     required this.name,
@@ -547,6 +551,7 @@ class AppConfigField {
     this.description = '',
     this.required = false,
     this.defaultValue,
+    this.enumValues = const [],
   });
 
   factory AppConfigField.fromJson(Map<String, dynamic> json) => AppConfigField(
@@ -556,6 +561,10 @@ class AppConfigField {
         description: json['description'] as String? ?? '',
         required: json['required'] as bool? ?? false,
         defaultValue: json['default'],
+        enumValues: (json['enum'] as List<dynamic>?)
+                ?.map((e) => e.toString())
+                .toList() ??
+            const [],
       );
 }
 
