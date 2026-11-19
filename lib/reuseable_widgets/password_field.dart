@@ -23,8 +23,14 @@ import '../theme/theme.dart';
 ///  * colours, typography and spacing come from the ambient [Theme],
 ///    [ColorScheme] and [AppSpacing], so the field reads correctly in both
 ///    light and dark schemes and honours the OS text-scaling setting;
-///  * autocorrect and suggestions are disabled, which is appropriate for
-///    secrets and avoids leaking them to the keyboard's learned dictionary.
+///  * autocorrect and suggestions are disabled and [textCapitalization]
+///    defaults to [TextCapitalization.none], which is appropriate for secrets:
+///    it avoids leaking them to the keyboard's learned dictionary and stops the
+///    keyboard's default sentence capitalisation from silently rewriting the
+///    first character of a password, API key or passkey (e.g. `hunter2` becoming
+///    `Hunter2`, which then fails authentication with no hint that the input was
+///    altered — #486). Override [textCapitalization] only for a secret whose
+///    format genuinely requires it.
 ///
 /// Use [secretLabel] to tailor the announcement (e.g. `'API key'` or
 /// `'passkey'`) so the toggle says 'Show API key' / 'Hide API key'.
@@ -39,6 +45,7 @@ class PasswordField extends StatefulWidget {
     this.onFieldSubmitted,
     this.onSaved,
     this.textInputAction,
+    this.textCapitalization = TextCapitalization.none,
     this.autofillHints,
     this.enabled = true,
     this.readOnly = false,
@@ -66,6 +73,11 @@ class PasswordField extends StatefulWidget {
   final FormFieldSetter<String>? onSaved;
 
   final TextInputAction? textInputAction;
+
+  /// How the keyboard capitalises typed text. Defaults to
+  /// [TextCapitalization.none] so a secret is never silently rewritten by the
+  /// keyboard's sentence-case default (see the class doc and #486).
+  final TextCapitalization textCapitalization;
 
   /// Typically `[AutofillHints.password]` for a password manager integration.
   final Iterable<String>? autofillHints;
@@ -112,6 +124,7 @@ class _PasswordFieldState extends State<PasswordField> {
       obscuringCharacter: widget.obscuringCharacter,
       autocorrect: false,
       enableSuggestions: false,
+      textCapitalization: widget.textCapitalization,
       validator: widget.validator,
       onChanged: widget.onChanged,
       onFieldSubmitted: widget.onFieldSubmitted,
