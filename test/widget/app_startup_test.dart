@@ -179,4 +179,70 @@ void main() {
       expect(runtime.headers['Authorization'], 'Bearer restored-jwt');
     });
   });
+
+  /// The restore path with saved credentials had only its happy branch locked.
+  /// These two cases cover the real failure modes users hit when a password
+  /// changes or the authenticated channel is unavailable: `_init` must fall
+  /// back to prefilled onboarding and must NOT authed-prefetch the dashboard.
+  /// Both still go through [FakeHttp], and the platform stores stay mocked.
+  group('MyApp startup restore with invalid saved credentials', () {
+    testWidgets('a rejected token login falls back to prefilled onboarding',
+        (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'backend_url': 'http://backend.test:4464',
+      });
+      secureStore['secure_username'] = 'admin';
+      secureStore['secure_password'] = 'stale-pw';
+      secureStore['secure_token'] = 'old-jwt';
+      // The root probe succeeds, but the stored password is rejected.
+      fake.jsonGet('', rootBody);
+      fake.jsonPost('/token', <String, dynamic>{'detail': 'bad credentials'},
+          statusCode: 401);
+
+      await pumpApp(tester);
+
+      expect(find.byType(ConnectContent), findsOneWidget);
+      expect(find.byType(DashboardScreen), findsNothing);
+      // Failed restore does not silently clear the previously stored token.
+      expect(secureStore['secure_token'], 'old-jwt');
+      // tryConnect failed at /token, so it never probed /users/me and no
+      // dashboard prefetch was kicked off.
+      expect(fake.callCount('POST', '/token'), 1);
+      expect(fake.callCount('GET', '/users/me'), 0);
+      expect(fake.callCount('GET', '/agents/runtime'), 0);
+      // Onboarding is prefilled with the saved address and reports it down.
+      expect(tester.widget<TextField>(hostField()).controller!.text,
+          'backend.test');
+      expect(tester.widget<TextField>(portField()).controller!.text, '4464');
+      expect(find.text('Could not reach http://backend.test:4464'),
+          findsOneWidget);
+    });
+
+    testWidgets('an unavailable authenticated channel falls back even though '
+        'a fresh token was saved', (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'backend_url': 'http://backend.test:4464',
+      });
+      secureStore['secure_username'] = 'admin';
+      secureStore['secure_password'] = 'pw';
+      fake.jsonGet('', rootBody);
+      // The token login succeeds and persists a token, but the follow-up
+      // authenticated probe fails, so tryConnect still reports failure.
+      fake.jsonPost('/token', <String, dynamic>{'access_token': 'fresh-jwt'});
+      fake.jsonGet('/users/me', <String, dynamic>{'detail': 'no'},
+          statusCode: 500);
+
+      await pumpApp(tester);
+
+      expect(find.byType(ConnectContent), findsOneWidget);
+      expect(find.byType(DashboardScreen), findsNothing);
+      // login() saved the token before the probe failed, and MyApp did not
+      // apply it to its ApiClient because tryConnect returned false.
+      expect(secureStore['secure_token'], 'fresh-jwt');
+      expect(fake.callCount('GET', '/users/me'), 1);
+      expect(fake.callCount('GET', '/agents/runtime'), 0);
+      expect(find.text('Could not reach http://backend.test:4464'),
+          findsOneWidget);
+    });
+  });
 }
