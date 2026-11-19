@@ -323,6 +323,36 @@ class ApiClient {
     return completer.future;
   }
 
+  /// Extract a human-readable error message from a backend error body.
+  ///
+  /// FastAPI uses a plain string for explicitly raised `detail`s (e.g. 401
+  /// "Incorrect username or password", 422 "Field 'name' is required") but a
+  /// **list** of `{loc, msg, type}` objects for automatic request-validation
+  /// errors. Casting `detail` straight to `String?` throws a `TypeError` on the
+  /// list form, so callers never see the `ApiException` they rely on to surface
+  /// endpoint errors. Handle both shapes (and the plain-text fallback) here so
+  /// every error path produces a useful message.
+  String _errorMessage(http.Response response) {
+    try {
+      final body = jsonDecode(response.body);
+      final detail = body is Map<String, dynamic> ? body['detail'] : null;
+      if (detail is String && detail.isNotEmpty) return detail;
+      if (detail is List && detail.isNotEmpty) {
+        final parts = detail
+            .whereType<Map<String, dynamic>>()
+            .map((e) => e['msg'] as String? ?? '')
+            .where((s) => s.isNotEmpty)
+            .toList();
+        if (parts.isNotEmpty) return parts.join('; ');
+        return detail.toString();
+      }
+      if (detail != null) return detail.toString();
+    } catch (_) {
+      // Non-JSON error bodies fall through to the reason phrase below.
+    }
+    return response.reasonPhrase ?? 'Unknown error';
+  }
+
   Map<String, dynamic> _handleResponse(http.Response response) {
     if (response.statusCode >= 200 && response.statusCode < 300) {
       if (response.body.isEmpty) return {};
@@ -333,16 +363,7 @@ class ApiClient {
       onUnauthorized?.call();
     }
 
-    String message;
-    try {
-      final body = jsonDecode(response.body);
-      message = body['detail'] as String? ??
-          response.reasonPhrase ??
-          'Unknown error';
-    } catch (_) {
-      message = response.reasonPhrase ?? 'Unknown error';
-    }
-    throw ApiException(response.statusCode, message);
+    throw ApiException(response.statusCode, _errorMessage(response));
   }
 
   Future<List<dynamic>> getList(
@@ -403,15 +424,6 @@ class ApiClient {
       onUnauthorized?.call();
     }
 
-    String message;
-    try {
-      final body = jsonDecode(response.body);
-      message = body['detail'] as String? ??
-          response.reasonPhrase ??
-          'Unknown error';
-    } catch (_) {
-      message = response.reasonPhrase ?? 'Unknown error';
-    }
-    throw ApiException(response.statusCode, message);
+    throw ApiException(response.statusCode, _errorMessage(response));
   }
 }
