@@ -34,11 +34,31 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
       appBar: AppBar(
         title: const Text('Scan QR Code'),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.flash_on),
-            // Tooltip doubles as the Semantics label for this icon-only action.
-            tooltip: 'Toggle torch',
-            onPressed: () => _controller.toggleTorch(),
+          // The torch control must mirror the controller's real state: a
+          // static "flash on" glyph with a generic "Toggle torch" label gave
+          // no indication of whether the light was actually on, and kept a
+          // live affordance on devices with no torch. Both the icon and the
+          // action label now follow `TorchState`, so assistive tech hears the
+          // current state and what pressing the button will do, and the
+          // button is disabled when a torch is unavailable.
+          ValueListenableBuilder<MobileScannerState>(
+            valueListenable: _controller,
+            builder: (context, state, child) {
+              final isOn = state.torchState == TorchState.on;
+              final unavailable = state.torchState == TorchState.unavailable;
+              // Tooltip doubles as the Semantics label for this icon-only
+              // action, so the label names the *next* action, not a generic
+              // "toggle" with no state.
+              return IconButton(
+                icon: Icon(isOn ? Icons.flash_on : Icons.flash_off),
+                tooltip: unavailable
+                    ? 'Torch unavailable'
+                    : isOn
+                        ? 'Turn torch off'
+                        : 'Turn torch on',
+                onPressed: unavailable ? null : () => _controller.toggleTorch(),
+              );
+            },
           ),
           ValueListenableBuilder<MobileScannerState>(
             valueListenable: _controller,
