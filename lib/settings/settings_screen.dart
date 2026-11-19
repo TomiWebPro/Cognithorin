@@ -630,129 +630,63 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// detailed runtime.
   ///
   /// The two per-agent stats capabilities are folded in as best-effort extras:
-  /// GET /stats/timing/by-agent (24h timing breakdown) and
-  /// GET /stats/tokens/by-agent (24h token usage). A stats outage must never
-  /// hide the runtime data, so each is fetched and parsed independently.
+  /// GET /stats/timing/by-agent and GET /stats/tokens/by-agent. Both routers
+  /// accept a `periods` query parameter (1h/3h/12h/24h/7d/all), so the dialog
+  /// lets the user pick the window instead of pinning every row to 24h. A
+  /// stats outage must never hide the runtime data, so each is fetched and
+  /// parsed independently.
   Future<void> _viewFleetRuntime() async {
     try {
       final runtimes = await _runtimeService.getAllRuntimes();
-
-      // GET /stats/timing/by-agent is a separate backend capability from the
-      // runtime overview. Surface its per-agent 24h breakdown here so every
-      // agent row answers both "what is it doing?" and "where did its time
-      // go?". Stats are best-effort: a stats outage must not hide runtime data.
-      final timingByAgent = <String, TimingBreakdown>{};
-      try {
-        final stats =
-            await _statsService.getTimingByAgent(periods: const ['24h']);
-        final agents = stats['agents'] as Map<String, dynamic>? ?? {};
-        for (final entry in agents.entries) {
-          final periods = entry.value as Map<String, dynamic>?;
-          final breakdown = periods?['24h'];
-          if (breakdown is Map<String, dynamic>) {
-            timingByAgent[entry.key] = TimingBreakdown.fromJson(breakdown);
-          }
-        }
-      } catch (_) {}
-
-      // GET /stats/tokens/by-agent is the token counterpart of the timing
-      // breakdown above: one call returns per-agent token usage for the same
-      // window, so every fleet row can answer "how many tokens" as well as
-      // "where did its time go?". Shape mirrors the dashboard stats screen:
-      // {"agents": {<id>: {"_name": ..., "24h": {input_tokens, output_tokens,
-      // cost, runs}}}}. Agents with no recorded usage are absent from the map.
-      final tokensByAgent = <String, PeriodTokenUsage>{};
-      try {
-        final tokenStats =
-            await _statsService.getTokenUsageByAgent(periods: const ['24h']);
-        final tokenAgents = tokenStats['agents'] as Map<String, dynamic>? ?? {};
-        for (final entry in tokenAgents.entries) {
-          final periods = entry.value as Map<String, dynamic>?;
-          final breakdown = periods?['24h'];
-          if (breakdown is Map<String, dynamic>) {
-            tokensByAgent[entry.key] = PeriodTokenUsage.fromJson(breakdown);
-          }
-        }
-      } catch (_) {}
-
       if (!mounted) return;
       showDialog(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: const Text('Fleet Runtime Overview'),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: runtimes.isEmpty
-                ? const Text('No agents configured')
-                : ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: runtimes.length,
-                    itemBuilder: (ctx, i) {
-                      final r = runtimes[i];
-                      final timing = timingByAgent[r.agent.agentId];
-                      // The backend groups timing by agent id. Agents with no
-                      // recorded runs are absent from that map, so show an
-                      // explicit "no data" instead of a misleading 0ms row.
-                      final timingLine = timing == null
-                          ? '24h timing: no data'
-                          : '24h timing  ·  gen ${timing.generatingLabel}'
-                              '  ·  harness ${timing.harnessLabel}'
-                              '  ·  wait ${timing.waitLabel}'
-                              '  ·  idle ${timing.idlePct.toStringAsFixed(0)}%';
-                      final tokens = tokensByAgent[r.agent.agentId];
-                      final tokenLine = tokens == null
-                          ? '24h tokens: no data'
-                          : '24h tokens  ·  in ${tokens.inputTokens}'
-                              '  ·  out ${tokens.outputTokens}'
-                              '  ·  ${tokens.runs} runs'
-                              '  ·  cost \$${tokens.cost.toStringAsFixed(4)}';
-                      return Card(
-                        margin: const EdgeInsets.only(bottom: 6),
-                        child: ListTile(
-                          dense: true,
-                          leading: Icon(
-                            r.agent.status == 'paused'
-                                ? Icons.pause_circle
-                                : Icons.play_circle,
-                            size: 20,
-                            color: r.agent.status == 'paused'
-                                ? Colors.red
-                                : Colors.green,
-                          ),
-                          title: Text(
-                            r.agent.name,
-                            style: const TextStyle(fontWeight: FontWeight.w600),
-                          ),
-                          subtitle: Text(
-                            'CW ${r.contextWindow}  ·  Notes ${r.notesCount}  ·  '
-                            'Diary ${r.diaryCount}  ·  Alarms ${r.alarmsCount}\n'
-                            'Apps ${r.enabledAppsCount}/${r.installedAppsCount} enabled  ·  '
-                            'Tabs ${r.openTabs.length}  ·  Actions ${r.recentActions.length}\n'
-                            '$timingLine\n'
-                            '$tokenLine',
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                          isThreeLine: true,
-                          onTap: () {
-                            Navigator.pop(ctx);
-                            _viewRuntime(r.agent);
-                          },
-                        ),
-                      );
-                    },
-                  ),
-          ),
-          actions: [
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Close'),
-            ),
-          ],
+        builder: (ctx) => _FleetRuntimeDialog(
+          runtimes: runtimes,
+          loadStats: _loadFleetStats,
+          onSelectAgent: (agent) {
+            Navigator.pop(ctx);
+            _viewRuntime(agent);
+          },
         ),
       );
     } catch (e) {
       _showError(e.toString());
     }
+  }
+
+  /// Fetches the per-agent timing and token breakdowns for one stats window.
+  /// GET /stats/timing/by-agent and GET /stats/tokens/by-agent return
+  /// `{"agents": {<id>: {<period>: {...}}}}`. Both are best-effort: a stats
+  /// outage leaves that breakdown empty without hiding the runtime overview.
+  Future<_FleetStats> _loadFleetStats(String period) async {
+    final timing = <String, TimingBreakdown>{};
+    try {
+      final stats = await _statsService.getTimingByAgent(periods: [period]);
+      final agents = stats['agents'] as Map<String, dynamic>? ?? {};
+      for (final entry in agents.entries) {
+        final windows = entry.value as Map<String, dynamic>?;
+        final breakdown = windows?[period];
+        if (breakdown is Map<String, dynamic>) {
+          timing[entry.key] = TimingBreakdown.fromJson(breakdown);
+        }
+      }
+    } catch (_) {}
+
+    final tokens = <String, PeriodTokenUsage>{};
+    try {
+      final stats = await _statsService.getTokenUsageByAgent(periods: [period]);
+      final agents = stats['agents'] as Map<String, dynamic>? ?? {};
+      for (final entry in agents.entries) {
+        final windows = entry.value as Map<String, dynamic>?;
+        final breakdown = windows?[period];
+        if (breakdown is Map<String, dynamic>) {
+          tokens[entry.key] = PeriodTokenUsage.fromJson(breakdown);
+        }
+      }
+    } catch (_) {}
+
+    return _FleetStats(timing: timing, tokens: tokens);
   }
 
   Widget _runtimeSection(String title, List<Widget> children) {
@@ -1051,6 +985,169 @@ class _SettingsScreenState extends State<SettingsScreen>
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Per-agent stats for one window, keyed by agent id.
+class _FleetStats {
+  final Map<String, TimingBreakdown> timing;
+  final Map<String, PeriodTokenUsage> tokens;
+  const _FleetStats({required this.timing, required this.tokens});
+}
+
+/// Windows offered by the backend stats routers on the by-agent endpoints.
+const _fleetStatPeriods = <String>['1h', '3h', '12h', '24h', '7d', 'all'];
+
+/// Fleet runtime dialog with a live period selector. The runtime rows are
+/// fetched once by the parent; changing the window refetches only the two
+/// best-effort stats breakdowns so the user can compare short and long views
+/// without leaving the overview.
+class _FleetRuntimeDialog extends StatefulWidget {
+  final List<AgentRuntime> runtimes;
+  final Future<_FleetStats> Function(String period) loadStats;
+  final void Function(AgentRecord agent) onSelectAgent;
+
+  const _FleetRuntimeDialog({
+    required this.runtimes,
+    required this.loadStats,
+    required this.onSelectAgent,
+  });
+
+  @override
+  State<_FleetRuntimeDialog> createState() => _FleetRuntimeDialogState();
+}
+
+class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
+  String _period = '24h';
+  _FleetStats? _stats;
+  bool _loadingStats = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchStats();
+  }
+
+  Future<void> _fetchStats() async {
+    final requestedPeriod = _period;
+    setState(() => _loadingStats = true);
+    final stats = await widget.loadStats(requestedPeriod);
+    // A faster response for a newer window must not overwrite this one.
+    if (!mounted || _period != requestedPeriod) return;
+    setState(() {
+      _stats = stats;
+      _loadingStats = false;
+    });
+  }
+
+  void _changePeriod(String? value) {
+    if (value == null || value == _period) return;
+    setState(() => _period = value);
+    _fetchStats();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final stats = _stats;
+    return AlertDialog(
+      title: const Text('Fleet Runtime Overview'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                const Text('Stats window', style: TextStyle(fontSize: 12)),
+                const SizedBox(width: 12),
+                DropdownButton<String>(
+                  value: _period,
+                  items: [
+                    for (final period in _fleetStatPeriods)
+                      DropdownMenuItem(value: period, child: Text(period)),
+                  ],
+                  onChanged: _changePeriod,
+                ),
+                if (_loadingStats) ...[
+                  const SizedBox(width: 12),
+                  const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (widget.runtimes.isEmpty)
+              const Text('No agents configured')
+            else
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: widget.runtimes.length,
+                  itemBuilder: (ctx, i) {
+                    final r = widget.runtimes[i];
+                    final timing = stats?.timing[r.agent.agentId];
+                    // The backend groups stats by agent id. Agents with no
+                    // recorded runs in the selected window are absent, so show
+                    // an explicit "no data" instead of a misleading 0 row.
+                    final timingLine = timing == null
+                        ? '$_period timing: no data'
+                        : '$_period timing  ·  gen ${timing.generatingLabel}'
+                            '  ·  harness ${timing.harnessLabel}'
+                            '  ·  wait ${timing.waitLabel}'
+                            '  ·  idle ${timing.idlePct.toStringAsFixed(0)}%';
+                    final tokens = stats?.tokens[r.agent.agentId];
+                    final tokenLine = tokens == null
+                        ? '$_period tokens: no data'
+                        : '$_period tokens  ·  in ${tokens.inputTokens}'
+                            '  ·  out ${tokens.outputTokens}'
+                            '  ·  ${tokens.runs} runs'
+                            '  ·  cost \$${tokens.cost.toStringAsFixed(4)}';
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 6),
+                      child: ListTile(
+                        dense: true,
+                        leading: Icon(
+                          r.agent.status == 'paused'
+                              ? Icons.pause_circle
+                              : Icons.play_circle,
+                          size: 20,
+                          color: r.agent.status == 'paused'
+                              ? Colors.red
+                              : Colors.green,
+                        ),
+                        title: Text(
+                          r.agent.name,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text(
+                          'CW ${r.contextWindow}  ·  Notes ${r.notesCount}  ·  '
+                          'Diary ${r.diaryCount}  ·  Alarms ${r.alarmsCount}\n'
+                          'Apps ${r.enabledAppsCount}/${r.installedAppsCount} enabled  ·  '
+                          'Tabs ${r.openTabs.length}  ·  Actions ${r.recentActions.length}\n'
+                          '$timingLine\n'
+                          '$tokenLine',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        isThreeLine: true,
+                        onTap: () => widget.onSelectAgent(r.agent),
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Close'),
+        ),
+      ],
     );
   }
 }
