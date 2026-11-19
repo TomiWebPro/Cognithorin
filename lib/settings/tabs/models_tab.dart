@@ -7,6 +7,11 @@ class ModelsTab extends StatelessWidget {
   final ProviderService providerService;
   final VoidCallback onReload;
   final void Function(ProviderRecord provider) onManageModels;
+  /// Writes the backend's `active_models[model]` routing flag via
+  /// PUT /providers/{name}. The flag is displayed on each row, so make the row
+  /// itself the control instead of forcing a detour through Manage Models.
+  final Future<void> Function(String providerName, String modelName, bool active)
+      onToggleActive;
 
   const ModelsTab({
     super.key,
@@ -14,6 +19,7 @@ class ModelsTab extends StatelessWidget {
     required this.providerService,
     required this.onReload,
     required this.onManageModels,
+    required this.onToggleActive,
   });
 
   @override
@@ -28,6 +34,7 @@ class ModelsTab extends StatelessWidget {
           isActive: p.activeModels[e.key] ?? false,
           providerService: providerService,
           onReload: onReload,
+          onToggleActive: onToggleActive,
         ));
       }
     }
@@ -115,6 +122,8 @@ class _ModelEntry extends StatefulWidget {
   final bool isActive;
   final ProviderService providerService;
   final VoidCallback onReload;
+  final Future<void> Function(String providerName, String modelName, bool active)
+      onToggleActive;
 
   const _ModelEntry({
     required this.providerName,
@@ -123,6 +132,7 @@ class _ModelEntry extends StatefulWidget {
     required this.isActive,
     required this.providerService,
     required this.onReload,
+    required this.onToggleActive,
   });
 
   @override
@@ -143,6 +153,23 @@ class _ModelEntryState extends State<_ModelEntry> {
   void didUpdateWidget(_ModelEntry old) {
     super.didUpdateWidget(old);
     _active = widget.isActive;
+  }
+
+  /// Flips the persisted `active_models` routing flag. Availability from a
+  /// test is diagnostic only; activation is an explicit user choice. The
+  /// optimistic flip is reverted if the backend write fails.
+  Future<void> _toggleActive() async {
+    final next = !_active;
+    setState(() => _active = next);
+    try {
+      await widget.onToggleActive(widget.providerName, widget.modelName, next);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _active = !next);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString())),
+      );
+    }
   }
 
   Future<void> _test() async {
@@ -204,10 +231,18 @@ class _ModelEntryState extends State<_ModelEntry> {
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
-        leading: Icon(
-          _active ? Icons.check_circle : Icons.radio_button_unchecked,
-          color: _active ? Colors.green : Colors.grey,
-          size: 20,
+        leading: IconButton(
+          icon: Icon(
+            _active ? Icons.check_circle : Icons.radio_button_unchecked,
+            color: _active ? Colors.green : Colors.grey,
+            size: 20,
+          ),
+          tooltip: _active
+              ? 'Active model — tap to deactivate'
+              : 'Inactive model — tap to activate',
+          padding: EdgeInsets.zero,
+          constraints: const BoxConstraints(),
+          onPressed: _toggleActive,
         ),
         title: Text(widget.modelName, style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: Text(

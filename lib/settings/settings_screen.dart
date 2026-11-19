@@ -854,6 +854,25 @@ class _SettingsScreenState extends State<SettingsScreen>
     await _providerService.updateProvider(name, updated);
   }
 
+  /// Toggles the backend's `active_models[model]` routing flag directly from
+  /// the Models tab. Reuses the full-record PUT in [_updateProviderModels]
+  /// (the backend has no dedicated activation route) and refreshes from the
+  /// server so the Models row mirrors the persisted state.
+  Future<void> _toggleModelActive(
+      String providerName, String modelName, bool active) async {
+    final idx = _providers.indexWhere((p) => p.name == providerName);
+    if (idx < 0) return;
+    final provider = _providers[idx];
+    final activeModels = Map<String, bool>.from(provider.activeModels);
+    if (active) {
+      activeModels[modelName] = true;
+    } else {
+      activeModels.remove(modelName);
+    }
+    await _updateProviderModels(providerName, provider.models, activeModels);
+    await _loadProviders();
+  }
+
   Future<void> _openProviderForm(ProviderRecord? existing) async {
     final result = await Navigator.push<ProviderRecord>(
       context,
@@ -915,6 +934,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                             providerService: _providerService,
                             onReload: _loadProviders,
                             onManageModels: _manageModels,
+                            onToggleActive: _toggleModelActive,
                           ),
                           AgentsTab(
                             agents: _agents,
