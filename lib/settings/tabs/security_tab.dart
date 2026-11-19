@@ -18,7 +18,9 @@ class SecurityTab extends StatefulWidget {
 
 class _SecurityTabState extends State<SecurityTab> {
   Map<String, dynamic> _securityData = {};
+  List<Map<String, dynamic>> _users = [];
   bool _loading = true;
+  bool _loadingUsers = true;
   bool _refreshing = false;
   bool _saving = false;
   bool _togglingEncryption = false;
@@ -29,6 +31,7 @@ class _SecurityTabState extends State<SecurityTab> {
     super.initState();
     _tokenExpiryController = TextEditingController();
     _loadSecuritySettings().catchError((_) {});
+    _loadUsers();
   }
 
   @override
@@ -53,6 +56,235 @@ class _SecurityTabState extends State<SecurityTab> {
       setState(() => _loading = false);
       rethrow;
     }
+  }
+
+  Future<void> _loadUsers() async {
+    setState(() => _loadingUsers = true);
+    try {
+      final users = await widget.settingsService.getUsers();
+      if (!mounted) return;
+      setState(() {
+        _users = users;
+        _loadingUsers = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _loadingUsers = false);
+    }
+  }
+
+  void _showSnack(String message, {required bool success}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: success
+            ? Colors.green.shade600
+            : Theme.of(context).colorScheme.error,
+      ),
+    );
+  }
+
+  // Mirrors the backend password policy so the user gets inline feedback
+  // instead of a round-trip 400 from PUT /settings/users/me/password or
+  // POST /settings/users.
+  static String? _validatePassword(String? value) {
+    if (value == null || value.length < 8) return 'At least 8 characters';
+    if (!value.contains(RegExp(r'[A-Z]'))) return 'One uppercase letter required';
+    if (!value.contains(RegExp(r'[a-z]'))) return 'One lowercase letter required';
+    if (!value.contains(RegExp(r'[0-9]'))) return 'One digit required';
+    return null;
+  }
+
+  Future<void> _showChangePasswordDialog() async {
+    final formKey = GlobalKey<FormState>();
+    final oldCtrl = TextEditingController();
+    final newCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    var busy = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Change Password'),
+          content: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: oldCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Current password',
+                      border: OutlineInputBorder(),
+                      isDense: true),
+                  obscureText: true,
+                  autofocus: true,
+                  validator: (v) =>
+                      v == null || v.isEmpty ? 'Required' : null,
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: newCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'New password',
+                      border: OutlineInputBorder(),
+                      isDense: true),
+                  obscureText: true,
+                  validator: _validatePassword,
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: confirmCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Confirm new password',
+                      border: OutlineInputBorder(),
+                      isDense: true),
+                  obscureText: true,
+                  validator: (v) => v != newCtrl.text
+                      ? 'Passwords do not match'
+                      : null,
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Min 8 chars, with upper, lower and digit.',
+                  style: TextStyle(fontSize: 11, color: Colors.grey),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel')),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      if (!formKey.currentState!.validate()) return;
+                      setDialogState(() => busy = true);
+                      try {
+                        await widget.settingsService.changePassword(
+                          oldCtrl.text,
+                          newCtrl.text,
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        _showSnack('Password changed', success: true);
+                      } catch (e) {
+                        if (!ctx.mounted) return;
+                        setDialogState(() => busy = false);
+                        _showSnack('Failed to change password: $e',
+                            success: false);
+                      }
+                    },
+              child: busy
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('Change'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showCreateUserDialog() async {
+    final formKey = GlobalKey<FormState>();
+    final usernameCtrl = TextEditingController();
+    final passwordCtrl = TextEditingController();
+    final confirmCtrl = TextEditingController();
+    var busy = false;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Add User'),
+          content: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: usernameCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Username',
+                      border: OutlineInputBorder(),
+                      isDense: true),
+                  autofocus: true,
+                  validator: (v) =>
+                      v == null || v.trim().isEmpty ? 'Required' : null,
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: passwordCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Password',
+                      border: OutlineInputBorder(),
+                      isDense: true),
+                  obscureText: true,
+                  validator: _validatePassword,
+                ),
+                const SizedBox(height: 10),
+                TextFormField(
+                  controller: confirmCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Confirm password',
+                      border: OutlineInputBorder(),
+                      isDense: true),
+                  obscureText: true,
+                  validator: (v) => v != passwordCtrl.text
+                      ? 'Passwords do not match'
+                      : null,
+                ),
+                const SizedBox(height: 8),
+                const Text(
+                  'Min 8 chars, with upper, lower and digit.',
+                  style: TextStyle(fontSize: 11, color: Colors.grey),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Cancel')),
+            FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      if (!formKey.currentState!.validate()) return;
+                      setDialogState(() => busy = true);
+                      final name = usernameCtrl.text.trim();
+                      try {
+                        await widget.settingsService.createUser(
+                          name,
+                          passwordCtrl.text,
+                        );
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        await _loadUsers();
+                        _showSnack('User $name created', success: true);
+                      } catch (e) {
+                        if (!ctx.mounted) return;
+                        setDialogState(() => busy = false);
+                        _showSnack('Failed to create user: $e',
+                            success: false);
+                      }
+                    },
+              child: busy
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('Create'),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _forceRefreshToken() async {
@@ -336,6 +568,79 @@ class _SecurityTabState extends State<SecurityTab> {
                 _statusRow('Service Name', keyringService),
                 const SizedBox(height: 4),
                 _statusRow('Key Name', keyringKey),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.manage_accounts,
+                        size: 20, color: Theme.of(context).colorScheme.primary),
+                    const SizedBox(width: 8),
+                    Text('Account',
+                        style: Theme.of(context).textTheme.titleMedium),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  child: OutlinedButton.icon(
+                    onPressed: _showChangePasswordDialog,
+                    icon: const Icon(Icons.password, size: 18),
+                    label: const Text('Change Password'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.people,
+                        size: 20, color: Theme.of(context).colorScheme.primary),
+                    const SizedBox(width: 8),
+                    Text('Users',
+                        style: Theme.of(context).textTheme.titleMedium),
+                    const Spacer(),
+                    IconButton(
+                      icon: const Icon(Icons.person_add),
+                      tooltip: 'Add user',
+                      onPressed: _showCreateUserDialog,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                if (_loadingUsers)
+                  const LinearProgressIndicator()
+                else if (_users.isEmpty)
+                  const Text('No users found',
+                      style: TextStyle(fontSize: 13, color: Colors.grey))
+                else
+                  ..._users.map((u) => ListTile(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.person_outline, size: 18),
+                        title: Text(u['username']?.toString() ?? '-',
+                            style: const TextStyle(fontSize: 13)),
+                        subtitle: u['created_at'] != null
+                            ? Text(u['created_at'].toString(),
+                                style: const TextStyle(fontSize: 11))
+                            : null,
+                      )),
               ],
             ),
           ),
