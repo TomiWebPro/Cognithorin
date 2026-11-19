@@ -22,6 +22,8 @@ class SecurityTab extends StatefulWidget {
 class _SecurityTabState extends State<SecurityTab> {
   Map<String, dynamic> _securityData = {};
   List<Map<String, dynamic>> _users = [];
+  /// Username owning the active JWT, from the auth router's GET /users/me.
+  String? _currentUser;
   bool _loading = true;
   bool _loadingUsers = true;
   bool _refreshing = false;
@@ -35,6 +37,7 @@ class _SecurityTabState extends State<SecurityTab> {
     _tokenExpiryController = TextEditingController();
     _loadSecuritySettings().catchError((_) {});
     _loadUsers();
+    _loadCurrentUser();
   }
 
   @override
@@ -73,6 +76,20 @@ class _SecurityTabState extends State<SecurityTab> {
     } catch (_) {
       if (!mounted) return;
       setState(() => _loadingUsers = false);
+    }
+  }
+
+  /// Exposes the auth router's GET /users/me capability: the Account card
+  /// otherwise lets the user change the password (or refresh the token) without
+  /// ever showing which account owns the active JWT. This is a read-only
+  /// diagnostic, so a failed lookup never blocks the rest of the Security tab.
+  Future<void> _loadCurrentUser() async {
+    try {
+      final data = await widget.apiClient.get('/users/me');
+      if (!mounted) return;
+      setState(() => _currentUser = data['username'] as String?);
+    } catch (_) {
+      // Keep the Account card usable even if the identity lookup fails.
     }
   }
 
@@ -596,6 +613,8 @@ class _SecurityTabState extends State<SecurityTab> {
                         style: Theme.of(context).textTheme.titleMedium),
                   ],
                 ),
+                const SizedBox(height: 12),
+                _statusRow('Logged in as', _currentUser ?? 'Unknown'),
                 const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
