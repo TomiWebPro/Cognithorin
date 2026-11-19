@@ -75,6 +75,14 @@ class _ConnectContentState extends State<ConnectContent> {
   // with a code, the other stays open on top of the connect form, hiding the
   // hand-off to the backend with no way to tell why a second camera appeared.
   bool _isScanning = false;
+  // The file picker is pushed as a native/OS modal with the same async gap as
+  // the camera route. Without a busy flag a second tap starts another
+  // `FilePicker.pickFiles` call: two picks can be in flight at once and the one
+  // that finishes last wins `_processQrText`, so a stale first selection can
+  // silently connect to the wrong backend (or show its error) after the user
+  // already picked a different QR. The flag also gives the button the same
+  // "Opening..." feedback the camera sibling has instead of looking inert.
+  bool _isPickingFile = false;
   String? _error;
   String? _detectedUrl;
   // Snapshot of the backend info obtained by the probe that produced
@@ -346,49 +354,61 @@ class _ConnectContentState extends State<ConnectContent> {
   }
 
   Future<void> _pickAndScanQr() async {
-    // `pickFiles` can throw (unsupported platform / plugin error) and can also
-    // return a non-null result with no files. Neither case was handled: `.single`
-    // on an empty list throws a StateError, and a thrown platform error surfaced
-    // as an unhandled async exception with no error banner — leaving the user
-    // staring at the manual-entry form with no explanation and no retry. Surface
-    // real failures through the existing error state while keeping a plain
-    // cancellation quiet.
-    FilePickerResult? result;
+    if (_isPickingFile) return;
+    setState(() => _isPickingFile = true);
+
     try {
-      result = await FilePicker.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['png', 'jpg', 'jpeg'],
-      );
-    } catch (e) {
+      // `pickFiles` can throw (unsupported platform / plugin error) and can also
+      // return a non-null result with no files. Neither case was handled: `.single`
+      // on an empty list throws a StateError, and a thrown platform error surfaced
+      // as an unhandled async exception with no error banner — leaving the user
+      // staring at the manual-entry form with no explanation and no retry. Surface
+      // real failures through the existing error state while keeping a plain
+      // cancellation quiet.
+      FilePickerResult? result;
+      try {
+        result = await FilePicker.pickFiles(
+          type: FileType.custom,
+          allowedExtensions: ['png', 'jpg', 'jpeg'],
+        );
+      } catch (e) {
+        if (!mounted) return;
+        setState(() {
+          _error = 'Could not open the file picker: $e';
+        });
+        return;
+      }
+
       if (!mounted) return;
-      setState(() {
-        _error = 'Could not open the file picker: $e';
-      });
-      return;
-    }
+      // A null/empty pick is a user cancellation, not a failure.
+      if (result == null || result.files.isEmpty) return;
 
-    if (!mounted) return;
-    // A null/empty pick is a user cancellation, not a failure.
-    if (result == null || result.files.isEmpty) return;
+      final path = result.files.first.path;
+      if (path == null) {
+        setState(() {
+          _error = 'Could not decode QR code from file';
+        });
+        return;
+      }
 
-    final path = result.files.first.path;
-    if (path == null) {
-      setState(() {
-        _error = 'Could not decode QR code from file';
-      });
-      return;
-    }
+      final text = await decodeQrFromFile(path);
 
-    final text = await decodeQrFromFile(path);
+      if (!mounted) return;
 
-    if (!mounted) return;
-
-    if (text != null) {
-      _processQrText(text);
-    } else {
-      setState(() {
-        _error = 'Could not decode QR code from file';
-      });
+      if (text != null) {
+        _processQrText(text);
+      } else {
+        setState(() {
+          _error = 'Could not decode QR code from file';
+        });
+      }
+    } finally {
+      // Runs on every outcome — success, cancellation, error and all the early
+      // returns above — so a later pick is never blocked by a stale flag. Guard
+      // setState: the widget can be disposed while the OS picker is up (a
+      // background connection change swaps the app's home), just like the
+      // camera scanner's guard.
+      if (mounted) setState(() => _isPickingFile = false);
     }
   }
 
@@ -1009,9 +1029,9 @@ class _ConnectContentState extends State<ConnectContent> {
         ),
         const SizedBox(height: 4),
         TextButton.icon(
-          onPressed: _pickAndScanQr,
+          onPressed: _isPickingFile ? null : _pickAndScanQr,
           icon: const Icon(Icons.folder_open, size: 18),
-          label: const Text('Load QR from File'),
+          label: Text(_isPickingFile ? 'Opening file picker...' : 'Load QR from File'),
         ),
         const SizedBox(height: 4),
         TextButton.icon(
