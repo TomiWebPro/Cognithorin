@@ -5,6 +5,7 @@ import 'app_typography.dart';
 
 export 'app_motion.dart';
 export 'app_spacing.dart';
+export 'app_time_format.dart';
 export 'app_typography.dart';
 
 const Color _seedColor = Colors.deepPurple;

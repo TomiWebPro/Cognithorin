@@ -33,6 +33,28 @@ class DetailRow extends StatelessWidget {
     this.verticalPadding = AppSpacing.xxs,
   });
 
+  /// A row whose value is a backend ISO-8601 [timestamp], formatted through the
+  /// shared [AppTimeFormat] so server time reads identically on every surface
+  /// (the dashboard, onboarding and the Settings connection tab each otherwise
+  /// worded it differently — findings #487/#495).
+  ///
+  /// Pass the raw `BackendInfo.timestamp` (or the dashboard's `lastUpdated`)
+  /// straight in; an empty/malformed value becomes [AppTimeFormat.fallback]
+  /// rather than leaking a technical string. No [semanticLabel] override is
+  /// needed: the default `'$label: $value'` already names the formatted time.
+  DetailRow.serverTime(
+    String label,
+    String? timestamp, {
+    Key? key,
+    String fallback = AppTimeFormat.fallback,
+    double verticalPadding = AppSpacing.xxs,
+  }) : this(
+          key: key,
+          label: label,
+          value: AppTimeFormat.serverTime(timestamp, fallback: fallback),
+          verticalPadding: verticalPadding,
+        );
+
   /// The field name shown on the left, e.g. 'Version' or 'Status'.
   final String label;
 
