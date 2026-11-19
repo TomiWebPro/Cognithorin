@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'services/api_service/api_client.dart';
 import 'services/backend_service.dart';
+import 'services/cache_service.dart';
 import 'services/data_preloader.dart';
 import 'onboarding_screens/connect_screen.dart';
 import 'reuseable_widgets/setup_dialog.dart';
@@ -86,6 +87,18 @@ class _MyAppState extends State<MyApp> {
     final connected = _backendService.isConnected;
     if (connected == _wasConnected) return;
     _wasConnected = connected;
+    // DataCache is a process-wide singleton keyed only by names like
+    // `dashboard:runtimes` / `stats:*` — it has no notion of which backend or
+    // session produced an entry. On a genuine connection change (disconnect,
+    // reconnect, or a health-monitor drop/restore), the cached snapshots still
+    // belong to the previous session and keep rendering there until their short
+    // TTLs lapse. After a reconnect to a different backend that can show the new
+    // session another backend's agents/stats/settings as if they were current,
+    // with no way to tell they are stale. Drop the whole cache on the transition
+    // so the freshly built dashboard/stats fetch from the new session instead.
+    // The normal restore/connect paths immediately re-prime it via
+    // `_prefetchDashboard`, so this costs at most one extra fetch on a drop.
+    DataCache.instance.invalidateAll();
     if (!mounted) return;
     // The connect/dashboard gate lives in `home`, but routes pushed on top of
     // it (Settings, Stats) survive a change to `home`. When the connection is
