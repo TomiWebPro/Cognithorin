@@ -208,9 +208,26 @@ class _MyAppState extends State<MyApp> {
   }
 
   Future<void> _prefetchDashboard() async {
+    // This prefetch is fire-and-forget, so it can still be in flight when the
+    // session changes underneath it: an explicit Disconnect/Reconnect, or an
+    // in-place token swap from an unauthorized recovery. _onConnectionChanged
+    // invalidates the cache at that moment, but when these writes finally land
+    // they repopulate the process-wide DataCache with the *previous* session's
+    // agents/settings (the cache is keyed only by names like
+    // `dashboard:runtimes`, with no notion of which backend produced them).
+    // The freshly connected dashboard then takes its cached fast-path and
+    // renders another backend's data with no way to tell it is stale. Remember
+    // the session that started this prefetch and, if it is no longer current
+    // (or we are already disconnected) when the writes finish, drop them so the
+    // current session fetches its own data instead of inheriting stale entries.
+    final fingerprint =
+        '${_backendService.currentUrl}|${_backendService.token}';
     final preloader = DataPreloader(_apiClient);
     await preloader.preloadDashboardData();
     await preloader.preloadSettingsData();
+    if (_sessionFingerprint != fingerprint || !_backendService.isConnected) {
+      DataCache.instance.invalidateAll();
+    }
   }
 
   void _onConnected() {
