@@ -1,0 +1,88 @@
+import 'package:flutter/material.dart';
+
+/// The semantic meaning of a piece of transient feedback.
+///
+/// This drives both the themed colours and the leading icon so the state is
+/// never communicated by colour alone.
+enum AppFeedback { success, error, info }
+
+/// A single, themed entry point for transient feedback (SnackBars).
+///
+/// Screens across the app currently hand-roll their success/error SnackBars
+/// with hardcoded colours such as `Colors.green.shade600` or bare `Colors.red`.
+/// Those literals ignore the ambient [Theme], so they look wrong in dark mode
+/// and several fail WCAG contrast. [AppSnackBar.show] instead maps every
+/// feedback kind onto matching `ColorScheme` container/foreground pairs, which
+/// are guaranteed to contrast in both light and dark schemes, and prefixes the
+/// message with an icon so the meaning is not colour-only.
+class AppSnackBar {
+  const AppSnackBar._();
+
+  /// Shows a floating SnackBar styled from the ambient [Theme].
+  ///
+  /// Any currently visible SnackBar is replaced so feedback never stacks.
+  /// Pass [actionLabel] together with [onAction] to add a themed action whose
+  /// text uses the same contrasting foreground as the message.
+  static void show(
+    BuildContext context, {
+    required String message,
+    AppFeedback kind = AppFeedback.info,
+    String? actionLabel,
+    VoidCallback? onAction,
+    Duration duration = const Duration(seconds: 4),
+  }) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+
+    final IconData icon;
+    final Color background;
+    final Color foreground;
+    switch (kind) {
+      case AppFeedback.success:
+        icon = Icons.check_circle_outline;
+        background = colors.primaryContainer;
+        foreground = colors.onPrimaryContainer;
+      case AppFeedback.error:
+        icon = Icons.error_outline;
+        background = colors.errorContainer;
+        foreground = colors.onErrorContainer;
+      case AppFeedback.info:
+        icon = Icons.info_outline;
+        background = colors.inverseSurface;
+        foreground = colors.onInverseSurface;
+    }
+
+    final hasAction = actionLabel != null && onAction != null;
+
+    final snackBar = SnackBar(
+      behavior: SnackBarBehavior.floating,
+      backgroundColor: background,
+      duration: duration,
+      content: Row(
+        children: [
+          ExcludeSemantics(
+            child: Icon(icon, size: 20, color: foreground),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              message,
+              style: theme.textTheme.bodyMedium?.copyWith(color: foreground),
+            ),
+          ),
+        ],
+      ),
+      action: hasAction
+          ? SnackBarAction(
+              label: actionLabel,
+              textColor: foreground,
+              onPressed: onAction,
+            )
+          : null,
+    );
+
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(snackBar);
+  }
+}
