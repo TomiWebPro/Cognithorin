@@ -93,8 +93,64 @@ abstract final class AppTheme {
         ),
         closeIconColor: colorScheme.onInverseSurface,
       ),
+      // Text fields are the other big hand-rolled pattern (35+ bare
+      // `TextField`s with a copied `InputDecoration`). Just as pass 33 made
+      // 48dp tap targets a theme-level default for buttons, this makes
+      // token-based typography, AppSpacing geometry and ColorScheme-derived,
+      // contrast-safe helper/error/border colours the default for every field
+      // that does not override a decoration property. A field that supplies
+      // its own `labelStyle`/`border`/`contentPadding` (e.g. AppTextField)
+      // still wins, so bespoke and shared fields are unaffected.
+      inputDecorationTheme: InputDecorationTheme(
+        labelStyle: AppTypography.textTheme.bodyMedium?.copyWith(
+          color: colorScheme.onSurfaceVariant,
+        ),
+        floatingLabelStyle: AppTypography.textTheme.bodyMedium?.copyWith(
+          color: colorScheme.primary,
+        ),
+        hintStyle: AppTypography.textTheme.bodyMedium?.copyWith(
+          color: colorScheme.onSurfaceVariant,
+        ),
+        helperStyle: AppTypography.textTheme.labelSmall?.copyWith(
+          color: colorScheme.onSurfaceVariant,
+        ),
+        errorStyle: AppTypography.textTheme.labelSmall?.copyWith(
+          color: colorScheme.error,
+        ),
+        counterStyle: AppTypography.textTheme.labelSmall?.copyWith(
+          color: colorScheme.onSurfaceVariant,
+        ),
+        // Roomy inset that supports a >= 48dp target without pinning raw pixel
+        // values on individual screens.
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.md,
+          vertical: AppSpacing.sm,
+        ),
+        // State colours come from the ambient ColorScheme so outlines stay
+        // legible in both light and dark schemes and the focused/disabled
+        // states are distinguishable (meaning is carried by the label/helper
+        // text, never by colour alone). A screen that sets a bare
+        // `border: OutlineInputBorder()` still inherits these state borders.
+        enabledBorder: _fieldOutline(colorScheme.outline),
+        focusedBorder: _fieldOutline(colorScheme.primary, width: 2),
+        errorBorder: _fieldOutline(colorScheme.error),
+        focusedErrorBorder: _fieldOutline(colorScheme.error, width: 2),
+        disabledBorder: _fieldOutline(
+          colorScheme.onSurface.withValues(alpha: 0.12),
+        ),
+      ),
     );
   }
+
+  /// The app's shared outlined-text-field border: an [AppSpacing] radius plus a
+  /// caller-supplied, theme-derived colour for the given interaction state.
+  static OutlineInputBorder _fieldOutline(Color color, {double width = 1}) =>
+      OutlineInputBorder(
+        borderRadius: const BorderRadius.all(
+          Radius.circular(AppSpacing.radiusSm),
+        ),
+        borderSide: BorderSide(color: color, width: width),
+      );
 }
 
 /// Semantic status colours derived from the ambient [ColorScheme].
