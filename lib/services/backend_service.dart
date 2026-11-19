@@ -193,6 +193,15 @@ class BackendConnectionService extends ChangeNotifier {
 
   void setApiClient(ApiClient client) {
     _apiClient = client;
+    // Every JWT rotation that goes through ApiClient.setToken — login, token
+    // refresh and session recovery — must also update the cached token used by
+    // the health monitor's Bearer probes. In particular, after a refresh the
+    // old token is near expiry; probing /users/me with it would 401 and kick off
+    // a recovery login that bumps token_version, invalidating the fresh token.
+    // setToken is idempotent here, so recovery's own setToken call is harmless.
+    client.onTokenChanged = (token) {
+      _token = token;
+    };
     client.onUnauthorized = () {
       // A recovery already in progress owns the session state. Its own
       // verification probe may 401 and land here; ignore it so we don't spawn a

@@ -39,7 +39,7 @@ Flutter App                    Cognithor Backend
 4. All responses: received as `{"iv": "...", "data": "..."}`, decrypted using same key
 5. When JWT expires → re-login → new JWT → new key automatically
 6. **Single-session**: each login increments a `token_version` (embedded as `ver` in JWT). If someone else logs in as the same user, the old JWT gets `401 Token superseded by another login` on next use.
-7. **Refresh**: `POST /settings/token/refresh` issues a new JWT; `SettingsService.refreshToken()` installs it via `setToken`, re-deriving the AES key so the encrypted channel keeps working with the fresh token.
+7. **Refresh**: `POST /settings/token/refresh` issues a new JWT; `SettingsService.refreshToken()` installs it via `setToken`, re-deriving the AES key so the encrypted channel keeps working with the fresh token. `ApiClient.onTokenChanged` notifies `BackendConnectionService` of every such rotation so its cached token (used by the `/users/me` health probes) is updated too. Without this the monitor would keep probing with the stale, near-expiry token, 401 once it expires, and trigger a recovery re-login that bumps `token_version` — superseding the freshly refreshed token.
 8. **Integrity guard**: if a 2xx response *is* an `{"iv","data"}` envelope but cannot be decrypted with the current JWT-derived key (token rotated or superseded mid-flight), `ApiClient` throws an `ApiException` rather than handing the raw envelope to model parsers, which would silently decode it into empty/default fields. Plain `{"detail": ...}` error bodies and encryption-excluded routes still fall back to plain status handling as before.
 
 ## Classes
@@ -59,7 +59,7 @@ final client = ApiClient(baseUrl: 'http://localhost:4464');
 | Method | Description |
 |---|---|
 | `setBaseUrl(url)` | Change backend URL — trims whitespace and strips trailing slashes so `/token`, `/health`, etc. are not addressed as `//token`, `//health` (which the backend 404s) |
-| `setToken(token?)` | Set/clear JWT — derives AES key automatically |
+| `setToken(token?)` | Set/clear JWT — derives AES key automatically and notifies `onTokenChanged` so the connection layer's cached token stays in sync |
 | `get(path)` | GET with encrypted response; for encryption-excluded paths (the exact-excluded set plus `/onboarding/*`) it returns the plain response directly instead of attempting decryption |
 | `post(path, body)` | POST with encrypted body + decrypted response (plain for encryption-excluded paths) |
 | `put(path, body)` | PUT with encrypted body + decrypted response (plain for encryption-excluded paths) |
@@ -182,6 +182,12 @@ Manages connection lifecycle:
 5. `startMonitoring()` — heartbeat every 5s via `/health` + `/users/me`
 6. `disconnect()` — clear state, stop monitoring
 
+`ApiClient.onTokenChanged` keeps the cached token in sync with every rotation
+that goes through `ApiClient.setToken` (login, token refresh, session recovery),
+so the 5s `/users/me` health probe never sends an outdated JWT — notably after
+`SettingsService.refreshToken()`, which would otherwise be undone by a recovery
+login that bumps the backend's `token_version`.
+
 On a 401 from any authenticated call, `ApiClient.onUnauthorized` triggers
 `_tryRecover()` (re-login with stored credentials). A re-entrancy guard
 (`_isRecovering`) prevents the recovery's own `/users/me` verification probe —
@@ -266,7 +272,7 @@ if (health.authenticated) {
 
 | Method | Endpoint | Service method | Notes |
 |---|---|---|---|
-| POST | `/settings/token/refresh` | `SettingsService.refreshToken()` / `SettingsService.refreshTokenTyped()` | Returns `{access_token, token_type, expires_in_minutes}`; the service installs the new `access_token` on `ApiClient`, re-deriving the AES-256-GCM key because it is derived from the JWT. The response is decrypted with the outgoing token's key before the key is rotated. The typed variant parses it to `TokenRefreshResult` (`accessToken`, `tokenType`, `expiresInMinutes`) while still installing the token via the raw method. |
+| POST | `/settings/token/refresh` | `SettingsService.refreshToken()` / `SettingsService.refreshTokenTyped()` | Returns `{access_token, token_type, expires_in_minutes}`; the service installs the new `access_token` on `ApiClient`, re-deriving the AES-256-GCM key because it is derived from the JWT. `ApiClient.onTokenChanged` propagates the new JWT to `BackendConnectionService`'s cached token in the same call, so the health monitor's `/users/me` probes use it instead of the expiring one. The response is decrypted with the outgoing token's key before the key is rotated. The typed variant parses it to `TokenRefreshResult` (`accessToken`, `tokenType`, `expiresInMinutes`) while still installing the token via the raw method. |
 
 ### Notes (authenticated, AES-256-GCM)
 
