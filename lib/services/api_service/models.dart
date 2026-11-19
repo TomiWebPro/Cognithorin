@@ -127,13 +127,21 @@ class TokenRefreshResult {
     this.expiresInMinutes = 0,
   });
 
-  factory TokenRefreshResult.fromJson(Map<String, dynamic> json) =>
-      TokenRefreshResult(
-        accessToken: json['access_token'] as String? ?? '',
-        tokenType: json['token_type'] as String? ?? 'bearer',
-        expiresInMinutes:
-            (json['expires_in_minutes'] as num?)?.toDouble() ?? 0,
-      );
+  factory TokenRefreshResult.fromJson(Map<String, dynamic> json) {
+    // The TTL comes from the same config value that `GET /settings/security`
+    // returns as text (e.g. "10"), so a plain `as num?` cast would throw a
+    // TypeError if this endpoint ever echoes it unparsed. Handle both the
+    // numeric (current float) and string encodings, mirroring
+    // `SecuritySettings.fromJson`.
+    final rawTtl = json['expires_in_minutes'];
+    return TokenRefreshResult(
+      accessToken: json['access_token'] as String? ?? '',
+      tokenType: json['token_type'] as String? ?? 'bearer',
+      expiresInMinutes: rawTtl is num
+          ? rawTtl.toDouble()
+          : double.tryParse(rawTtl as String? ?? '') ?? 0,
+    );
+  }
 }
 
 class ProviderRecord {
