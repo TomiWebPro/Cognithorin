@@ -58,6 +58,23 @@ class ApiClient {
     );
   }
 
+  /// True when [body] decodes to an AES-256-GCM `{"iv","data"}` envelope.
+  ///
+  /// Used to tell a genuine encrypted response apart from the plain JSON the
+  /// backend returns for 4xx errors and for encryption-excluded routes (see
+  /// the `EXCLUDED_PREFIXES` tier). Only the latter may fall back to plain
+  /// status handling when no key is available.
+  bool _isEnvelope(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      return decoded is Map<String, dynamic> &&
+          decoded.containsKey('iv') &&
+          decoded.containsKey('data');
+    } catch (_) {
+      return false;
+    }
+  }
+
   Future<Map<String, dynamic>> _decryptResponse(http.Response response) async {
     if (_derivedKey == null || response.body.isEmpty) {
       return _handleResponse(response);
@@ -67,6 +84,19 @@ class ApiClient {
       final plaintext = EncryptionService.decrypt(encPayload, _derivedKey!);
       return jsonDecode(plaintext) as Map<String, dynamic>;
     } catch (_) {
+      // A plain (non-envelope) body is an expected fallback: error responses
+      // and encryption-excluded endpoints are never wrapped by the backend.
+      // But if the body *is* an envelope and decryption fails, the JWT-derived
+      // key no longer matches the one the server used (token rotated or
+      // superseded mid-flight). Returning that raw envelope here would let
+      // every model parser read it as a valid payload and silently produce
+      // empty/default fields. Fail loudly instead.
+      if (_isEnvelope(response.body)) {
+        throw ApiException(
+          response.statusCode,
+          'Failed to decrypt encrypted response — token/key mismatch',
+        );
+      }
       return _handleResponse(response);
     }
   }
@@ -348,6 +378,17 @@ class ApiClient {
       if (data is List) return data;
       return [data];
     } catch (_) {
+      // Plain error/excluded bodies fall through to status handling as above.
+      // An undecryptable envelope, however, must never reach
+      // _handleListResponse: it would try to cast the {"iv","data"} map to a
+      // List and throw an opaque TypeError (or, for a 2xx, leak the envelope
+      // to model parsers). Surface a clear key/token-mismatch error instead.
+      if (_isEnvelope(response.body)) {
+        throw ApiException(
+          response.statusCode,
+          'Failed to decrypt encrypted response — token/key mismatch',
+        );
+      }
       return _handleListResponse(response);
     }
   }

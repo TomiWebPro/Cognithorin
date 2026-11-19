@@ -40,6 +40,7 @@ Flutter App                    Cognithor Backend
 5. When JWT expires → re-login → new JWT → new key automatically
 6. **Single-session**: each login increments a `token_version` (embedded as `ver` in JWT). If someone else logs in as the same user, the old JWT gets `401 Token superseded by another login` on next use.
 7. **Refresh**: `POST /settings/token/refresh` issues a new JWT; `SettingsService.refreshToken()` installs it via `setToken`, re-deriving the AES key so the encrypted channel keeps working with the fresh token.
+8. **Integrity guard**: if a 2xx response *is* an `{"iv","data"}` envelope but cannot be decrypted with the current JWT-derived key (token rotated or superseded mid-flight), `ApiClient` throws an `ApiException` rather than handing the raw envelope to model parsers, which would silently decode it into empty/default fields. Plain `{"detail": ...}` error bodies and encryption-excluded routes still fall back to plain status handling as before.
 
 ## Classes
 
