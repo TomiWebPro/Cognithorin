@@ -555,7 +555,14 @@ class _AppsTabState extends State<AppsTab> {
                   // agent (the id both cards below default to). Without it the
                   // only way from Apps to an agent's other data was back
                   // through Agents.
-                  if (widget.onOpenAgentSection != null)
+                  //
+                  // Unlike Notes/Diary/Alarms, Apps has content even with no
+                  // agents (the registry is global), so `build` does not early-
+                  // return on an empty agent list. Guard the nav here: the two
+                  // cards below already render nothing without agents, and
+                  // `widget.agents.first` would throw a StateError on a fresh
+                  // or all-agents-deleted connection.
+                  if (widget.onOpenAgentSection != null && widget.agents.isNotEmpty)
                     AgentSectionNav(
                       agentId: widget.initialAgentId ?? widget.agents.first.agentId,
                       current: 'apps',
