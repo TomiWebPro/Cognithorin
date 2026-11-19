@@ -36,6 +36,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _loading = true;
   bool _contextDialogOpen = false;
   String? _error;
+  // Agent ids whose pause/resume request is still in flight. A Set keeps
+  // concurrent toggles on *different* cards independent while making repeat
+  // taps on the same card no-ops until the first request settles.
+  final Set<String> _busyAgentIds = {};
 
   @override
   void initState() {
@@ -179,12 +183,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Future<void> _togglePause(String agentId, bool paused) async {
     final idx = _runtimes.indexWhere((r) => r.agent.agentId == agentId);
     if (idx < 0) return;
+    // A second tap while the first request is pending used to flip the status a
+    // second time and start another request. Whichever response arrived last
+    // won, so the card could settle on a status the backend never confirmed (and
+    // a failed first attempt could raise two error dialogs). Ignore taps for an
+    // agent that already has a toggle in flight; other agents remain togglable.
+    if (_busyAgentIds.contains(agentId)) return;
     final target = _runtimes[idx];
     final oldStatus = target.agent.status;
     final newStatus = paused ? 'paused' : 'active';
 
     setState(() {
       target.agent.status = newStatus;
+      _busyAgentIds.add(agentId);
     });
 
     try {
@@ -234,6 +245,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ],
         ),
       );
+    } finally {
+      // Clear the busy flag on every outcome — success, failure, or a
+      // disconnect that disposed this screen mid-request — so the card can
+      // never keep a stuck spinner and a later retry stays possible. Guard
+      // setState because the early `!mounted` returns above still run this.
+      if (mounted) {
+        setState(() => _busyAgentIds.remove(agentId));
+      }
     }
   }
 
@@ -530,6 +549,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             onTogglePause: _togglePause,
                             onTap: () => _showAgentDetail(r),
                             onViewContext: () => _viewContext(r),
+                            isBusy: _busyAgentIds.contains(r.agent.agentId),
                           );
                         },
                       ),

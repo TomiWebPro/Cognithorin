@@ -6,6 +6,11 @@ class AgentCard extends StatelessWidget {
   final void Function(String agentId, bool paused) onTogglePause;
   final VoidCallback onTap;
   final VoidCallback? onViewContext;
+  /// Whether this agent's status-change request is still in flight. The card
+  /// shows the optimistic status immediately, so without a busy affordance the
+  /// tap looks finished before the backend has confirmed it (and a second tap
+  /// can launch another request for the same agent).
+  final bool isBusy;
 
   const AgentCard({
     super.key,
@@ -13,6 +18,7 @@ class AgentCard extends StatelessWidget {
     required this.onTogglePause,
     required this.onTap,
     this.onViewContext,
+    this.isBusy = false,
   });
 
   Color _statusColor(String status) {
@@ -172,14 +178,28 @@ class AgentCard extends StatelessWidget {
                       tooltip: 'View agent context',
                       onPressed: onViewContext,
                     ),
-                  IconButton(
-                    icon: Icon(
-                      isPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
-                      color: isPaused ? Colors.green : Colors.orange,
+                  // While the request is pending, replace the toggle with a
+                  // compact spinner. The status chip already shows the
+                  // optimistic value, so the spinner is what tells the user
+                  // the change is not confirmed yet and another tap is ignored.
+                  if (isBusy)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 14),
+                      child: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  else
+                    IconButton(
+                      icon: Icon(
+                        isPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
+                        color: isPaused ? Colors.green : Colors.orange,
+                      ),
+                      tooltip: isPaused ? 'Resume agent' : 'Pause agent',
+                      onPressed: () => onTogglePause(a.agentId, !isPaused),
                     ),
-                    tooltip: isPaused ? 'Resume agent' : 'Pause agent',
-                    onPressed: () => onTogglePause(a.agentId, !isPaused),
-                  ),
                 ],
               ),
             ],
