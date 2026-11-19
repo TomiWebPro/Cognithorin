@@ -490,12 +490,11 @@ class ApiClient {
     // get()/_decryptResponse: fall back to status handling so the real
     // ApiException is thrown and onUnauthorized fires on 401. Without this the
     // decrypt throws a type error and token recovery for list endpoints breaks.
-    final List<dynamic> decrypted;
+    Object? decrypted;
     try {
       final encPayload = jsonDecode(response.body) as Map<String, dynamic>;
       final plaintext = EncryptionService.decrypt(encPayload, _derivedKey!);
-      final data = jsonDecode(plaintext);
-      decrypted = data is List ? data : [data];
+      decrypted = jsonDecode(plaintext);
     } catch (_) {
       // Plain error/excluded bodies fall through to status handling as above.
       // An undecryptable envelope, however, must never reach
@@ -516,6 +515,17 @@ class ApiClient {
     // same status gate as the single-object path (including 401 recovery).
     if (response.statusCode < 200 || response.statusCode >= 300) {
       return _handleListResponse(response);
+    }
+    // Every list endpoint returns a JSON array. If a backend change (or an
+    // error/ack envelope arriving under a 2xx) decrypts to an object, wrapping
+    // it in a one-element list would hand a foreign map to every model parser
+    // and silently yield empty/default records — the exact silent-decode failure
+    // this client guards against elsewhere. Fail loudly instead.
+    if (decrypted is! List) {
+      throw ApiException(
+        response.statusCode,
+        'Expected a JSON array from $path but got ${decrypted.runtimeType}',
+      );
     }
     return decrypted;
   }
