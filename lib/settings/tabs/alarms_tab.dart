@@ -33,6 +33,17 @@ class _AlarmsTabState extends State<AlarmsTab> {
   bool _loading = false;
   CancelToken? _cancelToken;
 
+  /// The backend is inconsistent about an alarm's id key: list responses use
+  /// `id` while POST /agents/{id}/alarms returns `alarm_id`. Every alarm action
+  /// must read whichever key the record carries — a stale or cached record
+  /// with only one of them used to crash the cancel button's `as String` cast,
+  /// and could produce an `/alarms/null` request elsewhere. Returning null
+  /// lets callers skip the action instead of sending a bad id.
+  static String? _alarmId(Map<String, dynamic> alarm) {
+    final id = alarm['alarm_id'] ?? alarm['id'];
+    return id is String && id.isNotEmpty ? id : null;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -159,7 +170,7 @@ class _AlarmsTabState extends State<AlarmsTab> {
                 });
                 _loadAlarms();
               } catch (e) {
-                setState(() => _alarms.removeWhere((a) => a['id'] == tempId));
+                setState(() => _alarms.removeWhere((a) => _alarmId(a) == tempId));
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(content: Text(e.toString())));
@@ -178,7 +189,7 @@ class _AlarmsTabState extends State<AlarmsTab> {
     // agent id as a query param (foreign/missing owner -> 404/422).
     final ownerId = _selectedAgentId;
     if (ownerId == null) return;
-    final idx = _alarms.indexWhere((a) => a['id'] == alarmId);
+    final idx = _alarms.indexWhere((a) => _alarmId(a) == alarmId);
     if (idx < 0) return;
     final removed = _alarms.removeAt(idx);
     setState(() {});
@@ -236,8 +247,9 @@ class _AlarmsTabState extends State<AlarmsTab> {
                           itemCount: _alarms.length,
                           itemBuilder: (context, index) {
                             final alarm = _alarms[index];
+                            final alarmId = _alarmId(alarm);
                             final triggered = alarm['triggered'] == true;
-                            final isTemp = (alarm['id'] as String?)?.startsWith('__temp') ?? false;
+                            final isTemp = alarmId?.startsWith('__temp') ?? false;
                             return Opacity(
                               opacity: isTemp ? 0.6 : 1.0,
                               child: Card(
@@ -257,7 +269,10 @@ class _AlarmsTabState extends State<AlarmsTab> {
                                         style: TextStyle(fontSize: 12, color: Colors.grey))
                                     : IconButton(
                                         icon: const Icon(Icons.cancel, color: Colors.red),
-                                        onPressed: () => _cancelAlarm(alarm['id'] as String),
+                                        onPressed: () {
+                                          final id = _alarmId(alarm);
+                                          if (id != null) _cancelAlarm(id);
+                                        },
                                       ),
                                 ),
                               ),
