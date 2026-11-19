@@ -106,7 +106,19 @@ class _ConnectContentState extends State<ConnectContent> {
     _usernameController.text = 'admin';
 
     if (widget.initialUrl == null) {
-      _autoDetect();
+      // [autoReconnect] is false when the host deliberately suppressed
+      // automatic probing — an explicit Disconnect, or the "Connect manually
+      // instead" escape from a failed startup restore. The saved-URL branch
+      // below honours that by skipping its probe, but this branch used to call
+      // `_autoDetect()` unconditionally: with no saved URL (a first launch, or
+      // a restore whose SharedPreferences read failed) that still fires an
+      // automatic probe, silently overriding the user's explicit choice to
+      // connect manually. It can flip the service to `connected` and hand the
+      // app straight to a dashboard the user just declined, or spend seconds
+      // scanning ports before finally showing the manual form. Leave the
+      // manual-entry form up instead; "Retry Auto-Detect" stays one tap away
+      // for anyone who does want the scan.
+      if (widget.autoReconnect) _autoDetect();
       return;
     }
 
