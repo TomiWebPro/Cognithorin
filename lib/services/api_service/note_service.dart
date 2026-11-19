@@ -83,17 +83,21 @@ class NotesService {
     return NoteUpdateResult.fromJson(data);
   }
 
-  Future<void> deleteNote(
+  /// `DELETE /notes/{note_id}` → `{"note_id", "status":"deleted"}`.
+  ///
+  /// [agentId] is mandatory for Issue #144 owner scoping. Unlike the alarm
+  /// cancel route (which has [AlarmCancelResult]), the note delete ack now
+  /// parses into the shared [DeleteResult].
+  Future<DeleteResult> deleteNote(
     String noteId, {
     required String agentId,
     CancelToken? cancelToken,
-  }) async {
-    await _client.delete(
-      '/notes/$noteId',
-      queryParams: {'agent_id': agentId},
-      cancelToken: cancelToken,
-    );
-  }
+  }) async =>
+      DeleteResult.fromJson(await _client.delete(
+        '/notes/$noteId',
+        queryParams: {'agent_id': agentId},
+        cancelToken: cancelToken,
+      ));
 
   /// `POST /notes/{note_id}/extend` → `{note_id, max_interactions, status}`.
   ///

@@ -459,6 +459,46 @@ class NoteUpdateResult {
       );
 }
 
+/// Generic acknowledgement returned by the backend's DELETE routes.
+///
+/// The backend uses two response shapes for successful deletes:
+///  * `{"deleted": true}` — `DELETE /agents/{agent_id}`, `/providers/{name}`,
+///    `/apps/{app_id}` and `/agents/{agent_id}/apps/{app_id}`;
+///  * `{"note_id": ..., "status": "deleted"}` — `DELETE /notes/{note_id}`
+///    (the analogous alarm route returns `{"alarm_id", "status":"cancelled"}`,
+///    parsed by [AlarmCancelResult]).
+///
+/// These bodies used to be discarded (`Future<void>`), throwing away the
+/// server's confirmation. Parsing them gives every delete endpoint a typed
+/// result consistent with the other write acknowledgements
+/// ([NoteExtendResult], [NoteUpdateResult], [DiaryAppendResult], …).
+class DeleteResult {
+  /// True for the `{"deleted": true}` shape. For status-shaped responses it is
+  /// inferred from a non-empty [status].
+  final bool deleted;
+
+  /// `deleted` / `cancelled` for status-shaped responses, empty otherwise.
+  final String status;
+
+  /// Deleted entity id, when the backend echoes one (`note_id`/`alarm_id`/`id`).
+  final String? id;
+
+  const DeleteResult({
+    this.deleted = false,
+    this.status = '',
+    this.id,
+  });
+
+  factory DeleteResult.fromJson(Map<String, dynamic> json) {
+    final status = json['status'] as String? ?? '';
+    return DeleteResult(
+      deleted: json['deleted'] as bool? ?? status.isNotEmpty,
+      status: status,
+      id: (json['note_id'] ?? json['alarm_id'] ?? json['id']) as String?,
+    );
+  }
+}
+
 /// An alarm belonging to an agent, as returned by
 /// `GET /agents/{agent_id}/alarms`.
 ///

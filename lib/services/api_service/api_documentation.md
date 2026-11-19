@@ -238,7 +238,7 @@ if (health.authenticated) {
 | POST | `/agents/{agent_id}/notes` | `NotesService.createNote(agentId, …)` | Body: `title`, `content`, `max_interactions` |
 | GET | `/notes/{note_id}` | `NotesService.getNote(noteId, agentId:)` | **Requires `agent_id` query param** |
 | PUT | `/notes/{note_id}` | `NotesService.updateNote(noteId, agentId:, …)` | **Requires `agent_id` query param**; body: `content`, optional `title`; returns the `{note_id, content, title}` write acknowledgement parsed to `NoteUpdateResult` (no `agent_id` in the payload) |
-| DELETE | `/notes/{note_id}` | `NotesService.deleteNote(noteId, agentId:)` | **Requires `agent_id` query param** |
+| DELETE | `/notes/{note_id}` | `NotesService.deleteNote(noteId, agentId:)` | **Requires `agent_id` query param**; returns `DeleteResult` (`id`, `status`) |
 | POST | `/notes/{note_id}/extend` | `NotesService.extendNote(noteId, agentId:, …)` | **Requires `agent_id` query param**; body: `max_interactions`; returns `NoteExtendResult` (`note_id`, `max_interactions`, `status`) |
 
 `NoteRecord` parses the backend `note_id` field (the legacy UI used `id`, which
@@ -300,11 +300,11 @@ missing.
 | GET | `/apps/{app_id}/config-schema` | `AppService.getAppConfigSchema(appId)` | Returns `{app_id, config_schema:[…]}` parsed to `AppConfigSchema` |
 | POST | `/apps` | `AppService.registerApp(body)` | Register custom app from manifest fields |
 | PUT | `/apps/{app_id}` | `AppService.updateApp(appId, body)` | Update app metadata |
-| DELETE | `/apps/{app_id}` | `AppService.unregisterApp(appId)` | Unregister app |
+| DELETE | `/apps/{app_id}` | `AppService.unregisterApp(appId)` | Unregister app → `DeleteResult` (`deleted`) |
 | GET | `/agents/{agent_id}/apps` | `AppService.getAgentApps(agentId)` | Installed apps (`enabledOnly: true` uses `/enabled`) |
 | GET | `/agents/{agent_id}/apps/{app_id}` | `AppService.getAgentApp(agentId, appId)` | One installed app |
 | POST | `/agents/{agent_id}/apps` | `AppService.installApp(agentId, appId, {config:})` | Install app for agent |
-| DELETE | `/agents/{agent_id}/apps/{app_id}` | `AppService.uninstallApp(agentId, appId)` | Uninstall app |
+| DELETE | `/agents/{agent_id}/apps/{app_id}` | `AppService.uninstallApp(agentId, appId)` | Uninstall app → `DeleteResult` (`deleted`) |
 | PUT | `/agents/{agent_id}/apps/{app_id}/enable` | `AppService.enableApp(agentId, appId)` | Enable installed app |
 | PUT | `/agents/{agent_id}/apps/{app_id}/disable` | `AppService.disableApp(agentId, appId)` | Disable installed app |
 | PUT | `/agents/{agent_id}/apps/{app_id}/config` | `AppService.setAppConfig(agentId, appId, config)` | Set app config (JSON map) |
@@ -361,6 +361,21 @@ falls back to the standard alphabet, so passkeys produced by the backend (and
 legacy standard-alphabet passkeys pasted by users) both decode correctly. The
 `qrCodeBytes` getter uses standard base64, matching the QR field's encoding.
 
+### Delete acknowledgements
+
+Every successful backend DELETE returns a confirmation body, so all delete
+service methods now parse it into `DeleteResult` instead of discarding it as
+`Future<void>`:
+
+- `{"deleted": true}` — `DELETE /agents/{id}`, `/providers/{name}`,
+  `/apps/{id}`, `/agents/{id}/apps/{app_id}` (`deleted == true`, empty `status`)
+- `{"note_id", "status": "deleted"}` — `DELETE /notes/{note_id}`
+  (`status == 'deleted'`, `id` = note id; `deleted` is inferred from `status`)
+
+`DeleteResult.fromJson()` accepts both shapes, plus the alarm `alarm_id` alias
+(the alarm cancel route has its dedicated `AlarmCancelResult`). Callers that
+only `await` a delete are unaffected — the parsed value is simply ignored.
+
 ### Secret redaction — Issue #153 (affects all authenticated endpoints)
 
 The backend hides live secrets behind the sentinel `***redacted***`
@@ -393,7 +408,7 @@ if it were the real key. `secret_key` is never writable through `/settings`.
 | GET | `/agents/{agent_id}` | `AgentService.getAgent(agentId)` | → `AgentRecord` |
 | POST | `/agents` | `AgentService.createAgent(body)` | Body keys: `name` (required), `context_window`, `model_ref`, `backup_model_ref`, `max_past_actions`, `agent_can_change_max_past_actions`, `show_time` → `AgentRecord` |
 | PUT | `/agents/{agent_id}` | `AgentService.updateAgent(agentId, body)` | Partial update of the same keys plus `status` → `AgentRecord` |
-| DELETE | `/agents/{agent_id}` | `AgentService.deleteAgent(agentId)` | — |
+| DELETE | `/agents/{agent_id}` | `AgentService.deleteAgent(agentId)` | Returns `DeleteResult` (`deleted`) |
 
 `AgentRecord` also parses the server-managed `last_context` and
 `last_context_updated_at` fields (`lastContext`, `lastContextUpdatedAt`), which
@@ -443,7 +458,7 @@ authoritative agent context is read separately via `getAgentContext()`.
 | GET | `/providers/{name}` | `ProviderService.getProvider(name)` | → `ProviderRecord` |
 | POST | `/providers` | `ProviderService.createProvider(record)` | Body from `ProviderRecord.toJson()` |
 | PUT | `/providers/{name}` | `ProviderService.updateProvider(name, record)` | Omitting `api_key` keeps the stored key (#153) |
-| DELETE | `/providers/{name}` | `ProviderService.deleteProvider(name)` | — |
+| DELETE | `/providers/{name}` | `ProviderService.deleteProvider(name)` | Returns `DeleteResult` (`deleted`) |
 | POST | `/providers/{name}/test` | `ProviderService.testProvider(name, {model:})` | Optional `model` body key: without it a provider-level status check runs → `{provider, available, latency_ms, error, last_checked}`; with it the named model is tested → same shape plus `model` and `output_tokens` |
 | POST | `/providers/{name}/test-model/{model}` | `ProviderService.testModel(provider, model)` | → `{provider, model, available, latency_ms, output_tokens, error?, last_checked}`. Both methods return raw maps for callers that read individual keys |
 

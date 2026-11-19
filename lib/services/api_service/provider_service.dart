@@ -30,9 +30,9 @@ class ProviderService {
     return ProviderRecord.fromJson(data);
   }
 
-  Future<void> deleteProvider(String name) async {
-    await _client.delete('/providers/$name');
-  }
+  /// `DELETE /providers/{name}` → `{"deleted": true}`.
+  Future<DeleteResult> deleteProvider(String name) async =>
+      DeleteResult.fromJson(await _client.delete('/providers/$name'));
 
   /// `POST /providers/{name}/test`.
   ///

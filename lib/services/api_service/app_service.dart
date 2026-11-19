@@ -31,9 +31,9 @@ class AppService {
     return AppRecord.fromJson(data);
   }
 
-  Future<void> unregisterApp(String appId) async {
-    await _client.delete('/apps/$appId');
-  }
+  /// `DELETE /apps/{app_id}` → `{"deleted": true}`.
+  Future<DeleteResult> unregisterApp(String appId) async =>
+      DeleteResult.fromJson(await _client.delete('/apps/$appId'));
 
   Future<AppRecord> updateApp(String appId, Map<String, dynamic> body) async {
     final data = await _client.put('/apps/$appId', body: body);
@@ -71,9 +71,10 @@ class AppService {
     return AgentAppRecord.fromJson(data);
   }
 
-  Future<void> uninstallApp(String agentId, String appId) async {
-    await _client.delete('/agents/$agentId/apps/$appId');
-  }
+  /// `DELETE /agents/{agent_id}/apps/{app_id}` → `{"deleted": true}`.
+  Future<DeleteResult> uninstallApp(String agentId, String appId) async =>
+      DeleteResult.fromJson(
+          await _client.delete('/agents/$agentId/apps/$appId'));
 
   Future<AgentAppRecord> enableApp(String agentId, String appId) async {
     final data =

@@ -29,7 +29,7 @@ class AgentService {
     return AgentRecord.fromJson(data);
   }
 
-  Future<void> deleteAgent(String agentId) async {
-    await _client.delete('/agents/$agentId');
-  }
+  /// `DELETE /agents/{agent_id}` → `{"deleted": true}`.
+  Future<DeleteResult> deleteAgent(String agentId) async =>
+      DeleteResult.fromJson(await _client.delete('/agents/$agentId'));
 }
