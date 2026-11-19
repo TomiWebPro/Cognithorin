@@ -4,6 +4,34 @@ Findings observed while writing hermetic tests under `test/`. These are app
 behaviours the test dept cannot fix (lib/** is read-only for this dept).
 Tests lock the current, observable behaviour and reference entries here.
 
+## 2026-11-19 — Saving a provider writes it twice (duplicate POST/PUT)
+
+**Severity:** high  
+**Location:** `lib/settings/provider_form_screen.dart` — `_save` (lines 152-172) and
+`lib/settings/settings_screen.dart` — `_openProviderForm` / `_saveProvider`
+(lines 555-568 / 478-497).
+
+**Observed:** `ProviderFormScreen._save` already calls
+`providerService.createProvider` (new) or `updateProvider` (edit) and then
+`Navigator.pop(context, record)`. The only caller, `SettingsScreen._openProviderForm`,
+receives that same `result` and passes it to `_saveProvider`, which calls
+`createProvider`/`updateProvider` a *second* time. One "Add Provider" tap therefore
+issues two POSTs, and one "Save Changes" tap issues two PUTs. The duplicate write
+is wasted at best; if the backend rejects the second create (e.g. name-uniqueness),
+the form reports success and the caller then shows a spurious error for a save the
+user already saw succeed.
+
+**Expected:** Save in exactly one place — either make the form pure (build and
+return the record without calling the service) and keep `_saveProvider` as the sole
+writer, or drop the caller's re-save; do not do both.
+
+**Test impact:** `test/widget/provider_form_screen_test.dart` locks the form's
+isolated contract (one `createProvider`/`updateProvider` call per save, popping
+with the built record). The cross-widget double-save only manifests through the
+full `SettingsScreen` and is not covered here. Once fixed, add an integration test
+that taps save through `SettingsScreen` with a counting fake and asserts exactly
+one create/update call.
+
 ## 2026-11-19 — Onboarding login errors are invisible
 
 **Severity:** medium  
