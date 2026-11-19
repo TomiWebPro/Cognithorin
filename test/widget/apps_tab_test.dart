@@ -434,6 +434,24 @@ void main() {
       expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
       expect(find.textContaining('disable failed'), findsOneWidget);
     });
+
+    testWidgets('a failed enable rolls the switch back and shows an error',
+        (tester) async {
+      apps.seedInstalled('a1', installed('a1', 'weather', isEnabled: false));
+      apps.failEnable.add('a1:weather');
+
+      await pumpApps(tester);
+      await expandFirstApp(tester);
+
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      await tapWidget(tester, find.byType(Switch));
+      await pumpSettled(tester);
+
+      // The optimistic flip to true is reverted and the service error surfaces.
+      expect(apps.enableCalls, ['a1:weather']);
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      expect(find.textContaining('enable failed'), findsOneWidget);
+    });
   });
 
   group('AppsTab config and details', () {

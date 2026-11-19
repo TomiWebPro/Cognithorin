@@ -149,6 +149,22 @@ void main() {
     expect(connectedCalls, 1);
   });
 
+  testWidgets('a scanned https URL is probed over http and drives the found '
+      'card', (tester) async {
+    await pumpConnect(tester);
+
+    await simulateScan(tester, 'https://10.0.0.5:8443');
+
+    // _processQrText accepts an https:// QR, but _buildUrl always emits http://.
+    // The probe and the "Backend Found" card therefore both carry the
+    // downgraded URL; the scanned https string is never used as-is.
+    expect(backend.tries, [('http://10.0.0.5:8443', null, null)]);
+    expect(find.text('Backend Found'), findsOneWidget);
+    expect(find.text('http://10.0.0.5:8443'), findsOneWidget);
+    expect(find.text('https://10.0.0.5:8443'), findsNothing);
+    expect(connectedCalls, 0);
+  });
+
   testWidgets('a scanned passkey connects with its embedded credentials',
       (tester) async {
     await pumpConnect(tester);

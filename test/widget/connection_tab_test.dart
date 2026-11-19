@@ -162,6 +162,26 @@ void main() {
       expect(find.text('Connection Info'), findsOneWidget);
       expect(find.text('Could not load passkey'), findsOneWidget);
     });
+
+    testWidgets('a non-base64 passkey payload shows the fallback without an '
+        'exception', (tester) async {
+      backend.connected = true;
+      backend.url = 'http://10.0.0.2:4464';
+      backend.info = makeInfo();
+      fake.jsonGet('/onboarding/passkey', {'passkey': '!!!not-base64!!!'});
+
+      await withFakeHttp(fake, () async {
+        await pumpConnection(tester);
+      });
+
+      // base64.decode throws inside the inner try/catch: _passkeyString is kept
+      // but no decoded map exists, so the "Could not load passkey" branch shows.
+      expect(fake.callCount('GET', '/onboarding/passkey'), 1);
+      expect(find.text('Connection Info'), findsOneWidget);
+      expect(find.text('Could not load passkey'), findsOneWidget);
+      expect(find.text('Copy Passkey'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('ConnectionTab disconnect', () {

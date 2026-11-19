@@ -4,6 +4,29 @@ Findings observed while writing hermetic tests under `test/`. These are app
 behaviours the test dept cannot fix (lib/** is read-only for this dept).
 Tests lock the current, observable behaviour and reference entries here.
 
+## 2026-11-19 — A scanned `https://` QR is silently downgraded to `http://`
+
+**Severity:** low (informational)  
+**Location:** `lib/onboarding_screens/connect_screen.dart` — `_processQrText`
+(lines 90-108) and `_buildUrl` (lines 167-173).
+
+**Observed:** `_processQrText` accepts both `http://` and `https://` QR payloads
+and parses the host/port into the manual-entry fields. Every connection is then
+built by `_buildUrl`, which hardcodes the `http://` scheme. Scanning
+`https://host:8443` therefore probes `http://host:8443` and the "Backend Found"
+card shows the downgraded URL — the scanned https string is discarded. If a
+backend is served over TLS, onboarding will fail against it with no indication
+that the scheme changed.
+
+**Expected:** Preserve the scanned scheme (e.g. store it alongside the host/port
+and have `_buildUrl` reuse it), or intentionally reject `https://` QRs with a
+clear message if the client only supports plaintext HTTP.
+
+**Test impact:** `test/widget/connect_screen_qr_test.dart` "a scanned https URL
+is probed over http and drives the found card" locks the real contract: the
+probe and the connected card both carry `http://host:8443`. Once the scheme is
+preserved, strengthen that test to assert `https://host:8443` instead.
+
 ## 2026-11-19 — Linking an agent model reports success even when the PUT fails
 
 **Severity:** medium  
