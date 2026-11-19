@@ -358,6 +358,17 @@ class _ConnectContentState extends State<ConnectContent> {
     // back to manual entry. Treat a throw like a failed probe so the existing
     // error state (and its retry/manual-entry paths) stays reachable — mirroring
     // the guard `_login` already applies to the same call.
+    // `tryConnect` only *replaces* `backendInfo` once a probe reaches the
+    // backend root; on a non-200 or an unreachable host it leaves whatever
+    // object was there from a previous probe untouched. Remember the object we
+    // start with so we can tell whether *this* attempt actually obtained info.
+    // Without that check a failed probe to a new address (e.g. a scanned QR or
+    // a pasted passkey after "Choose Different") still sees the previous
+    // backend's info below and is rendered as a false "Backend Found" card —
+    // the new URL paired with the old backend's name/version and a login form
+    // for a host that never answered.
+    final previousInfo = widget.backendService.backendInfo;
+
     bool success;
     String? thrownError;
     try {
@@ -374,6 +385,13 @@ class _ConnectContentState extends State<ConnectContent> {
     }
 
     if (!mounted) return;
+
+    // tryConnect builds a brand-new BackendInfo whenever the root probe
+    // succeeds, so an identity change means the metadata on the service now
+    // belongs to [targetUrl]. If the object is unchanged, the probe never
+    // reached the root and the info (if any) is stale from another backend.
+    final infoFromThisProbe =
+        !identical(previousInfo, widget.backendService.backendInfo);
 
     // An authenticated probe finishes the same hand-off `_login` does: swap the
     // app's home to the dashboard (main.dart) or pop the Settings reconnect
@@ -410,12 +428,15 @@ class _ConnectContentState extends State<ConnectContent> {
         // A reachable backend that rejects the stored/prefilled credentials
         // (e.g. a rotated password) used to drop us into manual entry, which
         // has only host/port fields — a dead-end with no way to correct the
-        // credentials that just failed. The probe has already loaded backend
-        // info, so route to the "Backend Found" login card instead: it has
-        // editable username/password fields and renders this error banner,
-        // letting the user sign in with fresh credentials and finish the
-        // hand-off via `_login` → `onConnected`.
-        if (creds != null && widget.backendService.backendInfo != null) {
+        // credentials that just failed. When this probe actually reached the
+        // root (fresh [infoFromThisProbe]) and had credentials to try, route to
+        // the "Backend Found" login card instead: it has editable
+        // username/password fields and renders this error banner, letting the
+        // user sign in with fresh credentials and finish the hand-off via
+        // `_login` → `onConnected`. Requiring a fresh object (not merely a
+        // non-null one) is what keeps a failed probe to a different address
+        // from reusing an earlier backend's info in that login card.
+        if (creds != null && infoFromThisProbe) {
           _detectedUrl = targetUrl;
         }
       }
