@@ -52,6 +52,37 @@ class _StatsScreenState extends State<StatsScreen> {
   bool _isSessionCurrent(String fingerprint) =>
       widget.backendService.isConnected &&
       fingerprint == _sessionFingerprint();
+
+  /// Drop a fetch whose session changed while it was in flight and make sure
+  /// the screen never stays stuck on its non-recoverable loading state.
+  ///
+  /// A background unauthorized recovery swaps the token in place without ever
+  /// leaving `connected`, so main.dart keeps this pushed route mounted. When
+  /// that lands during the *initial* load, the result belongs to the old
+  /// session and must be discarded. Previously both call sites did a bare
+  /// `return`, leaving `_loading` true forever: `build` then kept rendering
+  /// `_buildLoading()`, a plain scroll view with no RefreshIndicator and no
+  /// Retry, so the only escape was backing out and reopening Stats.
+  /// `_onBackendChanged` cannot heal it either — during an initial load there
+  /// is no `_dataSessionFingerprint` baseline and no error, so it returns
+  /// early. Leave a retryable error instead so the current session can be
+  /// loaded in place (and so a later backend notification heals it).
+  bool _dropStaleFetch(String fingerprint) {
+    if (_isSessionCurrent(fingerprint)) return false;
+    // Only the initial/no-cache load sets `_loading`; a forced refresh keeps
+    // its content mounted, so there is no shimmer to clear in that case and
+    // the last good snapshot must be left untouched.
+    if (mounted && _loading) {
+      setState(() {
+        _loading = false;
+        _dataSessionFingerprint = _sessionFingerprint();
+        _error =
+            'Connection changed while loading stats. Tap Retry to load the current session.';
+      });
+    }
+    return true;
+  }
+
   final Map<String, PeriodTokenUsage> _allTokenData = {};
   final Map<String, TimingBreakdown> _allTimingData = {};
   final Map<String, List<_AgentStat>> _allAgentData = {};
@@ -207,9 +238,9 @@ class _StatsScreenState extends State<StatsScreen> {
       // session that started this fetch: swapping the maps, writing `stats:*`
       // and stamping `_dataSessionFingerprint` with the *new* fingerprint would
       // hide the swap from `_onBackendChanged` and serve another backend's
-      // stats. The session-change listener issues its own refetch, so dropping
-      // this result leaves the screen to heal from the current session.
-      if (!_isSessionCurrent(fingerprint)) return;
+      // stats. [_dropStaleFetch] discards the result and leaves a retryable
+      // state so the current session can be loaded in place.
+      if (_dropStaleFetch(fingerprint)) return;
 
       final tokPeriods = (tokRes['periods'] as Map<String, dynamic>?) ?? {};
       final timPeriods = (timRes['periods'] as Map<String, dynamic>?) ?? {};
@@ -258,10 +289,10 @@ class _StatsScreenState extends State<StatsScreen> {
       _applyPeriod();
     } catch (e) {
       if (!mounted) return;
-      // The session can also change while a failing fetch is in flight. Leave
-      // the error/fallback handling to the session-change listener's refetch
+      // The session can also change while a failing fetch is in flight. Drop
+      // the stale result (and clear the stuck shimmer with a retryable error)
       // rather than writing a stale-session error onto the current screen.
-      if (!_isSessionCurrent(fingerprint)) return;
+      if (_dropStaleFetch(fingerprint)) return;
       // A transient backend failure (typical of a pull-to-refresh during a
       // brief outage) must not replace every card with a full-screen error when
       // a good snapshot is still available. The fetch above only swaps data on
