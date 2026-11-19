@@ -539,6 +539,31 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 _detailRow('Open Tabs', '${runtime.openTabs.length}'),
                 _detailRow('Installed Apps', '${runtime.installedAppsCount}'),
                 _detailRow('Apps Enabled', '${runtime.enabledAppsCount}'),
+                // The backend deliberately includes a short `recent_actions`
+                // timeline in every runtime snapshot (and it is already parsed
+                // into `AgentRuntime.recentActions`), but the detail dialog only
+                // showed a bare "Past Actions" count — there was no way to see
+                // *what* an agent had actually been doing without leaving this
+                // screen. Surface that backend-driven activity here, alongside
+                // the other per-agent details, with an in-place empty state for
+                // agents that have not acted yet. Each row is composed from
+                // existing Material widgets and follows the overflow-safe text
+                // pattern used by the rest of this dialog so unbounded backend
+                // summaries/content cannot blow up the layout at narrow widths
+                // or large OS text scaling.
+                const Divider(),
+                Text('Recent Activity',
+                    style: Theme.of(context).textTheme.labelLarge),
+                const SizedBox(height: 4),
+                if (runtime.recentActions.isEmpty)
+                  Text(
+                    'No recent activity',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                  )
+                else
+                  ...runtime.recentActions.map(_activityRow),
                 if (runtime.latestDiary != null) ...[
                   const Divider(),
                   Text('Latest Diary',
@@ -583,6 +608,99 @@ class _DashboardScreenState extends State<DashboardScreen> {
               textAlign: TextAlign.end,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontSize: 13),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  IconData _activityIcon(String role) {
+    switch (role) {
+      case 'user':
+        return Icons.person_outline;
+      case 'assistant':
+        return Icons.smart_toy_outlined;
+      case 'system':
+        return Icons.settings_outlined;
+      default:
+        return Icons.bolt_outlined;
+    }
+  }
+
+  String _activityRoleLabel(String role) {
+    switch (role) {
+      case 'user':
+        return 'User';
+      case 'assistant':
+        return 'Assistant';
+      case 'system':
+        return 'System';
+      default:
+        return role;
+    }
+  }
+
+  /// Render one `recent_actions` entry from the backend. Both `summary` and
+  /// `content` are unbounded strings from the server (content is pre-truncated
+  /// to ~200 chars, summary is not), so keep them inside an `Expanded` column
+  /// and clip/ellipsise instead of letting a long value widen the row and
+  /// overflow the dialog. `created_at` is an ISO-8601 timestamp; format it the
+  /// same way the context dialog does so it reads as a plain date/time.
+  Widget _activityRow(Map<String, dynamic> action) {
+    final theme = Theme.of(context);
+    final role = action['role'] as String? ?? '';
+    final summary = (action['summary'] as String? ?? '').trim();
+    final content = (action['content'] as String? ?? '').trim();
+    final createdAt = action['created_at'] as String?;
+    final roleLabel = _activityRoleLabel(role);
+    // Prefer the human-readable summary as the headline; fall back to the
+    // role label, then a generic label when the backend sends neither.
+    final title = summary.isNotEmpty
+        ? summary
+        : (roleLabel.isNotEmpty ? roleLabel : 'Action');
+    // Show the raw content only when it actually adds information over the
+    // headline, so a backend that repeats the summary in `content` does not
+    // render the same text twice.
+    final showContent = content.isNotEmpty && content != summary;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(_activityIcon(role), size: 16, color: theme.colorScheme.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium
+                      ?.copyWith(fontWeight: FontWeight.w600),
+                ),
+                if (showContent) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    content,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+                if (createdAt != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    createdAt.replaceFirst('T', ' ').replaceFirst(RegExp(r'\..*'), ''),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
         ],
