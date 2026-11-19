@@ -221,6 +221,10 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
       final available = result['available'] as bool? ?? false;
       final latency = result['latency_ms'];
       final error = result['error'];
+      // POST /providers/{name}/test also reports when the backend last
+      // probed this provider — surface it so a status result is not read as
+      // a brand-new measurement when it is a cached health-check value.
+      final lastChecked = result['last_checked']?.toString();
       showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -235,6 +239,9 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
               Text(
                 available ? 'Connection successful' : 'Connection failed',
               ),
+              if (lastChecked != null && lastChecked.isNotEmpty)
+                Text('Last checked: $lastChecked',
+                    style: const TextStyle(fontSize: 12, color: Colors.grey)),
               if (latency != null)
                 Text('Latency: ${(latency as num).toStringAsFixed(0)} ms'),
               if (error != null)

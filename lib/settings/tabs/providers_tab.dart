@@ -98,26 +98,45 @@ class ProvidersTab extends StatelessWidget {
   }
 
   void _testProvider(BuildContext context, ProviderRecord provider) async {
-    if (providerService == null) return;
-    if (!context.mounted) return;
+    final service = providerService;
+    if (service == null || !context.mounted) return;
 
+    // The backend's POST /providers/{name}/test returns `last_checked`, the
+    // timestamp of its last health probe. Keep the progress dialog alive
+    // through the await so the result can surface that value.
+    //
+    // The progress dialog is non-dismissible and popped through its *own*
+    // context. The old code did Navigator.of(context).pop() after the await:
+    // if the barrier was tapped while the request was in flight, that pop
+    // closed whatever route was then on top (even the Settings screen), and
+    // a disposed widget returned early leaving a stuck spinner.
+    BuildContext? progressCtx;
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Testing Provider...'),
-        content: const SizedBox(
-          height: 60,
-          child: Center(child: CircularProgressIndicator()),
-        ),
-      ),
+      barrierDismissible: false,
+      builder: (ctx) {
+        progressCtx = ctx;
+        return AlertDialog(
+          title: const Text('Testing Provider...'),
+          content: const SizedBox(
+            height: 60,
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        );
+      },
     );
 
-    try {
-      final result = await providerService!.testProvider(provider.name);
-      final available = result['available'] as bool? ?? false;
+    void closeProgress() {
+      final ctx = progressCtx;
+      if (ctx != null && ctx.mounted) Navigator.of(ctx).pop();
+    }
 
+    try {
+      final result = await service.testProvider(provider.name);
+      closeProgress();
       if (!context.mounted) return;
-      Navigator.of(context).pop();
+      final available = result['available'] as bool? ?? false;
+      final lastChecked = result['last_checked']?.toString();
 
       showDialog(
         context: context,
@@ -135,6 +154,9 @@ class ProvidersTab extends StatelessWidget {
                   style: const TextStyle(fontWeight: FontWeight.w600)),
               const SizedBox(height: 8),
               Text('Provider: ${provider.name}'),
+              if (lastChecked != null && lastChecked.isNotEmpty)
+                Text('Last checked: $lastChecked',
+                    style: const TextStyle(fontSize: 12, color: Colors.grey)),
               if (result['latency_ms'] != null)
                 Text('Latency: ${(result['latency_ms'] as num).toStringAsFixed(0)} ms'),
               if (result['error'] != null)
@@ -151,8 +173,8 @@ class ProvidersTab extends StatelessWidget {
         ),
       );
     } catch (e) {
+      closeProgress();
       if (!context.mounted) return;
-      Navigator.of(context).pop();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Test failed: $e')),
       );
