@@ -7,6 +7,25 @@ const _statusColor = <String, Color>{
   'idle': Colors.orange,
 };
 
+/// GET /agents returns `created_at` and `updated_at` on every agent record,
+/// but the Agents tab was the last data view still hiding its backend
+/// timestamps (Notes, Alarms and Diary already surface theirs). Render them
+/// defensively: a null/absent value (e.g. from an older cached payload) shows a
+/// dash, and an unparseable timestamp is echoed verbatim rather than blanked —
+/// the same rule the other three tabs use.
+String _formatTimestamp(dynamic value) {
+  final raw = value?.toString() ?? '';
+  if (raw.isEmpty) return '-';
+  final parsed = DateTime.tryParse(raw);
+  if (parsed == null) return raw;
+  final y = parsed.year.toString().padLeft(4, '0');
+  final mo = parsed.month.toString().padLeft(2, '0');
+  final d = parsed.day.toString().padLeft(2, '0');
+  final h = parsed.hour.toString().padLeft(2, '0');
+  final mi = parsed.minute.toString().padLeft(2, '0');
+  return '$y-$mo-$d  $h:$mi';
+}
+
 /// Opens an agent-scoped section in another Settings tab. `section` is one of
 /// 'apps', 'notes', 'diary' or 'alarms'.
 typedef AgentSectionOpener = void Function(String agentId, String section);
@@ -132,6 +151,12 @@ class AgentsTab extends StatelessWidget {
                             (a.modelRef?.isNotEmpty ?? false) ? a.modelRef! : '(none)'),
                         _agentField('Backup Model',
                             (a.backupModelRef?.isNotEmpty ?? false) ? a.backupModelRef! : '(none)'),
+                        // Both timestamps come from GET /agents (parsed into
+                        // AgentRecord.createdAt/updatedAt) and had no surface
+                        // anywhere in the settings UI. Match the Notes, Alarms
+                        // and Diary tabs by showing them here.
+                        _agentField('Created', _formatTimestamp(a.createdAt)),
+                        _agentField('Updated', _formatTimestamp(a.updatedAt)),
                         const Divider(height: 16),
                         // PUT /agents/{agent_id} only forwards
                         // `agent_can_change_max_past_actions` and `show_time`
