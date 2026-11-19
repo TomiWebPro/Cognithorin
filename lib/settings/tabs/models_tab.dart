@@ -142,6 +142,13 @@ class _ModelEntry extends StatefulWidget {
 class _ModelEntryState extends State<_ModelEntry> {
   late bool _active;
   bool _testing = false;
+  /// While a toggle PUT is in flight the optimistic value is the source of
+  /// truth. The parent only refreshes `widget.isActive` from the server *after*
+  /// the PUT resolves, so an unrelated rebuild in the meantime (tab switch,
+  /// monitoring tick, another row's toggle) would otherwise feed the stale
+  /// value back through [didUpdateWidget] and visibly revert the switch before
+  /// it snaps forward again. Guard the reset until the write settles.
+  bool _togglePending = false;
 
   @override
   void initState() {
@@ -152,20 +159,30 @@ class _ModelEntryState extends State<_ModelEntry> {
   @override
   void didUpdateWidget(_ModelEntry old) {
     super.didUpdateWidget(old);
-    _active = widget.isActive;
+    if (!_togglePending) _active = widget.isActive;
   }
 
   /// Flips the persisted `active_models` routing flag. Availability from a
   /// test is diagnostic only; activation is an explicit user choice. The
   /// optimistic flip is reverted if the backend write fails.
   Future<void> _toggleActive() async {
+    if (_togglePending) return;
     final next = !_active;
-    setState(() => _active = next);
+    setState(() {
+      _active = next;
+      _togglePending = true;
+    });
     try {
       await widget.onToggleActive(widget.providerName, widget.modelName, next);
+      // The parent refetches from the server on success; leave the optimistic
+      // value in place and let [didUpdateWidget] adopt the confirmed one.
+      if (mounted) setState(() => _togglePending = false);
     } catch (e) {
       if (!mounted) return;
-      setState(() => _active = !next);
+      setState(() {
+        _active = !next;
+        _togglePending = false;
+      });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(e.toString())),
       );
