@@ -223,6 +223,23 @@ class _SecurityTabState extends State<SecurityTab> {
                           // backend. A secure-storage hiccup must not be
                           // misreported as a failed password change.
                         }
+                        // The onboarding passkey shown in the Connection tab is
+                        // built by GET /onboarding/passkey from the backend's
+                        // `frontend_password` config key. PUT /settings/users/me/password
+                        // only rotates the login hash and leaves that key at the
+                        // old value, so a second device scanning the QR (or this
+                        // app after a restart/reconnect) is handed stale
+                        // credentials. `frontend_password` IS the login password,
+                        // so mirror the new value into the config now that it is
+                        // known. Best-effort: the password change already
+                        // succeeded, and the current JWT stays valid (the router
+                        // does not bump token_version), so a transient
+                        // settings-write failure must not be reported as a
+                        // failed password change.
+                        try {
+                          await widget.settingsService
+                              .updateSettings({'frontend_password': newCtrl.text});
+                        } catch (_) {}
                         if (ctx.mounted) Navigator.pop(ctx);
                         _showSnack('Password changed', success: true);
                       } catch (e) {
