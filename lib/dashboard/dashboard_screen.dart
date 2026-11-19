@@ -42,6 +42,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // re-fetches, so a timeout here costs one extra tap.
   static const _loadTimeout = Duration(seconds: 30);
 
+  // `AgentService.updateAgent` has no timeout of its own (it rides ApiClient's
+  // 60s bound). A backend that answers the dashboard's runtime probe but then
+  // stalls on the status PUT left the card's busy spinner — which replaces the
+  // status menu while the change is in flight — spinning for that full minute
+  // with no feedback. The card looks hung and unresponsive, and a second tap
+  // is ignored by the `_busyAgentIds` guard, so the user has no in-place way to
+  // tell whether the change is still happening or to retry it. Bound the write
+  // so a stall resolves into the existing catch's "Operation Failed" dialog in
+  // a reasonable time; `finally` clears the busy flag on every outcome, so a
+  // bounded failure stays recoverable through the card's status menu. Uses only
+  // the dialog/spinner already on this screen — no new widget needed.
+  static const _statusTimeout = Duration(seconds: 15);
+
   late final RuntimeService _runtimeService;
   late final AgentService _agentService;
   final DataCache _cache = DataCache.instance;
@@ -489,7 +502,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
 
     try {
-      await _agentService.updateAgent(agentId, {'status': newStatus});
+      await _agentService
+          .updateAgent(agentId, {'status': newStatus})
+          .timeout(_statusTimeout);
       _cache.invalidate('dashboard:runtimes');
       if (!mounted) return;
       // A session swap during the PUT means this confirmation belongs to the
