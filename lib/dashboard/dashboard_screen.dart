@@ -367,13 +367,29 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _detailRow(String label, String value) {
+    // Values here come straight from the backend (agentId is an unbreakable
+    // UUID, modelRef/backupModelRef can be long paths). A bare `Text` as the
+    // second child of a `Row` has no width bound, so at narrow widths or large
+    // OS text-scaling it overflows the detail dialog with a RenderFlex error —
+    // the same crash the connect card's `_infoRow` already guards against.
+    // Let the value flex, right-align it and ellipsise a single unbreakable
+    // token so it soft-wraps/truncates instead of overflowing the dialog.
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13)),
-          Text(value, style: const TextStyle(fontSize: 13)),
+          Text(label,
+              style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13),
+            ),
+          ),
         ],
       ),
     );

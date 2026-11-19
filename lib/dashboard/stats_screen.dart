@@ -480,14 +480,28 @@ class _StatsScreenState extends State<StatsScreen> {
   }
 
   Widget _infoRow(String label, String value) {
+    // Some values come straight from the backend (e.g. timing.totalLabel is a
+    // formatted duration that grows with long runs). A bare `Text` as the
+    // second child of a `Row` is unbounded, so a long value at narrow widths or
+    // large OS text-scaling overflows the card with a RenderFlex error — the
+    // same crash already guarded against in the connect card and agent detail
+    // dialog. Let the value flex and ellipsise so it can never overflow.
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(label,
               style: const TextStyle(fontSize: 13, color: Colors.grey)),
-          Text(value, style: const TextStyle(fontSize: 13)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13),
+            ),
+          ),
         ],
       ),
     );
