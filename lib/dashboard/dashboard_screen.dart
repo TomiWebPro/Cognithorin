@@ -741,6 +741,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   )
                 else
                   ...runtime.notes.map(_noteRow),
+                // The backend also includes each agent's alarms in every
+                // runtime snapshot (`alarms`, already parsed into
+                // `AgentRuntime.alarms` with id/alarm_time/time_type/message/
+                // triggered/created_at). The dialog used to reduce them to a
+                // bare "Active Alarms" count, so there was no way to see
+                // *which* alarms were set (or whether they had fired) without
+                // leaving this screen. Surface the list here with an in-place
+                // empty state for agents with no alarms, following the same
+                // overflow-safe row pattern as Recent Activity/Notes/Open Tabs
+                // so unbounded backend messages cannot blow up the layout.
+                const Divider(),
+                Text('Alarms', style: Theme.of(context).textTheme.labelLarge),
+                const SizedBox(height: 4),
+                if (runtime.alarms.isEmpty)
+                  Text(
+                    'No alarms',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                  )
+                else
+                  ...runtime.alarms.map(_alarmRow),
                 // The backend includes each agent's live app tabs in every
                 // runtime snapshot (`open_tabs`, already parsed into
                 // `AgentRuntime.openTabs`). The detail dialog used to reduce
@@ -953,6 +975,84 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     style: theme.textTheme.bodySmall,
                   ),
                 ],
+                if (createdAt != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    createdAt.replaceFirst('T', ' ').replaceFirst(RegExp(r'\..*'), ''),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Render one `alarms` entry from the backend runtime snapshot. Each map
+  /// carries `id`, `agent_id`, `alarm_time`, `time_type`, `message`,
+  /// `triggered` and `created_at` (see `batch_list_alarms` in alarm_service).
+  /// `message` and `alarm_time` are unbounded backend strings, so keep them in
+  /// an Expanded column and ellipsise instead of letting a long value widen the
+  /// row and overflow the dialog — the same guard [_noteRow]/[_tabRow] apply.
+  /// Fired alarms are shown in a muted style so pending ones stand out.
+  Widget _alarmRow(Map<String, dynamic> alarm) {
+    final theme = Theme.of(context);
+    final message = (alarm['message'] as String? ?? '').trim();
+    final alarmTime = (alarm['alarm_time'] as String? ?? '').trim();
+    final timeType = (alarm['time_type'] as String? ?? '').trim();
+    final createdAt = alarm['created_at'] as String?;
+    final triggered = alarm['triggered'] == true;
+    final headline = message.isNotEmpty ? message : 'Alarm';
+    final timeLabel = alarmTime.isNotEmpty
+        ? (timeType.isNotEmpty ? '$alarmTime ($timeType)' : alarmTime)
+        : timeType;
+    final statusLabel = triggered ? 'Triggered' : 'Pending';
+    final statusColor = triggered
+        ? theme.colorScheme.onSurfaceVariant
+        : theme.colorScheme.primary;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            triggered ? Icons.alarm_off : Icons.alarm,
+            size: 16,
+            color: statusColor,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  headline,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium
+                      ?.copyWith(fontWeight: FontWeight.w600),
+                ),
+                if (timeLabel.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    timeLabel,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+                const SizedBox(height: 2),
+                Text(
+                  statusLabel,
+                  style: theme.textTheme.labelSmall?.copyWith(
+                    color: statusColor,
+                  ),
+                ),
                 if (createdAt != null) ...[
                   const SizedBox(height: 2),
                   Text(
