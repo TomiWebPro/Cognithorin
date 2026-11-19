@@ -28,7 +28,7 @@ import 'status_indicator.dart';
 ///  * one labelled `Semantics(button: true)` node is the chip's accessible name
 ///    ([semanticLabel], defaulting to the visible [label]); the icon and text
 ///    are excluded so nothing is announced twice, and a null [onPressed] yields
-///    a disabled chip.
+///    a visually muted, disabled chip whose optional [disabledHint] is spoken.
 ///
 /// Pass a null [onPressed] for a disabled action. This is a compact inline
 /// action, not a primary call-to-action — use `LoadingButton` for busy
@@ -41,6 +41,7 @@ class AppActionChip extends StatelessWidget {
     this.icon,
     this.tone,
     this.semanticLabel,
+    this.disabledHint,
   });
 
   /// The visible text, e.g. 'CW' or 'Delete'.
@@ -64,9 +65,15 @@ class AppActionChip extends StatelessWidget {
   /// 'Delete agent Aurora' for a screen with several agents.
   final String? semanticLabel;
 
+  /// Optional hint exposed when the chip is disabled (null [onPressed]), e.g.
+  /// 'Select an agent first', so a dead affordance explains itself to
+  /// assistive technology instead of just reporting "disabled".
+  final String? disabledHint;
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final enabled = onPressed != null;
     final style = tone?.style(colors);
 
     return _ThemedChip(
@@ -74,12 +81,22 @@ class AppActionChip extends StatelessWidget {
       semanticLabel: semanticLabel ?? label,
       onTap: onPressed,
       icon: icon,
-      backgroundColor: style?.container ?? colors.surfaceContainerLowest,
-      foregroundColor: style?.foreground ?? colors.onSurfaceVariant,
-      side: style == null
+      // A disabled chip is visually muted so a dead affordance is obvious at
+      // a glance; colours still derive from the ambient scheme (light/dark
+      // safe). Enabled chips keep their tone/contrast-safe container pair.
+      backgroundColor: enabled
+          ? (style?.container ?? colors.surfaceContainerLowest)
+          : colors.surfaceContainerLowest,
+      foregroundColor: enabled
+          ? (style?.foreground ?? colors.onSurfaceVariant)
+          : colors.onSurface.withValues(alpha: 0.38),
+      side: !enabled
+          ? BorderSide(color: colors.outline.withValues(alpha: 0.5))
+          : style == null
           ? BorderSide(color: colors.outline)
           : BorderSide.none,
       announcedTone: tone?.announcedTone,
+      disabledHint: disabledHint,
     );
   }
 }
@@ -112,6 +129,7 @@ class AppFilterChip extends StatelessWidget {
     required this.selected,
     this.onSelected,
     this.semanticLabel,
+    this.disabledHint,
   });
 
   /// The visible text, e.g. '24H' or '7D'.
@@ -128,6 +146,10 @@ class AppFilterChip extends StatelessWidget {
   /// 'Period: last 24 hours'.
   final String? semanticLabel;
 
+  /// Optional hint exposed when the chip is disabled (null [onSelected]), so a
+  /// dead affordance explains itself to assistive technology.
+  final String? disabledHint;
+
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
@@ -137,13 +159,26 @@ class AppFilterChip extends StatelessWidget {
       label: label,
       semanticLabel: semanticLabel ?? label,
       onTap: enabled ? () => onSelected!(!selected) : null,
-      backgroundColor:
-          selected ? colors.primaryContainer : colors.surfaceContainerLowest,
-      foregroundColor:
-          selected ? colors.onPrimaryContainer : colors.onSurfaceVariant,
-      side: selected ? BorderSide.none : BorderSide(color: colors.outline),
+      // Disabled chips are muted rather than retaining the selected tint, so
+      // they no longer look tappable; the selected state is still announced.
+      backgroundColor: !enabled
+          ? colors.surfaceContainerLowest
+          : selected
+          ? colors.primaryContainer
+          : colors.surfaceContainerLowest,
+      foregroundColor: !enabled
+          ? colors.onSurface.withValues(alpha: 0.38)
+          : selected
+          ? colors.onPrimaryContainer
+          : colors.onSurfaceVariant,
+      side: !enabled
+          ? BorderSide(color: colors.outline.withValues(alpha: 0.5))
+          : selected
+          ? BorderSide.none
+          : BorderSide(color: colors.outline),
       selected: selected,
       showCheckmark: selected,
+      disabledHint: disabledHint,
     );
   }
 }
@@ -167,6 +202,7 @@ class _ThemedChip extends StatelessWidget {
     this.selected,
     this.showCheckmark = false,
     this.announcedTone,
+    this.disabledHint,
   });
 
   final String label;
@@ -179,6 +215,7 @@ class _ThemedChip extends StatelessWidget {
   final bool? selected;
   final bool showCheckmark;
   final String? announcedTone;
+  final String? disabledHint;
 
   @override
   Widget build(BuildContext context) {
@@ -196,6 +233,7 @@ class _ThemedChip extends StatelessWidget {
       enabled: enabled,
       selected: selected,
       label: announcement,
+      hint: enabled ? null : disabledHint,
       onTap: onTap,
       child: ExcludeSemantics(
         child: ConstrainedBox(

@@ -19,7 +19,12 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
   }
 
   void _onDetect(BarcodeCapture capture) {
-    if (_done) return;
+    // The scanner's callback can still deliver a barcode while the route is
+    // being torn down (the stream subscription is cancelled asynchronously in
+    // MobileScanner.dispose). Without the mounted check, popping through a
+    // deactivated context and stopping an already-disposed controller would
+    // assert or pop the wrong route.
+    if (!mounted || _done) return;
     final code = capture.barcodes.firstOrNull?.rawValue;
     if (code != null && code.isNotEmpty) {
       _done = true;
@@ -54,8 +59,8 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                 tooltip: unavailable
                     ? 'Torch unavailable'
                     : isOn
-                        ? 'Turn torch off'
-                        : 'Turn torch on',
+                    ? 'Turn torch off'
+                    : 'Turn torch on',
                 onPressed: unavailable ? null : () => _controller.toggleTorch(),
               );
             },
