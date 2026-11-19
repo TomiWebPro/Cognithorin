@@ -423,4 +423,39 @@ void main() {
       expect(token.isCancelled, isFalse);
     });
   });
+
+  /// Every request is wrapped in `.timeout(_timeout)` using the value supplied
+  /// to the constructor. That bound was never exercised: lock it with a fake
+  /// handler that never completes, so a stalled backend surfaces a
+  /// TimeoutException instead of hanging callers forever. Duration.zero makes
+  /// the check immediate and deterministic — no real waiting, no sockets.
+  group('configured request timeout', () {
+    test('a stalled request is cut off by the configured timeout', () async {
+      final stalled = ApiClient(timeout: Duration.zero);
+      fake.handle(
+        'GET',
+        '/stalled',
+        (_) => Completer<http.StreamedResponse>().future,
+      );
+
+      await expectLater(
+        withFakeHttp(fake, () => stalled.get('/stalled')),
+        throwsA(isA<TimeoutException>()),
+      );
+    });
+
+    test('the timeout applies to post calls as well as get', () async {
+      final stalled = ApiClient(timeout: Duration.zero);
+      fake.handle(
+        'POST',
+        '/stalled',
+        (_) => Completer<http.StreamedResponse>().future,
+      );
+
+      await expectLater(
+        withFakeHttp(fake, () => stalled.post('/stalled', body: {'x': 1})),
+        throwsA(isA<TimeoutException>()),
+      );
+    });
+  });
 }

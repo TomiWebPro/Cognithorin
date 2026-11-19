@@ -245,6 +245,26 @@ void main() {
   });
 
   group('token / timing models', () {
+    test('TimingBreakdown.fromJson coerces numeric fields to doubles', () {
+      final timing = TimingBreakdown.fromJson({
+        'generating_ms': 200,
+        'harness_ms': 100,
+        'wait_requested_ms': 300,
+        'total_ms': 1000,
+        'runs': 5,
+      });
+
+      // JSON integers arrive as int; the factory must widen them to double so
+      // the percentage/label getters (which expect doubles) stay type-safe.
+      expect(timing.generatingMs, 200.0);
+      expect(timing.generatingMs, isA<double>());
+      expect(timing.harnessMs, 100.0);
+      expect(timing.waitRequestedMs, 300.0);
+      expect(timing.totalMs, 1000.0);
+      expect(timing.runs, 5);
+      expect(timing.idlePct, 40);
+    });
+
     test('PeriodTokenUsage parses and coerces cost', () {
       final period = PeriodTokenUsage.fromJson({
         'input_tokens': 1,
@@ -419,6 +439,45 @@ void main() {
       expect(empty.status, '');
       expect(empty.version, '');
       expect(empty.timestamp, '');
+    });
+  });
+
+  /// Diary rows are parsed straight from the backend payload in DiaryTab and
+  /// had no direct model test. Lock the strict `as String?` contract: absent
+  /// values fall back to empty strings, a wrongly-typed field throws a cast
+  /// error, and optional server timestamps survive untouched.
+  group('DiaryEntry', () {
+    test('fromJson parses a full row including server timestamps', () {
+      final entry = DiaryEntry.fromJson({
+        'date': '2026-02-03',
+        'content': 'Shipped the thing',
+        'created_at': '2026-02-03T10:00:00Z',
+        'updated_at': '2026-02-04T11:30:00Z',
+      });
+
+      expect(entry.date, '2026-02-03');
+      expect(entry.content, 'Shipped the thing');
+      expect(entry.createdAt, '2026-02-03T10:00:00Z');
+      expect(entry.updatedAt, '2026-02-04T11:30:00Z');
+    });
+
+    test('fromJson defaults a missing or malformed payload', () {
+      final empty = DiaryEntry.fromJson({});
+      expect(empty.date, '');
+      expect(empty.content, '');
+      expect(empty.createdAt, isNull);
+      expect(empty.updatedAt, isNull);
+
+      // An explicit null still falls back to '' (the `?? ''` branch).
+      expect(DiaryEntry.fromJson({'content': null}).content, '');
+
+      // A non-string date, however, does not satisfy `as String?` and the
+      // factory throws a cast error — the fallback only handles null, not a
+      // wrong runtime type. Lock that strictness so it is not changed silently.
+      expect(
+        () => DiaryEntry.fromJson({'date': 123}),
+        throwsA(isA<TypeError>()),
+      );
     });
   });
 }

@@ -100,4 +100,37 @@ void main() {
       expect(() => cache.invalidateGroup('never-set'), returnsNormally);
     });
   });
+
+  /// The TTL store's only clock-free seam is [CacheEntry.isExpired]. Lock the
+  /// predicate directly so a regression in the `DateTime.now().isAfter(...)`
+  /// comparison cannot silently keep stale responses alive (or evict fresh
+  /// ones). Times are placed a comfortable second away from "now" to avoid
+  /// any scheduling race with the clock read inside `isExpired`.
+  group('CacheEntry expiry semantics', () {
+    test('a future expiry is not expired', () {
+      final entry = CacheEntry('fresh', DateTime.now().add(const Duration(seconds: 1)));
+
+      expect(entry.data, 'fresh');
+      expect(entry.isExpired, isFalse);
+    });
+
+    test('a past expiry is expired', () {
+      final entry = CacheEntry('stale', DateTime.now().subtract(const Duration(seconds: 1)));
+
+      expect(entry.isExpired, isTrue);
+    });
+
+    test('a value cached through DataCache is not prematurely evicted', () {
+      // All configured group TTLs are >= 10s, so an entry set now must survive
+      // repeated reads within the same test. This guards against a TTL accidentally
+      // being configured as zero or negative, which would make cache-first
+      // rendering useless.
+      cache.set('agents:list', ['a'], group: 'agents');
+      cache.set('runtimes:all', ['r'], group: 'runtimes');
+
+      expect(cache.get<List<String>>('agents:list'), ['a']);
+      expect(cache.get<List<String>>('runtimes:all'), ['r']);
+      expect(cache.get<List<String>>('agents:list'), ['a']);
+    });
+  });
 }
