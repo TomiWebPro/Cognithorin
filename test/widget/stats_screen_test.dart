@@ -372,4 +372,73 @@ void main() {
       expect(find.text('Token Usage'), findsOneWidget);
     });
   });
+
+  group('StatsScreen refresh and per-period fallbacks', () {
+    testWidgets('pull-to-refresh after a full load re-applies cached data '
+        'without refetching', (tester) async {
+      await loadHealthyStats(tester);
+
+      final callsBefore = fake.requests.length;
+      final indicator = tester.widget<RefreshIndicator>(
+        find.byType(RefreshIndicator),
+      );
+
+      // Invoke the very callback wired to RefreshIndicator.onRefresh. Once the
+      // first load completed, _load() short-circuits to _applyPeriod(), so a
+      // refresh is purely local and must not hit the network again.
+      await withFakeHttp(fake, () => indicator.onRefresh());
+      await pumpStats(tester);
+
+      expect(fake.requests, hasLength(callsBefore));
+      expect(find.text('Token Usage'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
+
+    testWidgets('an agent with no data for the selected period renders zero '
+        'totals instead of crashing', (tester) async {
+      // Only 24h carries global data, and the single agent reports numbers for
+      // 7d only. The default 24h view must fall back to a zero PeriodTokenUsage
+      // for that agent rather than throwing on a missing period key.
+      fake.jsonGet('/stats/tokens', {
+        'periods': {'24h': _tokens(10, 5, 0.01, 1)},
+      });
+      fake.jsonGet('/stats/timing', {
+        'periods': {'24h': _timing(1, 1, 1, 3, 1)},
+      });
+      fake.jsonGet('/stats/tokens/by-agent', {
+        'agents': {
+          'ghost': {
+            '_name': 'Ghost',
+            '7d': _tokens(900, 100, 1.0, 3),
+          },
+        },
+      });
+
+      await withFakeHttp(fake, () async {
+        await startStats(tester);
+        await pumpStats(tester);
+      });
+
+      final tile = find.byType(ExpansionTile);
+      expect(tile, findsOneWidget);
+      expect(
+        find.descendant(of: tile, matching: find.text('Ghost')),
+        findsOneWidget,
+      );
+      // _fmtTokens(0) == '0' from the PeriodTokenUsage() fallback.
+      expect(
+        find.descendant(of: tile, matching: find.text('0')),
+        findsOneWidget,
+      );
+
+      // Switching to 7d re-applies that period's real totals for the agent.
+      await tester.tap(find.widgetWithText(FilterChip, '7D'));
+      await pumpStats(tester);
+      final tile7d = find.byType(ExpansionTile);
+      expect(
+        find.descendant(of: tile7d, matching: find.text('1.0K')),
+        findsOneWidget,
+      );
+    });
+  });
 }

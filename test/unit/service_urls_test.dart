@@ -77,6 +77,34 @@ void main() {
       expect(fake.requests[1].url.path, '/stats/timing/by-agent');
       expect(fake.requests[1].url.queryParameters, isEmpty);
     });
+
+    test('getTimingByAgent joins supplied periods with commas', () async {
+      fake.jsonGet('/stats/timing/by-agent', {});
+
+      await withFakeHttp(
+        fake,
+        () => service.getTimingByAgent(periods: ['1h', '24h', '7d']),
+      );
+
+      expect(lastUrl().path, '/stats/timing/by-agent');
+      expect(lastUrl().queryParameters, {'periods': '1h,24h,7d'});
+    });
+
+    test('an empty periods list is treated like no filter on by-agent calls',
+        () async {
+      fake.jsonGet('/stats/tokens/by-agent', {});
+      fake.jsonGet('/stats/timing/by-agent', {});
+
+      await withFakeHttp(fake, () async {
+        await service.getTokenUsageByAgent(periods: const []);
+        await service.getTimingByAgent(periods: const []);
+      });
+
+      // The backend defaults to all six periods when `periods` is absent, so
+      // an empty list must not send an empty (or comma-only) filter.
+      expect(fake.requests[0].url.queryParameters, isEmpty);
+      expect(fake.requests[1].url.queryParameters, isEmpty);
+    });
   });
 
   group('AuthService login/logout', () {
