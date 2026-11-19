@@ -49,6 +49,16 @@ class AppService {
     return AppRecord.fromJson(data);
   }
 
+  /// Typed variant of [updateApp] for `PUT /apps/{app_id}`.
+  ///
+  /// [AppUpdate.toJson] emits only the supplied writable keys with the exact
+  /// snake_case names the backend's `update_app` router reads, so a partial
+  /// update cannot accidentally clear fields the caller did not intend to
+  /// change (the backend keeps omitted columns via `COALESCE(?, column)`).
+  /// The raw [updateApp] stays for callers that already build a body map.
+  Future<AppRecord> updateAppTyped(String appId, AppUpdate update) =>
+      updateApp(appId, update.toJson());
+
   Future<List<AgentAppRecord>> getAgentApps(String agentId,
       {bool enabledOnly = false}) async {
     final path = enabledOnly

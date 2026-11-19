@@ -731,6 +731,49 @@ class AppManifest {
       };
 }
 
+/// Typed request payload for `PUT /apps/{app_id}`.
+///
+/// Mirrors exactly the keys the backend's `update_app` router reads from the
+/// encrypted body. Every field is nullable so an update is a true partial
+/// update: omitted keys are not emitted, and the backend's
+/// `COALESCE(?, column)` keeps their stored values. Unlike [AppManifest] (the
+/// create payload), the backend does not derive or force any field here —
+/// notably `app_id`, `type`, `author`, `manifest` and `directory` are not read
+/// by the update route and are deliberately absent.
+///
+/// An empty string is a meaningful value (e.g. clearing `description`), so it
+/// is emitted as-is; only `null` means "leave unchanged".
+class AppUpdate {
+  final String? name;
+  final String? description;
+  final String? version;
+  final String? icon;
+  final bool? isAvailable;
+  final bool? requiresConfirmation;
+  final int? timeoutSeconds;
+
+  const AppUpdate({
+    this.name,
+    this.description,
+    this.version,
+    this.icon,
+    this.isAvailable,
+    this.requiresConfirmation,
+    this.timeoutSeconds,
+  });
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        if (name != null) 'name': name,
+        if (description != null) 'description': description,
+        if (version != null) 'version': version,
+        if (icon != null) 'icon': icon,
+        if (isAvailable != null) 'is_available': isAvailable,
+        if (requiresConfirmation != null)
+          'requires_confirmation': requiresConfirmation,
+        if (timeoutSeconds != null) 'timeout_seconds': timeoutSeconds,
+      };
+}
+
 /// A single configurable field advertised by an app manifest's `config_schema`.
 ///
 /// Returned by `GET /apps/{app_id}/config-schema`. Defaults are polymorphic in

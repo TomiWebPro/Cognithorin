@@ -299,7 +299,7 @@ missing.
 | GET | `/apps/{app_id}` | `AppService.getApp(appId)` | Single app → `AppRecord` |
 | GET | `/apps/{app_id}/config-schema` | `AppService.getAppConfigSchema(appId)` | Returns `{app_id, config_schema:[…]}` parsed to `AppConfigSchema` |
 | POST | `/apps` | `AppService.registerApp(body)` / `AppService.registerAppManifest(manifest)` | Register custom app from manifest fields; the typed variant builds the body from `AppManifest.toJson()` |
-| PUT | `/apps/{app_id}` | `AppService.updateApp(appId, body)` | Update app metadata |
+| PUT | `/apps/{app_id}` | `AppService.updateApp(appId, body)` / `AppService.updateAppTyped(appId, update)` | Update app metadata; the typed variant uses `AppUpdate.toJson()` |
 | DELETE | `/apps/{app_id}` | `AppService.unregisterApp(appId)` | Unregister app → `DeleteResult` (`deleted`) |
 | GET | `/agents/{agent_id}/apps` | `AppService.getAgentApps(agentId)` | Installed apps (`enabledOnly: true` uses `/enabled`) |
 | GET | `/agents/{agent_id}/apps/{app_id}` | `AppService.getAgentApp(agentId, appId)` | One installed app |
@@ -335,6 +335,18 @@ sends that payload, so a manifest round-trip keeps correctly typed defaults
 instead of relying on a hand-written map. The backend derives `app_id` when it
 is empty and forces `type` to `"custom"`, so those keys are not sent;
 `config_schema` is not read by the register route and is likewise omitted.
+
+`AppUpdate` is the typed request payload for `PUT /apps/{app_id}`, mirroring
+`AgentMutation` for agents. Its `toJson()` emits only the supplied keys among
+the seven the backend's `update_app` router reads (`name`, `description`,
+`version`, `icon`, `is_available`, `requires_confirmation`, `timeout_seconds`),
+so a partial update leaves the other columns untouched — the backend applies
+each value with `COALESCE(?, column)`. Read-only/derived fields carried by
+`AppRecord` (`app_id`, `author`, `type`, `manifest`, `directory`, timestamps) are
+not read by the update route and are deliberately omitted. An empty string is a
+meaningful value (e.g. clearing `description`) and is emitted as-is; only `null`
+means "leave unchanged". `AppService.updateAppTyped()` sends that payload,
+while the raw `updateApp()` remains for map-based callers.
 
 ### App tabs (authenticated, AES-256-GCM)
 
