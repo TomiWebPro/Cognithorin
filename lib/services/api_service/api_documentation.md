@@ -389,6 +389,18 @@ if it were the real key. `secret_key` is never writable through `/settings`.
 | PUT | `/agents/{agent_id}` | `AgentService.updateAgent(agentId, body)` | Partial update of the same keys plus `status` → `AgentRecord` |
 | DELETE | `/agents/{agent_id}` | `AgentService.deleteAgent(agentId)` | — |
 
+`AgentRecord` also parses the server-managed `last_context` and
+`last_context_updated_at` fields (`lastContext`, `lastContextUpdatedAt`), which
+the backend adds to every `vars(record)` response: `GET /agents`, `GET /agents/{id}`,
+`POST /agents`, `PUT /agents/{id}`, and the embedded `agent` object returned by
+both runtime endpoints. They are read-only from the client's perspective — the
+backend maintains them internally and exposes them through `GET /agents/{id}/context`
+(`RuntimeService.getAgentContextTyped()`), so they are parsed in `fromJson()` but
+deliberately omitted from `toJson()` (like `created_at`/`updated_at`). Callers that
+need the authoritative, fully-rendered context should still use the context
+endpoint; the `last_context` value embedded in these responses is the backend's
+persisted copy.
+
 `AgentRecord.toJson()` also emits `show_context_window`, `show_notes` and
 `show_diary`. These exist on the backend dataclass/DB row but the create/update
 routers do not read them, so they are accepted-without-effect write keys; the

@@ -234,6 +234,8 @@ class AgentRecord {
   final bool showDiary;
   final bool showTime;
   String status;
+  final String? lastContext;
+  final String? lastContextUpdatedAt;
   final String? createdAt;
   final String? updatedAt;
 
@@ -251,6 +253,8 @@ class AgentRecord {
     this.showDiary = true,
     this.showTime = true,
     this.status = 'active',
+    this.lastContext,
+    this.lastContextUpdatedAt,
     this.createdAt,
     this.updatedAt,
   });
@@ -285,6 +289,8 @@ class AgentRecord {
         showDiary: json['show_diary'] as bool? ?? true,
         showTime: json['show_time'] as bool? ?? true,
         status: json['status'] as String? ?? 'active',
+        lastContext: json['last_context'] as String?,
+        lastContextUpdatedAt: json['last_context_updated_at'] as String?,
         createdAt: json['created_at'] as String?,
         updatedAt: json['updated_at'] as String?,
       );
