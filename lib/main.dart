@@ -139,6 +139,31 @@ class _MyAppState extends State<MyApp> {
 
     if (connected == _wasConnected) return;
     _wasConnected = connected;
+    if (!connected) {
+      // Only the explicit Disconnect action (via _onDisconnect -> disconnect())
+      // clears the token. Every other path into `disconnected` — the health
+      // monitor's `_setDisconnected`, a failed unauthorized recovery, a backend
+      // error — leaves both the service token and the ApiClient token holding
+      // the *previous* session's JWT. That turns the next reconnect into a
+      // dead-end: a credential-less probe (Retry Auto-Detect, a URL-only QR
+      // scan, or the no-credentials saved-URL restore) reaches the backend root
+      // with no username/password, so `tryConnect` returns `connected` while
+      // leaving that stale token in place. This listener then flips
+      // `_wasConnected` back to true and the home gate sees a non-null
+      // `_apiClient.token`, swapping the connect screen for a DashboardScreen
+      // whose every request 401s. The resulting onUnauthorized recovery either
+      // fails and disconnects again (bouncing the user back to connect) or
+      // succeeds only if credentials happen to be present — so a user who
+      // switched backends by QR/auto-detect is trapped in that loop with no
+      // login form to correct it. Drop the token on a genuine disconnect so a
+      // new session cannot be entered without authenticating first; a normal
+      // reconnect with saved credentials re-obtains a fresh token from
+      // `tryConnect` and still goes straight to the dashboard. `failed` is
+      // deliberately ignored above, so a rejected Settings -> Reconnect keeps
+      // its original token and that dashboard stays usable.
+      _backendService.setToken(null);
+      _apiClient.setToken(null);
+    }
     // DataCache is a process-wide singleton keyed only by names like
     // `dashboard:runtimes` / `stats:*` — it has no notion of which backend or
     // session produced an entry. Drop everything on a genuine connection change
