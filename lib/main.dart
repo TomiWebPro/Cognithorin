@@ -44,6 +44,12 @@ class _MyAppState extends State<MyApp> {
   final _backendService = BackendConnectionService();
   final _navigatorKey = GlobalKey<NavigatorState>();
   bool _wasConnected = false;
+  // Identity (URL + authenticated token) of the session that produced the
+  // current DataCache entries. A successful Reconnect goes
+  // connected → connecting → connected, so `isConnected` never flips and the
+  // transition-based invalidation below is skipped even though the new
+  // token/URL means every cached snapshot belongs to the previous session.
+  String? _sessionFingerprint;
   // When the connect screen is shown, suppress its automatic probe of the saved
   // URL. Set on an explicit Disconnect (so the fire-and-forget credential
   // deletion cannot silently bounce the user back to the dashboard) and on the
@@ -85,19 +91,37 @@ class _MyAppState extends State<MyApp> {
       return;
     }
     final connected = _backendService.isConnected;
+
+    // A session can change without `isConnected` ever flipping: a successful
+    // Settings → Reconnect goes connected → connecting → connected (the
+    // `connecting` emit is ignored above), and an unauthorized recovery swaps
+    // the token in place. Either way a brand-new authenticated session replaces
+    // the old one, so every DataCache entry still describes the previous
+    // session. The value-flip check below cannot see that and would leave the
+    // new session rendering another backend's agents/stats/settings until their
+    // TTLs lapse — with no way to tell they are stale. Drop the cache whenever
+    // the session identity changes, independent of the connection flip. The
+    // flip path below still covers disconnects, where there is no new token to
+    // compare against.
+    if (connected) {
+      final fingerprint =
+          '${_backendService.currentUrl}|${_backendService.token}';
+      if (fingerprint != _sessionFingerprint) {
+        _sessionFingerprint = fingerprint;
+        DataCache.instance.invalidateAll();
+      }
+    }
+
     if (connected == _wasConnected) return;
     _wasConnected = connected;
     // DataCache is a process-wide singleton keyed only by names like
     // `dashboard:runtimes` / `stats:*` — it has no notion of which backend or
-    // session produced an entry. On a genuine connection change (disconnect,
-    // reconnect, or a health-monitor drop/restore), the cached snapshots still
-    // belong to the previous session and keep rendering there until their short
-    // TTLs lapse. After a reconnect to a different backend that can show the new
-    // session another backend's agents/stats/settings as if they were current,
-    // with no way to tell they are stale. Drop the whole cache on the transition
-    // so the freshly built dashboard/stats fetch from the new session instead.
-    // The normal restore/connect paths immediately re-prime it via
-    // `_prefetchDashboard`, so this costs at most one extra fetch on a drop.
+    // session produced an entry. Drop everything on a genuine connection change
+    // (disconnect or a health-monitor drop/restore) so the freshly built
+    // dashboard/stats fetch from the current session instead of rendering the
+    // previous one's snapshots until their TTLs lapse. The normal
+    // restore/connect paths immediately re-prime it via `_prefetchDashboard`,
+    // so this costs at most one extra fetch on a drop.
     DataCache.instance.invalidateAll();
     if (!mounted) return;
     // The connect/dashboard gate lives in `home`, but routes pushed on top of
