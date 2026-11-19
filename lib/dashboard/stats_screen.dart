@@ -36,16 +36,29 @@ class _StatsScreenState extends State<StatsScreen> {
     _load();
   }
 
-  Future<void> _load() async {
-    if (_dataFullyLoaded) {
+  Future<void> _load({bool force = false}) async {
+    if (_dataFullyLoaded && !force) {
       _applyPeriod();
       return;
     }
 
-    setState(() {
-      _loading = true;
+    if (force) {
+      // Pull-to-refresh must actually re-fetch. Drop the cached snapshot so a
+      // period the backend no longer reports doesn't keep showing stale data.
+      // Keep the existing content mounted (no `_loading = true`) while the
+      // refresh future is pending: swapping the body for a spinner here would
+      // dispose the RefreshIndicator before `onRefresh` completes.
       _error = null;
-    });
+      _allTokenData.clear();
+      _allTimingData.clear();
+      _allAgentData.clear();
+      _dataFullyLoaded = false;
+    } else {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
     try {
       final tokRes = await _statsService.getTokenUsage(periods: _allPeriods);
       final timRes = await _statsService.getTiming(periods: _allPeriods);
@@ -125,7 +138,7 @@ class _StatsScreenState extends State<StatsScreen> {
           : _error != null
               ? ErrorWithRetry(message: _error!, onRetry: _load)
               : RefreshIndicator(
-                  onRefresh: _load,
+                  onRefresh: () => _load(force: true),
                   child: ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
