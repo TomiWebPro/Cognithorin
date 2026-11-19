@@ -38,14 +38,23 @@ class _MyAppState extends State<MyApp> {
   }
 
   void _onConnectionChanged() {
+    // `tryConnect` emits a transient `connecting` state at the start of every
+    // (re)connection attempt — including the Settings → Reconnect route, which
+    // builds its own ConnectContent and probes immediately. `isConnected`
+    // reads false during that phase, so treating it as a loss would run the
+    // popUntil below and yank the user out of the Reconnect/Settings routes
+    // mid-attempt (after which the route's own `onConnected` pop hits a route
+    // that is already gone). Ignore `connecting` and only react to genuine
+    // connected/disconnected/failed transitions.
+    if (_backendService.status == ConnectionStatus.connecting) return;
     final connected = _backendService.isConnected;
     if (connected == _wasConnected) return;
     _wasConnected = connected;
     if (!mounted) return;
     // The connect/dashboard gate lives in `home`, but routes pushed on top of
     // it (Settings, Stats) survive a change to `home`. When the connection is
-    // lost or restored, pop back to the root so the user is never stranded on
-    // a screen that belongs to the previous connection state.
+    // genuinely lost or restored, pop back to the root so the user is never
+    // stranded on a screen that belongs to the previous connection state.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _navigatorKey.currentState?.popUntil((route) => route.isFirst);
