@@ -4,6 +4,33 @@ Findings observed while writing hermetic tests under `test/`. These are app
 behaviours the test dept cannot fix (lib/** is read-only for this dept).
 Tests lock the current, observable behaviour and reference entries here.
 
+## 2026-11-19 — Linking an agent model reports success even when the PUT fails
+
+**Severity:** medium  
+**Location:** `lib/settings/settings_screen.dart` — `_linkModel` (lines 385-412),
+onTap closure at 399-405, and `_updateAgentField` (lines 283-312).
+
+**Observed:** The model-picker `ListTile.onTap` pops the dialog, awaits
+`_updateAgentField(...)` and then unconditionally calls
+`_showSuccess('Model linked')`. `_updateAgentField` catches its own
+`ApiException`, rolls the local agent record back and shows an error snackbar —
+it does not rethrow. So when the `PUT /agents/{id}` fails, the user sees an
+error snackbar immediately followed by a green "Model linked" success
+snackbar, and the row never reflects the picked model. The final, persistent
+message is a false success. Reproducible with a 500 fake in
+`test/widget/settings_agent_model_linking_test.dart`.
+
+**Expected:** Only show "Model linked" when the write actually succeeded —
+e.g. have `_updateAgentField` return a `bool`, or catch the failure in the
+onTap and skip the success snackbar (the error snackbar is already shown by
+`_updateAgentField`).
+
+**Test impact:** `test/widget/settings_agent_model_linking_test.dart`
+"a failed link rolls the row back and does not persist the ref" locks the real
+contract: after a 500 the row is rolled back (no ref persisted) and the
+success snackbar is still enqueued behind the error one. Once fixed, drop the
+"Model linked" assertion and assert only the error is visible.
+
 ## 2026-11-19 — Picking a TimeTab epoch does not redraw the field until the save completes
 
 **Severity:** low  
