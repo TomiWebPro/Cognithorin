@@ -1,3 +1,11 @@
+/// Sentinel the backend returns in place of live secrets (Issue #153).
+///
+/// `GET /settings`, `GET /providers` and their write responses replace secret
+/// values (`api_key`, `secret_key`, `encryption_key`, `frontend_password`) with
+/// this marker. It is a "hidden / unchanged" signal, never a real credential —
+/// services must not send it back as if it were the stored value.
+const String kRedactedSecret = '***redacted***';
+
 class UsageInfo {
   final int inputTokens;
   final int outputTokens;
@@ -91,10 +99,16 @@ class ProviderRecord {
         'max_concurrent': maxConcurrent,
       };
 
-  factory ProviderRecord.fromJson(Map<String, dynamic> json) => ProviderRecord(
+  factory ProviderRecord.fromJson(Map<String, dynamic> json) {
+    // #153: the backend hides a stored key behind a redaction sentinel. Parse
+    // that as "no key supplied" so callers never mistake it for a real key (and
+    // a PUT built from a GET omits api_key, which makes the backend keep the
+    // stored key). A genuinely new/rotated key is sent through untouched.
+    final rawKey = json['api_key'] as String?;
+    return ProviderRecord(
         id: json['id'] as int?,
         name: json['name'] as String,
-        apiKey: json['api_key'] as String?,
+        apiKey: (rawKey == null || rawKey == kRedactedSecret) ? null : rawKey,
         baseUrl: json['base_url'] as String? ?? '',
         endpointPath: json['endpoint_path'] as String? ?? '/chat/completions',
         models: (json['models'] as Map<String, dynamic>?)
@@ -122,6 +136,7 @@ class ProviderRecord {
         timeoutSeconds: json['timeout_seconds'] as int? ?? 60,
         maxConcurrent: json['max_concurrent'] as int? ?? 5,
       );
+  }
 }
 
 class AgentRecord {

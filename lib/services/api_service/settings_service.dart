@@ -1,4 +1,5 @@
 import 'api_client.dart';
+import 'models.dart' show kRedactedSecret;
 
 class SettingsService {
   final ApiClient _client;
@@ -10,8 +11,20 @@ class SettingsService {
     return data.map((k, v) => MapEntry(k, v.toString()));
   }
 
+  /// `PUT /settings`.
+  ///
+  /// The backend (#153) rejects any write to `secret_key` outright (400) and
+  /// ignores redacted echoes of `encryption_key` / `frontend_password`. A GET →
+  /// PUT round-trip of [getSettings] would otherwise fail, so strip the keys
+  /// the backend will not accept while leaving genuine new values intact.
   Future<Map<String, String>> updateSettings(Map<String, String> values) async {
-    final data = await _client.put('/settings', body: values);
+    final safe = <String, String>{};
+    values.forEach((key, value) {
+      if (key == 'secret_key') return; // never writable via this endpoint
+      if (value == kRedactedSecret) return; // redacted echo, not a change
+      safe[key] = value;
+    });
+    final data = await _client.put('/settings', body: safe);
     return data.map((k, v) => MapEntry(k, v.toString()));
   }
 

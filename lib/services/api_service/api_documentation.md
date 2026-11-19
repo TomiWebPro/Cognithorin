@@ -310,6 +310,21 @@ was added for the binary QR response; the JSON passkey response parses normally.
 `OnboardingService` and `OnboardingPasskeyBundle` live in `backend_service.dart`
 alongside `OnboardingPasskey`.
 
+### Secret redaction — Issue #153 (affects all authenticated endpoints)
+
+The backend hides live secrets behind the sentinel `***redacted***`
+(`kRedactedSecret` in `models.dart`) in every response that carries them:
+
+| Endpoint | Redacted field(s) | Service handling |
+|---|---|---|
+| `GET/PUT /settings` | `secret_key`, `encryption_key`, `frontend_password` | `SettingsService.getSettings()` returns the markers as-is; `updateSettings()` strips `secret_key` and any `***redacted***` echo before the PUT so a GET → PUT round-trip does not 400 |
+| `GET/POST/PUT /providers*` | `api_key` | `ProviderRecord.fromJson()` parses `***redacted***` as `apiKey == null` — a genuinely stored-but-hidden key, **not** a credential. `toJson()` then omits `api_key`, and the backend keeps the stored key on update |
+
+A `null`/omitted `api_key` means "leave the stored key unchanged"; supplying a
+real (non-redacted) string is the only way to create or rotate a key. This keeps
+the redacted marker out of the provider form and prevents it being persisted as
+if it were the real key. `secret_key` is never writable through `/settings`.
+
 ## Key Files
 
 | File | Purpose |
