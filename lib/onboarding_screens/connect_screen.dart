@@ -97,15 +97,24 @@ class _ConnectContentState extends State<ConnectContent> {
   }
 
   void _processQrText(String text) {
-    if (text.startsWith('http://') || text.startsWith('https://')) {
-      final uri = Uri.parse(text);
+    final scanned = text.trim();
+    final uri = Uri.tryParse(scanned);
+    if (uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty) {
+      // Populate the manual-entry fields for display, but probe/save the exact
+      // URL that was scanned. Rebuilding it from host/port forced `http`
+      // (silently dropping https), appended a default port for port-less URLs
+      // (Uri.port is 80/443 even without an explicit port), and discarded any
+      // path/query — each of which pointed the connection at a different
+      // endpoint than the one the user scanned, with no way to recover.
       _hostController.text = uri.host;
-      _portController.text = uri.port.toString();
+      _portController.text = uri.hasPort ? uri.port.toString() : '';
       _error = null;
       setState(() => _pendingPasskey = null);
-      _testConnection();
+      _testConnection(url: scanned);
     } else {
-      final passkey = OnboardingPasskey.decode(text);
+      final passkey = OnboardingPasskey.decode(scanned);
       if (passkey != null) {
         _processPasskey(passkey);
       } else {
