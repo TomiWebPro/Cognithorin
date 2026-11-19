@@ -15,6 +15,7 @@ import '../reuseable_widgets/shimmer_widget.dart';
 import 'provider_form_screen.dart';
 import 'model_management_screen.dart';
 import 'fleet_stats_dialog.dart';
+import 'agent_section_nav.dart';
 import 'tabs/connection_tab.dart';
 import 'tabs/providers_tab.dart';
 import 'tabs/models_tab.dart';
@@ -636,6 +637,24 @@ class _SettingsScreenState extends State<SettingsScreen>
                             ),
                           )),
                   ]),
+                  // The runtime dialog is the one place that aggregates this
+                  // agent's notes/diary/alarms/apps counts, yet — unlike every
+                  // data tab — it offered no way to open those sections for
+                  // this agent. Close the dialog and hand the agent to the
+                  // destination tab, exactly as the Agents tab's chips do.
+                  const SizedBox(height: 12),
+                  const Divider(height: 1),
+                  const SizedBox(height: 4),
+                  const Text('Go to agent data',
+                      style: TextStyle(fontSize: 12, color: Colors.grey)),
+                  AgentSectionNav(
+                    agentId: agent.agentId,
+                    current: 'runtime',
+                    onOpen: (agentId, section) {
+                      Navigator.pop(ctx);
+                      _openAgentSection(agentId, section);
+                    },
+                  ),
                 ],
               ),
             ),
