@@ -1,5 +1,5 @@
 import 'api_client.dart';
-import 'models.dart' show kRedactedSecret, SecuritySettings;
+import 'models.dart' show kRedactedSecret, SecuritySettings, UserRecord;
 
 class SettingsService {
   final ApiClient _client;
@@ -32,6 +32,13 @@ class SettingsService {
     final list = await _client.getList('/settings/users');
     return list.cast<Map<String, dynamic>>();
   }
+
+  /// Typed variant of [getUsers]: parses each `GET /settings/users` row
+  /// (`username`, `created_at`) into a [UserRecord].
+  Future<List<UserRecord>> getUsersTyped() async =>
+      (await getUsers())
+          .map((e) => UserRecord.fromJson(e))
+          .toList();
 
   Future<Map<String, dynamic>> createUser(
       String username, String password) async {

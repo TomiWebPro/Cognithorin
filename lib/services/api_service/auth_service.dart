@@ -51,6 +51,14 @@ class AuthService {
     }
   }
 
+  /// Typed variant of [getUserInfo]: parses the `GET /users/me` response into
+  /// a [UserInfo]. Returns `null` on the same auth/transport failures as the
+  /// raw method.
+  Future<UserInfo?> getUserInfoTyped() async {
+    final data = await getUserInfo();
+    return data != null ? UserInfo.fromJson(data) : null;
+  }
+
   /// `GET /health/secured` — authenticated health probe.
   ///
   /// Requires a valid JWT (unlike the public `/health` used during connect)

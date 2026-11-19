@@ -30,6 +30,33 @@ class UsageInfo {
       );
 }
 
+/// Identity of the currently authenticated user, returned by `GET /users/me`.
+class UserInfo {
+  final String username;
+
+  const UserInfo({this.username = ''});
+
+  factory UserInfo.fromJson(Map<String, dynamic> json) => UserInfo(
+        username: json['username'] as String? ?? '',
+      );
+}
+
+/// A row of `GET /settings/users`.
+class UserRecord {
+  final String username;
+  final String? createdAt;
+
+  const UserRecord({
+    required this.username,
+    this.createdAt,
+  });
+
+  factory UserRecord.fromJson(Map<String, dynamic> json) => UserRecord(
+        username: json['username'] as String? ?? '',
+        createdAt: json['created_at'] as String?,
+      );
+}
+
 class ProviderRecord {
   final int? id;
   final String name;

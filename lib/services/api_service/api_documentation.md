@@ -365,7 +365,7 @@ if it were the real key. `secret_key` is never writable through `/settings`.
 | GET | `/` | public plain | `BackendConnectionService.tryConnect()` | Raw, unauthenticated probe of the base URL; body parsed to `BackendInfo` (`message`, `status`, `version`, `timestamp`) |
 | GET | `/health` | public plain | `BackendConnectionService._checkHealth()` | Raw, unauthenticated heartbeat (5s) — status code only, body ignored |
 | POST | `/token` | **login plain** | `AuthService.login()` / `BackendConnectionService.login()` | Credentials as plain JSON (never the AES envelope); returns `access_token` JWT. See login-tier note above |
-| GET | `/users/me` | authenticated, AES-256-GCM | `AuthService.getUserInfo()` | → `{username}`; also probed raw (Bearer only, status code) by `BackendConnectionService` after login/recovery |
+| GET | `/users/me` | authenticated, AES-256-GCM | `AuthService.getUserInfo()` / `AuthService.getUserInfoTyped()` | → `{username}` parsed to `UserInfo` by the typed variant; also probed raw (Bearer only, status code) by `BackendConnectionService` after login/recovery |
 
 ### Agents (authenticated, AES-256-GCM)
 
@@ -429,7 +429,7 @@ correctly parsed service method:
 |---|---|---|---|
 | GET | `/settings` | `SettingsService.getSettings()` | → `Map<String, String>` (secrets appear as `***redacted***`) |
 | PUT | `/settings` | `SettingsService.updateSettings(values)` | Strips `secret_key` and redacted echoes before the PUT (#153) |
-| GET | `/settings/users` | `SettingsService.getUsers()` | → `List<{username, created_at}>` |
+| GET | `/settings/users` | `SettingsService.getUsers()` / `SettingsService.getUsersTyped()` | → `List<{username, created_at}>`; the typed variant parses each row to `UserRecord` |
 | POST | `/settings/users` | `SettingsService.createUser(username, password)` | Password must be ≥8 chars with upper/lower/digit |
 | PUT | `/settings/users/me/password` | `SettingsService.changePassword(old, new)` | Backend 403 if `old_password` is wrong |
 | GET | `/settings/security` | `SettingsService.getSecuritySettings()` | → TTL/encryption/keyring flags (raw map) |
@@ -444,6 +444,12 @@ its correct Dart type. `SecuritySettings.toUpdateBody()` builds the string-value
 body expected by `PUT /settings/security`, where the encryption flag must be the
 literal string `"true"`/`"false"` (a Dart bool would be sent as a JSON boolean
 and rejected by the backend's `.lower()` check).
+
+Both user-data endpoints also have typed variants so every data response is
+parsed into a model: `AuthService.getUserInfoTyped()` parses `GET /users/me`
+into `UserInfo` (`username`), and `SettingsService.getUsersTyped()` parses each
+`GET /settings/users` row into `UserRecord` (`username`, `created_at`). The raw
+methods remain for callers that read individual keys.
 
 ### Statistics (authenticated, AES-256-GCM)
 
