@@ -101,6 +101,29 @@ invoked directly via `onUnauthorized`), not the ApiClient trigger. Once fixed,
 add a token-set 4xx/5xx `getList` test asserting `ApiException` and the
 `onUnauthorized` call.
 
+## 2026-11-19 — Sidebar expansion overflows its label rows mid-animation
+
+**Severity:** low (visual)  
+**Location:** `lib/settings/settings_screen.dart` — `_buildSidebar` /
+`_SidebarItem` (lines 648-709 / 733-779).
+
+**Observed:** `_SidebarItem` chooses its `expanded ? Row(icon + label) : Center(icon)`
+branch from `_sidebarExpanded`, which flips immediately on the chevron tap,
+while the `AnimatedContainer` width still animates 56 → 200 over 200 ms. During
+that window the label `Row` is laid out inside a ~48 px sidebar and overflows by
+up to ~129 px (yellow/black stripes). Deterministically reproducible in a widget
+test by tapping the chevron to expand and pumping animation frames; Flutter logs
+a `RenderFlex overflowed` error on each intermediate frame.
+
+**Expected:** Defer showing the labels until the width animation has grown enough
+to fit them (e.g. drive the label's visibility off the animation's progress, or
+`ClipRect`/`FittedBox` the label), so no frame overflows.
+
+**Test impact:** `test/widget/settings_screen_test.dart` locks the collapse
+direction (which renders the icon-only branch and is clean). It deliberately
+does not drive the expand direction, because doing so trips real render errors.
+Once fixed, extend that test to expand the sidebar again and assert no overflow.
+
 ## 2026-11-19 — `autoDetect` leaves shared connection state pointing at the last probe
 
 **Severity:** medium  
