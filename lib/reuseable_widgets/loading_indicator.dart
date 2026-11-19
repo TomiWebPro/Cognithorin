@@ -39,7 +39,7 @@ class LoadingIndicator extends StatelessWidget {
     this.strokeWidth = 4,
     this.color,
     this.backgroundColor,
-    this.padding = const EdgeInsets.all(16),
+    this.padding = const EdgeInsets.all(AppSpacing.md),
   }) : assert(value == null || (value >= 0 && value <= 1));
 
   /// Compact variant for inline use (buttons, list rows, app bars).
@@ -87,6 +87,10 @@ class LoadingIndicator extends StatelessWidget {
   /// ([ColorScheme.surfaceContainerHighest]).
   final Color? backgroundColor;
 
+  /// Padding around the indicator (and its optional caption). Defaults to the
+  /// page/card gutter from [AppSpacing] so this shared control uses the same
+  /// spacing token as every other widget in the design system — the last raw
+  /// `EdgeInsets.all(16)` literal was replaced by [AppSpacing.md] here.
   final EdgeInsetsGeometry padding;
 
   @override
