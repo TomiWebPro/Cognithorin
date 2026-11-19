@@ -25,6 +25,15 @@ class _StatsScreenState extends State<StatsScreen> {
   final DataCache _cache = DataCache.instance;
   String _selectedPeriod = '24h';
   static const _allPeriods = ['1h', '3h', '12h', '24h', '7d', 'all'];
+  // The initial load awaits three sequential requests. ApiClient bounds each
+  // one at 60s, so a backend that answers the connection probe but then stalls
+  // on /stats could keep the plain shimmer up for ~180s with no Retry or
+  // RefreshIndicator on that state — the user could only back out and reopen.
+  // Bound the whole load so a stall lands in `_load`'s catch, which surfaces
+  // the existing ErrorWithRetry (with Retry) for the no-data case. The fetch is
+  // best-effort and the screens refetch on Retry, so a timeout here costs one
+  // extra tap rather than leaving an unbounded, unrecoverable loading screen.
+  static const _loadTimeout = Duration(seconds: 30);
 
   PeriodTokenUsage? _tokenUsage;
   TimingBreakdown? _timing;
@@ -192,6 +201,22 @@ class _StatsScreenState extends State<StatsScreen> {
     _load();
   }
 
+  /// Fetch all three stats payloads in sequence. Kept as a single future so
+  /// `_load` can bound the whole load with `.timeout` — a stall on any one
+  /// endpoint then resolves the entire load into the catch's retryable error
+  /// state instead of holding the shimmer open for the sum of all timeouts.
+  Future<(
+    Map<String, dynamic>,
+    Map<String, dynamic>,
+    Map<String, dynamic>
+  )> _fetchStats() async {
+    final tokRes = await _statsService.getTokenUsage(periods: _allPeriods);
+    final timRes = await _statsService.getTiming(periods: _allPeriods);
+    final agentRes =
+        await _statsService.getTokenUsageByAgent(periods: _allPeriods);
+    return (tokRes, timRes, agentRes);
+  }
+
   Future<void> _load({bool force = false}) async {
     if (_dataFullyLoaded && !force) {
       _applyPeriod();
@@ -228,9 +253,13 @@ class _StatsScreenState extends State<StatsScreen> {
     final agentData = <String, List<_AgentStat>>{};
 
     try {
-      final tokRes = await _statsService.getTokenUsage(periods: _allPeriods);
-      final timRes = await _statsService.getTiming(periods: _allPeriods);
-      final agentRes = await _statsService.getTokenUsageByAgent(periods: _allPeriods);
+      // Bound all three requests together (not individually) so a backend
+      // that stalls part-way through cannot leave the shimmer up until every
+      // per-request timeout expires. A timeout throws into the catch below,
+      // which already clears the shimmer and shows ErrorWithRetry with Retry
+      // for the no-data case — the loading state becomes recoverable in place.
+      final (tokRes, timRes, agentRes) =
+          await _fetchStats().timeout(_loadTimeout);
 
       if (!mounted) return;
       // A Reconnect / token swap may have invalidated the cache while these
