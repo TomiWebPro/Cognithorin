@@ -29,6 +29,16 @@ class _MyAppState extends State<MyApp> {
   // retry through the already-bounded ConnectContent).
   static const _authTimeout = Duration(seconds: 15);
 
+  // `loadSavedUrl` (SharedPreferences) and `loadCredentials` (secure storage)
+  // are platform-channel calls with no timeout of their own. A channel that
+  // never replies used to leave `_init` awaiting forever, keeping `_ready`
+  // false and stranding the app on the startup spinner with no error banner
+  // and no way to reach the connect screen — unlike a *thrown* storage error,
+  // which the try/catch below surfaces with Retry / Connect manually. These
+  // reads are local and normally near-instant, so a short bound is enough to
+  // turn a wedged channel into that same reachable error state.
+  static const _storageTimeout = Duration(seconds: 10);
+
   final _apiClient = ApiClient(baseUrl: 'http://localhost:4464');
   final _backendService = BackendConnectionService();
   final _navigatorKey = GlobalKey<NavigatorState>();
@@ -90,11 +100,12 @@ class _MyAppState extends State<MyApp> {
     // startup spinner forever with no way to retry. Surface the failure and
     // always leave init so the error state (or the connect screen) can render.
     try {
-      await _backendService.loadSavedUrl();
+      await _backendService.loadSavedUrl().timeout(_storageTimeout);
       if (_backendService.savedUrl != null) {
         _apiClient.setBaseUrl(_backendService.savedUrl!);
 
-        final creds = await _backendService.loadCredentials();
+        final creds =
+            await _backendService.loadCredentials().timeout(_storageTimeout);
         if (creds.$1 != null && creds.$2 != null) {
           final ok = await _backendService
               .tryConnect(
