@@ -406,11 +406,23 @@ class _AppsTabState extends State<AppsTab> {
           itemCount: _apps.length + 1,
           itemBuilder: (context, index) {
             if (index == 0) {
-              return _OpenTabsSection(
-                apiClient: widget.apiClient,
-                agents: widget.agents,
-                initialAgentId: widget.initialAgentId,
-                focusToken: widget.focusToken,
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _OpenTabsSection(
+                    apiClient: widget.apiClient,
+                    agents: widget.agents,
+                    initialAgentId: widget.initialAgentId,
+                    focusToken: widget.focusToken,
+                  ),
+                  _EnabledAppsSection(
+                    appService: widget.appService,
+                    agents: widget.agents,
+                    allApps: _apps,
+                    initialAgentId: widget.initialAgentId,
+                    focusToken: widget.focusToken,
+                  ),
+                ],
               );
             }
             final app = _apps[index - 1];
@@ -934,6 +946,188 @@ class _OpenTabsSectionState extends State<_OpenTabsSection> {
                         ),
                 );
               }),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Exposes the backend's enabled-apps router capability:
+///   GET /agents/{agent_id}/apps/enabled
+///
+/// The per-app cards below show an enable switch on every installation, but
+/// there was no single view answering "which apps are currently enabled for
+/// this agent?" that comes straight from the backend's filtered endpoint.
+/// Mirrors the agent hand-off / loading behaviour of [_OpenTabsSection].
+class _EnabledAppsSection extends StatefulWidget {
+  final AppService appService;
+  final List<AgentRecord> agents;
+  /// Registry records, used only to resolve an app id to a display name.
+  final List<AppRecord> allApps;
+  final String? initialAgentId;
+  final int focusToken;
+
+  const _EnabledAppsSection({
+    required this.appService,
+    required this.agents,
+    required this.allApps,
+    this.initialAgentId,
+    this.focusToken = 0,
+  });
+
+  @override
+  State<_EnabledAppsSection> createState() => _EnabledAppsSectionState();
+}
+
+class _EnabledAppsSectionState extends State<_EnabledAppsSection> {
+  String? _agentId;
+  List<AgentAppRecord> _enabledApps = [];
+  bool _loading = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.agents.isNotEmpty) {
+      _agentId = widget.initialAgentId ?? widget.agents.first.agentId;
+      _load();
+    }
+  }
+
+  @override
+  void didUpdateWidget(_EnabledAppsSection old) {
+    super.didUpdateWidget(old);
+    final requested = widget.initialAgentId;
+    if (requested != null &&
+        widget.focusToken != old.focusToken &&
+        _agentId != requested) {
+      setState(() => _agentId = requested);
+      _load();
+    }
+  }
+
+  Future<void> _load() async {
+    final agentId = _agentId;
+    if (agentId == null || !mounted) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final apps =
+          await widget.appService.getAgentApps(agentId, enabledOnly: true);
+      if (!mounted) return;
+      setState(() {
+        _enabledApps = apps;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _enabledApps = [];
+        _error = e.toString();
+        _loading = false;
+      });
+    }
+  }
+
+  String _appName(String appId) {
+    for (final app in widget.allApps) {
+      if (app.appId == appId) return app.name;
+    }
+    return appId;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.agents.isEmpty) return const SizedBox.shrink();
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.play_circle_outline,
+                    size: 18, color: Theme.of(context).colorScheme.primary),
+                const SizedBox(width: 8),
+                Text('Enabled Apps',
+                    style: Theme.of(context).textTheme.titleSmall),
+              ],
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              initialValue: _agentId,
+              isDense: true,
+              decoration: const InputDecoration(
+                labelText: 'Agent',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              items: widget.agents
+                  .map((a) => DropdownMenuItem<String>(
+                        value: a.agentId,
+                        child: Text('${a.name} (${a.agentId})'),
+                      ))
+                  .toList(),
+              onChanged: (v) {
+                if (v == null || v == _agentId) return;
+                setState(() {
+                  _agentId = v;
+                  _enabledApps = [];
+                });
+                _load();
+              },
+            ),
+            const SizedBox(height: 8),
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: LinearProgressIndicator(),
+              )
+            else if (_error != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text('Failed to load: $_error',
+                    style: TextStyle(
+                        fontSize: 12, color: Theme.of(context).colorScheme.error)),
+              )
+            else if (_enabledApps.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text('No enabled apps for this agent',
+                    style: TextStyle(fontSize: 12, color: Colors.grey)),
+              )
+            else
+              ..._enabledApps.map((installed) => ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.extension, size: 18),
+                    title: Text(_appName(installed.appId),
+                        style: const TextStyle(fontSize: 13)),
+                    subtitle: Text(installed.appId,
+                        style: const TextStyle(
+                            fontSize: 11, color: Colors.grey)),
+                    trailing: installed.config != null &&
+                            installed.config!.isNotEmpty
+                        ? const Tooltip(
+                            message: 'Has configuration',
+                            child: Icon(Icons.tune, size: 16),
+                          )
+                        : null,
+                  )),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: _loading ? null : _load,
+                icon: const Icon(Icons.refresh, size: 16),
+                label: const Text('Refresh', style: TextStyle(fontSize: 12)),
+              ),
+            ),
           ],
         ),
       ),
