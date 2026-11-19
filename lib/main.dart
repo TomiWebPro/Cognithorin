@@ -168,20 +168,27 @@ class _MyAppState extends State<MyApp> {
           ? const Scaffold(
               body: Center(child: CircularProgressIndicator()),
             )
-              : _backendService.isConnected
-              ? DashboardScreen(
-                  apiClient: _apiClient,
-                  backendService: _backendService,
-                  onDisconnect: _onDisconnect,
-                )
-              : SetupDialog(
-                  child: ConnectContent(
-                    backendService: _backendService,
-                    onConnected: _onConnected,
-                    apiClient: _apiClient,
-                    initialUrl: _backendService.savedUrl,
-                  ),
-                ),
+          : ListenableBuilder(
+              // React to connection state instead of relying on one-off
+              // setState calls: the health monitor can drop (or restore) the
+              // connection on its own, and without listening the app would be
+              // stranded on the dashboard with no way back to reconnect.
+              listenable: _backendService,
+              builder: (context, _) => _backendService.isConnected
+                  ? DashboardScreen(
+                      apiClient: _apiClient,
+                      backendService: _backendService,
+                      onDisconnect: _onDisconnect,
+                    )
+                  : SetupDialog(
+                      child: ConnectContent(
+                        backendService: _backendService,
+                        onConnected: _onConnected,
+                        apiClient: _apiClient,
+                        initialUrl: _backendService.savedUrl,
+                      ),
+                    ),
+            ),
     );
   }
 }
