@@ -966,7 +966,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 if (createdAt != null) ...[
                   const SizedBox(height: 2),
                   Text(
-                    createdAt.replaceFirst('T', ' ').replaceFirst(RegExp(r'\..*'), ''),
+                    _AgentContextDialogState.formatContextTime(createdAt),
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -1030,7 +1030,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 if (createdAt != null) ...[
                   const SizedBox(height: 2),
                   Text(
-                    createdAt.replaceFirst('T', ' ').replaceFirst(RegExp(r'\..*'), ''),
+                    _AgentContextDialogState.formatContextTime(createdAt),
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
@@ -1108,7 +1108,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 if (createdAt != null) ...[
                   const SizedBox(height: 2),
                   Text(
-                    createdAt.replaceFirst('T', ' ').replaceFirst(RegExp(r'\..*'), ''),
+                    _AgentContextDialogState.formatContextTime(createdAt),
                     style: theme.textTheme.labelSmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),
