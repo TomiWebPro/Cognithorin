@@ -81,6 +81,14 @@ bool ok = await auth.login('admin', 'admin');
 final health = await auth.getSecuredHealth(); // -> SecuredHealthStatus
 ```
 
+`login()` uses `ApiClient.postRaw()` so the credentials are sent as **plain JSON**
+(the **login** tier). `/token` is in the backend's `EXACT_EXCLUDED` set and is
+not part of the encryption middleware; sending the body through `post()` would
+wrap it in the AES envelope whenever a JWT is already installed on the client
+(re-auth with a stale/expired token), which the backend parses as an empty
+username and rejects with 401. `getUserInfo()` and `getSecuredHealth()` are
+authenticated (encrypted) calls.
+
 ### NotesService
 
 **File:** `note_service.dart`

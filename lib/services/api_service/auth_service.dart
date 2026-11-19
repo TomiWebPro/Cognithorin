@@ -6,9 +6,20 @@ class AuthService {
 
   AuthService(this._client);
 
+  /// Authenticate with `POST /token` (the **login** tier of the three-tier
+  /// security model).
+  ///
+  /// `/token` is in the backend's encryption-exclusion list, so the credentials
+  /// must travel as **plain JSON** — never inside the AES-256-GCM `{"iv","data"}`
+  /// envelope used for authenticated endpoints. [ApiClient.post] encrypts the
+  /// body whenever a JWT is set on the client (e.g. re-authenticating while an
+  /// old/expired token is still installed); the backend would then read an
+  /// empty `username` from the envelope and reject the login with 401. Use
+  /// [ApiClient.postRaw], which always sends a plain, unauthenticated JSON
+  /// body and parses the plain response.
   Future<bool> login(String username, String password) async {
     try {
-      final response = await _client.post(
+      final response = await _client.postRaw(
         '/token',
         body: {
           'username': username,
