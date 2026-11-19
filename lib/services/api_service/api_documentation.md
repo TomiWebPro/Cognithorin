@@ -531,6 +531,20 @@ returned by `AlarmService.getAlarms()`. The runtime endpoints emit
 `tab_label`/`is_persistent`; `TabRecord.fromJson()` accepts both spellings. The
 authoritative agent context is read separately via `getAgentContext()`.
 
+**Alarm backfill (backend defect workaround):** both runtime routes
+(`/agents/runtime` and `/agents/{agent_id}/runtime`) currently emit an empty
+`alarms` list and `alarms_count: 0` because the backend looks the service up as
+`app.state.alarm_service` while it is actually registered as `app.state.alarm_svc`
+(`api_service/routers/agents_router.py:39,156` vs `api_service/main.py:87`). The
+frontend cannot fix the read-only backend, so `RuntimeService.getAllRuntimes()`
+and `getAgentRuntime()` backfill `alarms`/`alarmsCount` from the working
+owner-scoped `GET /agents/{agent_id}/alarms` route (`AlarmService.getAlarms()`),
+concurrently and with a per-agent failure fallback to the parsed runtime. This
+keeps the dashboard's "Active Alarms" count accurate without changing the
+runtime routes' contract. `AgentRuntime.copyWith()` exists solely for this
+backfill; once the backend reads the correct state attribute the extra calls can
+be removed.
+
 ### Providers (authenticated, AES-256-GCM)
 
 | Method | Endpoint | Service method | Notes |

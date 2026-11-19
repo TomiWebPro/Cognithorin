@@ -1036,6 +1036,32 @@ class AgentRuntime {
     this.contextWindow = 4096,
   });
 
+  /// Return a copy with selected fields replaced.
+  ///
+  /// Used by [RuntimeService] to backfill [alarms]/[alarmsCount] from the
+  /// authoritative owner-scoped alarms endpoint: both backend runtime routes
+  /// currently emit an empty `alarms` list because they look the service up
+  /// under `app.state.alarm_service` while it is registered as `alarm_svc`, so
+  /// the value parsed here cannot be trusted as-is.
+  AgentRuntime copyWith({
+    List<AlarmRecord>? alarms,
+    int? alarmsCount,
+  }) =>
+      AgentRuntime(
+        agent: agent,
+        recentActions: recentActions,
+        notes: notes,
+        notesCount: notesCount,
+        diaryCount: diaryCount,
+        latestDiary: latestDiary,
+        alarmsCount: alarmsCount ?? this.alarmsCount,
+        alarms: alarms ?? this.alarms,
+        openTabs: openTabs,
+        installedAppsCount: installedAppsCount,
+        enabledAppsCount: enabledAppsCount,
+        contextWindow: contextWindow,
+      );
+
   factory AgentRuntime.fromJson(Map<String, dynamic> json) {
     final agentJson = json['agent'] as Map<String, dynamic>? ?? {};
     return AgentRuntime(
