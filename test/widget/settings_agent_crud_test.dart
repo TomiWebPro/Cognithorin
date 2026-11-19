@@ -118,6 +118,13 @@ void main() {
     await settle(tester);
   }
 
+  /// Finds a dialog TextField by its label. The Add Agent dialog's three
+  /// fields (Name / Context Window / Past Actions) are the only TextFields in
+  /// the tree while it is open, but labelling keeps the assertions robust.
+  Finder dialogField(String label) => find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.labelText == label,
+      );
+
   Future<void> expandFirstAgent(WidgetTester tester) async {
     await tester.tap(find.byType(ExpansionTile).first);
     await settle(tester);
@@ -157,6 +164,58 @@ void main() {
         expect(find.text('Agent Beta created'), findsOneWidget);
         expect(find.textContaining('__temp_'), findsNothing);
         expect(find.text('Beta'), findsOneWidget);
+      });
+    });
+
+    testWidgets('sends custom numeric fields and clamps past actions below 3',
+        (tester) async {
+      fake.jsonPost(
+        '/agents',
+        _agentJson('a2', 'Beta', contextWindow: 8192, maxPastActions: 3),
+      );
+
+      await withFakeHttp(fake, () async {
+        await openAgents(tester);
+        await tester.tap(find.text('Add Agent'));
+        await settle(tester);
+
+        await tester.enterText(dialogField('Name'), 'Beta');
+        await tester.enterText(dialogField('Context Window'), '8192');
+        await tester.enterText(dialogField('Past Actions Limit (min 3)'), '1');
+        await tester.tap(find.widgetWithText(FilledButton, 'Create'));
+        await settle(tester);
+
+        expect(fake.callCount('POST', '/agents'), 1);
+        final body = bodyFor('POST', '/agents');
+        expect(body['name'], 'Beta');
+        expect(body['context_window'], 8192);
+        // int.tryParse succeeds (1), but the create body clamps it to the
+        // documented minimum of 3 — both here and in the optimistic row.
+        expect(body['max_past_actions'], 3);
+        expect(find.text('Agent Beta created'), findsOneWidget);
+      });
+    });
+
+    testWidgets('falls back to 4096/15 when the numeric fields are unparseable',
+        (tester) async {
+      fake.jsonPost('/agents', _agentJson('a2', 'Beta'));
+
+      await withFakeHttp(fake, () async {
+        await openAgents(tester);
+        await tester.tap(find.text('Add Agent'));
+        await settle(tester);
+
+        await tester.enterText(dialogField('Name'), 'Beta');
+        await tester.enterText(dialogField('Context Window'), 'not-a-number');
+        await tester.enterText(dialogField('Past Actions Limit (min 3)'), 'x');
+        await tester.tap(find.widgetWithText(FilledButton, 'Create'));
+        await settle(tester);
+
+        final body = bodyFor('POST', '/agents');
+        // int.tryParse returns null for both fields, so the `?? 4096` / `?? 15`
+        // fallbacks in _addAgent are what reach the wire.
+        expect(body['context_window'], 4096);
+        expect(body['max_past_actions'], 15);
       });
     });
 

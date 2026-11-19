@@ -218,6 +218,52 @@ void main() {
       expect(settings.updateCalls, isEmpty);
     });
 
+    testWidgets('rejects a value below 0.5 without calling the service',
+        (tester) async {
+      await pumpSecurity(tester);
+      await tester.enterText(expiryField(), '0.4');
+
+      await tapSaveExpiry(tester);
+
+      expect(
+        find.text('Token expiry must be between 0.5 and 10 minutes'),
+        findsOneWidget,
+      );
+      expect(settings.updateCalls, isEmpty);
+    });
+
+    testWidgets('rejects a non-numeric value without calling the service',
+        (tester) async {
+      await pumpSecurity(tester);
+      await tester.enterText(expiryField(), 'abc');
+
+      await tapSaveExpiry(tester);
+
+      expect(
+        find.text('Token expiry must be between 0.5 and 10 minutes'),
+        findsOneWidget,
+      );
+      expect(settings.updateCalls, isEmpty);
+    });
+
+    testWidgets('accepts the inclusive 0.5 and 10 minute boundaries',
+        (tester) async {
+      await pumpSecurity(tester);
+
+      await tester.enterText(expiryField(), '0.5');
+      await tapSaveExpiry(tester);
+      expect(settings.updateCalls, [
+        {'access_token_expire_minutes': '0.5'}
+      ]);
+
+      await tester.enterText(expiryField(), '10');
+      await tapSaveExpiry(tester);
+      expect(settings.updateCalls, [
+        {'access_token_expire_minutes': '0.5'},
+        {'access_token_expire_minutes': '10.0'},
+      ]);
+    });
+
     testWidgets('saves a valid value and confirms via snackbar',
         (tester) async {
       await pumpSecurity(tester);
@@ -261,6 +307,23 @@ void main() {
       expect(settings.refreshCalls, 1);
       expect(apiClient.token, 'brand-new-jwt');
       expect(find.text('Token refreshed successfully'), findsOneWidget);
+    });
+
+    testWidgets('a successful response with no token is a silent no-op',
+        (tester) async {
+      // The fake returns {} verbatim, so _forceRefreshToken's
+      // `result['access_token'] as String?` is null. The real contract in that
+      // case is: no token swap, no snackbar either way, busy state cleared.
+      settings.refreshResult = <String, dynamic>{};
+      await pumpSecurity(tester);
+
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Refresh Token Now'));
+      await pumpFrames(tester);
+
+      expect(settings.refreshCalls, 1);
+      expect(apiClient.token, 'old-jwt');
+      expect(find.text('Token refreshed successfully'), findsNothing);
+      expect(find.textContaining('Failed to refresh token'), findsNothing);
     });
 
     testWidgets('a failed refresh surfaces an error and keeps the old token',

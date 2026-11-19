@@ -496,6 +496,31 @@ void main() {
       expect(find.text('Configuration saved'), findsOneWidget);
     });
 
+    testWidgets('an unparseable integer value is saved as 0', (tester) async {
+      apps.apps = [
+        makeApp('weather', 'Weather', manifest: {
+          'config_schema': [
+            {'name': 'retries', 'type': 'integer', 'label': 'Retries', 'default': 3},
+          ],
+        }),
+      ];
+
+      await pumpApps(tester);
+      await expandFirstApp(tester);
+      await tapWidget(tester, find.byIcon(Icons.settings));
+      await pumpSettled(tester);
+
+      await tester.enterText(fieldByLabel('Retries'), 'not-a-number');
+      await tapWidget(tester, find.widgetWithText(FilledButton, 'Save'));
+      await pumpSettled(tester);
+
+      // _configureApp coerces integers with `int.tryParse(...) ?? 0`, so an
+      // invalid value reaches the service as 0, not the field's default of 3.
+      expect(apps.configCalls, [
+        {'retries': 0},
+      ]);
+    });
+
     testWidgets('an app with no config schema shows an error instead',
         (tester) async {
       apps.apps = [makeApp('weather', 'Weather')];
