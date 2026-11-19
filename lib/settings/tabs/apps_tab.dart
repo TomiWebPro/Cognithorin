@@ -1,7 +1,10 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 import '../../services/api_service/api_client.dart';
+import '../../services/encryption_service.dart';
+import '../../services/cancel_token.dart';
 import '../../services/api_service/app_service.dart';
 import '../../services/api_service/models.dart';
 import '../../services/cache_service.dart';
@@ -340,9 +343,15 @@ class _AppsTabState extends State<AppsTab> {
       children: [
         ListView.builder(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
-          itemCount: _apps.length,
+          itemCount: _apps.length + 1,
           itemBuilder: (context, index) {
-            final app = _apps[index];
+            if (index == 0) {
+              return _OpenTabsSection(
+                apiClient: widget.apiClient,
+                agents: widget.agents,
+              );
+            }
+            final app = _apps[index - 1];
             return Card(
               margin: const EdgeInsets.only(bottom: 8),
               child: ExpansionTile(
@@ -613,6 +622,241 @@ class _AppsTabState extends State<AppsTab> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(msg), backgroundColor: Colors.green.shade600),
+    );
+  }
+}
+
+/// Exposes the backend's open-tab router capability:
+///   GET  /agents/{agent_id}/tabs        — list an agent's open app tabs
+///   PATCH /tabs/{tab_id}/persist        — toggle a tab's persistence
+///
+/// ApiClient has no PATCH verb, so the toggle issues an authenticated (and, when
+/// a token is present, payload-encrypted) http.patch that mirrors ApiClient's
+/// request/response handling. The switch updates optimistically and rolls back
+/// on failure.
+class _OpenTabsSection extends StatefulWidget {
+  final ApiClient apiClient;
+  final List<AgentRecord> agents;
+
+  const _OpenTabsSection({
+    required this.apiClient,
+    required this.agents,
+  });
+
+  @override
+  State<_OpenTabsSection> createState() => _OpenTabsSectionState();
+}
+
+class _OpenTabsSectionState extends State<_OpenTabsSection> {
+  String? _agentId;
+  List<Map<String, dynamic>> _tabs = [];
+  bool _loading = false;
+  final Set<String> _toggling = {};
+  CancelToken? _cancelToken;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.agents.isNotEmpty) {
+      _agentId = widget.agents.first.agentId;
+      _loadTabs();
+    }
+  }
+
+  @override
+  void dispose() {
+    _cancelToken?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _loadTabs() async {
+    final agentId = _agentId;
+    if (agentId == null) return;
+    _cancelToken?.cancel();
+    _cancelToken = CancelToken();
+    if (!mounted) return;
+    setState(() => _loading = true);
+    try {
+      final data = await widget.apiClient.getList(
+        '/agents/$agentId/tabs',
+        cancelToken: _cancelToken,
+      );
+      if (!mounted) return;
+      setState(() {
+        _tabs = data
+            .whereType<Map<String, dynamic>>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        _loading = false;
+      });
+    } catch (_) {
+      if (!mounted || _cancelToken?.isCancelled == true) return;
+      setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _setPersistence(Map<String, dynamic> tab, bool persistent) async {
+    final tabId = tab['tab_id'] as String?;
+    if (tabId == null || _toggling.contains(tabId)) return;
+    _toggling.add(tabId);
+    final old = tab['is_persistent'];
+    tab['is_persistent'] = persistent;
+    if (mounted) setState(() {});
+    try {
+      final confirmed = await _patchTabPersistence(tabId, persistent);
+      if (confirmed != null && mounted) {
+        final idx = _tabs.indexWhere((t) => t['tab_id'] == tabId);
+        if (idx >= 0) _tabs[idx]['is_persistent'] = confirmed;
+      }
+      _showSnack(
+        persistent
+            ? 'Tab will persist across restarts'
+            : 'Tab persistence disabled',
+        success: true,
+      );
+    } catch (e) {
+      tab['is_persistent'] = old;
+      if (mounted) setState(() {});
+      _showSnack('Failed to update tab: $e', success: false);
+    } finally {
+      _toggling.remove(tabId);
+    }
+  }
+
+  Future<bool?> _patchTabPersistence(String tabId, bool persistent) async {
+    final client = widget.apiClient;
+    final uri = Uri.parse('${client.baseUrl}/tabs/$tabId/persist');
+    final headers = <String, String>{'Content-Type': 'application/json'};
+    final token = client.token;
+    if (token != null) headers['Authorization'] = 'Bearer $token';
+
+    final body = <String, dynamic>{'persistent': persistent};
+    final key = client.derivedKey;
+    final payload = key != null
+        ? EncryptionService.encrypt(jsonEncode(body), key)
+        : body;
+
+    final response = await http
+        .patch(uri, headers: headers, body: jsonEncode(payload))
+        .timeout(const Duration(seconds: 30));
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      String message = response.reasonPhrase ?? 'Unknown error';
+      try {
+        final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+        message = decoded['detail'] as String? ?? message;
+      } catch (_) {}
+      throw Exception(message);
+    }
+
+    if (key == null || response.body.isEmpty) return null;
+    try {
+      final enc = jsonDecode(response.body) as Map<String, dynamic>;
+      final plain = EncryptionService.decrypt(enc, key);
+      final result = jsonDecode(plain) as Map<String, dynamic>;
+      return result['is_persistent'] as bool?;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _showSnack(String message, {required bool success}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: success
+            ? Colors.green.shade600
+            : Theme.of(context).colorScheme.error,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.agents.isEmpty) return const SizedBox.shrink();
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.tab,
+                    size: 18, color: Theme.of(context).colorScheme.primary),
+                const SizedBox(width: 8),
+                Text('Open Tabs', style: Theme.of(context).textTheme.titleSmall),
+              ],
+            ),
+            const SizedBox(height: 8),
+            DropdownButtonFormField<String>(
+              initialValue: _agentId,
+              isDense: true,
+              decoration: const InputDecoration(
+                labelText: 'Agent',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              items: widget.agents
+                  .map((a) => DropdownMenuItem<String>(
+                        value: a.agentId,
+                        child: Text('${a.name} (${a.agentId})'),
+                      ))
+                  .toList(),
+              onChanged: (v) {
+                if (v == null || v == _agentId) return;
+                setState(() {
+                  _agentId = v;
+                  _tabs = [];
+                });
+                _loadTabs();
+              },
+            ),
+            const SizedBox(height: 8),
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: LinearProgressIndicator(),
+              )
+            else if (_tabs.isEmpty)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 8),
+                child: Text('No open tabs for this agent',
+                    style: TextStyle(fontSize: 12, color: Colors.grey)),
+              )
+            else
+              ..._tabs.map((tab) {
+                final tabId = tab['tab_id'] as String? ?? '';
+                final label = tab['tab_label'] as String? ??
+                    tab['app_id'] as String? ??
+                    tabId;
+                final appId = tab['app_id'] as String? ?? '';
+                final persistent = tab['is_persistent'] == true;
+                final busy = _toggling.contains(tabId);
+                return ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.tab, size: 18),
+                  title: Text(label, style: const TextStyle(fontSize: 13)),
+                  subtitle: Text('$appId  |  $tabId',
+                      style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                  trailing: busy
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2))
+                      : Switch(
+                          value: persistent,
+                          onChanged: (v) => _setPersistence(tab, v),
+                        ),
+                );
+              }),
+          ],
+        ),
+      ),
     );
   }
 }
