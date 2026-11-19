@@ -6,12 +6,14 @@ class ModelsTab extends StatelessWidget {
   final List<ProviderRecord> providers;
   final ProviderService providerService;
   final VoidCallback onReload;
+  final void Function(ProviderRecord provider) onManageModels;
 
   const ModelsTab({
     super.key,
     required this.providers,
     required this.providerService,
     required this.onReload,
+    required this.onManageModels,
   });
 
   @override
@@ -34,21 +36,74 @@ class ModelsTab extends StatelessWidget {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
-          children: const [
-            Icon(Icons.smart_toy, size: 48, color: Colors.grey),
-            SizedBox(height: 12),
-            Text('No models configured'),
-            SizedBox(height: 4),
-            Text('Add models via provider settings', style: TextStyle(fontSize: 13, color: Colors.grey)),
+          children: [
+            const Icon(Icons.smart_toy, size: 48, color: Colors.grey),
+            const SizedBox(height: 12),
+            const Text('No models configured'),
+            const SizedBox(height: 4),
+            const Text('Add models from a provider',
+                style: TextStyle(fontSize: 13, color: Colors.grey)),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              icon: const Icon(Icons.tune, size: 18),
+              label: const Text('Manage models'),
+              onPressed: () => _pickProvider(context),
+            ),
           ],
         ),
       );
     }
 
-    return ListView.builder(
-      padding: const EdgeInsets.all(16),
-      itemCount: modelEntries.length,
-      itemBuilder: (context, index) => modelEntries[index],
+    return Stack(
+      children: [
+        ListView.builder(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
+          itemCount: modelEntries.length,
+          itemBuilder: (context, index) => modelEntries[index],
+        ),
+        Positioned(
+          right: 16,
+          bottom: 16,
+          child: FloatingActionButton(
+            heroTag: 'manage_models',
+            tooltip: 'Manage models',
+            onPressed: () => _pickProvider(context),
+            child: const Icon(Icons.tune),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Model CRUD (add/remove/edit + the per-model active routing flag) is owned
+  /// by the backend's provider record. Open that editor directly from the Models
+  /// tab instead of forcing a detour through Providers -> Manage Models.
+  void _pickProvider(BuildContext context) {
+    if (providers.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Add a provider first')),
+      );
+      return;
+    }
+    if (providers.length == 1) {
+      onManageModels(providers.first);
+      return;
+    }
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => SimpleDialog(
+        title: const Text('Manage models — select provider'),
+        children: [
+          for (final p in providers)
+            SimpleDialogOption(
+              onPressed: () {
+                Navigator.pop(ctx);
+                onManageModels(p);
+              },
+              child: Text('${p.name} (${p.models.length} models)'),
+            ),
+        ],
+      ),
     );
   }
 }

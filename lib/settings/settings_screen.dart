@@ -638,6 +638,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                             providers: _providers,
                             providerService: _providerService,
                             onReload: _loadProviders,
+                            onManageModels: _manageModels,
                           ),
                           AgentsTab(
                             agents: _agents,
