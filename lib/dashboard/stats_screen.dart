@@ -115,11 +115,17 @@ class _StatsScreenState extends State<StatsScreen> {
     // On a live connection, refetch whenever the session identity changed or a
     // stale error is showing. Drop the old maps first so a failed refetch
     // surfaces ErrorWithRetry instead of silently keeping the stale snapshot.
-    if (!widget.backendService.isConnected || _dataSessionFingerprint == null) {
-      return;
-    }
+    if (!widget.backendService.isConnected) return;
     final fingerprint = _sessionFingerprint();
-    final sessionChanged = fingerprint != _dataSessionFingerprint;
+    // A baseline can be absent: a freshly opened Stats screen whose *first*
+    // fetch failed with an auth error has `_error` set but never reached a
+    // successful load or cache restore, so `_dataSessionFingerprint` is still
+    // null. Requiring a baseline here made this handler return early after a
+    // background token recovery, leaving that auth error on screen until the
+    // user manually retried — the exact dead-end this listener exists to fix.
+    // Only the *swap* check needs a baseline; the error heal does not.
+    final sessionChanged = _dataSessionFingerprint != null &&
+        fingerprint != _dataSessionFingerprint;
     if (!sessionChanged && _error == null) return;
     _error = null;
     _dataFullyLoaded = false;
@@ -134,8 +140,13 @@ class _StatsScreenState extends State<StatsScreen> {
       _tokenUsage = null;
       _timing = null;
       _agents = [];
-      _dataSessionFingerprint = fingerprint;
     }
+    // Record the session whose data `_load` is about to fetch — whether this
+    // was a swap, a same-session error heal, or a fresh screen that had no
+    // snapshot at all. Without this, the no-baseline heal would keep a null
+    // fingerprint and skip every later session-change heal, stranding the
+    // screen on the next stale error.
+    _dataSessionFingerprint = fingerprint;
     _load();
   }
 
