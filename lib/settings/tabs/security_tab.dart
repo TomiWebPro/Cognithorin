@@ -30,6 +30,7 @@ class _SecurityTabState extends State<SecurityTab> {
   bool _saving = false;
   bool _togglingEncryption = false;
   late TextEditingController _tokenExpiryController;
+  final _expiryFormKey = GlobalKey<FormState>();
 
   @override
   void initState() {
@@ -113,6 +114,17 @@ class _SecurityTabState extends State<SecurityTab> {
     if (!value.contains(RegExp(r'[A-Z]'))) return 'One uppercase letter required';
     if (!value.contains(RegExp(r'[a-z]'))) return 'One lowercase letter required';
     if (!value.contains(RegExp(r'[0-9]'))) return 'One digit required';
+    return null;
+  }
+
+  // Mirrors security_router.py's TTL rule: PUT /settings/security rejects a
+  // `access_token_expire_minutes` outside 0.5–10.0 with a 422. Validate in the
+  // form so bad input shows an inline error instead of a transient SnackBar
+  // that closes on the next frame while leaving the invalid value in place.
+  static String? _validateTokenExpiry(String? value) {
+    final parsed = double.tryParse(value?.trim() ?? '');
+    if (parsed == null) return 'Enter a number of minutes';
+    if (parsed < 0.5 || parsed > 10) return 'Between 0.5 and 10 minutes';
     return null;
   }
 
@@ -361,15 +373,8 @@ class _SecurityTabState extends State<SecurityTab> {
   }
 
   Future<void> _saveTokenExpiry() async {
-    final value = double.tryParse(_tokenExpiryController.text);
-    if (value == null || value < 0.5 || value > 10) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-            content: const Text('Token expiry must be between 0.5 and 10 minutes'),
-            backgroundColor: Theme.of(context).colorScheme.error),
-      );
-      return;
-    }
+    if (!(_expiryFormKey.currentState?.validate() ?? false)) return;
+    final value = double.parse(_tokenExpiryController.text.trim());
     setState(() => _saving = true);
     try {
       await widget.settingsService
@@ -469,27 +474,38 @@ class _SecurityTabState extends State<SecurityTab> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _tokenExpiryController,
-                        decoration: const InputDecoration(
-                            labelText: 'Expiry (minutes)',
-                            border: OutlineInputBorder(),
-                            isDense: true),
-                        keyboardType: TextInputType.number,
+                Form(
+                  key: _expiryFormKey,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: _tokenExpiryController,
+                          decoration: const InputDecoration(
+                              labelText: 'Expiry (minutes)',
+                              helperText: '0.5–10 minutes',
+                              border: OutlineInputBorder(),
+                              isDense: true),
+                          keyboardType:
+                              const TextInputType.numberWithOptions(decimal: true),
+                          autovalidateMode: AutovalidateMode.onUserInteraction,
+                          validator: _validateTokenExpiry,
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    FilledButton(
-                      onPressed: _saving ? null : _saveTokenExpiry,
-                      child: _saving
-                          ? const SizedBox(
-                              width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                          : const Text('Save'),
-                    ),
-                  ],
+                      const SizedBox(width: 12),
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: FilledButton(
+                          onPressed: _saving ? null : _saveTokenExpiry,
+                          child: _saving
+                              ? const SizedBox(
+                                  width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                              : const Text('Save'),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ],
             ),
