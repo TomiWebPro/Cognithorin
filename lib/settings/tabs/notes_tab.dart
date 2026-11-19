@@ -83,6 +83,11 @@ class _NotesTabState extends State<NotesTab> {
   }
 
   void _createNote() {
+    // POST /agents/{id}/notes stores max_interactions verbatim. A typo or a
+    // value < 1 silently becomes a permanently-expired note (count 0 already
+    // >= max), and the old `int.tryParse(...) ?? 10` hid the typo behind the
+    // default. Validate in the form so bad input is reported here instead.
+    final formKey = GlobalKey<FormState>();
     final titleCtrl = TextEditingController();
     final contentCtrl = TextEditingController();
     final maxIntCtrl = TextEditingController(text: '10');
@@ -90,45 +95,63 @@ class _NotesTabState extends State<NotesTab> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Create Note'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-                controller: titleCtrl,
-                decoration: const InputDecoration(
-                    labelText: 'Title', border: OutlineInputBorder(), isDense: true)),
-            const SizedBox(height: 8),
-            TextField(
-                controller: contentCtrl,
-                decoration: const InputDecoration(
-                    labelText: 'Content', border: OutlineInputBorder(), isDense: true),
-                maxLines: 3),
-            const SizedBox(height: 8),
-            TextField(
-                controller: maxIntCtrl,
-                decoration: const InputDecoration(
-                    labelText: 'Max Interactions', border: OutlineInputBorder(), isDense: true),
-                keyboardType: TextInputType.number),
-          ],
+        content: Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                  controller: titleCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Title', border: OutlineInputBorder(), isDense: true),
+                  autofocus: true,
+                  validator: (v) => v == null || v.trim().isEmpty
+                      ? 'Required'
+                      : null),
+              const SizedBox(height: 8),
+              TextFormField(
+                  controller: contentCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Content', border: OutlineInputBorder(), isDense: true),
+                  maxLines: 3),
+              const SizedBox(height: 8),
+              TextFormField(
+                  controller: maxIntCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Max Interactions', border: OutlineInputBorder(), isDense: true),
+                  keyboardType: TextInputType.number,
+                  // Mirrors the extend dialog: the limit must be a whole
+                  // number of interactions, not just a non-empty string.
+                  validator: (v) {
+                    final value = int.tryParse(v?.trim() ?? '');
+                    if (value == null || value < 1) {
+                      return 'Enter a whole number of at least 1';
+                    }
+                    return null;
+                  }),
+            ],
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           FilledButton(
             onPressed: () async {
+              if (!formKey.currentState!.validate()) return;
+              final maxInteractions = int.parse(maxIntCtrl.text.trim());
               Navigator.pop(ctx);
               final tempNote = <String, dynamic>{
                 'note_id': '__temp_${DateTime.now().millisecondsSinceEpoch}',
-                'title': titleCtrl.text,
+                'title': titleCtrl.text.trim(),
                 'content': contentCtrl.text,
-                'max_interactions': int.tryParse(maxIntCtrl.text) ?? 10,
+                'max_interactions': maxInteractions,
                 'interaction_count': 0,
               };
               setState(() => _notes.insert(0, tempNote));
               try {
                 await widget.apiClient.post('/agents/$_selectedAgentId/notes', body: {
-                  'title': titleCtrl.text,
+                  'title': titleCtrl.text.trim(),
                   'content': contentCtrl.text,
-                  'max_interactions': int.tryParse(maxIntCtrl.text) ?? 10,
+                  'max_interactions': maxInteractions,
                 });
                 _loadNotes();
               } catch (e) {
