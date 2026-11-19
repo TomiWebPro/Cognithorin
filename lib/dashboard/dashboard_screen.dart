@@ -630,6 +630,18 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
     _load();
   }
 
+  /// Start a fresh context request, resetting the result/error first so both
+  /// the error-state Retry and the empty-state Refresh issue a new request
+  /// instead of re-reading an already-completed (failed or empty) future.
+  void _retry() {
+    if (!mounted) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    _load();
+  }
+
   Future<void> _load() async {
     try {
       // Each call starts a new request, so the error-state Retry actually
@@ -706,17 +718,34 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                     ? SingleChildScrollView(
                         child: ErrorWithRetry(
                           message: _error!,
-                          onRetry: () {
-                            setState(() {
-                              _loading = true;
-                              _error = null;
-                            });
-                            _load();
-                          },
+                          onRetry: _retry,
                         ),
                       )
                     : _content!.isEmpty
-                        ? const Center(child: Text('Context is empty'))
+                        // An empty context used to be a bare, non-recoverable
+                        // label: an agent whose context had not been generated
+                        // yet (or was cleared) left the user with no way to
+                        // re-fetch without dismissing and reopening the dialog.
+                        // Give the empty state the same in-place refresh the
+                        // error state has, so a context generated moments after
+                        // the dialog opened can be picked up without losing
+                        // the dialog. [_retry] issues a fresh request through
+                        // the same provider the error-state Retry uses.
+                        ? Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text('Context is empty',
+                                    style: Theme.of(context).textTheme.bodyMedium),
+                                const SizedBox(height: 8),
+                                OutlinedButton.icon(
+                                  onPressed: _retry,
+                                  icon: const Icon(Icons.refresh, size: 18),
+                                  label: const Text('Refresh'),
+                                ),
+                              ],
+                            ),
+                          )
                         : SingleChildScrollView(
                             padding: const EdgeInsets.all(20),
                             child: Column(
