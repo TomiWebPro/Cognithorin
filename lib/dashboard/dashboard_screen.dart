@@ -108,16 +108,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Future<void> _togglePause(String agentId, bool paused) async {
     final idx = _runtimes.indexWhere((r) => r.agent.agentId == agentId);
     if (idx < 0) return;
-    final oldStatus = _runtimes[idx].agent.status;
+    final target = _runtimes[idx];
+    final oldStatus = target.agent.status;
+    final newStatus = paused ? 'paused' : 'active';
 
     setState(() {
-      _runtimes[idx].agent.status = paused ? 'paused' : 'active';
+      target.agent.status = newStatus;
     });
 
     try {
-      await _agentService.updateAgent(agentId, {
-        'status': paused ? 'paused' : 'active',
-      });
+      await _agentService.updateAgent(agentId, {'status': newStatus});
       _cache.invalidate('dashboard:runtimes');
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -133,9 +133,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // success path and the rest of the async handlers, otherwise a failed
       // pause/resume throws "setState() called after dispose()".
       if (!mounted) return;
-      setState(() {
-        _runtimes[idx].agent.status = oldStatus;
-      });
+      // A background refresh (pull-to-refresh, or returning from Settings)
+      // replaces `_runtimes` with a freshly fetched list while this request is
+      // in flight, so the captured [idx] is no longer trustworthy: it can now
+      // point at a different agent or be out of range, and reverting through it
+      // either corrupts another card or throws a RangeError. Resolve the agent
+      // again by its stable id, and only roll back the optimistic value if it
+      // is still the one we set — a refresh that already reconciled the server
+      // state must not be clobbered with a stale local status.
+      final currentIdx =
+          _runtimes.indexWhere((r) => r.agent.agentId == agentId);
+      if (currentIdx >= 0 && _runtimes[currentIdx].agent.status == newStatus) {
+        setState(() {
+          _runtimes[currentIdx].agent.status = oldStatus;
+        });
+      }
       showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
