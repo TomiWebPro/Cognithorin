@@ -342,4 +342,85 @@ void main() {
       await expectLater(future, throwsA(isA<CancelledException>()));
     });
   });
+
+  /// The map (`get`) and list (`getList`) error paths are symmetric, but only
+  /// the map path's reason-phrase fallbacks were locked. These cases cover the
+  /// list fallbacks, plus the cancellation wrapper's behaviour when a token is
+  /// present but never fired — a request that fails at the transport layer must
+  /// surface its *original* error (not a cancellation), and a healthy request
+  /// must pass through untouched. All stay hermetic via [FakeHttp].
+  group('list error fallbacks and cancellation edges', () {
+    test('getList uses the reason phrase when the error body has no detail',
+        () async {
+      fake.handle(
+        'GET',
+        '/list-no-detail',
+        (_) async => rawResponse(
+          502,
+          {'message': 'upstream failed'},
+          reasonPhrase: 'Bad Gateway',
+        ),
+      );
+
+      await expectLater(
+        withFakeHttp(fake, () => client.getList('/list-no-detail')),
+        throwsA(isA<ApiException>()
+            .having((e) => e.statusCode, 'statusCode', 502)
+            .having((e) => e.message, 'message', 'Bad Gateway')),
+      );
+    });
+
+    test('getList uses the reason phrase for a non-JSON error body', () async {
+      fake.handle(
+        'GET',
+        '/list-plain',
+        (_) async => rawResponse(
+          504,
+          '<html>gateway timeout</html>',
+          reasonPhrase: 'Gateway Timeout',
+          headers: const {'content-type': 'text/html'},
+        ),
+      );
+
+      await expectLater(
+        withFakeHttp(fake, () => client.getList('/list-plain')),
+        throwsA(isA<ApiException>()
+            .having((e) => e.statusCode, 'statusCode', 504)
+            .having((e) => e.message, 'message', 'Gateway Timeout')),
+      );
+    });
+
+    test('a transport failure with a live cancel token keeps its original '
+        'error', () async {
+      final token = CancelToken();
+      fake.handle('GET', '/network-down', (_) async {
+        throw StateError('socket closed');
+      });
+
+      await expectLater(
+        withFakeHttp(
+          fake,
+          () => client.get('/network-down', cancelToken: token),
+        ),
+        throwsA(
+          isA<StateError>().having((e) => e.message, 'message', 'socket closed'),
+        ),
+      );
+      expect(token.isCancelled, isFalse);
+    });
+
+    test('a cancel token that never fires lets a success response through',
+        () async {
+      final token = CancelToken();
+      fake.jsonGet('/ok-with-token', {'ok': true});
+
+      final result = await withFakeHttp(
+        fake,
+        () => client.get('/ok-with-token', cancelToken: token),
+      );
+
+      expect(result, {'ok': true});
+      expect(token.isCancelled, isFalse);
+    });
+  });
 }
