@@ -26,6 +26,7 @@ class FakeAppService extends AppService {
   /// the cache-first rendering and the shimmer loading state deterministically.
   Completer<void>? getAppsGate;
   bool throwOnGetApps = false;
+  final Set<String> failGetAgentApps = {};
 
   final Set<String> failInstall = {};
   final Set<String> failUninstall = {};
@@ -55,10 +56,14 @@ class FakeAppService extends AppService {
   Future<List<AgentAppRecord>> getAgentApps(
     String agentId, {
     bool enabledOnly = false,
-  }) async =>
-      // AppsTab mutates this list in place for optimistic toggles/uninstalls,
-      // so hand back a modifiable copy rather than an unmodifiable view.
-      List<AgentAppRecord>.of(_installed[agentId] ?? const []);
+  }) async {
+    if (failGetAgentApps.contains(agentId)) {
+      throw StateError('agent apps failed');
+    }
+    // AppsTab mutates this list in place for optimistic toggles/uninstalls,
+    // so hand back a modifiable copy rather than an unmodifiable view.
+    return List<AgentAppRecord>.of(_installed[agentId] ?? const []);
+  }
 
   @override
   Future<AgentAppRecord> installApp(
@@ -543,6 +548,129 @@ void main() {
         find.textContaining('temp (number) — Temperature'),
         findsOneWidget,
       );
+    });
+  });
+
+  group('AppsTab edge paths', () {
+    setUp(() {
+      apps.apps = [makeApp('weather', 'Weather')];
+    });
+
+    testWidgets('a failed per-agent fetch degrades to not-installed and keeps '
+        'rendering', (tester) async {
+      // The fake store has the app installed, but the fetch throws. The tab's
+      // per-agent catch must fall back to an empty list rather than crash or
+      // show the installed controls from stale state.
+      apps.seedInstalled('a1', installed('a1', 'weather'));
+      apps.failGetAgentApps.add('a1');
+
+      await pumpApps(tester);
+      await expandFirstApp(tester);
+
+      expect(find.textContaining('Alpha (a1)'), findsOneWidget);
+      expect(find.byIcon(Icons.download), findsOneWidget);
+      expect(find.byIcon(Icons.check_circle), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('details dialog lists the config_schema fields', (tester) async {
+      apps.apps = [
+        makeApp('weather', 'Weather', manifest: {
+          'config_schema': [
+            {
+              'name': 'api_key',
+              'type': 'string',
+              'required': true,
+              'description': 'API key',
+            },
+            {
+              'name': 'retries',
+              'type': 'integer',
+              'description': 'Retry count',
+            },
+          ],
+        }),
+      ];
+
+      await pumpApps(tester);
+      await expandFirstApp(tester);
+      await tapWidget(tester, find.widgetWithText(TextButton, 'Details'));
+      await pumpSettled(tester);
+
+      expect(find.text('App ID'), findsOneWidget);
+      expect(find.text('Config Schema (2)'), findsOneWidget);
+      expect(
+        find.textContaining('api_key (string) * — API key'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('retries (integer) — Retry count'),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('config dialog pre-fills from the installed config', (tester) async {
+      apps.apps = [
+        makeApp('weather', 'Weather', manifest: {
+          'config_schema': [
+            {
+              'name': 'api_key',
+              'type': 'string',
+              'label': 'API Key',
+              'default': 'fallback',
+            },
+            {
+              'name': 'retries',
+              'type': 'integer',
+              'label': 'Retries',
+              'default': 3,
+            },
+          ],
+        }),
+      ];
+      apps.seedInstalled(
+        'a1',
+        installed('a1', 'weather', config: jsonEncode({'api_key': 'existing', 'retries': 7})),
+      );
+
+      await pumpApps(tester);
+      await expandFirstApp(tester);
+      await tapWidget(tester, find.byIcon(Icons.settings));
+      await pumpSettled(tester);
+
+      expect(
+        tester.widget<TextField>(fieldByLabel('API Key')).controller!.text,
+        'existing',
+      );
+      expect(
+        tester.widget<TextField>(fieldByLabel('Retries')).controller!.text,
+        '7',
+      );
+    });
+
+    testWidgets('a boolean config field shows its description as a subtitle',
+        (tester) async {
+      apps.apps = [
+        makeApp('weather', 'Weather', manifest: {
+          'config_schema': [
+            {
+              'name': 'verbose',
+              'type': 'boolean',
+              'label': 'Verbose',
+              'description': 'Enable verbose logs',
+            },
+          ],
+        }),
+      ];
+      apps.seedInstalled('a1', installed('a1', 'weather'));
+
+      await pumpApps(tester);
+      await expandFirstApp(tester);
+      await tapWidget(tester, find.byIcon(Icons.settings));
+      await pumpSettled(tester);
+
+      expect(find.text('Enable verbose logs'), findsOneWidget);
+      expect(find.byType(CheckboxListTile), findsOneWidget);
     });
   });
 }
