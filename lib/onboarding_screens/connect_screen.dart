@@ -69,6 +69,12 @@ class _ConnectContentState extends State<ConnectContent> {
   final _passkeyController = TextEditingController();
   bool _isDetecting = false;
   bool _isLoggingIn = false;
+  // The camera scanner is pushed as its own route, so the async gap between
+  // the tap and its result is much longer than a network probe. Without a busy
+  // flag a second tap pushes a second QrScannerScreen: after one is popped
+  // with a code, the other stays open on top of the connect form, hiding the
+  // hand-off to the backend with no way to tell why a second camera appeared.
+  bool _isScanning = false;
   String? _error;
   String? _detectedUrl;
   // Snapshot of the backend info obtained by the probe that produced
@@ -304,11 +310,36 @@ class _ConnectContentState extends State<ConnectContent> {
   }
 
   Future<void> _scanWithCamera() async {
-    final result = await Navigator.of(context).push<String>(
-      MaterialPageRoute(
-        builder: (_) => const QrScannerScreen(),
-      ),
-    );
+    if (_isScanning) return;
+    setState(() => _isScanning = true);
+
+    String? result;
+    try {
+      result = await Navigator.of(context).push<String>(
+        MaterialPageRoute(
+          builder: (_) => const QrScannerScreen(),
+        ),
+      );
+    } catch (e) {
+      // Constructing/pushing the scanner route can fail on an unsupported
+      // platform (e.g. no camera plugin implementation on desktop/web — both
+      // are target platforms here). The sibling file-picker path already
+      // surfaces its platform errors through the error banner; do the same
+      // here so the failure is explained and every other recovery path
+      // (manual entry, auto-detect, file QR, passkey) stays reachable instead
+      // of the tap silently doing nothing.
+      if (!mounted) return;
+      setState(() {
+        _error = 'Could not open the camera scanner: $e';
+      });
+      return;
+    } finally {
+      // Runs on both the success and error paths, before the result is
+      // handled, so a subsequent scan is never blocked by a stale flag.
+      // Guard setState: the widget can be disposed while the route is up
+      // (e.g. a background connection change swaps the app's home).
+      if (mounted) setState(() => _isScanning = false);
+    }
 
     if (!mounted || result == null) return;
     _processQrText(result);
@@ -972,9 +1003,9 @@ class _ConnectContentState extends State<ConnectContent> {
         ),
         const SizedBox(height: 4),
         TextButton.icon(
-          onPressed: _scanWithCamera,
+          onPressed: _isScanning ? null : _scanWithCamera,
           icon: const Icon(Icons.camera_alt, size: 18),
-          label: const Text('Scan with Camera'),
+          label: Text(_isScanning ? 'Opening camera...' : 'Scan with Camera'),
         ),
         const SizedBox(height: 4),
         TextButton.icon(
