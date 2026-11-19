@@ -105,6 +105,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
     } catch (_) {}
   }
 
+  /// Pull-to-refresh must actually fetch from the backend before it completes.
+  /// Wiring `RefreshIndicator.onRefresh` to [_load] let the cached fast-path
+  /// short-circuit: with a cache hit it only kicked off [_refreshInBackground]
+  /// (fire-and-forget) and returned immediately, so the refresh indicator
+  /// stopped before any request was made and a failed refresh was swallowed
+  /// silently — the list looked refreshed but was stale, with no error shown.
+  /// Await a real fetch instead so the spinner lives until fresh data arrives.
+  /// Keep the existing content mounted (do not touch `_loading` or swap in the
+  /// error widget) while the future is pending: replacing the body here would
+  /// dispose the RefreshIndicator before `onRefresh` completes. Surface a
+  /// failure through a SnackBar, which leaves the list and its pull-to-refresh
+  /// reachable for another attempt, mirroring the stats screen's refresh fix.
+  Future<void> _refresh() async {
+    try {
+      final runtimes = await _runtimeService.getAllRuntimes();
+      _cache.set('dashboard:runtimes', runtimes, group: 'runtimes');
+      if (!mounted) return;
+      setState(() {
+        _runtimes = runtimes;
+        _error = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not refresh agents: $e')),
+      );
+    }
+  }
+
   Future<void> _togglePause(String agentId, bool paused) async {
     final idx = _runtimes.indexWhere((r) => r.agent.agentId == agentId);
     if (idx < 0) return;
@@ -327,7 +356,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       ),
                     )
                   : RefreshIndicator(
-                      onRefresh: _load,
+                      onRefresh: _refresh,
                       child: ListView.builder(
                         padding: const EdgeInsets.only(top: 8, bottom: 24),
                         itemCount: _runtimes.length,
