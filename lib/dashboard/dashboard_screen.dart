@@ -957,6 +957,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   : RefreshIndicator(
                       onRefresh: _refresh,
                       child: ListView.builder(
+                        // Pull-to-refresh is the only way to re-fetch agents
+                        // from the populated dashboard — the app bar offers
+                        // Stats/Settings/Disconnect but no Refresh action. With
+                        // a short list (a single card, or a few cards on a tall
+                        // display) the content is shorter than the viewport, so
+                        // default scroll physics give no overscroll for the
+                        // drag: RefreshIndicator never sees the gesture and the
+                        // advertised refresh silently does nothing, leaving a
+                        // stale agent list with no way to re-fetch — a dead-end
+                        // the user cannot escape except by reopening the app.
+                        // Always allow scrolling so the pull gesture is
+                        // recognized at any content height, mirroring the stats
+                        // list and this screen's own refreshable empty state.
+                        physics: const AlwaysScrollableScrollPhysics(),
                         padding: const EdgeInsets.only(top: 8, bottom: 24),
                         itemCount: _runtimes.length,
                         itemBuilder: (context, index) {
