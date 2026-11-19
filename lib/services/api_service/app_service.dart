@@ -106,6 +106,12 @@ class AppService {
     return _client.get('/tabs');
   }
 
+  /// Typed variant of [getTabsInfo]: parses the backend's hint into [TabsInfo]
+  /// (`message`), giving every tab endpoint a correctly parsed service method.
+  /// [getTabsInfo] stays raw for callers that read individual keys.
+  Future<TabsInfo> getTabsInfoTyped() async =>
+      TabsInfo.fromJson(await getTabsInfo());
+
   /// `GET /agents/{agent_id}/tabs` — list open app tabs for the agent.
   Future<List<TabRecord>> getAgentTabs(String agentId) async {
     final list = await _client.getList('/agents/$agentId/tabs');

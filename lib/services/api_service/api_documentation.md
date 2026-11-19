@@ -321,9 +321,14 @@ rather than dropping the allowed values on parsing.
 
 | Method | Endpoint | Service method | Notes |
 |---|---|---|---|
-| GET | `/tabs` | `AppService.getTabsInfo()` | Informational hint only — backend returns `{"message": "Specify an agent_id query parameter to list tabs"}`; the real list is `getAgentTabs()` |
+| GET | `/tabs` | `AppService.getTabsInfo()` / `AppService.getTabsInfoTyped()` | Informational hint only — backend returns `{"message": "Specify an agent_id query parameter to list tabs"}`; the real list is `getAgentTabs()`. The typed variant parses the hint into `TabsInfo` (`message`) |
 | GET | `/agents/{agent_id}/tabs` | `AppService.getAgentTabs(agentId)` | Returns a JSON array of `{tab_id, app_id, tab_label, is_persistent}` parsed to `List<TabRecord>` (`tab_label` may be null) |
 | PATCH | `/tabs/{tab_id}/persist` | `AppService.toggleTabPersistence(tabId, {persistent:})` | Body: `persistent` (bool, default `true`); returns `{tab_id, is_persistent}` parsed to `TabPersistenceResult`. `ApiClient.patch` was added for this verb |
+
+`GET /tabs` also has a typed variant, `AppService.getTabsInfoTyped()`, which
+parses the backend's informational `{"message": ...}` into `TabsInfo`
+(`message`). The raw `getTabsInfo()` map is kept for callers that read
+individual keys; this makes every tab endpoint's response a typed model.
 
 `TabRecord` parses `tab_id`, `app_id`, nullable `tab_label` and `is_persistent`;
 `id` on the backend `AgentOpenAppRecord` is the tab id and is surfaced as

@@ -1239,6 +1239,23 @@ class TabRecord {
       };
 }
 
+/// Informational payload returned by `GET /tabs`.
+///
+/// The backend does not return a tab list from this route — it returns a hint
+/// telling callers to supply an `agent_id` and use `/agents/{agent_id}/tabs`.
+/// [message] carries that hint. This is the last backend endpoint whose
+/// response previously had no typed model; [TabsInfo.fromJson] closes that gap
+/// so every endpoint has a correctly parsed service method.
+class TabsInfo {
+  final String message;
+
+  const TabsInfo({this.message = ''});
+
+  factory TabsInfo.fromJson(Map<String, dynamic> json) => TabsInfo(
+        message: json['message'] as String? ?? '',
+      );
+}
+
 /// Acknowledgement returned by `PATCH /tabs/{tab_id}/persist`.
 class TabPersistenceResult {
   final String tabId;
