@@ -32,7 +32,31 @@ class _DiaryTabState extends State<DiaryTab> {
   List<DiaryEntry> _entries = [];
   bool _loading = false;
   final _dateCtrl = TextEditingController();
+  final _dateFilterFormKey = GlobalKey<FormState>();
   CancelToken? _cancelToken;
+
+  /// GET /agents/{id}/diary filters with `?date=YYYY-MM-DD` and the backend
+  /// stores diary dates in exactly that zero-padded form (see
+  /// DiaryService._today / list_entries, which compare the string verbatim).
+  /// The old bare TextField happily accepted `2026-6-9` or a stray character:
+  /// the request still went out, matched nothing, and left the user staring at
+  /// "No diary entries" with no clue the filter was the cause. Validate the
+  /// shape (and that it is a real calendar date) inline before filtering.
+  static String? _validateDateFilter(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return null;
+    if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(text)) {
+      return 'Use YYYY-MM-DD';
+    }
+    final parsed = DateTime.tryParse(text);
+    if (parsed == null ||
+        parsed.year.toString().padLeft(4, '0') != text.substring(0, 4) ||
+        parsed.month.toString().padLeft(2, '0') != text.substring(5, 7) ||
+        parsed.day.toString().padLeft(2, '0') != text.substring(8, 10)) {
+      return 'Enter a valid date';
+    }
+    return null;
+  }
 
   @override
   void initState() {
@@ -153,8 +177,13 @@ class _DiaryTabState extends State<DiaryTab> {
     try {
       var path = '/agents/$_selectedAgentId/diary';
       final dateFilter = _dateCtrl.text.trim();
-      if (dateFilter.isNotEmpty) {
-        path += '?date=$dateFilter';
+      // Only send a well-formed date as the query param. A half-typed or
+      // malformed filter must not leak into the URL (where `&`/`#` would break
+      // the request) nor silently filter everything out. The Filter button
+      // surfaces the inline validation error; other callers simply fall back
+      // to the unfiltered list.
+      if (dateFilter.isNotEmpty && _validateDateFilter(dateFilter) == null) {
+        path += '?date=${Uri.encodeQueryComponent(dateFilter)}';
       }
       final data = await widget.apiClient.get(path, cancelToken: _cancelToken);
       final entries =
@@ -172,6 +201,13 @@ class _DiaryTabState extends State<DiaryTab> {
         setState(() => _loading = false);
       }
     }
+  }
+
+  /// Filter button / keyboard submit: reject a malformed date inline instead
+  /// of issuing a query that can never match (or worse, breaks the URL).
+  void _applyDateFilter() {
+    if (!(_dateFilterFormKey.currentState?.validate() ?? false)) return;
+    _loadEntries();
   }
 
   @override
@@ -221,33 +257,47 @@ class _DiaryTabState extends State<DiaryTab> {
               ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _dateCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Date filter (YYYY-MM-DD)',
-                        border: OutlineInputBorder(),
-                        isDense: true,
+              child: Form(
+                key: _dateFilterFormKey,
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: TextFormField(
+                        controller: _dateCtrl,
+                        decoration: const InputDecoration(
+                          labelText: 'Date filter (YYYY-MM-DD)',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        style: const TextStyle(fontSize: 13),
+                        autovalidateMode: AutovalidateMode.onUserInteraction,
+                        validator: _validateDateFilter,
+                        onFieldSubmitted: (_) => _applyDateFilter(),
                       ),
-                      style: const TextStyle(fontSize: 13),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    onPressed: _loadEntries,
-                    child: const Text('Filter'),
-                  ),
-                  if (_dateCtrl.text.isNotEmpty)
-                    TextButton(
-                      onPressed: () {
-                        _dateCtrl.clear();
-                        _loadEntries();
-                      },
-                      child: const Text('Clear'),
+                    const SizedBox(width: 8),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 4),
+                      child: FilledButton(
+                        onPressed: _applyDateFilter,
+                        child: const Text('Filter'),
+                      ),
                     ),
-                ],
+                    if (_dateCtrl.text.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 4),
+                        child: TextButton(
+                          onPressed: () {
+                            _dateCtrl.clear();
+                            _dateFilterFormKey.currentState?.reset();
+                            _loadEntries();
+                          },
+                          child: const Text('Clear'),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
             Expanded(
