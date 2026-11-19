@@ -57,20 +57,38 @@ class _ConnectContentState extends State<ConnectContent> {
     super.initState();
     _usernameController.text = 'admin';
 
-    if (widget.initialUrl != null) {
-      final uri = Uri.parse(widget.initialUrl!);
-      _hostController.text = uri.host;
-      _portController.text = uri.hasPort ? uri.port.toString() : '';
-      // A known URL means a previous session reached this backend. Reuse that
-      // session's stored credentials so the reconnect can finish the
-      // authenticated hand-off and go straight back to the dashboard — unless
-      // this screen was opened by an explicit Disconnect, where probing would
-      // silently undo it. The URL stays pre-filled so "Test Connection" is a
-      // single, deliberate tap away.
-      if (widget.autoReconnect) _reconnect();
-    } else {
+    if (widget.initialUrl == null) {
       _autoDetect();
+      return;
     }
+
+    // The saved URL is loaded from SharedPreferences during startup restore and
+    // handed here as [initialUrl]. It can be stale or corrupt (an older build, a
+    // partially written prefs value, external tampering) and `Uri.parse` throws
+    // FormatException on malformed input. In initState that is an uncaught
+    // exception before any UI is built, stranding the user on a blank/crashed
+    // screen with no manual entry, scan, passkey or retry. Treat an unparseable
+    // or host-less URL as "no usable address": surface it through the existing
+    // error banner and leave the manual-entry form up, where every recovery
+    // path (manual address, retry auto-detect, camera/file QR, passkey) is still
+    // reachable. Deliberately do not auto-probe here so an explicit Disconnect
+    // (autoReconnect: false) is never silently undone by a fallback scan.
+    final uri = Uri.tryParse(widget.initialUrl!);
+    if (uri == null || uri.host.isEmpty) {
+      setState(() => _error =
+          'Saved connection address is invalid. Enter the address manually or scan/paste a passkey.');
+      return;
+    }
+
+    _hostController.text = uri.host;
+    _portController.text = uri.hasPort ? uri.port.toString() : '';
+    // A known URL means a previous session reached this backend. Reuse that
+    // session's stored credentials so the reconnect can finish the
+    // authenticated hand-off and go straight back to the dashboard — unless
+    // this screen was opened by an explicit Disconnect, where probing would
+    // silently undo it. The URL stays pre-filled so "Test Connection" is a
+    // single, deliberate tap away.
+    if (widget.autoReconnect) _reconnect();
   }
 
   /// Reconnect to a URL we already know (startup restore or Settings →
