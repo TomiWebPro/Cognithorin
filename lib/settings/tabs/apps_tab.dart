@@ -233,11 +233,16 @@ class _AppsTabState extends State<AppsTab> {
     }
 
     final controllers = <String, TextEditingController>{};
+    // Backend config schemas support a `password` field type (e.g. notify's
+    // api_key). Track reveal state per field so secrets stay masked by default
+    // instead of being rendered in cleartext in this dialog.
+    final obscured = <String, bool>{};
     for (final field in configSchema) {
       final fname = field['name'] as String? ?? '';
       final fdefault = field['default'];
       final current = currentConfig[fname] ?? fdefault;
       controllers[fname] = TextEditingController(text: current?.toString() ?? '');
+      obscured[fname] = field['type'] == 'password';
     }
 
     showDialog(
@@ -273,17 +278,43 @@ class _AppsTabState extends State<AppsTab> {
                           controlAffinity: ListTileControlAffinity.leading,
                         );
                       })
-                    : TextField(
-                        controller: ctrl,
-                        decoration: InputDecoration(
-                          labelText: '$flabel${freq ? ' *' : ''}',
-                          hintText: fdesc,
-                          border: const OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                        keyboardType: ftype == 'integer' ? TextInputType.number : null,
-                        style: const TextStyle(fontSize: 13),
-                      ),
+                    : ftype == 'password'
+                        ? StatefulBuilder(builder: (ctx, setInnerState) {
+                            final hidden = obscured[fname] ?? true;
+                            return TextField(
+                              controller: ctrl,
+                              obscureText: hidden,
+                              decoration: InputDecoration(
+                                labelText: '$flabel${freq ? ' *' : ''}',
+                                hintText: fdesc,
+                                border: const OutlineInputBorder(),
+                                isDense: true,
+                                suffixIcon: IconButton(
+                                  icon: Icon(
+                                    hidden ? Icons.visibility : Icons.visibility_off,
+                                    size: 18,
+                                  ),
+                                  tooltip: hidden ? 'Show value' : 'Hide value',
+                                  onPressed: () =>
+                                      setInnerState(() => obscured[fname] = !hidden),
+                                ),
+                              ),
+                              keyboardType: TextInputType.visiblePassword,
+                              style: const TextStyle(fontSize: 13),
+                            );
+                          })
+                        : TextField(
+                              controller: ctrl,
+                              decoration: InputDecoration(
+                                labelText: '$flabel${freq ? ' *' : ''}',
+                                hintText: fdesc,
+                                border: const OutlineInputBorder(),
+                                isDense: true,
+                              ),
+                              keyboardType:
+                                  ftype == 'integer' ? TextInputType.number : null,
+                              style: const TextStyle(fontSize: 13),
+                            ),
               );
             }).toList(),
           ),
