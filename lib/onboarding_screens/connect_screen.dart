@@ -525,10 +525,44 @@ class _ConnectContentState extends State<ConnectContent> {
     // Without an identity check the abandoned login still finishes the hand-off
     // below — navigating into the backend the user just rejected — or writes a
     // misleading "Login failed" banner onto the manual-entry form for a
-    // different backend. Discard any result for a card that is no longer shown.
-    if (!mounted || _detectedUrl != url) return;
+    // different backend. Discard the *UI* hand-off for a card that is no longer
+    // shown, but do not leave the side effects `tryConnect` already committed
+    // behind (see the abandoned-success handling below).
+    if (!mounted) return;
+    final abandoned = _detectedUrl != url;
 
     if (connected) {
+      if (abandoned) {
+        // The login finished successfully after the user tapped "Choose
+        // Different". `tryConnect` has *already* flipped the service to
+        // connected with a new URL/token and notified main.dart, whose home gate
+        // and session-fingerprint cache invalidation react to that regardless of
+        // what we do here. Simply returning would therefore strand the app in a
+        // phantom-connected state: the service/main think a session is live, but
+        // the ApiClient never got the new token or monitoring (we skip the
+        // hand-off below), so every request would 401 and no health check runs.
+        //
+        // Keep the original intent — do NOT navigate into the backend the user
+        // rejected and do NOT persist its credentials — but reconcile the
+        // already-committed service mutation with the UI:
+        //  * On the onboarding home (nothing to pop to), roll the service back
+        //    so it agrees with the connect screen still on display.
+        //  * On a pushed Settings → Reconnect route there is an existing
+        //    session to preserve, so keep the service migration but bring the
+        //    ApiClient with it. `_login` only sets the token (the base URL is
+        //    normally set by `onConnected`, which we skip here); leaving the
+        //    new token paired with the old base URL breaks every encrypted
+        //    request. Guard the `context`/`Navigator` use behind `mounted`.
+        if (!Navigator.of(context).canPop()) {
+          widget.backendService.disconnect();
+        } else {
+          final currentUrl = widget.backendService.currentUrl;
+          final token = widget.backendService.token;
+          if (currentUrl != null) widget.apiClient.setBaseUrl(currentUrl);
+          if (token != null) widget.apiClient.setToken(token);
+        }
+        return;
+      }
       final token = widget.backendService.token;
       if (token != null) widget.apiClient.setToken(token);
       // Hand the successful login off *before any await*. `tryConnect` has
@@ -541,9 +575,9 @@ class _ConnectContentState extends State<ConnectContent> {
       // unstarted (backend drops go undetected) and, on the Settings →
       // Reconnect route, the login dialog unpopped. Mirror `_testConnection`:
       // commit the hand-off with no await in between, then persist best-effort.
-      // The identity re-check right after `await tryConnect` above still
-      // discards a login the user abandoned with "Choose Different"; nothing
-      // UI-related happens between that check and this hand-off.
+      // The abandoned-login case was reconciled above; a login that reaches
+      // here still belongs to the card on screen, and nothing UI-related
+      // happens between that check and this hand-off.
       if (!mounted) return;
       setState(() => _isLoggingIn = false);
       widget.onConnected();
@@ -561,10 +595,19 @@ class _ConnectContentState extends State<ConnectContent> {
         // current session still works.
       }
     } else {
-      setState(() {
-        _isLoggingIn = false;
-        _error = 'Login failed or timed out. Check credentials and try again.';
-      });
+      // A failed login for a card the user already abandoned must not write a
+      // misleading "Login failed" banner onto the manual-entry form for a
+      // different backend. "Choose Different" already cleared the busy flag;
+      // otherwise clear it here so a later login is not left with a
+      // permanently disabled button.
+      if (abandoned) {
+        if (mounted) setState(() => _isLoggingIn = false);
+      } else {
+        setState(() {
+          _isLoggingIn = false;
+          _error = 'Login failed or timed out. Check credentials and try again.';
+        });
+      }
     }
   }
 
