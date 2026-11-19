@@ -487,12 +487,48 @@ class _SettingsScreenState extends State<SettingsScreen>
       showNotes: fields['show_notes'] as bool? ?? oldAgent.showNotes,
       showDiary: fields['show_diary'] as bool? ?? oldAgent.showDiary,
       showTime: fields['show_time'] as bool? ?? oldAgent.showTime,
+      // The Agents tab renders these two fields (added for GET /agents), so
+      // carry them through the optimistic copy. Omitting them blanked both
+      // Created/Updated rows for the whole session after any edit — every
+      // Rename, status change, CW/PA edit, model link and toggle goes through
+      // this method.
+      createdAt: oldAgent.createdAt,
+      updatedAt: oldAgent.updatedAt,
     );
     setState(() => _agents[idx] = updated);
 
     try {
-      await _agentService.updateAgent(agentId, fields);
+      final saved = await _agentService.updateAgent(agentId, fields);
       _cache.invalidateGroup('agents');
+      // PUT /agents/{id} returns the full record with a freshly bumped
+      // `updated_at` (and the unchanged `created_at`). Fold that authoritative
+      // response in so the displayed timestamps reflect the write instead of
+      // staying stale until the next reload. Fall back to the previous values
+      // if an older backend omits them. Re-find by id: a background reload can
+      // reorder/replace the list while the PUT is in flight.
+      if (!mounted) return;
+      setState(() {
+        final currentIdx = _agents.indexWhere((a) => a.agentId == agentId);
+        if (currentIdx >= 0) {
+          _agents[currentIdx] = AgentRecord(
+            id: saved.id,
+            agentId: saved.agentId,
+            name: saved.name,
+            status: saved.status,
+            contextWindow: saved.contextWindow,
+            maxPastActions: saved.maxPastActions,
+            modelRef: saved.modelRef,
+            backupModelRef: saved.backupModelRef,
+            showContextWindow: saved.showContextWindow,
+            agentCanChangeMaxPastActions: saved.agentCanChangeMaxPastActions,
+            showNotes: saved.showNotes,
+            showDiary: saved.showDiary,
+            showTime: saved.showTime,
+            createdAt: saved.createdAt ?? oldAgent.createdAt,
+            updatedAt: saved.updatedAt ?? oldAgent.updatedAt,
+          );
+        }
+      });
     } catch (e) {
       setState(() => _agents[idx] = oldAgent);
       _showError(e.toString());
