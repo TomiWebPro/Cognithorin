@@ -462,7 +462,14 @@ class _ConnectContentState extends State<ConnectContent> {
       connected = false;
     }
 
-    if (!mounted) return;
+    // "Choose Different" stays enabled while Login is in flight, so the user
+    // can abandon this backend mid-request. That clears `_detectedUrl` but does
+    // NOT dispose this widget, so the `mounted` check alone cannot detect it.
+    // Without an identity check the abandoned login still finishes the hand-off
+    // below — navigating into the backend the user just rejected — or writes a
+    // misleading "Login failed" banner onto the manual-entry form for a
+    // different backend. Discard any result for a card that is no longer shown.
+    if (!mounted || _detectedUrl != url) return;
 
     if (connected) {
       final token = widget.backendService.token;
@@ -481,7 +488,10 @@ class _ConnectContentState extends State<ConnectContent> {
         // Credentials just won't be restored automatically next launch; the
         // current session still works, so continue into the app.
       }
-      if (!mounted) return;
+      // The persistence writes above are also awaits, so "Choose Different"
+      // can be tapped during them too. Re-check the identity before handing off
+      // so a stale login cannot navigate after the user switched backends.
+      if (!mounted || _detectedUrl != url) return;
       setState(() => _isLoggingIn = false);
       widget.onConnected();
     } else {
@@ -610,6 +620,14 @@ class _ConnectContentState extends State<ConnectContent> {
             _detectedUrl = null;
             _pendingPasskey = null;
             _error = null;
+            // A login may still be in flight for the card being abandoned. Its
+            // identity guard discards the stale result, but the spinner flag is
+            // left set — clear it here so a later "Backend Found" card can log
+            // in instead of showing a permanently disabled Login button. This
+            // action is deliberately kept enabled during login as the escape
+            // hatch for a slow/stalled request; the guards in `_login` make it
+            // safe to use at any point.
+            _isLoggingIn = false;
           }),
           icon: const Icon(Icons.close, size: 18),
           label: const Text('Choose Different'),
