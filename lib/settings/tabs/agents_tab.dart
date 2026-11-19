@@ -16,6 +16,7 @@ class AgentsTab extends StatelessWidget {
   final Future<void> Function(String agentId, Map<String, dynamic> fields) onToggleField;
   final void Function(AgentRecord agent, {required bool backup}) onLinkModel;
   final Future<void> Function(AgentRecord agent) onViewDiary;
+  final Future<void> Function(AgentRecord agent) onViewContext;
 
   const AgentsTab({
     super.key,
@@ -27,6 +28,7 @@ class AgentsTab extends StatelessWidget {
     required this.onToggleField,
     required this.onLinkModel,
     required this.onViewDiary,
+    required this.onViewContext,
   });
 
   @override
@@ -121,6 +123,10 @@ class AgentsTab extends StatelessWidget {
                             ActionChip(
                                 label: const Text('Backup', style: TextStyle(fontSize: 12)),
                                 onPressed: () => onLinkModel(a, backup: true)),
+                            ActionChip(
+                                avatar: const Icon(Icons.visibility, size: 14),
+                                label: const Text('Context', style: TextStyle(fontSize: 12)),
+                                onPressed: () => onViewContext(a)),
                             ActionChip(
                                 label: const Text('Diary', style: TextStyle(fontSize: 12)),
                                 onPressed: () => onViewDiary(a)),

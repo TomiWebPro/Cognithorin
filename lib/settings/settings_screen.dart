@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/api_service/api_client.dart';
 import '../services/api_service/provider_service.dart';
 import '../services/api_service/agent_service.dart';
+import '../services/api_service/runtime_service.dart';
 import '../services/api_service/settings_service.dart';
 import '../services/api_service/app_service.dart';
 import '../services/api_service/models.dart';
@@ -43,6 +44,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     with SingleTickerProviderStateMixin {
   late final ProviderService _providerService;
   late final AgentService _agentService;
+  late final RuntimeService _runtimeService;
   late final SettingsService _settingsService;
   late final AppService _appService;
   late final TabController _tabController;
@@ -60,6 +62,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     super.initState();
     _providerService = ProviderService(widget.apiClient);
     _agentService = AgentService(widget.apiClient);
+    _runtimeService = RuntimeService(widget.apiClient);
     _settingsService = SettingsService(widget.apiClient);
     _appService = AppService(widget.apiClient);
     _tabController = TabController(length: 10, vsync: this);
@@ -460,6 +463,50 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
   }
 
+  Future<void> _viewContext(AgentRecord agent) async {
+    try {
+      final data = await _runtimeService.getAgentContext(agent.agentId);
+      final contextText = data['context'] as String? ?? '';
+      final lastUpdated = data['last_updated'] as String?;
+      if (!mounted) return;
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Context — ${agent.name}'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (lastUpdated != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text('Last updated: $lastUpdated',
+                          style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                    ),
+                  Text(
+                    contextText.isEmpty ? 'No context available' : contextText,
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      _showError(e.toString());
+    }
+  }
+
   Future<void> _deleteProvider(String name) async {
     final idx = _providers.indexWhere((p) => p.name == name);
     if (idx < 0) return;
@@ -612,6 +659,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                             onToggleField: _updateAgentField,
                             onLinkModel: _linkModel,
                             onViewDiary: _viewDiary,
+                            onViewContext: _viewContext,
                           ),
                           AppsTab(
                             apiClient: widget.apiClient,
