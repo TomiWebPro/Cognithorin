@@ -403,3 +403,32 @@ this branch.
 stringification: a null response value maps to `'null'` for both GET and PUT,
 and a nested value maps to Dart's `{a: 1}` form. Once the fix is merged, change
 the two null expectations to `''`. The non-string-scalar case is unaffected.
+
+## 2026-11-19 — A failed AppsTab list load is silent and escapes as an unhandled error
+
+**Severity:** medium  
+**Location:** `lib/settings/tabs/apps_tab.dart` — `_fullLoad` (lines 52-59) and
+`_refreshData` (lines 67-69).
+
+**Observed:** `_fullLoad` wraps `_refreshData()` in `try/finally` but has no
+`catch`. A failed `GET /apps/all` therefore propagates through the un-awaited
+`_fullLoad()` call from `initState` as an unhandled async error, while the
+`finally` clears `_loading` and the tab settles into the ordinary
+"No apps registered" / "Apps are auto-discovered from server" empty state.
+The user cannot distinguish a backend failure from a genuinely empty catalog;
+there is no error text or snackbar (the Refresh button and FAB are the only
+retry affordances). On a failed *reload*, previously cached rows stay on
+screen, which is good, but there is still no indication the refresh failed.
+The sibling alarms/notes/diary tabs have the same silent-empty shape (see the
+earlier "Settings list tabs render a load failure as an empty list" entry).
+
+**Expected:** Catch the failure in `_fullLoad`, store an error field and show
+an `ErrorWithRetry` banner (or at least a snackbar) instead of the plain empty
+state, while preserving cached rows when present.
+
+**Test impact:** `test/widget/apps_tab_load_failure_test.dart` locks the real
+contract: one `StateError` escapes to the test zone (captured with
+`runZonedGuarded` so it does not fail the test), the empty state renders with
+no spinner, Refresh/FAB re-issue `getApps`, cached rows survive a failed
+reload, and a later successful retry renders the list. Once fixed, drop the
+captured-error assertion and assert the visible error/retry affordance instead.
