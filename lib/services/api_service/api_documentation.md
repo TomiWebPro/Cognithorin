@@ -65,6 +65,7 @@ final client = ApiClient(baseUrl: 'http://localhost:4464');
 | `patch(path, body)` | PATCH with encrypted body + decrypted response |
 | `delete(path)` | DELETE with encrypted response |
 | `getList(path)` | GET expecting JSON array response |
+| `getPlain(path)` | Authenticated GET returning plain JSON (no decryption) — used for `/onboarding/passkey`, which requires a JWT but is excluded from the encryption middleware |
 | `getBytes(path)` | Authenticated GET returning raw bytes (no decryption) — used for the onboarding QR PNG |
 | `postForm(path, fields)` | POST form-urlencoded (not encrypted) |
 
@@ -313,14 +314,18 @@ value (which may be a string, int or bool depending on the app manifest).
 
 | Method | Endpoint | Service method | Notes |
 |---|---|---|---|
-| GET | `/onboarding/passkey` | `OnboardingService.getPasskey()` | Returns `{passkey, qr_code}` (both base64 strings) parsed to `OnboardingPasskeyBundle`; `decodedPasskey` yields host/port/credentials, `qrCodeBytes` yields PNG bytes |
+| GET | `/onboarding/passkey` | `OnboardingService.getPasskey()` | Returns `{passkey, qr_code}` (both base64 strings) parsed to `OnboardingPasskeyBundle`; `decodedPasskey` yields host/port/credentials, `qrCodeBytes` yields PNG bytes. Uses `ApiClient.getPlain()` (no decryption) |
 | GET | `/onboarding/passkey.qr` | `OnboardingService.getPasskeyQr()` | Returns the QR as raw `image/png` bytes — uses `ApiClient.getBytes()` (no decryption). Requires JWT Bearer (`get_current_user`) but is excluded from the encryption middleware |
 
 The JWT Bearer header is still sent on both calls (enforced by the backend's
 `get_current_user` dependency since Issue #108), but these routes live under
 `/onboarding`, which the backend lists in `EXCLUDED_PREFIXES` — so bodies are
-**not** wrapped in the AES-256-GCM `{"iv","data"}` envelope. `ApiClient.getBytes`
-was added for the binary QR response; the JSON passkey response parses normally.
+**not** wrapped in the AES-256-GCM `{"iv","data"}` envelope. `ApiClient.getPlain`
+and `ApiClient.getBytes` exist for exactly this plain-authenticated tier: the
+JSON passkey response is parsed as-is and the QR response is read as raw bytes.
+Neither call attempts AES decryption (previously `getPasskey()` used
+`ApiClient.get()`, which only worked because its decrypt failure fell back to
+plain status handling).
 
 `OnboardingService` and `OnboardingPasskeyBundle` live in `backend_service.dart`
 alongside `OnboardingPasskey`.

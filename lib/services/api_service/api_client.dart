@@ -113,6 +113,29 @@ class ApiClient {
     return _decryptResponse(response);
   }
 
+  /// Authenticated GET returning a plain JSON response without attempting
+  /// AES-256-GCM decryption.
+  ///
+  /// Use this for endpoints that require a JWT Bearer token but are excluded
+  /// from the encryption middleware (e.g. `/onboarding/passkey`), whose bodies
+  /// are plain JSON rather than an `{"iv","data"}` envelope. [ApiClient.get]
+  /// would try to decrypt such a response and only succeed through its
+  /// decrypt-failure fallback; this method makes the plain-authenticated tier
+  /// explicit so it cannot silently break if that fallback is tightened.
+  Future<Map<String, dynamic>> getPlain(
+    String path, {
+    Map<String, String>? queryParams,
+    CancelToken? cancelToken,
+  }) async {
+    final uri =
+        Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
+    final response = await _httpWithCancel(
+      () => http.get(uri, headers: _headers).timeout(_timeout),
+      cancelToken,
+    );
+    return _handleResponse(response);
+  }
+
   /// Authenticated GET returning raw response bytes without attempting
   /// AES-256-GCM decryption of the body.
   ///
