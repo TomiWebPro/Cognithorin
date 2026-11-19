@@ -493,3 +493,24 @@ Read-only audit of `lib/main.dart`, all `lib/dashboard/**`, `lib/onboarding_scre
 ### Other depts — adoption follow-up (new, distinct from #87/#99)
 - [ ] [low] [fe-settings] connection_tab.dart 288 (#350): the passkey `SelectableText` uses `const TextStyle(fontSize: 11, fontFamily: 'monospace')` — the family is a no-op on iOS/macOS/Windows (renders sans-serif), in addition to the hardcoded size from #87 -> use `textTheme.bodySmall?.copyWith(fontFamilyFallback: AppTypography.monospaceFamilies)` (token exported by `lib/theme/theme.dart`) or adopt `CopyableValueField`.
 - [ ] [low] [fe-onboarding] connect_screen.dart 493 (#351): the manual-entry info row's `SelectableText` hardcodes `fontFamily: 'monospace'` with `fontSize: 13` — likewise a no-op on Apple/desktop (distinct from the overflow finding #138) -> use the same `AppTypography.monospaceFamilies` fallback token (or `CopyableValueField`).
+
+---
+
+## Audit pass 31 — 2026-11-19 (new findings)
+
+Read-only audit of `lib/main.dart`, all `lib/dashboard/**`, `lib/onboarding_screens/**` and `lib/settings/**` screens (every settings tab, both settings shell/screens). Findings below are new and distinct from the 351 already filed. No finding landed inside this dept's ownership this pass, so nothing was fixed directly (see the own-dirs audit note).
+
+### Settings shell / screens
+- [ ] [medium] [fe-settings] settings_screen.dart 700 (#352): tapping any of the ten sidebar items switches tabs via `_tabController.animateTo(i)`, which always plays the standard ~300 ms tab-swipe animation; unlike the sidebar's own `AnimatedContainer`/`AnimatedRotation` (#344) and the shared progress controls, this explicit controller animation ignores the OS "reduce motion" (`disableAnimations`) setting, so motion-sensitive users still get a slide on every tab change (#344 names only the two implicit animations and explicitly notes there are no other `Animated*`/`Hero` widgets, so `animateTo` is not covered) -> use `AppMotion.reduceMotion(context) ? _tabController.jumpTo(i) : _tabController.animateTo(i)` (token exported by `lib/theme/theme.dart`).
+
+### Settings tabs
+- [ ] [medium] [fe-settings] time_tab.dart 44-48,105-109,227 (#353): both `_loadConfig` and `_silentRefresh` compute `_ratioSliderValue = ((log(ratio) / ln10) + 2) / 4` from the raw server `ratio` with no range guard; a non-positive value (0 or negative from a malformed/faulty backend response) makes `log()` return -Infinity/NaN, which propagates into `Slider(value: _ratioSliderValue.clamp(0.0, 1.0))` and trips the slider's finite/range assertion — a red-screen crash instead of a usable Time tab -> clamp/guard the ratio before the log (e.g. fall back to the default 1.0 when `ratio <= 0`) and surface a friendly error rather than crashing.
+- [ ] [low] [fe-settings] alarms_tab.dart 172 (#354): the agent `DropdownMenuItem` label renders `'${a.name} (${a.agentId})'`, exposing the raw internal UUID in the picker; finding #326 covers only the `diary_tab` (90) and `notes_tab` (217) dropdowns, not this one -> show just `a.name` and keep `agentId` as the item value only.
+- [ ] [low] [fe-settings] apps_tab.dart 407 (#355): the per-agent install row renders `'${agent.name} (${agent.agentId})'`, exposing the same meaningless internal UUID that #282 / #326 / #354 hide everywhere else -> show just `agent.name` (the list is scoped to a single app, so the name is unambiguous).
+- [ ] [low] [fe-settings] agents_tab.dart 77 (#356): each agent card's subtitle renders `'ID: ${a.agentId}  |  CW: ${a.contextWindow}'`, printing the full 36-character internal UUID in a dense scrolling list (distinct from #348, which covers only the overflow of the dashboard card's ID line, and from #282 / #326, which cover dialog titles / dropdowns) -> drop the ID from the subtitle or show a short display form, keeping the context window.
+
+### App-wide
+- [ ] [medium] [fe-app] main.dart 166 (#357): `themeMode: ThemeMode.system` is the only theme control and none of the ten settings tabs exposes a theme preference, so a user who wants light or dark regardless of the OS setting has no way to choose it (a dark-mode-correctness gap; distinct from global #22, which only asks that the shared `AppTheme` tokens be wired into the two `ThemeData` objects) -> add a persisted theme-mode preference (system / light / dark) in Settings and wire it into `MaterialApp.themeMode`.
+
+### Reusable widgets (this dept) — pass 31 audit
+- Audited `lib/reuseable_widgets/**` and `lib/theme/**` again this pass: no new issues found. The shared widgets each keep one labelled `Semantics` node with excluded visuals, >= 48 dp action targets, disposed controllers/animation controllers and themed, contrast-safe colours in both schemes, with `AppMotion` as the single reduce-motion source of truth. The tab-switch reduce-motion gap filed in #352 is in `fe-settings` ownership and remains filed as `[ ]` for that dept.
