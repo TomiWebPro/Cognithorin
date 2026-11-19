@@ -533,7 +533,20 @@ class ApiClient {
   List<dynamic> _handleListResponse(http.Response response) {
     if (response.statusCode >= 200 && response.statusCode < 300) {
       if (response.body.isEmpty) return [];
-      return jsonDecode(response.body) as List<dynamic>;
+      final decoded = jsonDecode(response.body);
+      // Every list endpoint returns a JSON array. getList() has the same guard
+      // on the decrypted path, but plain/excluded routes and the no-key path
+      // also land here — an `as List<dynamic>` cast on an object body would
+      // throw an opaque TypeError (or leak the object to model parsers). Keep
+      // the shape check at this single choke point so every list response is
+      // validated consistently, regardless of which tier it came through.
+      if (decoded is! List) {
+        throw ApiException(
+          response.statusCode,
+          'Expected a JSON array but got ${decoded.runtimeType}',
+        );
+      }
+      return decoded;
     }
 
     if (response.statusCode == 401) {
