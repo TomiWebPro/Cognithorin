@@ -17,7 +17,9 @@ class SettingsService {
 
   Future<Map<String, String>> getSettings() async {
     final data = await _client.get('/settings');
-    return data.map((k, v) => MapEntry(k, v.toString()));
+    // The backend stores config values as strings, but keep this consistent
+    // with AppSettings.fromJson(): a null must not become the literal "null".
+    return data.map((k, v) => MapEntry(k, v?.toString() ?? ''));
   }
 
   /// Typed variant of [getSettings]: wraps the flat config map in an
@@ -41,7 +43,7 @@ class SettingsService {
       safe[key] = value;
     });
     final data = await _client.put('/settings', body: safe);
-    return data.map((k, v) => MapEntry(k, v.toString()));
+    return data.map((k, v) => MapEntry(k, v?.toString() ?? ''));
   }
 
   /// Typed variant of [updateSettings]: parses the returned config map into an
