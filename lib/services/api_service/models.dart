@@ -329,8 +329,15 @@ class ProviderRecord {
         models: (json['models'] as Map<String, dynamic>?)
                 ?.map((k, v) => MapEntry(k, v.toString())) ??
             {},
+        // The create/update provider routers echo `active_models` verbatim from
+        // the request payload (`payload.get("active_models", {})`) — only the
+        // GET path re-reads it from the store, where `_jb()` coerces every value
+        // with `bool(v)`. A write response can therefore carry raw JSON scalars
+        // (e.g. 1 or "true") whose `v == true` check would wrongly report the
+        // model as inactive. Coerce through [_coerceBool] so both the echoed and
+        // the stored encodings produce the correct flag.
         activeModels: (json['active_models'] as Map<String, dynamic>?)
-                ?.map((k, v) => MapEntry(k, v == true)) ??
+                ?.map((k, v) => MapEntry(k, _coerceBool(v))) ??
             {},
         headersTemplate: (json['headers_template'] as Map<String, dynamic>?)
                 ?.map((k, v) => MapEntry(k, v.toString())) ??
@@ -345,8 +352,13 @@ class ProviderRecord {
         responseUsageOutputPath:
             json['response_usage_output_path'] as String? ?? 'usage.completion_tokens',
         responseUsageCostPath: json['response_usage_cost_path'] as String?,
-        isStreaming: json['is_streaming'] as bool? ?? false,
-        isActive: json['is_active'] as bool? ?? false,
+        // Same unvalidated echo as the numeric fields below: the create/update
+        // routers take `is_streaming`/`is_active` straight from the request dict
+        // and echo them in the response, while GET re-reads them through
+        // `bool(row[...])`. A strict `as bool?` cast would throw a TypeError on
+        // a scalar encoding in a write response, taking down provider parsing.
+        isStreaming: _coerceBool(json['is_streaming']),
+        isActive: _coerceBool(json['is_active']),
         // The create/update provider routers read these straight from the
         // request dict with no validation (`payload.get("max_retries", 3)`),
         // and SQLite's INTEGER affinity stores a fractional JSON number (e.g.
@@ -369,6 +381,26 @@ int _coerceInt(Object? value, int fallback) {
   if (value is num) return value.toInt();
   if (value is String) return int.tryParse(value) ?? fallback;
   return fallback;
+}
+
+/// Parse a boolean-valued backend field that may arrive as a bool, a numeric
+/// SQLite flag (`0`/`1`), or a textual flag (`"true"`/`"1"`/`"yes"`).
+///
+/// The provider write routers echo such fields verbatim from the request
+/// payload, while GET responses pass them through `bool(...)` in the backend's
+/// row converter. Accepting all three encodings keeps a write response from
+/// throwing a `TypeError` (or misreporting an active model as inactive) when a
+/// caller supplies a non-bool JSON scalar — mirroring the backend's own
+/// `.lower() in ("true", "1", "yes")` parsing for config flags.
+bool _coerceBool(Object? value) {
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  if (value is String) {
+    return value.toLowerCase() == 'true' ||
+        value == '1' ||
+        value.toLowerCase() == 'yes';
+  }
+  return false;
 }
 
 /// Typed request payload for `POST /agents` and `PUT /agents/{agent_id}`.

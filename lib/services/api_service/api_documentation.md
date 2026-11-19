@@ -731,6 +731,17 @@ stringified by SQLite's TEXT affinity). Coercing keeps provider create/update
 response parsing robust for any such payload, matching the polymorphic
 `models`/`headers_template`/`default` handling.
 
+For the same reason the boolean flags use `_coerceBool()` instead of a strict
+`as bool?` cast: the write routers read `is_streaming`/`is_active` and every
+`active_models` value straight from the request dict with no validation and
+echo them unchanged, whereas GET re-reads them through `bool(...)` in the
+backend row converter. A scalar encoding (`1`, `"true"`, …) in a write response
+would otherwise throw a `TypeError` and take down provider parsing — or, for
+`active_models`, silently report an active model as inactive because `1 == true`
+is false in Dart. `_coerceBool()` accepts bools, numeric `0`/`1` flags and the
+textual `"true"`/`"1"`/`"yes"` spellings the backend itself uses for config
+flags.
+
 Both test routes also have typed variants that parse the response into
 `EndpointStatus` (`provider`, `model`, `available`, `latency_ms`,
 `output_tokens`, `error`, `last_checked`), so every provider-test response has a
