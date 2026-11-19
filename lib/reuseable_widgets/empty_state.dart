@@ -43,6 +43,12 @@ class EmptyState extends StatelessWidget {
           children: [
             Semantics(
               container: true,
+              // Empty states typically appear in place of a loading/results
+              // view. Like ErrorWithRetry and LoadingIndicator, announce the
+              // state when it arrives so assistive tech is not left silent
+              // after the spinner disappears. The visuals stay excluded below
+              // so the label is spoken exactly once.
+              liveRegion: true,
               label: label,
               child: ExcludeSemantics(
                 child: Column(
