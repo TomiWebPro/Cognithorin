@@ -304,6 +304,17 @@ class _StatsScreenState extends State<StatsScreen> {
                   onRefresh: () => _load(force: true),
                   child: ListView(
                     padding: const EdgeInsets.all(16),
+                    // Pull-to-refresh is the only way to re-fetch stats (there
+                    // is no explicit Refresh button in the app bar). When the
+                    // three cards don't fill the viewport — e.g. all periods
+                    // report no data, so each card is just a short "No data
+                    // for this period" message — a bare ListView has no scroll
+                    // extent, so RefreshIndicator never sees the drag gesture
+                    // and the user has no way to refresh stale/empty data (a
+                    // dead-end). Always allow scrolling so the pull gesture is
+                    // recognized at any content height, mirroring the
+                    // dashboard's refreshable empty state.
+                    physics: const AlwaysScrollableScrollPhysics(),
                     children: [
                       _periodSelector(),
                       const SizedBox(height: 16),
