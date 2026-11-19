@@ -56,6 +56,11 @@ class _SettingsScreenState extends State<SettingsScreen>
   bool _loading = true;
   bool _sidebarExpanded = true;
   String? _error;
+  /// Agent handed to a sibling tab when navigating from the Agents tab.
+  String? _focusedAgentId;
+  /// Bumped on every hand-off so re-selecting the same agent still re-focuses
+  /// a tab whose dropdown the user changed in the meantime.
+  int _focusToken = 0;
 
   @override
   void initState() {
@@ -180,6 +185,25 @@ class _SettingsScreenState extends State<SettingsScreen>
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(msg), backgroundColor: Colors.green.shade600),
     );
+  }
+
+  /// Navigates from the Agents tab to an agent-scoped section in a sibling tab.
+  /// The destination tab receives [agentId] so it opens on that agent's data
+  /// instead of whichever agent it happened to remember (usually the first).
+  void _openAgentSection(String agentId, String section) {
+    final index = switch (section) {
+      'apps' => 4,
+      'notes' => 5,
+      'diary' => 6,
+      'alarms' => 7,
+      _ => -1,
+    };
+    if (index < 0) return;
+    setState(() {
+      _focusedAgentId = agentId;
+      _focusToken++;
+    });
+    _tabController.animateTo(index);
   }
 
   Future<void> _deleteAgent(String agentId) async {
@@ -845,24 +869,33 @@ class _SettingsScreenState extends State<SettingsScreen>
                             onViewContext: _viewContext,
                             onViewRuntime: _viewRuntime,
                             onViewFleetRuntime: _viewFleetRuntime,
+                            onOpenAgentSection: _openAgentSection,
                           ),
                           AppsTab(
                             apiClient: widget.apiClient,
                             appService: _appService,
                             agents: _agents,
                             onRefresh: _loadApps,
+                            initialAgentId: _focusedAgentId,
+                            focusToken: _focusToken,
                           ),
                           NotesTab(
                             apiClient: widget.apiClient,
                             agents: _agents,
+                            initialAgentId: _focusedAgentId,
+                            focusToken: _focusToken,
                           ),
                           DiaryTab(
                             apiClient: widget.apiClient,
                             agents: _agents,
+                            initialAgentId: _focusedAgentId,
+                            focusToken: _focusToken,
                           ),
                           AlarmsTab(
                             apiClient: widget.apiClient,
                             agents: _agents,
+                            initialAgentId: _focusedAgentId,
+                            focusToken: _focusToken,
                           ),
                           TimeTab(
                             apiClient: widget.apiClient,

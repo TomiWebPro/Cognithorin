@@ -6,11 +6,17 @@ import '../../services/cancel_token.dart';
 class NotesTab extends StatefulWidget {
   final ApiClient apiClient;
   final List<AgentRecord> agents;
+  /// Agent to select initially, e.g. handed over from the Agents tab.
+  final String? initialAgentId;
+  /// Changes on every hand-off so a repeat selection re-focuses this tab.
+  final int focusToken;
 
   const NotesTab({
     super.key,
     required this.apiClient,
     required this.agents,
+    this.initialAgentId,
+    this.focusToken = 0,
   });
 
   @override
@@ -27,7 +33,19 @@ class _NotesTabState extends State<NotesTab> {
   void initState() {
     super.initState();
     if (widget.agents.isNotEmpty) {
-      _selectedAgentId = widget.agents.first.agentId;
+      _selectedAgentId = widget.initialAgentId ?? widget.agents.first.agentId;
+      _loadNotes();
+    }
+  }
+
+  @override
+  void didUpdateWidget(NotesTab old) {
+    super.didUpdateWidget(old);
+    final requested = widget.initialAgentId;
+    if (requested != null &&
+        widget.focusToken != old.focusToken &&
+        _selectedAgentId != requested) {
+      setState(() => _selectedAgentId = requested);
       _loadNotes();
     }
   }

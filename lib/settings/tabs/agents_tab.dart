@@ -7,6 +7,10 @@ const _statusColor = <String, Color>{
   'idle': Colors.orange,
 };
 
+/// Opens an agent-scoped section in another Settings tab. `section` is one of
+/// 'apps', 'notes', 'diary' or 'alarms'.
+typedef AgentSectionOpener = void Function(String agentId, String section);
+
 class AgentsTab extends StatelessWidget {
   final List<AgentRecord> agents;
   final Future<void> Function(String agentId) onDelete;
@@ -19,6 +23,7 @@ class AgentsTab extends StatelessWidget {
   final Future<void> Function(AgentRecord agent) onViewContext;
   final Future<void> Function(AgentRecord agent) onViewRuntime;
   final VoidCallback onViewFleetRuntime;
+  final AgentSectionOpener onOpenAgentSection;
 
   const AgentsTab({
     super.key,
@@ -33,6 +38,7 @@ class AgentsTab extends StatelessWidget {
     required this.onViewContext,
     required this.onViewRuntime,
     required this.onViewFleetRuntime,
+    required this.onOpenAgentSection,
   });
 
   @override
@@ -149,6 +155,22 @@ class AgentsTab extends StatelessWidget {
                             ActionChip(
                                 label: const Text('Backup', style: TextStyle(fontSize: 12)),
                                 onPressed: () => onLinkModel(a, backup: true)),
+                            // Per-agent data lives in other tabs, which used to
+                            // always open on their own remembered (or first)
+                            // agent. Hand the agent over so the destination tab
+                            // lands on *this* agent's notes/alarms/apps.
+                            ActionChip(
+                                avatar: const Icon(Icons.apps, size: 14),
+                                label: const Text('Apps', style: TextStyle(fontSize: 12)),
+                                onPressed: () => onOpenAgentSection(a.agentId, 'apps')),
+                            ActionChip(
+                                avatar: const Icon(Icons.note, size: 14),
+                                label: const Text('Notes', style: TextStyle(fontSize: 12)),
+                                onPressed: () => onOpenAgentSection(a.agentId, 'notes')),
+                            ActionChip(
+                                avatar: const Icon(Icons.alarm, size: 14),
+                                label: const Text('Alarms', style: TextStyle(fontSize: 12)),
+                                onPressed: () => onOpenAgentSection(a.agentId, 'alarms')),
                             ActionChip(
                                 avatar: const Icon(Icons.visibility, size: 14),
                                 label: const Text('Context', style: TextStyle(fontSize: 12)),

@@ -16,6 +16,11 @@ class AppsTab extends StatefulWidget {
   final AppService appService;
   final List<AgentRecord> agents;
   final VoidCallback onRefresh;
+  /// Agent to select initially in the Open Tabs card, e.g. handed over from
+  /// the Agents tab.
+  final String? initialAgentId;
+  /// Changes on every hand-off so a repeat selection re-focuses the card.
+  final int focusToken;
 
   const AppsTab({
     super.key,
@@ -23,6 +28,8 @@ class AppsTab extends StatefulWidget {
     required this.appService,
     required this.agents,
     required this.onRefresh,
+    this.initialAgentId,
+    this.focusToken = 0,
   });
 
   @override
@@ -402,6 +409,8 @@ class _AppsTabState extends State<AppsTab> {
               return _OpenTabsSection(
                 apiClient: widget.apiClient,
                 agents: widget.agents,
+                initialAgentId: widget.initialAgentId,
+                focusToken: widget.focusToken,
               );
             }
             final app = _apps[index - 1];
@@ -692,10 +701,14 @@ class _AppsTabState extends State<AppsTab> {
 class _OpenTabsSection extends StatefulWidget {
   final ApiClient apiClient;
   final List<AgentRecord> agents;
+  final String? initialAgentId;
+  final int focusToken;
 
   const _OpenTabsSection({
     required this.apiClient,
     required this.agents,
+    this.initialAgentId,
+    this.focusToken = 0,
   });
 
   @override
@@ -713,7 +726,19 @@ class _OpenTabsSectionState extends State<_OpenTabsSection> {
   void initState() {
     super.initState();
     if (widget.agents.isNotEmpty) {
-      _agentId = widget.agents.first.agentId;
+      _agentId = widget.initialAgentId ?? widget.agents.first.agentId;
+      _loadTabs();
+    }
+  }
+
+  @override
+  void didUpdateWidget(_OpenTabsSection old) {
+    super.didUpdateWidget(old);
+    final requested = widget.initialAgentId;
+    if (requested != null &&
+        widget.focusToken != old.focusToken &&
+        _agentId != requested) {
+      setState(() => _agentId = requested);
       _loadTabs();
     }
   }
