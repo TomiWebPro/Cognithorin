@@ -234,6 +234,80 @@ class _AppsTabState extends State<AppsTab> {
     return raw.map((e) => e.toString()).toList();
   }
 
+  /// Config-schema fields whose value is a structured JSON document rather
+  /// than a scalar. The backend stores config as a JSON object and many apps
+  /// declare `list`/`object` fields (e.g. api_diff's exclude_dirs default is a
+  /// list). These must round-trip as real lists/maps, not as strings.
+  static bool _isJsonType(String ftype) =>
+      const {'list', 'array', 'object', 'dict'}.contains(ftype);
+
+  /// Serialise a config value into the text shown in the dialog. A structured
+  /// default must use JSON syntax — Dart's `List.toString()` yields
+  /// `[.git, __pycache__]`, which is not valid JSON and would be persisted as a
+  /// broken string if the user saved without touching the field.
+  static String _initialConfigText(String ftype, dynamic value) {
+    if (value == null) return '';
+    if (_isJsonType(ftype)) {
+      return value is String ? value : jsonEncode(value);
+    }
+    return value.toString();
+  }
+
+  /// Inline validation mirroring the backend config-schema types so bad input
+  /// is reported here instead of persisting a value of the wrong shape (which
+  /// an app only discovers at runtime).
+  static String? _validateConfigField(Map<String, dynamic> field, String text) {
+    final ftype = field['type'] as String? ?? 'string';
+    final required = field['required'] == true;
+    final value = text.trim();
+    if (value.isEmpty) return required ? 'Required' : null;
+    switch (ftype) {
+      case 'integer':
+        return int.tryParse(value) == null ? 'Enter a whole number' : null;
+      case 'number':
+      case 'float':
+        return double.tryParse(value) == null ? 'Enter a number' : null;
+      case 'list':
+      case 'array':
+        try {
+          if (jsonDecode(value) is List) return null;
+        } catch (_) {}
+        return 'Enter a JSON list, e.g. ["a", "b"]';
+      case 'object':
+      case 'dict':
+        try {
+          if (jsonDecode(value) is Map) return null;
+        } catch (_) {}
+        return 'Enter a JSON object, e.g. {"key": "value"}';
+      default:
+        return null;
+    }
+  }
+
+  /// Convert the dialog text back to the value type the schema declares. This
+  /// is the counterpart to [_initialConfigText] — without it numeric and
+  /// structured fields would be stored as strings and break the app.
+  static dynamic _parseConfigValue(String ftype, String text) {
+    final value = text.trim();
+    switch (ftype) {
+      case 'boolean':
+        return value == 'true';
+      case 'integer':
+        return int.tryParse(value) ?? 0;
+      case 'number':
+      case 'float':
+        return double.tryParse(value) ?? 0.0;
+      case 'list':
+      case 'array':
+        return value.isEmpty ? <dynamic>[] : jsonDecode(value);
+      case 'object':
+      case 'dict':
+        return value.isEmpty ? <String, dynamic>{} : jsonDecode(value);
+      default:
+        return text;
+    }
+  }
+
   void _openConfigDialog(AgentRecord agent, AgentAppRecord installed,
       AppRecord app, List<dynamic> configSchema) {
     if (configSchema.isEmpty) {
@@ -258,13 +332,14 @@ class _AppsTabState extends State<AppsTab> {
       final ftype = field['type'] as String? ?? 'string';
       final fdefault = field['default'];
       final current = currentConfig[fname] ?? fdefault;
-      var initial = current?.toString() ?? '';
+      var initial = _initialConfigText(ftype, current);
       final enumValues = _enumValues(field);
       // DropdownButtonFormField asserts when its value is not among its items.
       // A stored value outside the manifest's current enum (e.g. saved under an
       // older manifest) must be normalised or opening Configure crashes. Prefer
       // the schema default when it is still a valid choice.
       if (enumValues.isNotEmpty &&
+          !_isJsonType(ftype) &&
           ftype != 'boolean' &&
           ftype != 'password' &&
           !enumValues.contains(initial)) {
@@ -275,118 +350,132 @@ class _AppsTabState extends State<AppsTab> {
       obscured[fname] = ftype == 'password';
     }
 
+    final formKey = GlobalKey<FormState>();
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Configure ${app.name} for ${agent.name}'),
         content: SizedBox(
           width: double.maxFinite,
-          child: ListView(
-            shrinkWrap: true,
-            children: configSchema.map<Widget>((field) {
-              final fname = field['name'] as String? ?? '';
-              final ftype = field['type'] as String? ?? 'string';
-              final flabel = field['label'] as String? ?? fname;
-              final fdesc = field['description'] as String? ?? '';
-              final freq = field['required'] == true;
-              final ctrl = controllers[fname]!;
-              final enumValues = _enumValues(field);
+          child: Form(
+            key: formKey,
+            child: ListView(
+              shrinkWrap: true,
+              children: configSchema.map<Widget>((field) {
+                final fname = field['name'] as String? ?? '';
+                final ftype = field['type'] as String? ?? 'string';
+                final flabel = field['label'] as String? ?? fname;
+                final fdesc = field['description'] as String? ?? '';
+                final freq = field['required'] == true;
+                final ctrl = controllers[fname]!;
+                final enumValues = _enumValues(field);
 
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: ftype == 'boolean'
-                    ? StatefulBuilder(builder: (ctx, setInnerState) {
-                        final val = ctrl.text == 'true';
-                        return CheckboxListTile(
-                          title: Text('$flabel${freq ? ' *' : ''}',
-                              style: const TextStyle(fontSize: 13)),
-                          subtitle: fdesc.isNotEmpty
-                              ? Text(fdesc, style: const TextStyle(fontSize: 11))
-                              : null,
-                          value: val,
-                          onChanged: (v) => setInnerState(() => ctrl.text = v.toString()),
-                          dense: true,
-                          controlAffinity: ListTileControlAffinity.leading,
-                        );
-                      })
-                    : ftype == 'password'
-                        ? StatefulBuilder(builder: (ctx, setInnerState) {
-                            final hidden = obscured[fname] ?? true;
-                            return TextField(
-                              controller: ctrl,
-                              obscureText: hidden,
-                              decoration: InputDecoration(
-                                labelText: '$flabel${freq ? ' *' : ''}',
-                                hintText: fdesc,
-                                border: const OutlineInputBorder(),
-                                isDense: true,
-                                suffixIcon: IconButton(
-                                  icon: Icon(
-                                    hidden ? Icons.visibility : Icons.visibility_off,
-                                    size: 18,
-                                  ),
-                                  tooltip: hidden ? 'Show value' : 'Hide value',
-                                  onPressed: () =>
-                                      setInnerState(() => obscured[fname] = !hidden),
-                                ),
-                              ),
-                              keyboardType: TextInputType.visiblePassword,
-                              style: const TextStyle(fontSize: 13),
-                            );
-                          })
-                        : enumValues.isNotEmpty
-                            ? DropdownButtonFormField<String>(
-                                initialValue: ctrl.text,
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: ftype == 'boolean'
+                      ? StatefulBuilder(builder: (ctx, setInnerState) {
+                          final val = ctrl.text == 'true';
+                          return CheckboxListTile(
+                            title: Text('$flabel${freq ? ' *' : ''}',
+                                style: const TextStyle(fontSize: 13)),
+                            subtitle: fdesc.isNotEmpty
+                                ? Text(fdesc, style: const TextStyle(fontSize: 11))
+                                : null,
+                            value: val,
+                            onChanged: (v) => setInnerState(() => ctrl.text = v.toString()),
+                            dense: true,
+                            controlAffinity: ListTileControlAffinity.leading,
+                          );
+                        })
+                      : ftype == 'password'
+                          ? StatefulBuilder(builder: (ctx, setInnerState) {
+                              final hidden = obscured[fname] ?? true;
+                              return TextFormField(
+                                controller: ctrl,
+                                obscureText: hidden,
+                                validator: (v) => _validateConfigField(field, v ?? ''),
                                 decoration: InputDecoration(
                                   labelText: '$flabel${freq ? ' *' : ''}',
                                   hintText: fdesc,
                                   border: const OutlineInputBorder(),
                                   isDense: true,
-                                ),
-                                items: [
-                                  for (final value in enumValues)
-                                    DropdownMenuItem<String>(
-                                      value: value,
-                                      child: Text(
-                                        value.isEmpty ? '(none)' : value,
-                                        style: const TextStyle(fontSize: 13),
-                                      ),
+                                  suffixIcon: IconButton(
+                                    icon: Icon(
+                                      hidden ? Icons.visibility : Icons.visibility_off,
+                                      size: 18,
                                     ),
-                                ],
-                                onChanged: (value) => ctrl.text = value ?? '',
-                              )
-                            : TextField(
-                              controller: ctrl,
-                              decoration: InputDecoration(
-                                labelText: '$flabel${freq ? ' *' : ''}',
-                                hintText: fdesc,
-                                border: const OutlineInputBorder(),
-                                isDense: true,
-                              ),
-                              keyboardType:
-                                  ftype == 'integer' ? TextInputType.number : null,
-                              style: const TextStyle(fontSize: 13),
-                            ),
-              );
-            }).toList(),
+                                    tooltip: hidden ? 'Show value' : 'Hide value',
+                                    onPressed: () =>
+                                        setInnerState(() => obscured[fname] = !hidden),
+                                  ),
+                                ),
+                                keyboardType: TextInputType.visiblePassword,
+                                style: const TextStyle(fontSize: 13),
+                              );
+                            })
+                          : enumValues.isNotEmpty && !_isJsonType(ftype)
+                              ? DropdownButtonFormField<String>(
+                                  initialValue: ctrl.text,
+                                  validator: (v) => _validateConfigField(field, v ?? ''),
+                                  decoration: InputDecoration(
+                                    labelText: '$flabel${freq ? ' *' : ''}',
+                                    hintText: fdesc,
+                                    border: const OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
+                                  items: [
+                                    for (final value in enumValues)
+                                      DropdownMenuItem<String>(
+                                        value: value,
+                                        child: Text(
+                                          value.isEmpty ? '(none)' : value,
+                                          style: const TextStyle(fontSize: 13),
+                                        ),
+                                      ),
+                                  ],
+                                  onChanged: (value) => ctrl.text = value ?? '',
+                                )
+                              : TextFormField(
+                                  controller: ctrl,
+                                  validator: (v) => _validateConfigField(field, v ?? ''),
+                                  decoration: InputDecoration(
+                                    labelText: '$flabel${freq ? ' *' : ''}',
+                                    hintText: fdesc,
+                                    helperText: _isJsonType(ftype)
+                                        ? ((ftype == 'list' || ftype == 'array')
+                                            ? 'JSON list, e.g. ["a", "b"]'
+                                            : 'JSON object, e.g. {"key": "value"}')
+                                        : null,
+                                    helperMaxLines: 2,
+                                    border: const OutlineInputBorder(),
+                                    isDense: true,
+                                  ),
+                                  keyboardType: ftype == 'integer'
+                                      ? TextInputType.number
+                                      : (ftype == 'number' || ftype == 'float')
+                                          ? const TextInputType.numberWithOptions(decimal: true)
+                                          : null,
+                                  maxLines: _isJsonType(ftype) ? 3 : 1,
+                                  style: const TextStyle(fontSize: 13),
+                                ),
+                );
+              }).toList(),
+            ),
           ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           FilledButton(
             onPressed: () async {
+              if (!formKey.currentState!.validate()) return;
+              // Persist every field with the type its schema declares. The
+              // backend replaces the whole config object on PUT, so even
+              // untouched fields must be sent — and sent correctly typed.
               final values = <String, dynamic>{};
               for (final field in configSchema) {
                 final fname = field['name'] as String? ?? '';
                 final ftype = field['type'] as String? ?? 'string';
-                final ctrl = controllers[fname]!;
-                if (ftype == 'boolean') {
-                  values[fname] = ctrl.text == 'true';
-                } else if (ftype == 'integer') {
-                  values[fname] = int.tryParse(ctrl.text) ?? 0;
-                } else {
-                  values[fname] = ctrl.text;
-                }
+                values[fname] = _parseConfigValue(ftype, controllers[fname]!.text);
               }
               Navigator.pop(ctx);
               try {
