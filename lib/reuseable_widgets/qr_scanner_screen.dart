@@ -89,56 +89,72 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
         onDetect: _onDetect,
         errorBuilder: (context, error, child) {
           final theme = Theme.of(context);
-          return Center(
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.xl),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  // One labelled live region announces the error (including the
-                  // concrete detail) exactly once. The icon and message are
-                  // visual-only copies, so exclude them from the semantics tree
-                  // to avoid the duplicate "Camera error" read-out. This mirrors
-                  // the EmptyState/ErrorWithRetry pattern.
-                  Semantics(
-                    container: true,
-                    liveRegion: true,
-                    label: 'Camera error: $error',
-                    child: ExcludeSemantics(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.error_outline,
-                            size: 48,
-                            color: theme.colorScheme.error,
-                          ),
-                          const SizedBox(height: AppSpacing.md),
-                          Text(
-                            'Camera error: $error',
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: theme.colorScheme.onSurface,
+          // A long scanner error at a large OS text scale (or on a short
+          // device) can be taller than the viewport. A bare `Center` would let
+          // this column overflow and clip, pushing the "Go Back" action off
+          // screen with no way to reach it — the same text-scaling-overflow
+          // class already handled for EmptyState/ErrorWithRetry. Fill at least
+          // the viewport so a short error stays centred while a tall one grows
+          // and scrolls. The labelled live region and the action are unchanged.
+          return LayoutBuilder(
+            builder: (context, constraints) => SingleChildScrollView(
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  minHeight:
+                      constraints.hasBoundedHeight ? constraints.maxHeight : 0,
+                ),
+                child: Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(AppSpacing.xl),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // One labelled live region announces the error
+                        // (including the concrete detail) exactly once. The
+                        // icon and message are visual-only copies, so exclude
+                        // them from the semantics tree to avoid the duplicate
+                        // "Camera error" read-out. Mirrors EmptyState.
+                        Semantics(
+                          container: true,
+                          liveRegion: true,
+                          label: 'Camera error: $error',
+                          child: ExcludeSemantics(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.error_outline,
+                                  size: 48,
+                                  color: theme.colorScheme.error,
+                                ),
+                                const SizedBox(height: AppSpacing.md),
+                                Text(
+                                  'Camera error: $error',
+                                  textAlign: TextAlign.center,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: theme.colorScheme.onSurface,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                        ],
-                      ),
+                        ),
+                        // Keep the action outside the live region so it stays
+                        // a real, individually actionable control.
+                        const SizedBox(height: AppSpacing.md),
+                        FilledButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          // Match the AppSpacing.tapTarget minimum of the other
+                          // themed error states' primary actions (M3: 40dp).
+                          style: FilledButton.styleFrom(
+                            minimumSize: const Size(64, AppSpacing.tapTarget),
+                          ),
+                          child: const Text('Go Back'),
+                        ),
+                      ],
                     ),
                   ),
-                  // Keep the action outside the live region so it remains a
-                  // real, individually actionable control to assistive tech.
-                  const SizedBox(height: AppSpacing.md),
-                  FilledButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    // Match the AppSpacing.tapTarget minimum of the other
-                    // themed error states' primary actions (M3 defaults to
-                    // 40dp).
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(64, AppSpacing.tapTarget),
-                    ),
-                    child: const Text('Go Back'),
-                  ),
-                ],
+                ),
               ),
             ),
           );
