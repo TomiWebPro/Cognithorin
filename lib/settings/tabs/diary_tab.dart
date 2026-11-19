@@ -7,11 +7,7 @@ class DiaryTab extends StatefulWidget {
   final ApiClient apiClient;
   final List<AgentRecord> agents;
 
-  const DiaryTab({
-    super.key,
-    required this.apiClient,
-    required this.agents,
-  });
+  const DiaryTab({super.key, required this.apiClient, required this.agents});
 
   @override
   State<DiaryTab> createState() => _DiaryTabState();
@@ -40,6 +36,79 @@ class _DiaryTabState extends State<DiaryTab> {
     super.dispose();
   }
 
+  Future<void> _appendEntry() async {
+    final agentId = _selectedAgentId;
+    if (agentId == null) return;
+
+    final contentCtrl = TextEditingController();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Append Diary Entry'),
+        content: TextField(
+          controller: contentCtrl,
+          decoration: const InputDecoration(
+            labelText: 'Content',
+            border: OutlineInputBorder(),
+            isDense: true,
+          ),
+          maxLines: 5,
+          autofocus: true,
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Append'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    final content = contentCtrl.text.trim();
+    if (content.isEmpty) return;
+
+    final now = DateTime.now();
+    final today =
+        '${now.year.toString().padLeft(4, '0')}-'
+        '${now.month.toString().padLeft(2, '0')}-'
+        '${now.day.toString().padLeft(2, '0')}';
+    final tempEntry = DiaryEntry(date: today, content: content);
+    setState(() => _entries.insert(0, tempEntry));
+
+    try {
+      await widget.apiClient.post(
+        '/agents/$agentId/diary',
+        body: {'content': content},
+      );
+      await _loadEntries();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Diary entry appended'),
+            backgroundColor: Colors.green,
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(
+          () => _entries.removeWhere((entry) => identical(entry, tempEntry)),
+        );
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(e.toString()),
+            backgroundColor: Theme.of(context).colorScheme.error,
+          ),
+        );
+      }
+    }
+  }
+
   Future<void> _loadEntries() async {
     if (_selectedAgentId == null) return;
     _cancelToken?.cancel();
@@ -52,7 +121,8 @@ class _DiaryTabState extends State<DiaryTab> {
         path += '?date=$dateFilter';
       }
       final data = await widget.apiClient.get(path, cancelToken: _cancelToken);
-      final entries = (data['entries'] as List<dynamic>?)
+      final entries =
+          (data['entries'] as List<dynamic>?)
               ?.map((e) => DiaryEntry.fromJson(e as Map<String, dynamic>))
               .toList() ??
           [];
@@ -74,64 +144,74 @@ class _DiaryTabState extends State<DiaryTab> {
       return const Center(child: Text('No agents available'));
     }
 
-    return Column(
+    return Stack(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-          child: Row(
-            children: [
-              Expanded(
-                child: DropdownButtonFormField<String>(
-                  initialValue: _selectedAgentId,
-                  decoration: const InputDecoration(
-                      labelText: 'Agent', border: OutlineInputBorder(), isDense: true),
-                  items: widget.agents
-                      .map((a) => DropdownMenuItem(
-                          value: a.agentId, child: Text('${a.name} (${a.agentId})')))
-                      .toList(),
-                  onChanged: (v) {
-                    setState(() => _selectedAgentId = v);
-                    _loadEntries();
-                  },
-                ),
+        Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _selectedAgentId,
+                      decoration: const InputDecoration(
+                        labelText: 'Agent',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      items: widget.agents
+                          .map(
+                            (a) => DropdownMenuItem(
+                              value: a.agentId,
+                              child: Text('${a.name} (${a.agentId})'),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        setState(() => _selectedAgentId = v);
+                        _loadEntries();
+                      },
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _dateCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'Date filter (YYYY-MM-DD)',
-                      border: OutlineInputBorder(),
-                      isDense: true),
-                  style: const TextStyle(fontSize: 13),
-                ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _dateCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Date filter (YYYY-MM-DD)',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: _loadEntries,
+                    child: const Text('Filter'),
+                  ),
+                  if (_dateCtrl.text.isNotEmpty)
+                    TextButton(
+                      onPressed: () {
+                        _dateCtrl.clear();
+                        _loadEntries();
+                      },
+                      child: const Text('Clear'),
+                    ),
+                ],
               ),
-              const SizedBox(width: 8),
-              FilledButton(
-                onPressed: _loadEntries,
-                child: const Text('Filter'),
-              ),
-              if (_dateCtrl.text.isNotEmpty)
-                TextButton(
-                  onPressed: () {
-                    _dateCtrl.clear();
-                    _loadEntries();
-                  },
-                  child: const Text('Clear'),
-                ),
-            ],
-          ),
-        ),
-        Expanded(
-          child: _loading
-              ? const Center(child: CircularProgressIndicator())
-              : _entries.isEmpty
+            ),
+            Expanded(
+              child: _loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : _entries.isEmpty
                   ? const Center(child: Text('No diary entries'))
                   : ListView.builder(
                       padding: const EdgeInsets.all(16),
@@ -146,23 +226,46 @@ class _DiaryTabState extends State<DiaryTab> {
                               children: [
                                 Row(
                                   children: [
-                                    Text(e.date,
-                                        style: const TextStyle(
-                                            fontWeight: FontWeight.bold, fontSize: 12)),
+                                    Text(
+                                      e.date,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 12,
+                                      ),
+                                    ),
                                     const Spacer(),
                                     if (e.updatedAt != null)
-                                      Text(e.updatedAt!,
-                                          style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                                      Text(
+                                        e.updatedAt!,
+                                        style: const TextStyle(
+                                          fontSize: 10,
+                                          color: Colors.grey,
+                                        ),
+                                      ),
                                   ],
                                 ),
                                 const SizedBox(height: 8),
-                                Text(e.content, style: const TextStyle(fontSize: 13)),
+                                Text(
+                                  e.content,
+                                  style: const TextStyle(fontSize: 13),
+                                ),
                               ],
                             ),
                           ),
                         );
                       },
                     ),
+            ),
+          ],
+        ),
+        Positioned(
+          right: 16,
+          bottom: 16,
+          child: FloatingActionButton(
+            heroTag: 'add_diary',
+            onPressed: _appendEntry,
+            child: const Icon(Icons.add),
+          ),
         ),
       ],
     );
