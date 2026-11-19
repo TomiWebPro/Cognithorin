@@ -1,0 +1,36 @@
+import 'package:mobile_scanner/mobile_scanner.dart';
+
+/// Human-readable, actionable wording for camera scanner failures.
+///
+/// `MobileScannerException.toString()` renders as
+/// `MobileScannerException(permissionDenied, …)`, and the scanner error state
+/// used to show that raw string verbatim. Technical exception text is
+/// meaningless to a user, leaks implementation detail, and — worst of all for
+/// a permission failure — gives no clue how to recover. A user who denies
+/// camera access sees `MobileScannerException(permissionDenied)` and cannot
+/// tell that enabling the permission in device settings would fix it.
+///
+/// Mapping every [MobileScannerErrorCode] to a short, actionable message keeps
+/// the app's error feedback consistent with its other themed feedback widgets
+/// and dark-mode-correct, and means the single live-region label on the error
+/// state tells the user *what* happened and *what to do next*.
+///
+/// This formatter is intentionally exhaustive over the enum so a future error
+/// code cannot silently reintroduce a raw string: adding a code makes the
+/// `switch` non-exhaustive and fails analysis until it is worded here.
+String friendlyCameraError(MobileScannerException error) =>
+    switch (error.errorCode) {
+      MobileScannerErrorCode.permissionDenied =>
+        'Camera access was denied. Enable camera permission in your device '
+            'settings to scan QR codes.',
+      MobileScannerErrorCode.unsupported =>
+        'This device cannot scan QR codes. No camera is available.',
+      MobileScannerErrorCode.controllerAlreadyInitialized =>
+        'The camera is already in use. Please try again in a moment.',
+      MobileScannerErrorCode.controllerDisposed =>
+        'The camera became unavailable. Please try again.',
+      MobileScannerErrorCode.controllerUninitialized =>
+        'The camera is not ready yet. Please try again.',
+      MobileScannerErrorCode.genericError =>
+        'The camera could not be started. Please try again.',
+    };

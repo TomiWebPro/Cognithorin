@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../theme/theme.dart';
+import 'camera_error_message.dart';
 
 class QrScannerScreen extends StatefulWidget {
   const QrScannerScreen({super.key});
@@ -89,6 +90,12 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
         onDetect: _onDetect,
         errorBuilder: (context, error, child) {
           final theme = Theme.of(context);
+          // A raw `MobileScannerException(permissionDenied, …)` string is
+          // meaningless to a user and gives no recovery guidance. Map the
+          // error code to a short, actionable message and use it as the one
+          // coherent visible text and live-region label (mapped once so the
+          // announcement and the on-screen copy can never drift apart).
+          final message = friendlyCameraError(error);
           // A long scanner error at a large OS text scale (or on a short
           // device) can be taller than the viewport. A bare `Center` would let
           // this column overflow and clip, pushing the "Go Back" action off
@@ -109,15 +116,15 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        // One labelled live region announces the error
-                        // (including the concrete detail) exactly once. The
-                        // icon and message are visual-only copies, so exclude
-                        // them from the semantics tree to avoid the duplicate
-                        // "Camera error" read-out. Mirrors EmptyState.
+                        // One labelled live region announces the friendly,
+                        // actionable error exactly once. The icon and message
+                        // are visual-only copies, so exclude them from the
+                        // semantics tree to avoid the duplicate "Camera error"
+                        // read-out. Mirrors EmptyState.
                         Semantics(
                           container: true,
                           liveRegion: true,
-                          label: 'Camera error: $error',
+                          label: 'Camera error: $message',
                           child: ExcludeSemantics(
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
@@ -129,7 +136,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                                 ),
                                 const SizedBox(height: AppSpacing.md),
                                 Text(
-                                  'Camera error: $error',
+                                  'Camera error: $message',
                                   textAlign: TextAlign.center,
                                   style: theme.textTheme.bodyMedium?.copyWith(
                                     color: theme.colorScheme.onSurface,
