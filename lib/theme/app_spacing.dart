@@ -25,6 +25,15 @@ abstract final class AppSpacing {
   /// 32dp — generous separation between page-level sections.
   static const double xl = 32;
 
+  /// 20dp — vertical gap between a full-page state's message block and its
+  /// recovery action.
+  ///
+  /// The established rhythm in the shared state views (`EmptyState` and
+  /// `ErrorWithRetry`), which used to hardcode `SizedBox(height: 20)` in each
+  /// file. Named here so the gap stays consistent and is expressed as an
+  /// [AppSpacing] token like every other space in the design system.
+  static const double actionGap = 20;
+
   /// Minimum touch-target size required by Material 3 and WCAG 2.5.8.
   ///
   /// Any interactive icon/text control should be at least this wide and tall.

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/theme.dart';
+import 'state_view.dart';
 
 /// A themed, accessible placeholder for lists and detail views that have no
 /// content to show.
@@ -77,7 +78,7 @@ class EmptyState extends StatelessWidget {
           ),
         ),
         if (onAction != null && actionLabel != null) ...[
-          const SizedBox(height: 20),
+          const SizedBox(height: AppSpacing.actionGap),
           FilledButton(
             onPressed: onAction,
             // Keep the action at a 48dp minimum tap target.
@@ -90,26 +91,9 @@ class EmptyState extends StatelessWidget {
       ],
     );
 
-    // A full-screen state can be taller than the viewport when the OS text
-    // scale is large or the device is short. A bare `Center` would let this
-    // column overflow and clip — pushing the explanatory message and the
-    // recovery action off-screen with no way to reach them. Fill at least the
-    // viewport so short content stays centred (the familiar look), and let the
-    // view grow and scroll when the content is taller than the space available.
-    return LayoutBuilder(
-      builder: (context, constraints) => SingleChildScrollView(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            minHeight: constraints.hasBoundedHeight ? constraints.maxHeight : 0,
-          ),
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.xl),
-              child: content,
-            ),
-          ),
-        ),
-      ),
-    );
+    // Share the viewport-safe scaffold with ErrorWithRetry: a short state stays
+    // centred, while a tall one (large OS text scale / short device) grows and
+    // scrolls so the message and recovery action are never clipped off-screen.
+    return StateView(child: content);
   }
 }

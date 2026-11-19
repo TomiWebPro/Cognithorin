@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/theme.dart';
+import 'state_view.dart';
 
 class ErrorWithRetry extends StatelessWidget {
   final String message;
@@ -51,7 +52,7 @@ class ErrorWithRetry extends StatelessWidget {
           ),
         ),
         if (onRetry != null) ...[
-          const SizedBox(height: 20),
+          const SizedBox(height: AppSpacing.actionGap),
           FilledButton.icon(
             icon: const Icon(Icons.refresh),
             label: Text(retryLabel),
@@ -66,25 +67,9 @@ class ErrorWithRetry extends StatelessWidget {
       ],
     );
 
-    // Long error messages (and large OS text scaling) can make this state
-    // taller than the viewport. A bare `Center` would overflow and clip,
-    // pushing the retry action off-screen with no way to scroll to it. Fill at
-    // least the viewport so short errors stay centred, then grow and scroll
-    // when the content needs more room.
-    return LayoutBuilder(
-      builder: (context, constraints) => SingleChildScrollView(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            minHeight: constraints.hasBoundedHeight ? constraints.maxHeight : 0,
-          ),
-          child: Center(
-            child: Padding(
-              padding: const EdgeInsets.all(AppSpacing.xl),
-              child: content,
-            ),
-          ),
-        ),
-      ),
-    );
+    // Share the viewport-safe scaffold with EmptyState: short errors stay
+    // centred, while a long message (or large OS text scale / short device)
+    // grows and scrolls so the retry action is never clipped off-screen.
+    return StateView(child: content);
   }
 }
