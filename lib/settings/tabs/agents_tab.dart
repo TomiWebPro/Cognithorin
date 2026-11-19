@@ -18,6 +18,7 @@ class AgentsTab extends StatelessWidget {
   final Future<void> Function(AgentRecord agent) onViewDiary;
   final Future<void> Function(AgentRecord agent) onViewContext;
   final Future<void> Function(AgentRecord agent) onViewRuntime;
+  final VoidCallback onViewFleetRuntime;
 
   const AgentsTab({
     super.key,
@@ -31,6 +32,7 @@ class AgentsTab extends StatelessWidget {
     required this.onViewDiary,
     required this.onViewContext,
     required this.onViewRuntime,
+    required this.onViewFleetRuntime,
   });
 
   @override
@@ -55,9 +57,24 @@ class AgentsTab extends StatelessWidget {
       children: [
         ListView.builder(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
-          itemCount: agents.length,
+          itemCount: agents.length + 1,
           itemBuilder: (context, index) {
-            final a = agents[index];
+            if (index == 0) {
+              return Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  leading: const Icon(Icons.dashboard_customize),
+                  title: const Text('Fleet Runtime Overview',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text(
+                      'Batched status of all agents (GET /agents/runtime)',
+                      style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: onViewFleetRuntime,
+                ),
+              );
+            }
+            final a = agents[index - 1];
             final statusColor = _statusColor[a.status] ?? Colors.grey;
             return Card(
               margin: const EdgeInsets.only(bottom: 8),

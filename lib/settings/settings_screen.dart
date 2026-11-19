@@ -603,6 +603,75 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
   }
 
+  /// Exposes the backend's batched runtime capability (GET /agents/runtime).
+  /// One call returns recent actions, memory counts, alarms, open tabs and
+  /// installed-app counts for every agent — a fleet-wide status view that the
+  /// per-agent dialog cannot provide. Tapping a row drills into that agent's
+  /// detailed runtime.
+  Future<void> _viewFleetRuntime() async {
+    try {
+      final runtimes = await _runtimeService.getAllRuntimes();
+      if (!mounted) return;
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Fleet Runtime Overview'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: runtimes.isEmpty
+                ? const Text('No agents configured')
+                : ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: runtimes.length,
+                    itemBuilder: (ctx, i) {
+                      final r = runtimes[i];
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 6),
+                        child: ListTile(
+                          dense: true,
+                          leading: Icon(
+                            r.agent.status == 'paused'
+                                ? Icons.pause_circle
+                                : Icons.play_circle,
+                            size: 20,
+                            color: r.agent.status == 'paused'
+                                ? Colors.red
+                                : Colors.green,
+                          ),
+                          title: Text(
+                            r.agent.name,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: Text(
+                            'CW ${r.contextWindow}  ·  Notes ${r.notesCount}  ·  '
+                            'Diary ${r.diaryCount}  ·  Alarms ${r.alarmsCount}\n'
+                            'Apps ${r.enabledAppsCount}/${r.installedAppsCount} enabled  ·  '
+                            'Tabs ${r.openTabs.length}  ·  Actions ${r.recentActions.length}',
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                          isThreeLine: true,
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            _viewRuntime(r.agent);
+                          },
+                        ),
+                      );
+                    },
+                  ),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      _showError(e.toString());
+    }
+  }
+
   Widget _runtimeSection(String title, List<Widget> children) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -775,6 +844,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                             onViewDiary: _viewDiary,
                             onViewContext: _viewContext,
                             onViewRuntime: _viewRuntime,
+                            onViewFleetRuntime: _viewFleetRuntime,
                           ),
                           AppsTab(
                             apiClient: widget.apiClient,
