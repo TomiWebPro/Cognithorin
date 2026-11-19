@@ -18,6 +18,17 @@ class ConnectContent extends StatefulWidget {
   /// automatic probe can read credentials that have not been deleted yet and
   /// bounce the user straight back to the dashboard against their will.
   final bool autoReconnect;
+  /// Undo a connection that succeeded after the user abandoned its card (see
+  /// the `abandoned` branch of [_login]). `tryConnect` has already flipped the
+  /// service to `connected` and notified the host before this runs, so simply
+  /// skipping the UI hand-off is not enough: the host's home gate would open
+  /// onto the very backend the user just rejected. The callback lets the host
+  /// roll back *its* state too — including suppressing the freshly rebuilt
+  /// connect screen's automatic re-probe of the saved URL, which would race
+  /// the fire-and-forget credential deletion and re-enter that session.
+  /// Optional so a host without such state (a pushed reconnect route, which
+  /// takes the other branch) keeps the plain service-level rollback.
+  final VoidCallback? onRollback;
 
   const ConnectContent({
     super.key,
@@ -26,6 +37,7 @@ class ConnectContent extends StatefulWidget {
     required this.apiClient,
     this.initialUrl,
     this.autoReconnect = true,
+    this.onRollback,
   });
 
   @override
@@ -639,7 +651,20 @@ class _ConnectContentState extends State<ConnectContent> {
         //    new token paired with the old base URL breaks every encrypted
         //    request. Guard the `context`/`Navigator` use behind `mounted`.
         if (!Navigator.of(context).canPop()) {
-          widget.backendService.disconnect();
+          // On the onboarding home the host must roll back its own session
+          // state as well. Calling disconnect() on the service alone notifies
+          // the host's connection listener, which rebuilds this connect screen
+          // from scratch with auto-probe enabled: that races the deferred
+          // credential deletion and lands straight back in the rejected
+          // backend (or loops between the two). The host's callback clears the
+          // token/base URL and sets its skip-auto-reconnect flag so the
+          // rebuilt screen shows the saved URL pre-filled but probes only on a
+          // deliberate tap. Keep the plain service rollback as the fallback.
+          if (widget.onRollback != null) {
+            widget.onRollback!();
+          } else {
+            widget.backendService.disconnect();
+          }
         } else {
           final currentUrl = widget.backendService.currentUrl;
           final token = widget.backendService.token;

@@ -470,6 +470,13 @@ class _MyAppState extends State<MyApp> {
                       child: ConnectContent(
                         backendService: _backendService,
                         onConnected: _onConnected,
+                        // An abandoned-but-successful login rolls the service
+                        // back through this same guarded disconnect so the
+                        // rebuilt connect screen does not auto-probe the
+                        // just-rejected saved session (see _login's abandoned
+                        // branch). _skipAutoReconnect is cleared only by a
+                        // later successful onConnected.
+                        onRollback: _onDisconnect,
                         apiClient: _apiClient,
                         initialUrl: _backendService.savedUrl,
                         autoReconnect: !_skipAutoReconnect,
