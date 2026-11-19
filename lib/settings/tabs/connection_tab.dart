@@ -38,14 +38,38 @@ class _ConnectionTabState extends State<ConnectionTab> {
   bool _checkingHealth = false;
 
   Map<String, String> _settings = {};
+  /// Last values returned by GET /settings, used to send only real changes on
+  /// PUT /settings (echoing redacted secrets back would be meaningless).
+  Map<String, String> _loadedSettings = {};
   bool _loadingSettings = false;
   bool _savingSettings = false;
-  late final TextEditingController _appNameCtrl;
+  final _settingsFormKey = GlobalKey<FormState>();
+  final _settingControllers = <String, TextEditingController>{};
+
+  /// Keys PUT /settings accepts that have no dedicated editor in another tab.
+  /// `secret_key` is rejected outright by the backend, `encryption_key` and
+  /// `frontend_password` are redacted secrets, and the expiry/encryption
+  /// toggles are owned by the Security tab — see [_securityManagedKeys] and
+  /// [_isSecret].
+  static const List<String> _writableKeys = [
+    'app_name',
+    'api_host',
+    'api_port',
+    'algorithm',
+    'app_version',
+  ];
+  /// Keys that are writable on the backend but edited in the Security tab.
+  static const Set<String> _securityManagedKeys = {
+    'access_token_expire_minutes',
+    'database_encryption_enabled',
+  };
 
   @override
   void initState() {
     super.initState();
-    _appNameCtrl = TextEditingController();
+    for (final key in _writableKeys) {
+      _settingControllers[key] = TextEditingController();
+    }
     widget.backendService.addListener(_onServiceChanged);
     widget.backendService.startMonitoring();
     if (widget.backendService.isConnected) {
@@ -58,7 +82,9 @@ class _ConnectionTabState extends State<ConnectionTab> {
   void dispose() {
     widget.backendService.removeListener(_onServiceChanged);
     widget.backendService.stopMonitoring();
-    _appNameCtrl.dispose();
+    for (final controller in _settingControllers.values) {
+      controller.dispose();
+    }
     super.dispose();
   }
 
@@ -125,7 +151,10 @@ class _ConnectionTabState extends State<ConnectionTab> {
       if (!mounted) return;
       setState(() {
         _settings = settings;
-        _appNameCtrl.text = settings['app_name'] ?? '';
+        _loadedSettings = settings;
+        for (final key in _writableKeys) {
+          _settingControllers[key]!.text = settings[key] ?? '';
+        }
         _loadingSettings = false;
       });
     } catch (_) {
@@ -133,31 +162,61 @@ class _ConnectionTabState extends State<ConnectionTab> {
     }
   }
 
-  Future<void> _saveAppName() async {
-    final name = _appNameCtrl.text.trim();
-    if (name.isEmpty) {
-      _showMessage('App name cannot be empty', isError: true);
+  String? _validateSetting(String key, String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return 'Required';
+    if (key == 'api_port') {
+      final port = int.tryParse(text);
+      if (port == null || port < 1 || port > 65535) {
+        return 'Enter a port between 1 and 65535';
+      }
+    }
+    return null;
+  }
+
+  String? _helperFor(String key) {
+    if (key == 'api_host' || key == 'api_port') {
+      return 'Applied after the backend restarts';
+    }
+    if (key == 'algorithm') return 'JWT signing algorithm, e.g. HS256';
+    return null;
+  }
+
+  static bool _isSecret(String key) =>
+      key.endsWith('_key') || key == 'frontend_password';
+
+  Future<void> _saveSettings() async {
+    if (!(_settingsFormKey.currentState?.validate() ?? false)) return;
+    // Only send keys the user actually changed. Echoing redacted secrets or
+    // security-managed keys is pointless (secret_key is rejected outright on
+    // PUT /settings), so keep the payload to the editable keys that differ.
+    final changed = <String, String>{};
+    for (final key in _writableKeys) {
+      final value = _settingControllers[key]!.text.trim();
+      if (value != (_loadedSettings[key] ?? '')) changed[key] = value;
+    }
+    if (changed.isEmpty) {
+      _showMessage('No changes to save');
       return;
     }
     if (!mounted) return;
     setState(() => _savingSettings = true);
     try {
-      // Only send the one editable key. Sending the redacted secrets or the
-      // read-only keys back would either be ignored or rejected by the
-      // backend (e.g. secret_key is explicitly forbidden on PUT /settings).
-      final updated =
-          await widget.settingsService.updateSettings({'app_name': name});
+      final updated = await widget.settingsService.updateSettings(changed);
       if (!mounted) return;
       setState(() {
         _settings = updated;
-        _appNameCtrl.text = updated['app_name'] ?? name;
+        _loadedSettings = updated;
+        for (final key in _writableKeys) {
+          _settingControllers[key]!.text = updated[key] ?? '';
+        }
         _savingSettings = false;
       });
-      _showMessage('App name saved');
+      _showMessage('Settings saved');
     } catch (e) {
       if (!mounted) return;
       setState(() => _savingSettings = false);
-      _showMessage('Failed to save app name: $e', isError: true);
+      _showMessage('Failed to save settings: $e', isError: true);
     }
   }
 
@@ -517,39 +576,60 @@ class _ConnectionTabState extends State<ConnectionTab> {
                   if (_loadingSettings && _settings.isEmpty)
                     const LinearProgressIndicator()
                   else ...[
-                    TextField(
-                      controller: _appNameCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'App Name',
-                        border: OutlineInputBorder(),
-                        isDense: true,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    Align(
-                      alignment: Alignment.centerRight,
-                      child: FilledButton.icon(
-                        onPressed: _savingSettings ? null : _saveAppName,
-                        icon: _savingSettings
-                            ? const SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(strokeWidth: 2))
-                            : const Icon(Icons.save, size: 16),
-                        label: const Text('Save'),
+                    Form(
+                      key: _settingsFormKey,
+                      child: Column(
+                        children: [
+                          for (final key in _writableKeys) ...[
+                            TextFormField(
+                              controller: _settingControllers[key],
+                              decoration: InputDecoration(
+                                labelText: _labelFor(key),
+                                border: const OutlineInputBorder(),
+                                isDense: true,
+                                helperText: _helperFor(key),
+                              ),
+                              keyboardType: key == 'api_port'
+                                  ? TextInputType.number
+                                  : TextInputType.text,
+                              inputFormatters: key == 'api_port'
+                                  ? [FilteringTextInputFormatter.digitsOnly]
+                                  : null,
+                              validator: (value) => _validateSetting(key, value),
+                            ),
+                            const SizedBox(height: 8),
+                          ],
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: FilledButton.icon(
+                              onPressed: _savingSettings ? null : _saveSettings,
+                              icon: _savingSettings
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(strokeWidth: 2))
+                                  : const Icon(Icons.save, size: 16),
+                              label: const Text('Save'),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     if (_settings.isNotEmpty) ...[
                       const Divider(height: 16),
+                      const Text('Other values',
+                          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
+                      const SizedBox(height: 4),
                       for (final entry in (_settings.entries.toList()
                         ..sort((a, b) => a.key.compareTo(b.key))))
-                        if (entry.key != 'app_name')
+                        if (!_writableKeys.contains(entry.key))
                           _infoRow(
                             _labelFor(entry.key),
-                            entry.key.endsWith('_key') ||
-                                    entry.key == 'frontend_password'
+                            _isSecret(entry.key)
                                 ? '••••••••'
-                                : entry.value,
+                                : _securityManagedKeys.contains(entry.key)
+                                    ? '${entry.value} (Security tab)'
+                                    : entry.value,
                           ),
                     ],
                   ],
