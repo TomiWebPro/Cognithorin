@@ -157,6 +157,14 @@ class _NotesTabState extends State<NotesTab> {
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton.icon(
+            icon: const Icon(Icons.update, size: 16),
+            label: const Text('Extend'),
+            onPressed: () {
+              Navigator.pop(ctx);
+              _showExtendDialog(noteId, note);
+            },
+          ),
           FilledButton(
             onPressed: () async {
               Navigator.pop(ctx);
@@ -181,6 +189,77 @@ class _NotesTabState extends State<NotesTab> {
               }
             },
             child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _showExtendDialog(String noteId, Map<String, dynamic> note) {
+    // The backend extend route sets a new absolute max_interactions and resets
+    // interaction_count to 0 — i.e. it renews the note's lifetime.
+    final currentMax = note['max_interactions'] as int? ?? 0;
+    final maxCtrl = TextEditingController(text: (currentMax + 10).toString());
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Extend Note'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Renews the note: the interaction counter resets to 0.',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: maxCtrl,
+              decoration: const InputDecoration(
+                labelText: 'New Max Interactions',
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+              keyboardType: TextInputType.number,
+              autofocus: true,
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () async {
+              final newMax = int.tryParse(maxCtrl.text.trim());
+              if (newMax == null || newMax < 1) return;
+              Navigator.pop(ctx);
+              final oldMax = note['max_interactions'];
+              final oldCount = note['interaction_count'];
+              note['max_interactions'] = newMax;
+              note['interaction_count'] = 0;
+              setState(() {});
+              try {
+                await widget.apiClient.post(
+                  '/notes/$noteId/extend?agent_id=$_selectedAgentId',
+                  body: {'max_interactions': newMax},
+                );
+                _loadNotes();
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                    content: Text('Note extended to $newMax interactions'),
+                    backgroundColor: Colors.green.shade600,
+                  ));
+                }
+              } catch (e) {
+                note['max_interactions'] = oldMax;
+                note['interaction_count'] = oldCount;
+                setState(() {});
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text(e.toString())));
+                }
+              }
+            },
+            child: const Text('Extend'),
           ),
         ],
       ),
