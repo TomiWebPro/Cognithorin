@@ -163,7 +163,7 @@ OnboardingPasskey {
   int port,         // e.g. 8000
   String username,  // e.g. "admin"
   String password,  // e.g. "admin"
-  bool encryptionAvailable,  // always true
+  bool encryptionAvailable,  // backend-reported cipher availability (may be false)
 }
 ```
 

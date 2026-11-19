@@ -34,6 +34,9 @@ class OnboardingPasskey {
   final int port;
   final String username;
   final String password;
+  /// Mirrors the backend's `encryption_available` flag from
+  /// `/onboarding/passkey` — the reported database-cipher availability, which
+  /// can be false when SQLCipher is unavailable (it is not a constant `true`).
   final bool encryptionAvailable;
 
   OnboardingPasskey({
