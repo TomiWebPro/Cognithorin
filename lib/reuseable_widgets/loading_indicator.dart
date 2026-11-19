@@ -141,7 +141,7 @@ class LoadingIndicator extends StatelessWidget {
             children: [
               indicator,
               if (message != null) ...[
-                const SizedBox(height: 12),
+                const SizedBox(height: AppSpacing.sm),
                 Text(
                   message!,
                   textAlign: TextAlign.center,

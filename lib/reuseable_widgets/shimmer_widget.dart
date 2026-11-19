@@ -20,7 +20,7 @@ class ShimmerWidget extends StatefulWidget {
     super.key,
     this.width = double.infinity,
     required this.height,
-    this.borderRadius = 8,
+    this.borderRadius = AppSpacing.radiusSm,
     this.semanticsLabel,
   });
 
@@ -128,6 +128,12 @@ class _ShimmerWidgetState extends State<ShimmerWidget>
   }
 }
 
+/// Skeleton placeholder for the dashboard's loading state.
+///
+/// Its gutters, gaps and radii come from [AppSpacing] (not hand-rolled pixel
+/// literals), so the loading scaffold shares the same spacing rhythm as the
+/// real cards that replace it. Only the intrinsic shape geometry of each
+/// placeholder line/block is left as literal sizes.
 class DashboardShimmer extends StatelessWidget {
   const DashboardShimmer({super.key});
 
@@ -139,16 +145,22 @@ class DashboardShimmer extends StatelessWidget {
       label: 'Loading dashboard…',
       child: ExcludeSemantics(
         child: ListView.builder(
-          padding: const EdgeInsets.only(top: 8, bottom: 24),
+          padding: const EdgeInsets.only(
+            top: AppSpacing.xs,
+            bottom: AppSpacing.lg,
+          ),
           itemCount: 4,
           itemBuilder: (context, index) {
             return Card(
-              margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              margin: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: 6,
+              ),
               shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
               ),
               child: Padding(
-                padding: const EdgeInsets.all(16),
+                padding: AppSpacing.padding,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -174,24 +186,32 @@ class DashboardShimmer extends StatelessWidget {
                       height: 12,
                       borderRadius: 4,
                     ),
-                    const SizedBox(height: 12),
-                    const Divider(height: 8),
+                    const SizedBox(height: AppSpacing.sm),
+                    const Divider(height: AppSpacing.xs),
                     Row(
                       children: [
                         _miniChipShimmer(),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: AppSpacing.sm),
                         _miniChipShimmer(),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: AppSpacing.sm),
                         _miniChipShimmer(),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: AppSpacing.sm),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.end,
                       children: [
-                        ShimmerWidget(width: 32, height: 32, borderRadius: 16),
-                        const SizedBox(width: 8),
-                        ShimmerWidget(width: 32, height: 32, borderRadius: 16),
+                        ShimmerWidget(
+                          width: 32,
+                          height: 32,
+                          borderRadius: AppSpacing.radiusLg,
+                        ),
+                        const SizedBox(width: AppSpacing.xs),
+                        ShimmerWidget(
+                          width: 32,
+                          height: 32,
+                          borderRadius: AppSpacing.radiusLg,
+                        ),
                       ],
                     ),
                   ],
@@ -209,13 +229,17 @@ class DashboardShimmer extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         ShimmerWidget(width: 14, height: 14, borderRadius: 7),
-        SizedBox(width: 4),
+        SizedBox(width: AppSpacing.xxs),
         ShimmerWidget(width: 20, height: 12, borderRadius: 4),
       ],
     );
   }
 }
 
+/// Skeleton placeholder for the settings' loading state.
+///
+/// As with [DashboardShimmer], padding/gaps use [AppSpacing] tokens so the
+/// placeholder keeps the app's spacing rhythm at any OS text scale.
 class SettingsShimmer extends StatelessWidget {
   const SettingsShimmer({super.key});
 
@@ -227,20 +251,20 @@ class SettingsShimmer extends StatelessWidget {
       label: 'Loading settings…',
       child: const ExcludeSemantics(
         child: Padding(
-          padding: EdgeInsets.all(16),
+          padding: AppSpacing.padding,
           child: Column(
             children: [
               ShimmerWidget(height: 14, borderRadius: 4),
-              SizedBox(height: 24),
-              ShimmerWidget(height: 60, borderRadius: 12),
-              SizedBox(height: 12),
-              ShimmerWidget(height: 60, borderRadius: 12),
-              SizedBox(height: 12),
-              ShimmerWidget(height: 60, borderRadius: 12),
-              SizedBox(height: 12),
-              ShimmerWidget(height: 60, borderRadius: 12),
-              SizedBox(height: 12),
-              ShimmerWidget(height: 60, borderRadius: 12),
+              SizedBox(height: AppSpacing.lg),
+              ShimmerWidget(height: 60, borderRadius: AppSpacing.radiusMd),
+              SizedBox(height: AppSpacing.sm),
+              ShimmerWidget(height: 60, borderRadius: AppSpacing.radiusMd),
+              SizedBox(height: AppSpacing.sm),
+              ShimmerWidget(height: 60, borderRadius: AppSpacing.radiusMd),
+              SizedBox(height: AppSpacing.sm),
+              ShimmerWidget(height: 60, borderRadius: AppSpacing.radiusMd),
+              SizedBox(height: AppSpacing.sm),
+              ShimmerWidget(height: 60, borderRadius: AppSpacing.radiusMd),
             ],
           ),
         ),

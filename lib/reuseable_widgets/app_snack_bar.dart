@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../theme/theme.dart';
+
 /// The semantic meaning of a piece of transient feedback.
 ///
 /// This drives both the themed colours and the leading icon so the state is
@@ -76,7 +78,7 @@ class AppSnackBar {
           child: Row(
             children: [
               Icon(icon, size: 20, color: foreground),
-              const SizedBox(width: 12),
+              const SizedBox(width: AppSpacing.sm),
               Expanded(
                 child: Text(
                   message,

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../theme/theme.dart';
+
 class QrScannerScreen extends StatefulWidget {
   const QrScannerScreen({super.key});
 
@@ -89,7 +91,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
           final theme = Theme.of(context);
           return Center(
             child: Padding(
-              padding: const EdgeInsets.all(32),
+              padding: const EdgeInsets.all(AppSpacing.xl),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -111,7 +113,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                             size: 48,
                             color: theme.colorScheme.error,
                           ),
-                          const SizedBox(height: 16),
+                          const SizedBox(height: AppSpacing.md),
                           Text(
                             'Camera error: $error',
                             textAlign: TextAlign.center,
@@ -125,13 +127,14 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                   ),
                   // Keep the action outside the live region so it remains a
                   // real, individually actionable control to assistive tech.
-                  const SizedBox(height: 16),
+                  const SizedBox(height: AppSpacing.md),
                   FilledButton(
                     onPressed: () => Navigator.of(context).pop(),
-                    // Match the 48dp minimum of the other themed error
-                    // states' primary actions (M3 defaults to 40dp).
+                    // Match the AppSpacing.tapTarget minimum of the other
+                    // themed error states' primary actions (M3 defaults to
+                    // 40dp).
                     style: FilledButton.styleFrom(
-                      minimumSize: const Size(64, 48),
+                      minimumSize: const Size(64, AppSpacing.tapTarget),
                     ),
                     child: const Text('Go Back'),
                   ),
