@@ -75,6 +75,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
       widget.backendService.isConnected &&
       fingerprint == _sessionFingerprint();
 
+  /// Discard a fetch that started before a session swap instead of letting it
+  /// write its result into the visible list.
+  ///
+  /// Guarding only the `dashboard:runtimes` cache write (as this screen used to
+  /// do) is not enough: the very next `setState` still assigned the stale
+  /// response to [_runtimes], so backend A's agents were rendered under backend
+  /// B's session while the cache correctly stayed empty. Worse,
+  /// [_dataSessionFingerprint] had already advanced to the new session by the
+  /// time the stale response landed, so `_onBackendChanged` saw no change and
+  /// could never self-heal the list — only a manual pull-to-refresh fixed it.
+  /// Mirror the stats screen's `_dropStaleFetch`: reject the whole result before
+  /// any in-memory swap or cache write, and when it was the fetch driving the
+  /// shimmer, leave a retryable error so the current session can be loaded in
+  /// place (a session swap with no fingerprint baseline does not start a fresh
+  /// load on its own). Force/background refreshes keep their existing content.
+  bool _dropStaleFetch(String fingerprint) {
+    if (_isSessionCurrent(fingerprint)) return false;
+    if (mounted && _loading) {
+      setState(() {
+        _loading = false;
+        _dataSessionFingerprint = _sessionFingerprint();
+        _error =
+            'Connection changed while loading agents. Tap Retry to load the current session.';
+      });
+    }
+    return true;
+  }
+
   /// Re-apply in-flight optimistic status changes to a freshly fetched list.
   /// A refresh started before a status PUT can finish while the PUT is still in
   /// flight (and carry the *old* server value). Writing that list straight to
@@ -193,24 +221,33 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final fingerprint = _sessionFingerprint();
     try {
       final runtimes = await _runtimeService.getAllRuntimes();
+      if (!mounted) return;
+      // A Reconnect / token swap may have invalidated the cache while this
+      // request was in flight. Drop the whole result when it belongs to the
+      // previous session — not just its cache write — so a late response can
+      // neither reseed a cleared cache nor overwrite [_runtimes] with another
+      // backend's agents (see [_dropStaleFetch]).
+      if (_dropStaleFetch(fingerprint)) return;
       // Keep any status change still in flight from being reverted by this
       // freshly fetched (pre-change) snapshot.
       _applyPendingStatuses(runtimes);
-      // A Reconnect / token swap may have invalidated the cache while this
-      // request was in flight. Only write if it still belongs to the session
-      // that is live now, so a late response cannot reseed another session's
-      // agents into a cache main.dart already cleared.
-      if (_isSessionCurrent(fingerprint)) {
-        _cache.set('dashboard:runtimes', runtimes, group: 'runtimes');
-        _dataSessionFingerprint = fingerprint;
-      }
-      if (!mounted) return;
+      _cache.set('dashboard:runtimes', runtimes, group: 'runtimes');
+      _dataSessionFingerprint = fingerprint;
       setState(() {
         _runtimes = runtimes;
         _loading = false;
+        // A stale fetch's [_dropStaleFetch] can land after a fresh load has
+        // started and left a retryable error behind. A successful load resolves
+        // that error, so clear it here (the stats screen does the same in
+        // `_applyPeriod`).
+        _error = null;
       });
     } catch (e) {
       if (!mounted) return;
+      // The session can also change while a failing fetch is in flight. Drop
+      // it (and clear the shimmer with a retryable error) instead of writing
+      // the previous session's failure onto the current screen.
+      if (_dropStaleFetch(fingerprint)) return;
       // A no-cache refetch — e.g. returning from Settings after a status change
       // invalidated the cache — can fail transiently while a perfectly usable
       // agent list is still in memory. Writing `_error` here made `build` swap
@@ -222,7 +259,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // Reserve the full-screen error for the genuine no-data case (initial
       // load and Retry from that error, where `_runtimes` is empty).
       if (_runtimes.isNotEmpty) {
-        setState(() => _loading = false);
+        // Clear any retryable error a concurrent stale fetch left behind:
+        // keeping the list visible is only meaningful if build is not showing
+        // ErrorWithRetry over it.
+        setState(() {
+          _loading = false;
+          _error = null;
+        });
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text('Could not refresh agents: $e')),
         );
@@ -239,19 +282,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final fingerprint = _sessionFingerprint();
     try {
       final runtimes = await _runtimeService.getAllRuntimes();
+      // A session swap while this background refresh is in flight must discard
+      // the whole result — cache write *and* the visible list — or the previous
+      // backend's agents take over the new session's dashboard (see
+      // [_dropStaleFetch]). `_loading` is false on the cached fast-path, so this
+      // leaves the current content mounted instead of raising an error.
+      if (_dropStaleFetch(fingerprint)) return;
       // This refresh is fired from the cached fast-path in `_load`, so it can
       // easily still be in flight when the user changes an agent's status.
       // Re-apply that optimistic status before caching/showing the list — a
       // plain overwrite here used to flip the card back to the old status (and
       // poison the cache with it) while the PUT was still running.
       _applyPendingStatuses(runtimes);
-      // See `_load`: a background refresh that outlives a session change must
-      // not write the old session's snapshot back into the freshly cleared
-      // cache (or into the new session's cache).
-      if (_isSessionCurrent(fingerprint)) {
-        _cache.set('dashboard:runtimes', runtimes, group: 'runtimes');
-        _dataSessionFingerprint = fingerprint;
-      }
+      _cache.set('dashboard:runtimes', runtimes, group: 'runtimes');
+      _dataSessionFingerprint = fingerprint;
       if (mounted) setState(() => _runtimes = runtimes);
     } catch (_) {
       // This refresh is what replaces an instantly-shown cached snapshot with
@@ -287,16 +331,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final fingerprint = _sessionFingerprint();
     try {
       final runtimes = await _runtimeService.getAllRuntimes();
+      // A session swap during a pull-to-refresh must discard the result in full
+      // (see [_dropStaleFetch]) rather than swap another backend's agents into
+      // the visible list. Refreshing keeps content mounted, so no error is
+      // raised here; the session-swap listener's own load drives the new data.
+      if (_dropStaleFetch(fingerprint)) return;
       // A status PUT can be in flight while the user pulls to refresh. Keep the
       // optimistic status on the refreshed list instead of reverting the card
       // to the pre-change value the backend returns for that request.
       _applyPendingStatuses(runtimes);
-      // See `_load`: guard the cache write against a session change that
-      // happened while the pull-to-refresh request was in flight.
-      if (_isSessionCurrent(fingerprint)) {
-        _cache.set('dashboard:runtimes', runtimes, group: 'runtimes');
-        _dataSessionFingerprint = fingerprint;
-      }
+      _cache.set('dashboard:runtimes', runtimes, group: 'runtimes');
+      _dataSessionFingerprint = fingerprint;
       if (!mounted) return;
       setState(() {
         _runtimes = runtimes;
