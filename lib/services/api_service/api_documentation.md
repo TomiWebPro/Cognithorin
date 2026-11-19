@@ -261,6 +261,83 @@ Decoded from base64. Used to auto-fill connection form.
 
 ## Endpoint Coverage
 
+### Complete endpoint → service matrix
+
+The authoritative cross-check against the backend (`api_service/routers/*.py`).
+Every FastAPI route is listed with its HTTP method, path and the service method
+that calls it. Tiers: **P** = public plain, **L** = login plain, **A** =
+authenticated AES-256-GCM, **A-plain** = authenticated but encryption-excluded
+(plain JSON / raw bytes). Keeping this matrix complete makes any future backend
+route addition or removal detectable as a drift in one place.
+
+| Tier | Method | Backend path | Service method |
+|---|---|---|---|
+| P | GET | `/` | `AuthService.getServerInfo()` / `BackendConnectionService.tryConnect()` |
+| P | GET | `/health` | `AuthService.getPublicHealth()` / `BackendConnectionService._checkHealth()` |
+| A | GET | `/health/secured` | `AuthService.getSecuredHealth()` |
+| L | POST | `/token` | `AuthService.login()` / `authenticate()` / `BackendConnectionService.login()` |
+| A | GET | `/users/me` | `AuthService.getUserInfo()` / `getUserInfoTyped()` |
+| A | GET | `/providers` | `ProviderService.getProviders()` |
+| A | GET | `/providers/{name}` | `ProviderService.getProvider(name)` |
+| A | POST | `/providers` | `ProviderService.createProvider(record)` |
+| A | PUT | `/providers/{name}` | `ProviderService.updateProvider(name, record)` |
+| A | DELETE | `/providers/{name}` | `ProviderService.deleteProvider(name)` |
+| A | POST | `/providers/{name}/test` | `ProviderService.testProvider(name, {model})` / `testProviderStatus()` |
+| A | POST | `/providers/{name}/test-model/{model}` | `ProviderService.testModel(provider, model)` / `testModelStatus()` |
+| A | GET | `/apps` | `AppService.getApps()` (`all: false`) |
+| A | GET | `/apps/all` | `AppService.getApps(all: true)` |
+| A | GET | `/apps/{app_id}` | `AppService.getApp(appId)` |
+| A | GET | `/apps/{app_id}/config-schema` | `AppService.getAppConfigSchema(appId)` |
+| A | POST | `/apps` | `AppService.registerApp()` / `registerAppManifest()` |
+| A | PUT | `/apps/{app_id}` | `AppService.updateApp()` / `updateAppTyped()` |
+| A | DELETE | `/apps/{app_id}` | `AppService.unregisterApp(appId)` |
+| A | GET | `/agents/{agent_id}/apps` | `AppService.getAgentApps()` (`enabledOnly: false`) |
+| A | GET | `/agents/{agent_id}/apps/enabled` | `AppService.getAgentApps(enabledOnly: true)` |
+| A | POST | `/agents/{agent_id}/apps` | `AppService.installApp()` |
+| A | GET | `/agents/{agent_id}/apps/{app_id}` | `AppService.getAgentApp()` |
+| A | DELETE | `/agents/{agent_id}/apps/{app_id}` | `AppService.uninstallApp()` |
+| A | PUT | `/agents/{agent_id}/apps/{app_id}/enable` | `AppService.enableApp()` |
+| A | PUT | `/agents/{agent_id}/apps/{app_id}/disable` | `AppService.disableApp()` |
+| A | PUT | `/agents/{agent_id}/apps/{app_id}/config` | `AppService.setAppConfig()` |
+| A | PATCH | `/tabs/{tab_id}/persist` | `AppService.toggleTabPersistence()` |
+| A | GET | `/tabs` | `AppService.getTabsInfo()` / `getTabsInfoTyped()` |
+| A | GET | `/agents/{agent_id}/tabs` | `AppService.getAgentTabs(agentId)` |
+| A | GET | `/agents` | `AgentService.getAgents()` |
+| A | GET | `/agents/runtime` | `RuntimeService.getAllRuntimes()` |
+| A | GET | `/agents/{agent_id}/runtime` | `RuntimeService.getAgentRuntime(agentId)` |
+| A | GET | `/agents/{agent_id}/context` | `RuntimeService.getAgentContext()` / `getAgentContextTyped()` |
+| A | GET | `/agents/{agent_id}` | `AgentService.getAgent(agentId)` |
+| A | POST | `/agents` | `AgentService.createAgent()` / `createAgentTyped()` |
+| A | PUT | `/agents/{agent_id}` | `AgentService.updateAgent()` / `updateAgentTyped()` |
+| A | DELETE | `/agents/{agent_id}` | `AgentService.deleteAgent(agentId)` |
+| A | GET | `/settings` | `SettingsService.getSettings()` / `getSettingsTyped()` |
+| A | PUT | `/settings` | `SettingsService.updateSettings()` / `updateSettingsTyped()` |
+| A | GET | `/settings/users` | `SettingsService.getUsers()` / `getUsersTyped()` |
+| A | POST | `/settings/users` | `SettingsService.createUser()` / `createUserTyped()` |
+| A | PUT | `/settings/users/me/password` | `SettingsService.changePassword()` / `changePasswordTyped()` |
+| A | GET | `/settings/security` | `SettingsService.getSecuritySettings()` / `getSecuritySettingsTyped()` |
+| A | PUT | `/settings/security` | `SettingsService.updateSecuritySettings()` / `updateSecuritySettingsTyped()` |
+| A | POST | `/settings/token/refresh` | `SettingsService.refreshToken()` / `refreshTokenTyped()` |
+| A | GET | `/stats/tokens` | `StatsService.getTokenUsage()` / `getTokenUsageByPeriod()` |
+| A | GET | `/stats/tokens/by-agent` | `StatsService.getTokenUsageByAgent()` / `getTokenUsagePerAgent()` |
+| A | GET | `/stats/timing` | `StatsService.getTiming()` / `getTimingByPeriod()` |
+| A | GET | `/stats/timing/by-agent` | `StatsService.getTimingByAgent()` / `getTimingPerAgent()` |
+| A | GET | `/time/config` | `TimeService.getConfig()` |
+| A | PUT | `/time/config` | `TimeService.updateConfig()` / `setConfig()` |
+| A | GET | `/agents/{agent_id}/notes` | `NotesService.getNotes(agentId)` |
+| A | POST | `/agents/{agent_id}/notes` | `NotesService.createNote()` |
+| A | GET | `/notes/{note_id}` | `NotesService.getNote()` (`agent_id` query param) |
+| A | PUT | `/notes/{note_id}` | `NotesService.updateNote()` (`agent_id` query param) |
+| A | DELETE | `/notes/{note_id}` | `NotesService.deleteNote()` (`agent_id` query param) |
+| A | POST | `/notes/{note_id}/extend` | `NotesService.extendNote()` (`agent_id` query param) |
+| A | GET | `/agents/{agent_id}/diary` | `DiaryService.getDiary()` |
+| A | POST | `/agents/{agent_id}/diary` | `DiaryService.appendDiary()` |
+| A | GET | `/agents/{agent_id}/alarms` | `AlarmService.getAlarms(agentId)` |
+| A | POST | `/agents/{agent_id}/alarms` | `AlarmService.createAlarm()` |
+| A | DELETE | `/alarms/{alarm_id}` | `AlarmService.cancelAlarm()` (`agent_id` query param) |
+| A-plain | GET | `/onboarding/passkey` | `OnboardingService.getPasskey()` (`getPlain`) |
+| A-plain | GET | `/onboarding/passkey.qr` | `OnboardingService.getPasskeyQr()` (`getBytes`) |
+
 ### Authenticated health probe (authenticated, AES-256-GCM)
 
 | Method | Endpoint | Service method | Notes |
