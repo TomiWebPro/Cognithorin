@@ -204,6 +204,17 @@ trusted owning `agentId` to `cancelAlarm`; omitting it makes the backend reject
 the request (422), which is why the service makes it a required named argument
 rather than relying on the caller.
 
+### Diary (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/agents/{agent_id}/diary` | `DiaryService.getDiary(agentId, {date:})` | Returns `{agent_id, entries:[…]}` parsed to `List<DiaryEntry>`; `date` is an optional `YYYY-MM-DD` filter |
+| POST | `/agents/{agent_id}/diary` | `DiaryService.appendDiary(agentId, content:)` | Body: `content` (required, 422 if empty). Returns `DiaryAppendResult` (`success`, `date`, `type`, `past_action_summary`) |
+
+`DiaryEntry` parses the list rows (`date`, `content`, `created_at`,
+`updated_at`). The append route returns a distinct acknowledgement rather than
+an entry, so it is parsed with its own `DiaryAppendResult` model.
+
 ## Key Files
 
 | File | Purpose |
@@ -213,6 +224,7 @@ rather than relying on the caller.
 | `lib/services/backend_service.dart` | Connection lifecycle, login, health monitoring |
 | `lib/services/api_service/note_service.dart` | Agent notes CRUD (agent-scoped) |
 | `lib/services/api_service/alarm_service.dart` | Agent alarms CRUD (owner-scoped cancel, #145) |
+| `lib/services/api_service/diary_service.dart` | Agent diary list + append |
 | `lib/onboarding_screens/connect_screen.dart` | Connection UI with auto-detect, QR, manual entry |
 | `lib/main.dart` | App entry, wire up services |
 | `lib/settings/settings_screen.dart` | Connection, providers, security management |

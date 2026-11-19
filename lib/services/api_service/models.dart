@@ -215,6 +215,32 @@ class DiaryEntry {
       );
 }
 
+/// Acknowledgement returned by `POST /agents/{agent_id}/diary`.
+///
+/// The append route does not return a [DiaryEntry]; it confirms the write and
+/// reports the date that was appended to.
+class DiaryAppendResult {
+  final bool success;
+  final String date;
+  final String type;
+  final String pastActionSummary;
+
+  DiaryAppendResult({
+    this.success = false,
+    this.date = '',
+    this.type = '',
+    this.pastActionSummary = '',
+  });
+
+  factory DiaryAppendResult.fromJson(Map<String, dynamic> json) =>
+      DiaryAppendResult(
+        success: json['success'] as bool? ?? false,
+        date: json['date'] as String? ?? '',
+        type: json['type'] as String? ?? '',
+        pastActionSummary: json['past_action_summary'] as String? ?? '',
+      );
+}
+
 /// A persistent note attached to an agent.
 ///
 /// Backend responses use `note_id` as the identifier (not `id`). The create
