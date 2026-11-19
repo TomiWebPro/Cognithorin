@@ -7,6 +7,7 @@ This document describes the frontend API service layer for communicating with th
 1. **Public** — health check, server info (plain HTTP)
 2. **Login** — credentials exchanged for JWT (plain HTTP)
 3. **Encrypted** — all authenticated payloads encrypted with AES-256-GCM using key derived from JWT
+4. **Onboarding (plain-authenticated)** — `/onboarding/*` requires a JWT Bearer header but the backend explicitly excludes it from the encryption middleware, so requests/responses are plain JSON or raw PNG bytes (not the AES envelope). See `OnboardingService`.
 
 ## Security Architecture
 
@@ -34,10 +35,12 @@ Flutter App                    Cognithor Backend
 
 1. Client obtains JWT via `POST /token`
 2. `ApiClient.setToken(jwt)` derives AES-256 key: `SHA-256(JWT)` → 32 bytes
-3. All subsequent requests: body wrapped in `{"_token": jwt, "_body": {...}}`, encrypted with AES-256-GCM
+3. All subsequent requests: the JSON body is encrypted with AES-256-GCM and sent as an `{"iv": "...", "data": "..."}` envelope; the JWT itself travels in the `Authorization: Bearer` header (no `_token`/`_body` wrapper)
 4. All responses: received as `{"iv": "...", "data": "..."}`, decrypted using same key
 5. When JWT expires → re-login → new JWT → new key automatically
 6. **Single-session**: each login increments a `token_version` (embedded as `ver` in JWT). If someone else logs in as the same user, the old JWT gets `401 Token superseded by another login` on next use.
+7. **Refresh**: `POST /settings/token/refresh` issues a new JWT; `SettingsService.refreshToken()` installs it via `setToken`, re-deriving the AES key so the encrypted channel keeps working with the fresh token.
+8. **Integrity guard**: if a 2xx response *is* an `{"iv","data"}` envelope but cannot be decrypted with the current JWT-derived key (token rotated or superseded mid-flight), `ApiClient` throws an `ApiException` rather than handing the raw envelope to model parsers, which would silently decode it into empty/default fields. Plain `{"detail": ...}` error bodies and encryption-excluded routes still fall back to plain status handling as before.
 
 ## Classes
 
@@ -55,14 +58,26 @@ final client = ApiClient(baseUrl: 'http://localhost:4464');
 
 | Method | Description |
 |---|---|
-| `setBaseUrl(url)` | Change backend URL |
+| `setBaseUrl(url)` | Change backend URL — trims whitespace and strips trailing slashes so `/token`, `/health`, etc. are not addressed as `//token`, `//health` (which the backend 404s) |
 | `setToken(token?)` | Set/clear JWT — derives AES key automatically |
-| `get(path)` | GET with encrypted response |
-| `post(path, body)` | POST with encrypted body + decrypted response |
-| `put(path, body)` | PUT with encrypted body + decrypted response |
-| `delete(path)` | DELETE with encrypted response |
-| `getList(path)` | GET expecting JSON array response |
-| `postForm(path, fields)` | POST form-urlencoded (not encrypted) |
+| `get(path)` | GET with encrypted response; for encryption-excluded paths (the exact-excluded set plus `/onboarding/*`) it returns the plain response directly instead of attempting decryption |
+| `post(path, body)` | POST with encrypted body + decrypted response (plain for encryption-excluded paths) |
+| `put(path, body)` | PUT with encrypted body + decrypted response (plain for encryption-excluded paths) |
+| `patch(path, body)` | PATCH with encrypted body + decrypted response (plain for encryption-excluded paths) |
+| `delete(path)` | DELETE with encrypted response (plain for encryption-excluded paths) |
+| `postForm(path, fields)` | POST form-urlencoded (not encrypted); plain response for encryption-excluded paths |
+| `getList(path)` | GET expecting JSON array response (plain for encryption-excluded paths) |
+| `getPlain(path)` | Authenticated GET returning plain JSON (no decryption) — used for `/onboarding/passkey`, which requires a JWT but is excluded from the encryption middleware |
+| `getBytes(path)` | Authenticated GET returning raw bytes (no decryption) — used for the onboarding QR PNG |
+
+The encryption-exclusion rule (backend `EXACT_EXCLUDED` + `/onboarding/*`) is
+enforced at the transport layer for **every** verb: `post`, `put`, `patch`,
+`delete` and `postForm` send plain bodies and read plain responses for excluded
+paths, just like `get`/`getList`. No current write route is excluded, so this is
+a defensive guarantee — it keeps the three-tier model correct if a write route
+is later moved under an excluded prefix (or the login tier is routed through
+`post`), instead of silently emitting an AES envelope the backend would not
+unwrap.
 
 ### AuthService
 
@@ -72,6 +87,48 @@ final client = ApiClient(baseUrl: 'http://localhost:4464');
 final auth = AuthService(client);
 bool ok = await auth.login('admin', 'admin');
 // Token stored in ApiClient, encryption key derived automatically
+
+// Public (plain) server info — unauthenticated root probe:
+final serverInfo = await auth.getServerInfo(); // -> BackendInfo
+
+// Public (plain) heartbeat — server liveness, no JWT/AES:
+final publicHealth = await auth.getPublicHealth(); // -> PublicHealthStatus
+
+// Authenticated (encrypted) health probe — verifies JWT + AES channel:
+final health = await auth.getSecuredHealth(); // -> SecuredHealthStatus
+```
+
+`login()` uses `ApiClient.postRaw()` so the credentials are sent as **plain JSON**
+(the **login** tier). `/token` is in the backend's `EXACT_EXCLUDED` set and is
+not part of the encryption middleware; sending the body through `post()` would
+wrap it in the AES envelope whenever a JWT is already installed on the client
+(re-auth with a stale/expired token), which the backend parses as an empty
+username and rejects with 401. A 401 from `postRaw()` is a rejected credential
+pair, not a lost session, so it does **not** fire `ApiClient.onUnauthorized`
+(the recovery hook for authenticated calls) — doing so would silently re-login
+with the stored credentials behind the login form's back and burn an extra
+attempt against the backend's login rate limiter. `getPublicHealth()` reads the
+plain `GET /health` heartbeat (public tier — no JWT/AES) into a
+`PublicHealthStatus`. `getUserInfo()` and `getSecuredHealth()` are authenticated
+(encrypted) calls.
+
+### NotesService
+
+**File:** `note_service.dart`
+
+CRUD service for the authenticated agent-notes endpoints. Bare-id routes require
+the owning `agent_id` as a query parameter (backend Issues #144/#145); the
+service always supplies it so requests are correctly scoped.
+
+```dart
+final notes = NotesService(client);
+final list = await notes.getNotes('agent-1');
+final created = await notes.createNote(
+  'agent-1', title: 'Todo', content: '...', maxInteractions: 10);
+final one = await notes.getNote(created.noteId, agentId: 'agent-1');
+await notes.updateNote(created.noteId, agentId: 'agent-1', content: 'updated');
+await notes.extendNote(created.noteId, agentId: 'agent-1', maxInteractions: 20);
+await notes.deleteNote(created.noteId, agentId: 'agent-1');
 ```
 
 ### EncryptionService
@@ -89,6 +146,19 @@ String plain = EncryptionService.decrypt(enc, key);
 
 Uses AES-256-GCM via PointyCastle. IV is 12 random bytes per call.
 
+### TimeService
+
+**File:** `time_service.dart`
+
+Simulated-clock configuration (`GET`/`PUT /time/config`), authenticated and encrypted. Responses/requests parse to `TimeConfig` (`real_epoch`, `agent_epoch`, `ratio`).
+
+```dart
+final time = TimeService(client);
+final cfg = await time.getConfig();
+final updated = await time.updateConfig(ratio: 2.0);
+await time.setConfig(cfg);
+```
+
 ### BackendConnectionService
 
 **File:** `backend_service.dart`
@@ -97,10 +167,26 @@ Manages connection lifecycle:
 
 1. `loadSavedUrl()` — load previously saved URL from SharedPreferences
 2. `tryConnect(url)` — ping server root endpoint
-3. `autoDetect()` — try common ports (4464, 8000, 8080)
+3. `autoDetect()` — try common ports (4464, 8000, 8080). The probes run
+   concurrently, so after they all finish it re-applies the winning URL to
+   `_currentUrl`/`_status` — otherwise the last probe to complete would leave
+   the connection state pointing at an unreachable address and the next
+   `login()` would send `POST /token` to the wrong backend.
 4. `login(username, password)` — plain POST to `/token` → returns JWT
 5. `startMonitoring()` — heartbeat every 5s via `/health` + `/users/me`
 6. `disconnect()` — clear state, stop monitoring
+
+On a 401 from any authenticated call, `ApiClient.onUnauthorized` triggers
+`_tryRecover()` (re-login with stored credentials). A re-entrancy guard
+(`_isRecovering`) prevents the recovery's own `/users/me` verification probe —
+which also travels through `ApiClient` — from firing `onUnauthorized` again and
+spawning a nested recovery/login loop (and clobbering the in-flight recovery's
+connection state). While a recovery is running, further 401 callbacks are ignored.
+
+The base URL is normalized (whitespace trimmed, trailing slashes stripped) in
+`tryConnect()`/`saveUrl()` and in `ApiClient.setBaseUrl()` before any endpoint
+path is appended, so a pasted `http://host:8000/` cannot turn the login, health
+and `/users/me` probes into double-slash paths that the backend rejects with 404.
 
 ### OnboardingPasskey
 
@@ -114,7 +200,7 @@ OnboardingPasskey {
   int port,         // e.g. 8000
   String username,  // e.g. "admin"
   String password,  // e.g. "admin"
-  bool encryptionAvailable,  // always true
+  bool encryptionAvailable,  // backend-reported cipher availability (may be false)
 }
 ```
 
@@ -154,13 +240,434 @@ Decoded from base64. Used to auto-fill connection form.
 └─────────────────────────────────────────────────────┘
 ```
 
+## Endpoint Coverage
+
+### Authenticated health probe (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/health/secured` | `AuthService.getSecuredHealth()` | Requires a JWT Bearer token; returns `{status, timestamp, version, authenticated}` parsed to `SecuredHealthStatus`. Unlike the public `/health` (used raw by `BackendConnectionService.tryConnect`/`_checkHealth`), this route is **not** in the backend's encryption-exclusion list, so the response is an AES-256-GCM envelope decrypted by `ApiClient.get`. |
+
+```dart
+final auth = AuthService(client);
+final health = await auth.getSecuredHealth();
+if (health.authenticated) {
+  // JWT + encryption channel verified end-to-end.
+}
+```
+
+### Session / token refresh (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| POST | `/settings/token/refresh` | `SettingsService.refreshToken()` / `SettingsService.refreshTokenTyped()` | Returns `{access_token, token_type, expires_in_minutes}`; the service installs the new `access_token` on `ApiClient`, re-deriving the AES-256-GCM key because it is derived from the JWT. The response is decrypted with the outgoing token's key before the key is rotated. The typed variant parses it to `TokenRefreshResult` (`accessToken`, `tokenType`, `expiresInMinutes`) while still installing the token via the raw method. |
+
+### Notes (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/agents/{agent_id}/notes` | `NotesService.getNotes(agentId)` | Returns `{agent_id, notes:[…]}` parsed to `List<NoteRecord>` |
+| POST | `/agents/{agent_id}/notes` | `NotesService.createNote(agentId, …)` | Body: `title`, `content`, `max_interactions` |
+| GET | `/notes/{note_id}` | `NotesService.getNote(noteId, agentId:)` | **Requires `agent_id` query param** |
+| PUT | `/notes/{note_id}` | `NotesService.updateNote(noteId, agentId:, …)` | **Requires `agent_id` query param**; body: `content`, optional `title`; returns the `{note_id, content, title}` write acknowledgement parsed to `NoteUpdateResult` (no `agent_id` in the payload) |
+| DELETE | `/notes/{note_id}` | `NotesService.deleteNote(noteId, agentId:)` | **Requires `agent_id` query param**; returns `DeleteResult` (`id`, `status`) |
+| POST | `/notes/{note_id}/extend` | `NotesService.extendNote(noteId, agentId:, …)` | **Requires `agent_id` query param**; body: `max_interactions`; returns `NoteExtendResult` (`note_id`, `max_interactions`, `status`) |
+
+`NoteRecord` parses the backend `note_id` field (the legacy UI used `id`, which
+the API does not return). The extend route returns a write acknowledgement
+(`{note_id, max_interactions, status}`) rather than a full note, so it is parsed
+with its own `NoteExtendResult` model — consistent with the other acknowledgement
+models (`DiaryAppendResult`, `AlarmCreateResult`, `AlarmCancelResult`).
+
+Two note responses are partial rows, so the service reconstructs the missing
+fields from the request context rather than letting the model default them:
+
+* `GET /agents/{agent_id}/notes` list rows omit `agent_id` (the owner is only on
+  the enclosing `{agent_id, notes:[…]}` wrapper). `NotesService.getNotes()`
+  passes the path `agent_id` to `NoteRecord.fromJson(agentId:)`, so returned
+  records carry the real owner instead of an empty string.
+* `POST /agents/{agent_id}/notes` acknowledges `{agent_id, note_id, title,
+  content}` but omits `max_interactions`. `NotesService.createNote()` passes the
+  requested `maxInteractions` via `NoteRecord.fromJson(maxInteractions:)`, so a
+  note created with a non-default budget is not misreported as `10`.
+
+`NoteRecord.fromJson()` accepts both overrides as optional named arguments; any
+value actually present in the JSON wins, so the full row from
+`GET /notes/{note_id}` parses unchanged.
+
+The update route likewise returns only a partial acknowledgement
+(`{note_id, content, title}`), with no `agent_id`, `max_interactions` or
+timestamps. It is parsed with `NoteUpdateResult` (`noteId`, `content`, nullable
+`title`) instead of `NoteRecord`, which would otherwise leave `agentId` empty.
+`title` stays nullable because the backend echoes `null` when the update omits
+it. `ApiClient.post/put/delete` now accept an optional `queryParams` map, matching
+`get`/`getList`.
+
+### Alarms (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/agents/{agent_id}/alarms` | `AlarmService.getAlarms(agentId)` | Returns `{agent_id, alarms:[…]}` parsed to `List<AlarmRecord>` |
+| POST | `/agents/{agent_id}/alarms` | `AlarmService.createAlarm(agentId, time:, …)` | Body: `time` (required), optional `message`, `time_type` (`agent`/`real`). Returns `AlarmCreateResult` (`alarm_id`) |
+| DELETE | `/alarms/{alarm_id}` | `AlarmService.cancelAlarm(alarmId, agentId:)` | **Requires `agent_id` query param** (backend Issue #145 owner-scoping). Returns `AlarmCancelResult` |
+
+`AlarmRecord` parses the list-row shape (`id`, `alarm_time`, `triggered`),
+tolerating the create-ack aliases (`alarm_id`, `time`). Callers must pass the
+trusted owning `agentId` to `cancelAlarm`; omitting it makes the backend reject
+the request (422), which is why the service makes it a required named argument
+rather than relying on the caller.
+
+### Diary (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/agents/{agent_id}/diary` | `DiaryService.getDiary(agentId, {date:})` | Returns `{agent_id, entries:[…]}` parsed to `List<DiaryEntry>`; `date` is an optional `YYYY-MM-DD` filter |
+| POST | `/agents/{agent_id}/diary` | `DiaryService.appendDiary(agentId, content:)` | Body: `content` (required, 422 if empty). Returns `DiaryAppendResult` (`success`, `date`, `type`, `past_action_summary`) |
+
+`DiaryEntry` parses the list rows (`date`, `content`, `created_at`,
+`updated_at`). The append route returns a distinct acknowledgement rather than
+an entry, so it is parsed with its own `DiaryAppendResult` model.
+
+### Time (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/time/config` | `TimeService.getConfig()` | Returns `{real_epoch, agent_epoch, ratio}` parsed to `TimeConfig` |
+| PUT | `/time/config` | `TimeService.updateConfig({realEpoch:, agentEpoch:, ratio:})` | Partial update; body sends only supplied fields. Backend returns 422 if none supplied. `setConfig(TimeConfig)` does a full replacement |
+
+`TimeConfig` parses ISO-8601 epoch strings and a numeric `ratio` (num→double),
+defaulting to the backend's `1970-01-01` epochs and `1.0` ratio when fields are
+missing.
+
+### Apps (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/apps` | `AppService.getApps()` | Lists available apps → `List<AppRecord>` (`all: true` uses `/apps/all`) |
+| GET | `/apps/{app_id}` | `AppService.getApp(appId)` | Single app → `AppRecord` |
+| GET | `/apps/{app_id}/config-schema` | `AppService.getAppConfigSchema(appId)` | Returns `{app_id, config_schema:[…]}` parsed to `AppConfigSchema` |
+| POST | `/apps` | `AppService.registerApp(body)` / `AppService.registerAppManifest(manifest)` | Register custom app from manifest fields; the typed variant builds the body from `AppManifest.toJson()` |
+| PUT | `/apps/{app_id}` | `AppService.updateApp(appId, body)` / `AppService.updateAppTyped(appId, update)` | Update app metadata; the typed variant uses `AppUpdate.toJson()` |
+| DELETE | `/apps/{app_id}` | `AppService.unregisterApp(appId)` | Unregister app → `DeleteResult` (`deleted`) |
+| GET | `/agents/{agent_id}/apps` | `AppService.getAgentApps(agentId)` | Installed apps (`enabledOnly: true` uses `/enabled`) |
+| GET | `/agents/{agent_id}/apps/{app_id}` | `AppService.getAgentApp(agentId, appId)` | One installed app |
+| POST | `/agents/{agent_id}/apps` | `AppService.installApp(agentId, appId, {config:})` | Install app for agent |
+| DELETE | `/agents/{agent_id}/apps/{app_id}` | `AppService.uninstallApp(agentId, appId)` | Uninstall app → `DeleteResult` (`deleted`) |
+| PUT | `/agents/{agent_id}/apps/{app_id}/enable` | `AppService.enableApp(agentId, appId)` | Enable installed app |
+| PUT | `/agents/{agent_id}/apps/{app_id}/disable` | `AppService.disableApp(agentId, appId)` | Disable installed app |
+| PUT | `/agents/{agent_id}/apps/{app_id}/config` | `AppService.setAppConfig(agentId, appId, config)` | Set app config (JSON map) |
+
+`AppConfigSchema` holds `appId` plus a `List<AppConfigField>`. Each field
+parses `name`, `type`, `label`, `description`, `required`, the raw `default`
+value (which may be a string, int or bool depending on the app manifest) and
+the optional `enum` list into `enumValues` (`List<String>`). The backend
+advertises `enum` on select/operation fields (e.g. an `op` field restricted to
+`send|inbox|sent`), so preserving it lets callers render a constrained picker
+rather than dropping the allowed values on parsing.
+
+`AppParameter` (the manifest parameter/output model used when building an app
+registration body for `POST /apps`) parses `default` the same way — as a raw
+`Object?` — because shipped backend manifests declare defaults as strings
+(`"poll"`), ints (`20`) and bools (`False`). Casting it to `String?` threw a
+`TypeError` on the numeric/boolean defaults; the raw value is now preserved
+(and `toJson()` re-emits it) so a manifest round-trip does not lose or crash on
+its declared defaults. `enum` values are coerced with `toString()` for the same
+reason.
+
+`AppManifest` is the typed request payload for `POST /apps`. Its `toJson()`
+emits the snake_case keys the backend's register route reads (`name`,
+`description`, `version`, `author`, `icon`, `parameters`, `outputs`,
+`requires_confirmation`, `timeout_seconds` and optional `app_id`/`directory`),
+serialising each parameter/output through `AppParameter.toJson()`. `AppService.registerAppManifest()`
+sends that payload, so a manifest round-trip keeps correctly typed defaults
+instead of relying on a hand-written map. The backend derives `app_id` when it
+is empty and forces `type` to `"custom"`, so those keys are not sent;
+`config_schema` is not read by the register route and is likewise omitted.
+
+`AppUpdate` is the typed request payload for `PUT /apps/{app_id}`, mirroring
+`AgentMutation` for agents. Its `toJson()` emits only the supplied keys among
+the seven the backend's `update_app` router reads (`name`, `description`,
+`version`, `icon`, `is_available`, `requires_confirmation`, `timeout_seconds`),
+so a partial update leaves the other columns untouched — the backend applies
+each value with `COALESCE(?, column)`. Read-only/derived fields carried by
+`AppRecord` (`app_id`, `author`, `type`, `manifest`, `directory`, timestamps) are
+not read by the update route and are deliberately omitted. An empty string is a
+meaningful value (e.g. clearing `description`) and is emitted as-is; only `null`
+means "leave unchanged". `AppService.updateAppTyped()` sends that payload,
+while the raw `updateApp()` remains for map-based callers.
+
+### App tabs (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/tabs` | `AppService.getTabsInfo()` / `AppService.getTabsInfoTyped()` | Informational hint only — backend returns `{"message": "Specify an agent_id query parameter to list tabs"}`; the real list is `getAgentTabs()`. The typed variant parses the hint into `TabsInfo` (`message`) |
+| GET | `/agents/{agent_id}/tabs` | `AppService.getAgentTabs(agentId)` | Returns a JSON array of `{tab_id, app_id, tab_label, is_persistent}` parsed to `List<TabRecord>` (`tab_label` may be null) |
+| PATCH | `/tabs/{tab_id}/persist` | `AppService.toggleTabPersistence(tabId, {persistent:})` | Body: `persistent` (bool, default `true`); returns `{tab_id, is_persistent}` parsed to `TabPersistenceResult`. `ApiClient.patch` was added for this verb |
+
+`GET /tabs` also has a typed variant, `AppService.getTabsInfoTyped()`, which
+parses the backend's informational `{"message": ...}` into `TabsInfo`
+(`message`). The raw `getTabsInfo()` map is kept for callers that read
+individual keys; this makes every tab endpoint's response a typed model. With
+`AuthService.getPublicHealth()` parsing `GET /health` into `PublicHealthStatus`,
+every backend endpoint now has a correctly parsed service method.
+
+`TabRecord` parses `tab_id`, `app_id`, nullable `tab_label` and `is_persistent`;
+`id` on the backend `AgentOpenAppRecord` is the tab id and is surfaced as
+`tab_id`. The runtime endpoints (`/agents/runtime`, `/agents/{agent_id}/runtime`)
+shorten those two keys to `label`/`persistent`; `TabRecord.fromJson()` accepts
+both spellings so the entity parses consistently from every endpoint. Tab
+mutations are scoped by the backend to the owning `agent_id` (Issue #027); the
+tab id in the path is sufficient for the persistence toggle.
+
+### Onboarding passkey (authenticated, plain — encryption-excluded)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/onboarding/passkey` | `OnboardingService.getPasskey()` | Returns `{passkey, qr_code}` (both base64 strings) parsed to `OnboardingPasskeyBundle`; `decodedPasskey` yields host/port/credentials, `qrCodeBytes` yields PNG bytes. Uses `ApiClient.getPlain()` (no decryption) |
+| GET | `/onboarding/passkey.qr` | `OnboardingService.getPasskeyQr()` | Returns the QR as raw `image/png` bytes — uses `ApiClient.getBytes()` (no decryption). Requires JWT Bearer (`get_current_user`) but is excluded from the encryption middleware |
+
+The JWT Bearer header is still sent on both calls (enforced by the backend's
+`get_current_user` dependency since Issue #108), but these routes live under
+`/onboarding`, which the backend lists in `EXCLUDED_PREFIXES` — so bodies are
+**not** wrapped in the AES-256-GCM `{"iv","data"}` envelope. `ApiClient.getPlain`
+and `ApiClient.getBytes` exist for exactly this plain-authenticated tier: the
+JSON passkey response is parsed as-is and the QR response is read as raw bytes.
+Neither call attempts AES decryption (previously `getPasskey()` used
+`ApiClient.get()`, which only worked because its decrypt failure fell back to
+plain status handling). To make that tier safe even for callers that reach the
+generic methods, `ApiClient.get()`/`getList()` now detect the backend's
+encryption-excluded paths (the exact-excluded set plus the `/onboarding/*`
+prefix) and skip decryption for them instead of relying on the decrypt-failure
+fallback.
+
+`OnboardingService` and `OnboardingPasskeyBundle` live in `backend_service.dart`
+alongside `OnboardingPasskey`.
+
+The backend encodes the `passkey` string with Python's `base64.urlsafe_b64encode`
+(the URL-safe alphabet, `-`/`_`), while the `qr_code` field uses standard
+`base64.b64encode` (`+`/`/`). `OnboardingPasskey.decode()` and `isPasskeyFormat()`
+therefore decode with a lenient helper that tries the URL-safe alphabet first and
+falls back to the standard alphabet, so passkeys produced by the backend (and
+legacy standard-alphabet passkeys pasted by users) both decode correctly. The
+`qrCodeBytes` getter uses standard base64, matching the QR field's encoding.
+
+### Delete acknowledgements
+
+Every successful backend DELETE returns a confirmation body, so all delete
+service methods now parse it into `DeleteResult` instead of discarding it as
+`Future<void>`:
+
+- `{"deleted": true}` — `DELETE /agents/{id}`, `/providers/{name}`,
+  `/apps/{id}`, `/agents/{id}/apps/{app_id}` (`deleted == true`, empty `status`)
+- `{"note_id", "status": "deleted"}` — `DELETE /notes/{note_id}`
+  (`status == 'deleted'`, `id` = note id; `deleted` is inferred from `status`)
+
+`DeleteResult.fromJson()` accepts both shapes, plus the alarm `alarm_id` alias
+(the alarm cancel route has its dedicated `AlarmCancelResult`). Callers that
+only `await` a delete are unaffected — the parsed value is simply ignored.
+
+### Secret redaction — Issue #153 (affects all authenticated endpoints)
+
+The backend hides live secrets behind the sentinel `***redacted***`
+(`kRedactedSecret` in `models.dart`) in every response that carries them:
+
+| Endpoint | Redacted field(s) | Service handling |
+|---|---|---|
+| `GET/PUT /settings` | `secret_key`, `encryption_key`, `frontend_password` | `SettingsService.getSettings()` returns the markers as-is; `updateSettings()` strips `secret_key` and any `***redacted***` echo before the PUT so a GET → PUT round-trip does not 400 |
+| `GET/POST/PUT /providers*` | `api_key` | `ProviderRecord.fromJson()` parses `***redacted***` as `apiKey == null` — a genuinely stored-but-hidden key, **not** a credential. `toJson()` then omits `api_key`, and the backend keeps the stored key on update |
+
+A `null`/omitted `api_key` means "leave the stored key unchanged"; supplying a
+real (non-redacted) string is the only way to create or rotate a key. This keeps
+the redacted marker out of the provider form and prevents it being persisted as
+if it were the real key. `secret_key` is never writable through `/settings`.
+
+### Public server info, health & login (public plain / login plain / authenticated AES-256-GCM)
+
+| Method | Endpoint | Tier | Service method | Notes |
+|---|---|---|---|---|
+| GET | `/` | public plain | `AuthService.getServerInfo()` / `BackendConnectionService.tryConnect()` | Dedicated typed service method parses the unauthenticated root probe into `BackendInfo` (`message`, `status`, `version`, `timestamp`); the connection layer performs the same raw probe during connect |
+| GET | `/health` | public plain | `BackendConnectionService._checkHealth()` / `AuthService.getPublicHealth()` | Unauthenticated heartbeat (5s) — the connection layer uses only the status code; the typed variant parses `{status, timestamp, version}` into `PublicHealthStatus` (plain JSON, no JWT/AES) |
+| POST | `/token` | **login plain** | `AuthService.login()` / `BackendConnectionService.login()` | Credentials as plain JSON (never the AES envelope); returns `access_token` JWT. See login-tier note above |
+| GET | `/users/me` | authenticated, AES-256-GCM | `AuthService.getUserInfo()` / `AuthService.getUserInfoTyped()` | → `{username}` parsed to `UserInfo` by the typed variant; also probed raw (Bearer only, status code) by `BackendConnectionService` after login/recovery |
+
+### Agents (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/agents` | `AgentService.getAgents()` | → `List<AgentRecord>` |
+| GET | `/agents/{agent_id}` | `AgentService.getAgent(agentId)` | → `AgentRecord` |
+| POST | `/agents` | `AgentService.createAgent(body)` / `AgentService.createAgentTyped(mutation)` | Body keys: `name` (required), `context_window`, `model_ref`, `backup_model_ref`, `max_past_actions`, `agent_can_change_max_past_actions`, `show_time` → `AgentRecord` |
+| PUT | `/agents/{agent_id}` | `AgentService.updateAgent(agentId, body)` / `AgentService.updateAgentTyped(agentId, mutation)` | Partial update of the same keys plus `status` → `AgentRecord` |
+| DELETE | `/agents/{agent_id}` | `AgentService.deleteAgent(agentId)` | Returns `DeleteResult` (`deleted`) |
+
+`AgentMutation` is the typed request payload for the two agent write routes,
+mirroring `AppManifest` for `POST /apps`. Its `toCreateJson()` emits exactly the
+keys the backend's `create_agent` router reads (`name` is always sent; omitted
+fields fall back to the backend defaults) and its `toUpdateJson()` emits only
+the supplied keys — including `status`, which is writable on update but not on
+create — so a partial update cannot zero out unrelated settings. Read-only
+fields carried by `AgentRecord` (`agent_id`, `last_context`, timestamps) are
+deliberately not emitted, since the backend ignores them on write. The raw
+`createAgent`/`updateAgent` methods remain for callers that build a body map.
+
+`AgentRecord` also parses the server-managed `last_context` and
+`last_context_updated_at` fields (`lastContext`, `lastContextUpdatedAt`), which
+the backend adds to every `vars(record)` response: `GET /agents`, `GET /agents/{id}`,
+`POST /agents`, `PUT /agents/{id}`, and the embedded `agent` object returned by
+both runtime endpoints. They are read-only from the client's perspective — the
+backend maintains them internally and exposes them through `GET /agents/{id}/context`
+(`RuntimeService.getAgentContextTyped()`), so they are parsed in `fromJson()` but
+deliberately omitted from `toJson()` (like `created_at`/`updated_at`). Callers that
+need the authoritative, fully-rendered context should still use the context
+endpoint; the `last_context` value embedded in these responses is the backend's
+persisted copy.
+
+`AgentRecord.toJson()` also emits `show_context_window`, `show_notes` and
+`show_diary`. These exist on the backend dataclass/DB row but the create/update
+routers do not read them, so they are accepted-without-effect write keys; the
+values are still parsed from responses for UI state.
+
+### Agent runtime & context (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/agents/runtime` | `RuntimeService.getAllRuntimes()` | → `List<AgentRuntime>` (batched per-agent summary) |
+| GET | `/agents/{agent_id}/runtime` | `RuntimeService.getAgentRuntime(agentId)` | → `AgentRuntime` |
+| GET | `/agents/{agent_id}/context` | `RuntimeService.getAgentContext(agentId)` | → `{context, last_updated}` |
+
+The context endpoint also has a typed variant, `RuntimeService.getAgentContextTyped(agentId)`, which parses `{context, last_updated}` into `AgentContext` (`context`, `lastUpdated`). The raw `getAgentContext()` map is kept for callers that read individual keys.
+
+`AgentRuntime` parses the batched summary shape: `agent` → `AgentRecord`,
+`recent_actions` → `List<RecentAction>`, `notes` → `List<RuntimeNote>`,
+`alarms` → `List<AlarmRecord>`, `open_tabs` → `List<TabRecord>`, plus the
+`notes_count`, `diary_count`, `latest_diary`, `alarms_count`,
+`installed_apps_count`, `enabled_apps_count` and `context_window` scalars. The
+runtime endpoints truncate embedded action/note `content` to 200 characters;
+`RecentAction` and `RuntimeNote` model those rows (runtime notes use `id` for
+the note id, not `note_id`). `AlarmRecord.fromJson()` accepts the same row shape
+returned by `AlarmService.getAlarms()`. The runtime endpoints emit
+`label`/`persistent` for tab rows while `GET /agents/{agent_id}/tabs` emits
+`tab_label`/`is_persistent`; `TabRecord.fromJson()` accepts both spellings. The
+authoritative agent context is read separately via `getAgentContext()`.
+
+**Alarm backfill (backend defect workaround):** both runtime routes
+(`/agents/runtime` and `/agents/{agent_id}/runtime`) currently emit an empty
+`alarms` list and `alarms_count: 0` because the backend looks the service up as
+`app.state.alarm_service` while it is actually registered as `app.state.alarm_svc`
+(`api_service/routers/agents_router.py:39,156` vs `api_service/main.py:87`). The
+frontend cannot fix the read-only backend, so `RuntimeService.getAllRuntimes()`
+and `getAgentRuntime()` backfill `alarms`/`alarmsCount` from the working
+owner-scoped `GET /agents/{agent_id}/alarms` route (`AlarmService.getAlarms()`),
+concurrently and with a per-agent failure fallback to the parsed runtime. This
+keeps the dashboard's "Active Alarms" count accurate without changing the
+runtime routes' contract. `AgentRuntime.copyWith()` exists solely for this
+backfill; once the backend reads the correct state attribute the extra calls can
+be removed.
+
+### Providers (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/providers` | `ProviderService.getProviders()` | → `List<ProviderRecord>` (`api_key` redacted → `null`) |
+| GET | `/providers/{name}` | `ProviderService.getProvider(name)` | → `ProviderRecord` |
+| POST | `/providers` | `ProviderService.createProvider(record)` | Body from `ProviderRecord.toJson()` |
+| PUT | `/providers/{name}` | `ProviderService.updateProvider(name, record)` | Omitting `api_key` keeps the stored key (#153) |
+| DELETE | `/providers/{name}` | `ProviderService.deleteProvider(name)` | Returns `DeleteResult` (`deleted`) |
+| POST | `/providers/{name}/test` | `ProviderService.testProvider(name, {model:})` | Optional `model` body key: without it a provider-level status check runs → `{provider, available, latency_ms, error, last_checked}`; with it the named model is tested → same shape plus `model` and `output_tokens` |
+| POST | `/providers/{name}/test-model/{model}` | `ProviderService.testModel(provider, model)` | → `{provider, model, available, latency_ms, output_tokens, error?, last_checked}`. Both methods return raw maps for callers that read individual keys |
+
+Both test routes also have typed variants that parse the response into
+`EndpointStatus` (`provider`, `model`, `available`, `latency_ms`,
+`output_tokens`, `error`, `last_checked`), so every provider-test response has a
+correctly parsed service method:
+
+| Method | Endpoint | Typed service method | Parsed result |
+|---|---|---|---|
+| POST | `/providers/{name}/test` | `ProviderService.testProviderStatus(name, {model:})` | `EndpointStatus` — model-only fields (`model`, `output_tokens`) are null for the provider-level check |
+| POST | `/providers/{name}/test-model/{model}` | `ProviderService.testModelStatus(provider, model)` | `EndpointStatus` — full shape |
+
+### Settings, users & security (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/settings` | `SettingsService.getSettings()` | → `Map<String, String>` (secrets appear as `***redacted***`) |
+| PUT | `/settings` | `SettingsService.updateSettings(values)` | Strips `secret_key` and redacted echoes before the PUT (#153) |
+| GET | `/settings/users` | `SettingsService.getUsers()` / `SettingsService.getUsersTyped()` | → `List<{username, created_at}>`; the typed variant parses each row to `UserRecord` |
+| POST | `/settings/users` | `SettingsService.createUser(username, password)` / `SettingsService.createUserTyped(...)` | Password must be ≥8 chars with upper/lower/digit; ack `{username, created}` parsed to `UserCreateResult` by the typed variant |
+| PUT | `/settings/users/me/password` | `SettingsService.changePassword(old, new)` / `SettingsService.changePasswordTyped(...)` | Backend 403 if `old_password` is wrong; ack `{updated}` parsed to `PasswordChangeResult` by the typed variant |
+| GET | `/settings/security` | `SettingsService.getSecuritySettings()` | → TTL/encryption/keyring flags (raw map) |
+| PUT | `/settings/security` | `SettingsService.updateSecuritySettings(values)` / `SettingsService.updateSecuritySettingsTyped(values)` | Keys: `access_token_expire_minutes` (0.5–10), `database_encryption_enabled`; ack `{updated}` parsed to `SecuritySettingsUpdateResult` by the typed variant |
+
+`GET /settings/security` also has a typed variant,
+`SettingsService.getSecuritySettingsTyped()`, which parses the mixed-type
+response into `SecuritySettings`. The backend sends `access_token_expire_minutes`
+as a string (e.g. `"0.5"`), the three `*_available`/`*_enabled` flags as booleans
+and the two `keyring_*` names as nullable strings; the model exposes each with
+its correct Dart type. `SecuritySettings.toUpdateBody()` builds the string-valued
+body expected by `PUT /settings/security`, where the encryption flag must be the
+literal string `"true"`/`"false"` (a Dart bool would be sent as a JSON boolean
+and rejected by the backend's `.lower()` check).
+
+Both user-data endpoints also have typed variants so every data response is
+parsed into a model: `AuthService.getUserInfoTyped()` parses `GET /users/me`
+into `UserInfo` (`username`), and `SettingsService.getUsersTyped()` parses each
+`GET /settings/users` row into `UserRecord` (`username`, `created_at`). The raw
+methods remain for callers that read individual keys.
+
+The remaining raw settings write/refresh responses also have typed variants so
+every settings endpoint has a parsed result: `createUserTyped()` →
+`UserCreateResult` (`username`, `created`), `changePasswordTyped()` →
+`PasswordChangeResult` (`updated`), `updateSecuritySettingsTyped()` →
+`SecuritySettingsUpdateResult` (`updated`), and `refreshTokenTyped()` →
+`TokenRefreshResult` (`accessToken`, `tokenType`, `expiresInMinutes`). Each
+typed method delegates to its raw counterpart, so side effects such as token
+installation on refresh are preserved. `updateSecuritySettings()` now returns
+the raw `{"updated": true}` acknowledgement instead of discarding it, so the
+typed variant can parse it.
+
+### Statistics (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/stats/tokens` | `StatsService.getTokenUsage({periods, agentId})` | → `{periods}`; `periods` is a comma-joined list, default `1h,3h,12h,24h,7d,all` |
+| GET | `/stats/tokens/by-agent` | `StatsService.getTokenUsageByAgent({periods})` | → `{agents}` |
+| GET | `/stats/timing` | `StatsService.getTiming({periods, agentId})` | → `{periods, idle}` |
+| GET | `/stats/timing/by-agent` | `StatsService.getTimingByAgent({periods})` | → `{agents}` |
+
+The `*ByPeriod`/`*PerAgent` methods parse each payload into typed models,
+so every stats endpoint has a correctly parsed service method:
+
+| Method | Endpoint | Typed service method | Parsed result |
+|---|---|---|---|
+| GET | `/stats/tokens` | `StatsService.getTokenUsageByPeriod()` | `{period: PeriodTokenUsage}` |
+| GET | `/stats/tokens/by-agent` | `StatsService.getTokenUsagePerAgent()` | `{agent_id: AgentTokenSummary}` |
+| GET | `/stats/timing` | `StatsService.getTimingByPeriod()` | `TimingSnapshot` (`periods` + `idle`) |
+| GET | `/stats/timing/by-agent` | `StatsService.getTimingPerAgent()` | `{agent_id: AgentTimingSummary}` |
+
+`IdleBreakdown` parses the `idle` object (`idle_ms`, `waiting_ms`,
+`total_gap_ms`) that accompanies `GET /stats/timing`. Both per-agent summaries
+strip the backend's mixed-in `_name` key from the period map and expose it as
+`name`. The original `getTokenUsage`/`getTiming`/… methods still return raw
+maps for callers that need the unmodified envelopes (e.g. the dashboard).
+
 ## Key Files
 
 | File | Purpose |
 |---|---|
 | `lib/services/api_service/api_client.dart` | HTTP client with automatic JWT-derived AES-256-GCM |
 | `lib/services/encryption_service.dart` | AES-256-GCM + SHA-256 key derivation |
-| `lib/services/backend_service.dart` | Connection lifecycle, login, health monitoring |
+| `lib/services/backend_service.dart` | Connection lifecycle, login, health monitoring, onboarding passkey/QR (`OnboardingService`, `OnboardingPasskeyBundle`) |
+| `lib/services/api_service/auth_service.dart` | Login (`/token`), `/users/me`, authenticated `/health/secured` |
+| `lib/services/api_service/agent_service.dart` | Agents CRUD (`/agents`) |
+| `lib/services/api_service/runtime_service.dart` | Batched agent runtime + context (`/agents/*/runtime`, `/context`) |
+| `lib/services/api_service/provider_service.dart` | Providers CRUD + status/model tests (`/providers*`) |
+| `lib/services/api_service/settings_service.dart` | Settings, users, security, token refresh (`/settings*`) |
+| `lib/services/api_service/stats_service.dart` | Token/timing statistics (`/stats/*`), raw + typed (`PeriodTokenUsage`, `TimingSnapshot`, per-agent summaries) |
+| `lib/services/api_service/note_service.dart` | Agent notes CRUD (agent-scoped) |
+| `lib/services/api_service/alarm_service.dart` | Agent alarms CRUD (owner-scoped cancel, #145) |
+| `lib/services/api_service/diary_service.dart` | Agent diary list + append |
+| `lib/services/api_service/time_service.dart` | Simulated-clock config (`/time/config`) |
+| `lib/services/api_service/app_service.dart` | App registry, agent apps, open tabs (`/tabs`, `/agents/{id}/tabs`) |
 | `lib/onboarding_screens/connect_screen.dart` | Connection UI with auto-detect, QR, manual entry |
 | `lib/main.dart` | App entry, wire up services |
 | `lib/settings/settings_screen.dart` | Connection, providers, security management |
@@ -179,7 +686,10 @@ dependencies:
 
 ## Security Notes
 
-- **JWT is never persisted** — in-memory only. On app restart, user re-logs in.
+- **JWT is never persisted** — in-memory only. `BackendConnectionService` writes
+  only the username/password to `FlutterSecureStorage`, never the JWT (which is
+  the source of the AES-256-GCM key). On app restart, the user re-logins with the
+  stored credentials, yielding a fresh JWT and a freshly derived key.
 - **Token TTL**: 30s to 10min (configurable via backend settings).
 - **Single-session**: each login bumps the token version. Only the latest session is valid — previous ones get 401 on next request.
 - **Backend URL** is stored in SharedPreferences (plain text — low risk, just a LAN address).

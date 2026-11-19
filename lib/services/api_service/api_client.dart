@@ -29,7 +29,10 @@ class ApiClient {
   String get baseUrl => _baseUrl;
 
   void setBaseUrl(String url) {
-    _baseUrl = url.endsWith('/') ? url.substring(0, url.length - 1) : url;
+    // Endpoint paths are concatenated as '$_baseUrl$path'; any trailing slash
+    // would turn '/token', '/health', etc. into '//token', '//health', which the
+    // backend 404s on. Strip them all (and stray whitespace) once, here.
+    _baseUrl = url.trim().replaceFirst(RegExp(r'/+$'), '');
   }
 
   void setToken(String? token) {
@@ -50,12 +53,55 @@ class ApiClient {
     return headers;
   }
 
+  /// Paths the backend excludes from the AES-256-GCM encryption middleware.
+  ///
+  /// Mirrors `EXACT_EXCLUDED` and `EXCLUDED_PREFIXES` in the backend's
+  /// `api_service/middleware.py`. Responses from these routes stay plain JSON
+  /// even when a JWT (and therefore an AES key) is installed on this client, so
+  /// the generic [get]/[getList] must never try to decrypt them. Deciding this
+  /// up front enforces the three-tier model at the transport layer instead of
+  /// relying on the decrypt-failure fallback (which only happened to work and
+  /// could silently mis-handle a plain body that looked like an envelope).
+  static const Set<String> _encryptionExcludedExact = {
+    '/',
+    '/health',
+    '/token',
+    '/docs',
+    '/docs/oauth2-redirect',
+    '/openapi.json',
+    '/redoc',
+  };
+  static const String _encryptionExcludedPrefix = '/onboarding';
+
+  bool _isEncryptionExcluded(String path) {
+    if (_encryptionExcludedExact.contains(path)) return true;
+    return path == _encryptionExcludedPrefix ||
+        path.startsWith('$_encryptionExcludedPrefix/');
+  }
+
   Map<String, dynamic> _encryptBody(Map<String, dynamic> body) {
     if (_derivedKey == null) return body;
     final jsonStr = jsonEncode(body);
     return Map<String, dynamic>.from(
       EncryptionService.encrypt(jsonStr, _derivedKey!),
     );
+  }
+
+  /// True when [body] decodes to an AES-256-GCM `{"iv","data"}` envelope.
+  ///
+  /// Used to tell a genuine encrypted response apart from the plain JSON the
+  /// backend returns for 4xx errors and for encryption-excluded routes (see
+  /// the `EXCLUDED_PREFIXES` tier). Only the latter may fall back to plain
+  /// status handling when no key is available.
+  bool _isEnvelope(String body) {
+    try {
+      final decoded = jsonDecode(body);
+      return decoded is Map<String, dynamic> &&
+          decoded.containsKey('iv') &&
+          decoded.containsKey('data');
+    } catch (_) {
+      return false;
+    }
   }
 
   Future<Map<String, dynamic>> _decryptResponse(http.Response response) async {
@@ -67,6 +113,19 @@ class ApiClient {
       final plaintext = EncryptionService.decrypt(encPayload, _derivedKey!);
       return jsonDecode(plaintext) as Map<String, dynamic>;
     } catch (_) {
+      // A plain (non-envelope) body is an expected fallback: error responses
+      // and encryption-excluded endpoints are never wrapped by the backend.
+      // But if the body *is* an envelope and decryption fails, the JWT-derived
+      // key no longer matches the one the server used (token rotated or
+      // superseded mid-flight). Returning that raw envelope here would let
+      // every model parser read it as a valid payload and silently produce
+      // empty/default fields. Fail loudly instead.
+      if (_isEnvelope(response.body)) {
+        throw ApiException(
+          response.statusCode,
+          'Failed to decrypt encrypted response — token/key mismatch',
+        );
+      }
       return _handleResponse(response);
     }
   }
@@ -90,7 +149,13 @@ class ApiClient {
           .timeout(_timeout),
       cancelToken,
     );
-    return _handleResponse(response);
+    // `postRaw` is the plain **login** tier (`POST /token`). A 401 here means
+    // "bad credentials", not an expired/superseded session — firing
+    // `onUnauthorized` would kick off BackendConnectionService's recovery flow,
+    // which silently re-logs-in with the *stored* credentials and can flip the
+    // connection state back to connected while the login form reports failure.
+    // It also burns an extra attempt against the backend's login rate limiter.
+    return _handleResponse(response, notifyUnauthorized: false);
   }
 
   Future<Map<String, dynamic>> get(
@@ -110,16 +175,78 @@ class ApiClient {
       () => http.get(uri, headers: headers).timeout(_timeout),
       cancelToken,
     );
+    // Encryption-excluded routes (e.g. /onboarding/*) answer in plain JSON
+    // even though this request carries a Bearer token and an AES key. Skip
+    // decryption for them so a caller that reaches this generic method gets
+    // the plain-authenticated tier, not a decrypt attempt plus fallback.
+    if (_isEncryptionExcluded(path)) return _handleResponse(response);
     return _decryptResponse(response);
+  }
+
+  /// Authenticated GET returning a plain JSON response without attempting
+  /// AES-256-GCM decryption.
+  ///
+  /// Use this for endpoints that require a JWT Bearer token but are excluded
+  /// from the encryption middleware (e.g. `/onboarding/passkey`), whose bodies
+  /// are plain JSON rather than an `{"iv","data"}` envelope. [ApiClient.get]
+  /// would try to decrypt such a response and only succeed through its
+  /// decrypt-failure fallback; this method makes the plain-authenticated tier
+  /// explicit so it cannot silently break if that fallback is tightened.
+  Future<Map<String, dynamic>> getPlain(
+    String path, {
+    Map<String, String>? queryParams,
+    CancelToken? cancelToken,
+  }) async {
+    final uri =
+        Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
+    final response = await _httpWithCancel(
+      () => http.get(uri, headers: _headers).timeout(_timeout),
+      cancelToken,
+    );
+    return _handleResponse(response);
+  }
+
+  /// Authenticated GET returning raw response bytes without attempting
+  /// AES-256-GCM decryption of the body.
+  ///
+  /// Required for endpoints the backend excludes from the encryption
+  /// middleware (e.g. `/onboarding/passkey.qr`, which returns a PNG image
+  /// rather than a JSON envelope). The JWT Bearer header is still sent so the
+  /// backend's `get_current_user` dependency is satisfied.
+  Future<Uint8List> getBytes(
+    String path, {
+    Map<String, String>? queryParams,
+    CancelToken? cancelToken,
+  }) async {
+    final uri =
+        Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
+    final response = await _httpWithCancel(
+      () => http.get(uri, headers: _headers).timeout(_timeout),
+      cancelToken,
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      // Throws ApiException (and fires onUnauthorized on 401).
+      _handleResponse(response);
+    }
+    return response.bodyBytes;
   }
 
   Future<Map<String, dynamic>> post(
     String path, {
     Map<String, dynamic>? body,
+    Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
-    final uri = Uri.parse('$_baseUrl$path');
-    final requestBody = body != null ? _encryptBody(body) : null;
+    final uri =
+        Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
+    // The backend skips the AES middleware for the excluded paths (see
+    // [_isEncryptionExcluded]). Send those bodies plain and read their response
+    // plain, mirroring [get]/[getList], so the three-tier model is enforced for
+    // every verb rather than only for reads.
+    final excluded = _isEncryptionExcluded(path);
+    final requestBody = body != null
+        ? (excluded ? body : _encryptBody(body))
+        : null;
     final response = await _httpWithCancel(
       () => http
           .post(
@@ -130,7 +257,7 @@ class ApiClient {
           .timeout(_timeout),
       cancelToken,
     );
-    return _decryptResponse(response);
+    return excluded ? _handleResponse(response) : _decryptResponse(response);
   }
 
   Future<Map<String, dynamic>> postForm(
@@ -155,16 +282,25 @@ class ApiClient {
           .timeout(_timeout),
       cancelToken,
     );
-    return _decryptResponse(response);
+    // Form posts are never AES-wrapped on the request side; read an excluded
+    // path's response plain just like the other verbs.
+    return _isEncryptionExcluded(path)
+        ? _handleResponse(response)
+        : _decryptResponse(response);
   }
 
   Future<Map<String, dynamic>> put(
     String path, {
     Map<String, dynamic>? body,
+    Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
-    final uri = Uri.parse('$_baseUrl$path');
-    final requestBody = body != null ? _encryptBody(body) : null;
+    final uri =
+        Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
+    final excluded = _isEncryptionExcluded(path);
+    final requestBody = body != null
+        ? (excluded ? body : _encryptBody(body))
+        : null;
     final response = await _httpWithCancel(
       () => http
           .put(
@@ -175,14 +311,44 @@ class ApiClient {
           .timeout(_timeout),
       cancelToken,
     );
-    return _decryptResponse(response);
+    return excluded ? _handleResponse(response) : _decryptResponse(response);
+  }
+
+  /// PATCH with encrypted body + decrypted response (authenticated tier).
+  ///
+  /// Encryption-excluded paths are sent/read plain like the other verbs.
+  Future<Map<String, dynamic>> patch(
+    String path, {
+    Map<String, dynamic>? body,
+    Map<String, String>? queryParams,
+    CancelToken? cancelToken,
+  }) async {
+    final uri =
+        Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
+    final excluded = _isEncryptionExcluded(path);
+    final requestBody = body != null
+        ? (excluded ? body : _encryptBody(body))
+        : null;
+    final response = await _httpWithCancel(
+      () => http
+          .patch(
+            uri,
+            headers: _headers,
+            body: requestBody != null ? jsonEncode(requestBody) : null,
+          )
+          .timeout(_timeout),
+      cancelToken,
+    );
+    return excluded ? _handleResponse(response) : _decryptResponse(response);
   }
 
   Future<Map<String, dynamic>> delete(
     String path, {
+    Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
-    final uri = Uri.parse('$_baseUrl$path');
+    final uri =
+        Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
     final headers = <String, String>{
       'Content-Type': 'application/json',
     };
@@ -193,7 +359,9 @@ class ApiClient {
       () => http.delete(uri, headers: headers).timeout(_timeout),
       cancelToken,
     );
-    return _decryptResponse(response);
+    return _isEncryptionExcluded(path)
+        ? _handleResponse(response)
+        : _decryptResponse(response);
   }
 
   Future<http.Response> _httpWithCancel(
@@ -216,26 +384,53 @@ class ApiClient {
     return completer.future;
   }
 
-  Map<String, dynamic> _handleResponse(http.Response response) {
+  /// Extract a human-readable error message from a backend error body.
+  ///
+  /// FastAPI uses a plain string for explicitly raised `detail`s (e.g. 401
+  /// "Incorrect username or password", 422 "Field 'name' is required") but a
+  /// **list** of `{loc, msg, type}` objects for automatic request-validation
+  /// errors. Casting `detail` straight to `String?` throws a `TypeError` on the
+  /// list form, so callers never see the `ApiException` they rely on to surface
+  /// endpoint errors. Handle both shapes (and the plain-text fallback) here so
+  /// every error path produces a useful message.
+  String _errorMessage(http.Response response) {
+    try {
+      final body = jsonDecode(response.body);
+      final detail = body is Map<String, dynamic> ? body['detail'] : null;
+      if (detail is String && detail.isNotEmpty) return detail;
+      if (detail is List && detail.isNotEmpty) {
+        final parts = detail
+            .whereType<Map<String, dynamic>>()
+            .map((e) => e['msg'] as String? ?? '')
+            .where((s) => s.isNotEmpty)
+            .toList();
+        if (parts.isNotEmpty) return parts.join('; ');
+        return detail.toString();
+      }
+      if (detail != null) return detail.toString();
+    } catch (_) {
+      // Non-JSON error bodies fall through to the reason phrase below.
+    }
+    return response.reasonPhrase ?? 'Unknown error';
+  }
+
+  Map<String, dynamic> _handleResponse(
+    http.Response response, {
+    bool notifyUnauthorized = true,
+  }) {
     if (response.statusCode >= 200 && response.statusCode < 300) {
       if (response.body.isEmpty) return {};
       return jsonDecode(response.body) as Map<String, dynamic>;
     }
 
-    if (response.statusCode == 401) {
+    // Only the authenticated tier means "session lost". The login tier
+    // (`postRaw`) calls this with [notifyUnauthorized] = false so a rejected
+    // credential pair does not trigger session recovery (see postRaw).
+    if (response.statusCode == 401 && notifyUnauthorized) {
       onUnauthorized?.call();
     }
 
-    String message;
-    try {
-      final body = jsonDecode(response.body);
-      message = body['detail'] as String? ??
-          response.reasonPhrase ??
-          'Unknown error';
-    } catch (_) {
-      message = response.reasonPhrase ?? 'Unknown error';
-    }
-    throw ApiException(response.statusCode, message);
+    throw ApiException(response.statusCode, _errorMessage(response));
   }
 
   Future<List<dynamic>> getList(
@@ -256,14 +451,37 @@ class ApiClient {
       cancelToken,
     );
 
+    // Same plain-tier rule as [get]: encryption-excluded routes never wrap
+    // their body in an AES envelope, so go straight to status handling.
+    if (_isEncryptionExcluded(path)) return _handleListResponse(response);
     if (_derivedKey == null || response.body.isEmpty) {
       return _handleListResponse(response);
     }
-    final encPayload = jsonDecode(response.body) as Map<String, dynamic>;
-    final plaintext = EncryptionService.decrypt(encPayload, _derivedKey!);
-    final data = jsonDecode(plaintext);
-    if (data is List) return data;
-    return [data];
+    // The backend only encrypts 2xx/3xx responses. An error (e.g. 401) arrives
+    // as a plain {"detail": ...} body, which cannot be AES-decrypted. Mirror
+    // get()/_decryptResponse: fall back to status handling so the real
+    // ApiException is thrown and onUnauthorized fires on 401. Without this the
+    // decrypt throws a type error and token recovery for list endpoints breaks.
+    try {
+      final encPayload = jsonDecode(response.body) as Map<String, dynamic>;
+      final plaintext = EncryptionService.decrypt(encPayload, _derivedKey!);
+      final data = jsonDecode(plaintext);
+      if (data is List) return data;
+      return [data];
+    } catch (_) {
+      // Plain error/excluded bodies fall through to status handling as above.
+      // An undecryptable envelope, however, must never reach
+      // _handleListResponse: it would try to cast the {"iv","data"} map to a
+      // List and throw an opaque TypeError (or, for a 2xx, leak the envelope
+      // to model parsers). Surface a clear key/token-mismatch error instead.
+      if (_isEnvelope(response.body)) {
+        throw ApiException(
+          response.statusCode,
+          'Failed to decrypt encrypted response — token/key mismatch',
+        );
+      }
+      return _handleListResponse(response);
+    }
   }
 
   List<dynamic> _handleListResponse(http.Response response) {
@@ -276,15 +494,6 @@ class ApiClient {
       onUnauthorized?.call();
     }
 
-    String message;
-    try {
-      final body = jsonDecode(response.body);
-      message = body['detail'] as String? ??
-          response.reasonPhrase ??
-          'Unknown error';
-    } catch (_) {
-      message = response.reasonPhrase ?? 'Unknown error';
-    }
-    throw ApiException(response.statusCode, message);
+    throw ApiException(response.statusCode, _errorMessage(response));
   }
 }

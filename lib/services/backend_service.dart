@@ -7,26 +7,27 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'api_service/api_client.dart';
+import 'api_service/models.dart' show BackendInfo;
 
-class BackendInfo {
-  final String message;
-  final String status;
-  final String version;
-  final String timestamp;
+// BackendInfo now lives with the other response models in api_service/models.dart.
+// Re-export it so existing callers importing BackendInfo from this file keep working.
+export 'api_service/models.dart' show BackendInfo;
 
-  BackendInfo({
-    required this.message,
-    required this.status,
-    required this.version,
-    required this.timestamp,
-  });
-
-  factory BackendInfo.fromJson(Map<String, dynamic> json) => BackendInfo(
-        message: json['message'] as String? ?? '',
-        status: json['status'] as String? ?? '',
-        version: json['version'] as String? ?? '',
-        timestamp: json['timestamp'] as String? ?? '',
-      );
+/// Decodes a base64 string that may use either the standard (`+`, `/`) or the
+/// URL-safe (`-`, `_`) alphabet.
+///
+/// The backend encodes onboarding passkeys with Python's
+/// `base64.urlsafe_b64encode`, so `-`/`_` are the norm. Passkeys captured by
+/// older clients (or pasted from other tools) may still use the standard
+/// alphabet. Both decoders agree on every shared character, so trying each in
+/// turn covers both formats without corrupting either.
+Uint8List _decodeBase64Lenient(String input) {
+  final value = input.trim();
+  try {
+    return base64Url.decode(value);
+  } catch (_) {
+    return base64.decode(value);
+  }
 }
 
 class OnboardingPasskey {
@@ -34,6 +35,9 @@ class OnboardingPasskey {
   final int port;
   final String username;
   final String password;
+  /// Mirrors the backend's `encryption_available` flag from
+  /// `/onboarding/passkey` — the reported database-cipher availability, which
+  /// can be false when SQLCipher is unavailable (it is not a constant `true`).
   final bool encryptionAvailable;
 
   OnboardingPasskey({
@@ -55,7 +59,7 @@ class OnboardingPasskey {
 
   static OnboardingPasskey? decode(String input) {
     try {
-      final decoded = utf8.decode(base64.decode(input));
+      final decoded = utf8.decode(_decodeBase64Lenient(input));
       final json = jsonDecode(decoded) as Map<String, dynamic>;
       return OnboardingPasskey.fromJson(json);
     } catch (_) {
@@ -65,12 +69,71 @@ class OnboardingPasskey {
 
   static bool isPasskeyFormat(String input) {
     try {
-      base64.decode(input);
+      _decodeBase64Lenient(input);
       return true;
     } catch (_) {
       return false;
     }
   }
+}
+
+/// Response of `GET /onboarding/passkey`.
+///
+/// The backend returns the base64-encoded passkey string plus a base64-encoded
+/// PNG QR image of it. The passkey is decoded with [OnboardingPasskey.decode]
+/// so the connection screen can auto-fill host/port/credentials.
+class OnboardingPasskeyBundle {
+  final String passkey;
+  final String qrCode;
+
+  const OnboardingPasskeyBundle({
+    required this.passkey,
+    required this.qrCode,
+  });
+
+  factory OnboardingPasskeyBundle.fromJson(Map<String, dynamic> json) =>
+      OnboardingPasskeyBundle(
+        passkey: json['passkey'] as String? ?? '',
+        qrCode: json['qr_code'] as String? ?? '',
+      );
+
+  /// The decoded passkey payload, or `null` if the string is malformed.
+  OnboardingPasskey? get decodedPasskey => OnboardingPasskey.decode(passkey);
+
+  /// Raw PNG bytes of the QR code, or `null` if `qr_code` is not valid base64.
+  Uint8List? get qrCodeBytes {
+    try {
+      return base64.decode(qrCode);
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// Service for the backend onboarding passkey endpoints.
+///
+/// Both endpoints are authenticated (JWT Bearer) but the backend explicitly
+/// excludes `/onboarding/*` from the AES-256-GCM encryption middleware, so
+/// these calls travel as plain JSON / raw PNG bytes rather than the encrypted
+/// envelope used by every other authenticated endpoint.
+class OnboardingService {
+  final ApiClient _client;
+
+  OnboardingService(this._client);
+
+  /// `GET /onboarding/passkey` — returns the passkey string and its PNG QR.
+  ///
+  /// This route needs a JWT Bearer token but is excluded from the backend's
+  /// encryption middleware, so its JSON body is plain. Use [ApiClient.getPlain]
+  /// (not [ApiClient.get], which would try to AES-decrypt the plain response).
+  Future<OnboardingPasskeyBundle> getPasskey() async =>
+      OnboardingPasskeyBundle.fromJson(
+        await _client.getPlain('/onboarding/passkey'),
+      );
+
+  /// `GET /onboarding/passkey.qr` — returns the QR as raw PNG bytes.
+  Future<Uint8List> getPasskeyQr() =>
+      _client.getBytes('/onboarding/passkey.qr');
 }
 
 enum ConnectionStatus { disconnected, connecting, connected, failed }
@@ -79,7 +142,6 @@ class BackendConnectionService extends ChangeNotifier {
   static const _keySavedUrl = 'backend_url';
   static const _keySecureUsername = 'secure_username';
   static const _keySecurePassword = 'secure_password';
-  static const _keySecureToken = 'secure_token';
   static const _defaultUrls = [
     'http://localhost:4464',
     'http://localhost:8000',
@@ -99,6 +161,17 @@ class BackendConnectionService extends ChangeNotifier {
   ApiClient? _apiClient;
   void Function()? onReconnected;
 
+  /// Guards against re-entrant session recovery.
+  ///
+  /// `onUnauthorized` fires on *any* authenticated 401 — including the
+  /// `/users/me` probe that [_tryRecover] itself makes to verify a freshly
+  /// re-issued JWT. Without this guard a 401 on that probe would call
+  /// `onUnauthorized` again and kick off a second recovery (and a second login)
+  /// while the first is still running — a recursive loop that burns attempts
+  /// against the backend's login rate limiter and can flip the connection state
+  /// back and forth. The callback and [_tryRecover] both check this flag.
+  bool _isRecovering = false;
+
   String? get savedUrl => _savedUrl;
   String? get currentUrl => _currentUrl;
   ConnectionStatus get status => _status;
@@ -106,9 +179,26 @@ class BackendConnectionService extends ChangeNotifier {
   String? get error => _error;
   bool get isConnected => _status == ConnectionStatus.connected;
   String? get token => _token;
+
+  /// Normalize a user/QR/saved backend URL before appending endpoint paths.
+  ///
+  /// Endpoint paths are joined as `'$baseUrl$path'`, so a trailing slash in the
+  /// base URL produces `//token`, `//health`, `//users/me`, etc. FastAPI/Starlette
+  /// returns 404 for those double-slash paths (it does not collapse them), which
+  /// makes login and every health probe fail even though the root `/` probe
+  /// succeeded. Strip any trailing slashes once, up front, so each endpoint is
+  /// addressed at its canonical path.
+  static String _normalizeBaseUrl(String url) =>
+      url.trim().replaceFirst(RegExp(r'/+$'), '');
+
   void setApiClient(ApiClient client) {
     _apiClient = client;
     client.onUnauthorized = () {
+      // A recovery already in progress owns the session state. Its own
+      // verification probe may 401 and land here; ignore it so we don't spawn a
+      // nested recovery (or let its `then` clobber the in-flight recovery's
+      // result). See [_isRecovering].
+      if (_isRecovering) return;
       _tryRecover().then((recovered) {
         if (!recovered) {
           _status = ConnectionStatus.disconnected;
@@ -134,18 +224,9 @@ class BackendConnectionService extends ChangeNotifier {
     return (username, password);
   }
 
-  Future<void> saveToken(String token) async {
-    await _secureStorage.write(key: _keySecureToken, value: token);
-  }
-
-  Future<String?> loadToken() async {
-    return await _secureStorage.read(key: _keySecureToken);
-  }
-
   Future<void> clearCredentials() async {
     await _secureStorage.delete(key: _keySecureUsername);
     await _secureStorage.delete(key: _keySecurePassword);
-    await _secureStorage.delete(key: _keySecureToken);
   }
 
   Future<void> loadSavedUrl() async {
@@ -154,13 +235,14 @@ class BackendConnectionService extends ChangeNotifier {
   }
 
   Future<bool> tryConnect(String url, {String? username, String? password}) async {
+    final base = _normalizeBaseUrl(url);
     _status = ConnectionStatus.connecting;
-    _currentUrl = url;
+    _currentUrl = base;
     _error = null;
     notifyListeners();
 
     try {
-      final uri = Uri.parse(url);
+      final uri = Uri.parse(base);
       final response = await http.get(uri).timeout(
         const Duration(seconds: 5),
       );
@@ -185,7 +267,7 @@ class BackendConnectionService extends ChangeNotifier {
         }
         _token = token;
 
-        final authUri = Uri.parse('$url/users/me');
+        final authUri = Uri.parse('$base/users/me');
         final authResponse = await http.get(
           authUri,
           headers: {
@@ -218,16 +300,32 @@ class BackendConnectionService extends ChangeNotifier {
       _defaultUrls.map((url) => tryConnect(url)),
     );
     for (int i = 0; i < _defaultUrls.length; i++) {
-      if (results[i]) return _defaultUrls[i];
+      if (results[i]) {
+        // tryConnect() writes _currentUrl/_status both at its start and again
+        // when its probe finishes. With six probes in flight those writes race,
+        // so once Future.wait completes the shared state describes whichever
+        // probe finished last — not the backend we actually detected. The
+        // caller logs in right after this returns, and login()/the /health and
+        // /users/me probes all read _currentUrl. Re-apply the winning URL's
+        // state here so POST /token is sent to the reachable backend instead of
+        // an arbitrary last-probed address (which would 404/refuse the login).
+        final detected = _normalizeBaseUrl(_defaultUrls[i]);
+        _currentUrl = detected;
+        _status = ConnectionStatus.connected;
+        _error = null;
+        notifyListeners();
+        return detected;
+      }
     }
     return null;
   }
 
   Future<void> saveUrl(String url) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keySavedUrl, url);
-    _savedUrl = url;
-    _currentUrl = url;
+    final base = _normalizeBaseUrl(url);
+    await prefs.setString(_keySavedUrl, base);
+    _savedUrl = base;
+    _currentUrl = base;
   }
 
   Future<void> clearSavedUrl() async {
@@ -322,6 +420,20 @@ class BackendConnectionService extends ChangeNotifier {
   }
 
   Future<bool> _tryRecover() async {
+    // Never run two recoveries at once. The callback above already skips while
+    // this flag is set; this check also covers a direct call from the health
+    // monitor overlapping an in-flight recovery.
+    if (_isRecovering) return false;
+    _isRecovering = true;
+    try {
+      return await _recoverSession();
+    } finally {
+      _isRecovering = false;
+    }
+  }
+
+  /// Actual recovery work, run under the [_isRecovering] guard by [_tryRecover].
+  Future<bool> _recoverSession() async {
     final creds = await loadCredentials();
     final username = creds.$1;
     final password = creds.$2;
@@ -344,7 +456,6 @@ class BackendConnectionService extends ChangeNotifier {
       if (newToken == null) return false;
 
       _token = newToken;
-      await saveToken(newToken);
       _apiClient?.setToken(newToken);
 
       try {
@@ -363,6 +474,11 @@ class BackendConnectionService extends ChangeNotifier {
     }
   }
 
+  /// `POST /token` (the **login** tier — plain JSON, never the AES envelope).
+  ///
+  /// The returned JWT stays in memory only: it is the source of the AES-256-GCM
+  /// key and is deliberately not written to secure storage. On restart the app
+  /// re-logins with the stored credentials, which yields a fresh JWT (and key).
   Future<String?> login(String username, String password) async {
     if (_currentUrl == null) return null;
     try {
@@ -379,9 +495,6 @@ class BackendConnectionService extends ChangeNotifier {
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         final token = data['access_token'] as String?;
-        if (token != null) {
-          await saveToken(token);
-        }
         return token;
       }
       return null;
