@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
@@ -155,6 +156,134 @@ void main() {
 
       expect(fake.callCount('PUT', '/time/config'), 1);
       expect(find.textContaining('Failed: ApiException(500)'), findsOneWidget);
+    });
+  });
+
+  /// The ratio slider calls onChanged -> _scheduleAutoSave, which debounces for
+  /// 3 seconds before a silent PUT. This is a real CRUD path that the rest of
+  /// the suite never drives, so we lock the log-scale mapping, the debounce,
+  /// the silent success/failure behaviour and the in-flight "Saving..." hint.
+  group('TimeTab ratio slider auto-save', () {
+    Slider slider(WidgetTester tester) =>
+        tester.widget<Slider>(find.byType(Slider));
+
+    testWidgets('a slider change debounces then PUTs the log-scale ratio',
+        (tester) async {
+      fake.jsonGet('/time/config', config());
+      fake.jsonPut('/time/config', <String, dynamic>{});
+
+      await withFakeHttp(fake, () async {
+        await pumpTime(tester);
+
+        // Default ratio 1.0 maps to slider 0.5; 0.75 -> 10^(3-2) = 10.0.
+        slider(tester).onChanged!(0.75);
+        await pumpSettled(tester);
+        expect(find.text('10.00× faster'), findsOneWidget);
+        // The 3-second debounce has not elapsed yet: no write so far.
+        expect(fake.callCount('PUT', '/time/config'), 0);
+
+        await tester.pump(const Duration(seconds: 3));
+        await pumpSettled(tester);
+      });
+
+      expect(fake.callCount('PUT', '/time/config'), 1);
+      final request =
+          fake.requests.firstWhere((r) => r.method == 'PUT') as http.Request;
+      expect(jsonDecode(request.body) as Map<String, dynamic>, {
+        'real_epoch': '2026-01-02T03:04:05Z',
+        'agent_epoch': '2026-07-08T09:10:11Z',
+        'ratio': 10.0,
+      });
+      // Auto-save is silent: no confirmation snackbar.
+      expect(find.text('Time config saved'), findsNothing);
+    });
+
+    testWidgets('a value below 1.0 maps to a slowed ratio', (tester) async {
+      fake.jsonGet('/time/config', config());
+      fake.jsonPut('/time/config', <String, dynamic>{});
+
+      await withFakeHttp(fake, () async {
+        await pumpTime(tester);
+
+        // 0.25 -> 10^(1-2) = 0.1.
+        slider(tester).onChanged!(0.25);
+        await pumpSettled(tester);
+        expect(find.text('0.10× slower'), findsOneWidget);
+
+        await tester.pump(const Duration(seconds: 3));
+        await pumpSettled(tester);
+      });
+
+      final request =
+          fake.requests.firstWhere((r) => r.method == 'PUT') as http.Request;
+      expect((jsonDecode(request.body) as Map<String, dynamic>)['ratio'], 0.1);
+    });
+
+    testWidgets('rapid changes collapse into one save with the last ratio',
+        (tester) async {
+      fake.jsonGet('/time/config', config());
+      fake.jsonPut('/time/config', <String, dynamic>{});
+
+      await withFakeHttp(fake, () async {
+        await pumpTime(tester);
+
+        slider(tester).onChanged!(0.75);
+        await tester.pump(const Duration(seconds: 1));
+        slider(tester).onChanged!(0.25); // resets the debounce timer
+        await tester.pump(const Duration(seconds: 2));
+        // Only 2s since the last change: still pending.
+        expect(fake.callCount('PUT', '/time/config'), 0);
+
+        await tester.pump(const Duration(seconds: 1));
+        await pumpSettled(tester);
+      });
+
+      expect(fake.callCount('PUT', '/time/config'), 1);
+      final request =
+          fake.requests.firstWhere((r) => r.method == 'PUT') as http.Request;
+      expect((jsonDecode(request.body) as Map<String, dynamic>)['ratio'], 0.1);
+    });
+
+    testWidgets('shows the saving hint in flight and stays silent on success',
+        (tester) async {
+      fake.jsonGet('/time/config', config());
+      final putGate = Completer<http.StreamedResponse>();
+      fake.handle('PUT', '/time/config', (_) => putGate.future);
+
+      await withFakeHttp(fake, () async {
+        await pumpTime(tester);
+        slider(tester).onChanged!(0.75);
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pump();
+
+        // PUT is still pending: the saving hint is visible, no snackbar yet.
+        expect(find.text('Saving...'), findsOneWidget);
+        expect(find.text('Time config saved'), findsNothing);
+
+        putGate.complete(FakeHttp.json(200, <String, dynamic>{}));
+        await pumpSettled(tester);
+      });
+
+      expect(find.text('Saving...'), findsNothing);
+      expect(find.text('Time config saved'), findsNothing);
+    });
+
+    testWidgets('a failed auto-save shows no snackbar and clears the hint',
+        (tester) async {
+      fake.jsonGet('/time/config', config());
+      fake.jsonPut('/time/config', {'detail': 'boom'}, statusCode: 500);
+
+      await withFakeHttp(fake, () async {
+        await pumpTime(tester);
+        slider(tester).onChanged!(0.75);
+        await tester.pump(const Duration(seconds: 3));
+        await pumpSettled(tester);
+      });
+
+      expect(fake.callCount('PUT', '/time/config'), 1);
+      expect(find.text('Saving...'), findsNothing);
+      // Silent path: unlike manual reset, no error snackbar is shown.
+      expect(find.textContaining('Failed:'), findsNothing);
     });
   });
 }
