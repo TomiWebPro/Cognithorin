@@ -590,7 +590,7 @@ class AgentRuntime {
   final String? latestDiary;
   final int alarmsCount;
   final List<Map<String, dynamic>> alarms;
-  final List<Map<String, dynamic>> openTabs;
+  final List<TabRecord> openTabs;
   final int installedAppsCount;
   final int enabledAppsCount;
   final int contextWindow;
@@ -631,7 +631,7 @@ class AgentRuntime {
               .toList() ??
           [],
       openTabs: (json['open_tabs'] as List<dynamic>?)
-              ?.map((e) => e as Map<String, dynamic>)
+              ?.map((e) => TabRecord.fromJson(e as Map<String, dynamic>))
               .toList() ??
           [],
       installedAppsCount: json['installed_apps_count'] as int? ?? 0,
@@ -821,8 +821,14 @@ class TabRecord {
   factory TabRecord.fromJson(Map<String, dynamic> json) => TabRecord(
         tabId: json['tab_id'] as String? ?? '',
         appId: json['app_id'] as String? ?? '',
-        tabLabel: json['tab_label'] as String?,
-        isPersistent: json['is_persistent'] as bool? ?? false,
+        // `/agents/{agent_id}/tabs` uses `tab_label`/`is_persistent`, while the
+        // `open_tabs` rows embedded in `/agents/runtime` and
+        // `/agents/{agent_id}/runtime` use the shorter `label`/`persistent`
+        // spellings. Accept both so the same entity parses correctly from
+        // every endpoint that returns it.
+        tabLabel: (json['tab_label'] ?? json['label']) as String?,
+        isPersistent:
+            (json['is_persistent'] ?? json['persistent']) as bool? ?? false,
       );
 
   Map<String, dynamic> toJson() => {

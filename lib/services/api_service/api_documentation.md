@@ -308,8 +308,11 @@ value (which may be a string, int or bool depending on the app manifest).
 
 `TabRecord` parses `tab_id`, `app_id`, nullable `tab_label` and `is_persistent`;
 `id` on the backend `AgentOpenAppRecord` is the tab id and is surfaced as
-`tab_id`. Tab mutations are scoped by the backend to the owning `agent_id`
-(Issue #027); the tab id in the path is sufficient for the persistence toggle.
+`tab_id`. The runtime endpoints (`/agents/runtime`, `/agents/{agent_id}/runtime`)
+shorten those two keys to `label`/`persistent`; `TabRecord.fromJson()` accepts
+both spellings so the entity parses consistently from every endpoint. Tab
+mutations are scoped by the backend to the owning `agent_id` (Issue #027); the
+tab id in the path is sufficient for the persistence toggle.
 
 ### Onboarding passkey (authenticated, plain — encryption-excluded)
 
@@ -381,7 +384,10 @@ values are still parsed from responses for UI state.
 `AgentRuntime` parses the batched summary shape: `agent` → `AgentRecord`,
 `recent_actions`, `notes`, `notes_count`, `diary_count`, `latest_diary`,
 `alarms`, `alarms_count`, `open_tabs`, `installed_apps_count`,
-`enabled_apps_count`, `context_window`. The list rows are kept as raw maps;
+`enabled_apps_count`, `context_window`. `open_tabs` rows are parsed to
+`TabRecord`: the runtime endpoints emit `label`/`persistent` for the tab label
+and flag, while `GET /agents/{agent_id}/tabs` emits `tab_label`/`is_persistent`;
+`TabRecord.fromJson()` accepts both spellings. Other list rows stay as raw maps;
 the authoritative agent context is read separately via `getAgentContext()`.
 
 ### Providers (authenticated, AES-256-GCM)
