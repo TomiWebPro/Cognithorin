@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/theme.dart';
+import 'dialog_scroll_view.dart';
 
 /// A themed, accessible confirmation dialog for destructive or otherwise
 /// irreversible actions (delete, disconnect, uninstall, reset, …).
@@ -136,10 +137,16 @@ class ConfirmDialog extends StatelessWidget {
           ),
         ),
       ),
-      content: Text(
-        message,
-        style: theme.textTheme.bodyMedium?.copyWith(
-          color: colors.onSurfaceVariant,
+      // A long confirm message (e.g. a name interpolated into "Delete …?")
+      // wraps tall and can clip on a short screen at large OS text scaling,
+      // pushing the destructive action out of view. Cap and scroll it with the
+      // shared dialog body so the message and both 48dp actions stay reachable.
+      content: DialogScrollView(
+        child: Text(
+          message,
+          style: theme.textTheme.bodyMedium?.copyWith(
+            color: colors.onSurfaceVariant,
+          ),
         ),
       ),
       actions: [

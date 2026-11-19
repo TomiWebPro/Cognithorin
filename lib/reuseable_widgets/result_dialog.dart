@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/theme.dart';
+import 'dialog_scroll_view.dart';
 import 'status_indicator.dart';
 
 /// A themed, accessible dialog that presents the outcome of a one-shot action
@@ -146,20 +147,29 @@ class ResultDialog extends StatelessWidget {
     final extra = content;
     if (text == null && extra == null) return null;
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (text != null)
-          Text(
-            text,
-            style: theme.textTheme.bodyMedium?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+    // The optional `content` can be a tall column of latency/error lines and
+    // `message` can be a long backend error string. Inside a mainAxisSize.min
+    // dialog neither has a height bound, so at large OS text scaling / with the
+    // on-screen keyboard open they clip and push the 48dp action off-screen.
+    // Cap and scroll the body with the shared pattern (as AsyncActionDialog
+    // does) so tall detail scrolls and the action stays reachable.
+    return DialogScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (text != null)
+            Text(
+              text,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
-          ),
-        if (text != null && extra != null) const SizedBox(height: AppSpacing.sm),
-        ?extra,
-      ],
+          if (text != null && extra != null)
+            const SizedBox(height: AppSpacing.sm),
+          ?extra,
+        ],
+      ),
     );
   }
 }
