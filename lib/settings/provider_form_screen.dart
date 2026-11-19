@@ -212,11 +212,17 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
   }
 
   Future<void> _test() async {
+    // POST /providers/{name}/test probes the *stored* provider by name; there
+    // is no route that tests the unsaved values in this form. Use the saved
+    // name, not the (possibly edited) Name field: a pending rename would make
+    // the backend look up a provider that does not exist and fail with a
+    // confusing 404, even though the rename has not been persisted yet. The
+    // Test button is only shown when editing an existing provider, so
+    // `existing` is always non-null here.
+    final savedName = widget.existing!.name;
     setState(() => _testing = true);
     try {
-      final result = await widget.providerService.testProvider(
-        _nameCtrl.text.trim(),
-      );
+      final result = await widget.providerService.testProvider(savedName);
       if (!mounted) return;
       final available = result['available'] as bool? ?? false;
       final latency = result['latency_ms'];
