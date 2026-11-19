@@ -331,6 +331,10 @@ class _ConnectContentState extends State<ConnectContent> {
         _infoRow('Status', info.status),
         _infoRow('Time', info.timestamp),
         const SizedBox(height: 16),
+        // Login failures set `_error`, but this connected view is a different
+        // branch from manual entry — without rendering it here a bad login
+        // just resets the button and strands the user with no explanation.
+        if (_error != null) _errorBanner(),
         TextField(
           controller: _usernameController,
           decoration: const InputDecoration(
@@ -383,34 +387,7 @@ class _ConnectContentState extends State<ConnectContent> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_error != null)
-          Container(
-            margin: const EdgeInsets.only(bottom: 16),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.errorContainer,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.warning,
-                  size: 18,
-                  color: Theme.of(context).colorScheme.error,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    _error!,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: Theme.of(context).colorScheme.onErrorContainer,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+        if (_error != null) _errorBanner(),
         Text(
           'Manual Entry',
           style: Theme.of(context).textTheme.titleSmall,
@@ -509,6 +486,36 @@ class _ConnectContentState extends State<ConnectContent> {
           ),
         ],
       ],
+    );
+  }
+
+  Widget _errorBanner() {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.errorContainer,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.warning,
+            size: 18,
+            color: Theme.of(context).colorScheme.error,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              _error!,
+              style: TextStyle(
+                fontSize: 13,
+                color: Theme.of(context).colorScheme.onErrorContainer,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
