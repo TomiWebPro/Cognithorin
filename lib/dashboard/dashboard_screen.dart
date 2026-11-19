@@ -235,6 +235,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
       ),
     );
+    // Settings can add/remove/edit agents, but it only invalidates its own
+    // `settings:agents` cache — the `dashboard:runtimes` snapshot we render is
+    // left untouched. `_load` would take its cached fast-path here and show the
+    // stale list; the follow-up `_refreshInBackground` is fire-and-forget and
+    // swallows its own failures, so a transient backend error leaves the old
+    // data on screen. When that stale snapshot is empty, `build` renders the
+    // empty state, which has no RefreshIndicator — a dead-end with no way to
+    // re-fetch. Drop the snapshot so `_load` does a real fetch: fresh agents
+    // appear immediately, and a failure surfaces ErrorWithRetry (with Retry)
+    // instead of an unrecoverable stale/empty view.
+    _cache.invalidate('dashboard:runtimes');
     _load();
   }
 
