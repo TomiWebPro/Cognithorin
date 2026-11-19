@@ -240,6 +240,28 @@ an entry, so it is parsed with its own `DiaryAppendResult` model.
 defaulting to the backend's `1970-01-01` epochs and `1.0` ratio when fields are
 missing.
 
+### Apps (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/apps` | `AppService.getApps()` | Lists available apps → `List<AppRecord>` (`all: true` uses `/apps/all`) |
+| GET | `/apps/{app_id}` | `AppService.getApp(appId)` | Single app → `AppRecord` |
+| GET | `/apps/{app_id}/config-schema` | `AppService.getAppConfigSchema(appId)` | Returns `{app_id, config_schema:[…]}` parsed to `AppConfigSchema` |
+| POST | `/apps` | `AppService.registerApp(body)` | Register custom app from manifest fields |
+| PUT | `/apps/{app_id}` | `AppService.updateApp(appId, body)` | Update app metadata |
+| DELETE | `/apps/{app_id}` | `AppService.unregisterApp(appId)` | Unregister app |
+| GET | `/agents/{agent_id}/apps` | `AppService.getAgentApps(agentId)` | Installed apps (`enabledOnly: true` uses `/enabled`) |
+| GET | `/agents/{agent_id}/apps/{app_id}` | `AppService.getAgentApp(agentId, appId)` | One installed app |
+| POST | `/agents/{agent_id}/apps` | `AppService.installApp(agentId, appId, {config:})` | Install app for agent |
+| DELETE | `/agents/{agent_id}/apps/{app_id}` | `AppService.uninstallApp(agentId, appId)` | Uninstall app |
+| PUT | `/agents/{agent_id}/apps/{app_id}/enable` | `AppService.enableApp(agentId, appId)` | Enable installed app |
+| PUT | `/agents/{agent_id}/apps/{app_id}/disable` | `AppService.disableApp(agentId, appId)` | Disable installed app |
+| PUT | `/agents/{agent_id}/apps/{app_id}/config` | `AppService.setAppConfig(agentId, appId, config)` | Set app config (JSON map) |
+
+`AppConfigSchema` holds `appId` plus a `List<AppConfigField>`. Each field
+parses `name`, `type`, `label`, `description`, `required` and the raw `default`
+value (which may be a string, int or bool depending on the app manifest).
+
 ### App tabs (authenticated, AES-256-GCM)
 
 | Method | Endpoint | Service method | Notes |

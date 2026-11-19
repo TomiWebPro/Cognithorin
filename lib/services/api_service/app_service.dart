@@ -19,6 +19,13 @@ class AppService {
     return AppRecord.fromJson(data);
   }
 
+  /// `GET /apps/{app_id}/config-schema` — config fields declared by the app's
+  /// manifest. Authenticated, AES-256-GCM encrypted.
+  Future<AppConfigSchema> getAppConfigSchema(String appId) async {
+    final data = await _client.get('/apps/$appId/config-schema');
+    return AppConfigSchema.fromJson(data);
+  }
+
   Future<AppRecord> registerApp(Map<String, dynamic> body) async {
     final data = await _client.post('/apps', body: body);
     return AppRecord.fromJson(data);

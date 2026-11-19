@@ -381,6 +381,56 @@ class AppParameter {
       );
 }
 
+/// A single configurable field advertised by an app manifest's `config_schema`.
+///
+/// Returned by `GET /apps/{app_id}/config-schema`. Defaults are polymorphic in
+/// the backend manifests (string, int or bool), so [defaultValue] is kept raw.
+class AppConfigField {
+  final String name;
+  final String type;
+  final String label;
+  final String description;
+  final bool required;
+  final Object? defaultValue;
+
+  const AppConfigField({
+    required this.name,
+    this.type = 'string',
+    this.label = '',
+    this.description = '',
+    this.required = false,
+    this.defaultValue,
+  });
+
+  factory AppConfigField.fromJson(Map<String, dynamic> json) => AppConfigField(
+        name: json['name'] as String? ?? '',
+        type: json['type'] as String? ?? 'string',
+        label: json['label'] as String? ?? '',
+        description: json['description'] as String? ?? '',
+        required: json['required'] as bool? ?? false,
+        defaultValue: json['default'],
+      );
+}
+
+/// Response of `GET /apps/{app_id}/config-schema`.
+class AppConfigSchema {
+  final String appId;
+  final List<AppConfigField> fields;
+
+  const AppConfigSchema({
+    required this.appId,
+    this.fields = const [],
+  });
+
+  factory AppConfigSchema.fromJson(Map<String, dynamic> json) => AppConfigSchema(
+        appId: json['app_id'] as String? ?? '',
+        fields: (json['config_schema'] as List<dynamic>?)
+                ?.map((e) => AppConfigField.fromJson(e as Map<String, dynamic>))
+                .toList() ??
+            [],
+      );
+}
+
 class AppRecord {
   final int? id;
   final String appId;
