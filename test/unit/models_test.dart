@@ -480,4 +480,178 @@ void main() {
       );
     });
   });
+
+  /// Backend schema fields that were parsed/serialized by the models but had
+  /// no direct assertion anywhere in the suite. They are otherwise only ever
+  /// observed as request payloads in widget tests, so a schema change could
+  /// silently break the round-trip. These are pure, hermetic unit tests.
+  group('AgentRecord schema parsing edges', () {
+    test('fromJson parses the model refs, counter toggle and show_diary',
+        () {
+      final full = AgentRecord.fromJson({
+        'agent_id': 'a1',
+        'name': 'Alpha',
+        'max_past_actions': 42,
+        'agent_can_change_max_past_actions': true,
+        'model_ref': 'Acme::gpt-4o',
+        'backup_model_ref': 'Acme::claude',
+        'show_diary': false,
+      });
+
+      expect(full.maxPastActions, 42);
+      expect(full.agentCanChangeMaxPastActions, isTrue);
+      expect(full.modelRef, 'Acme::gpt-4o');
+      expect(full.backupModelRef, 'Acme::claude');
+      expect(full.showDiary, isFalse);
+      // Absent toggles keep their documented defaults.
+      expect(full.showNotes, isTrue);
+      expect(full.showTime, isTrue);
+      expect(full.showContextWindow, isTrue);
+
+      final bare = AgentRecord.fromJson({});
+      expect(bare.maxPastActions, 15);
+      expect(bare.agentCanChangeMaxPastActions, isFalse);
+      expect(bare.modelRef, isNull);
+      expect(bare.backupModelRef, isNull);
+      expect(bare.showDiary, isTrue);
+    });
+
+    test('toJson round-trips both model refs and the counter toggle', () {
+      final agent = AgentRecord(
+        agentId: 'a1',
+        name: 'Alpha',
+        modelRef: 'Acme::gpt-4o',
+        backupModelRef: 'Acme::claude',
+        maxPastActions: 20,
+        agentCanChangeMaxPastActions: true,
+        showDiary: false,
+      );
+
+      final json = agent.toJson();
+      expect(json['model_ref'], 'Acme::gpt-4o');
+      expect(json['backup_model_ref'], 'Acme::claude');
+      expect(json['max_past_actions'], 20);
+      expect(json['agent_can_change_max_past_actions'], isTrue);
+      expect(json['show_diary'], isFalse);
+
+      final restored = AgentRecord.fromJson(json);
+      expect(restored.modelRef, 'Acme::gpt-4o');
+      expect(restored.backupModelRef, 'Acme::claude');
+      expect(restored.agentCanChangeMaxPastActions, isTrue);
+
+      // Null model refs are omitted rather than serialized as null.
+      final bare = AgentRecord(agentId: 'a1', name: 'Alpha').toJson();
+      expect(bare.containsKey('model_ref'), isFalse);
+      expect(bare.containsKey('backup_model_ref'), isFalse);
+    });
+  });
+
+  group('AppRecord schema parsing edges', () {
+    test('fromJson honors every server-supplied override', () {
+      final app = AppRecord.fromJson({
+        'id': 9,
+        'app_id': 'clock',
+        'name': 'Clock',
+        'description': 'Shows time',
+        'version': '3.1.4',
+        'author': 'community',
+        'type': 'python',
+        'icon': 'C',
+        'manifest': '{"entry":"main.py"}',
+        'directory': '/apps/clock',
+        'is_available': false,
+        'requires_confirmation': true,
+        'timeout_seconds': 90,
+        'created_at': 'c',
+        'updated_at': 'u',
+      });
+
+      expect(app.id, 9);
+      expect(app.description, 'Shows time');
+      expect(app.version, '3.1.4');
+      expect(app.author, 'community');
+      expect(app.type, 'python');
+      expect(app.icon, 'C');
+      expect(app.manifest, '{"entry":"main.py"}');
+      expect(app.directory, '/apps/clock');
+      expect(app.isAvailable, isFalse);
+      expect(app.requiresConfirmation, isTrue);
+      expect(app.timeoutSeconds, 90);
+      expect(app.createdAt, 'c');
+      expect(app.updatedAt, 'u');
+    });
+
+    test('toJson round-trips manifest/directory and omits null optional fields',
+        () {
+      final app = AppRecord(
+        appId: 'clock',
+        name: 'Clock',
+        manifest: '{"entry":"main.py"}',
+        directory: '/apps/clock',
+        requiresConfirmation: true,
+        isAvailable: false,
+        timeoutSeconds: 90,
+      );
+
+      final json = app.toJson();
+      expect(json['manifest'], '{"entry":"main.py"}');
+      expect(json['directory'], '/apps/clock');
+      expect(json['requires_confirmation'], isTrue);
+      expect(json['is_available'], isFalse);
+      expect(json['timeout_seconds'], 90);
+      // Server-owned timestamps are never sent back.
+      expect(json.containsKey('created_at'), isFalse);
+      expect(json.containsKey('updated_at'), isFalse);
+
+      final restored = AppRecord.fromJson(json);
+      expect(restored.manifest, '{"entry":"main.py"}');
+      expect(restored.directory, '/apps/clock');
+      expect(restored.requiresConfirmation, isTrue);
+
+      final bare = AppRecord(appId: 'clock', name: 'Clock').toJson();
+      expect(bare.containsKey('manifest'), isFalse);
+      expect(bare.containsKey('directory'), isFalse);
+    });
+  });
+
+  group('ProviderRecord schema parsing edges', () {
+    test('fromJson defaults and coerces usage paths and headers template', () {
+      final bare = ProviderRecord.fromJson({'name': 'p'});
+      expect(bare.responseUsageInputPath, 'usage.prompt_tokens');
+      expect(bare.responseUsageOutputPath, 'usage.completion_tokens');
+      expect(bare.headersTemplate, isEmpty);
+
+      final full = ProviderRecord.fromJson({
+        'name': 'p',
+        'response_usage_input_path': 'usage.input',
+        'response_usage_output_path': 'usage.output',
+        'headers_template': {'X-Api-Key': 'k', 'X-Tenant': 't'},
+      });
+      expect(full.responseUsageInputPath, 'usage.input');
+      expect(full.responseUsageOutputPath, 'usage.output');
+      expect(full.headersTemplate, {'X-Api-Key': 'k', 'X-Tenant': 't'});
+
+      final json = full.toJson();
+      expect(json['response_usage_input_path'], 'usage.input');
+      expect(json['response_usage_output_path'], 'usage.output');
+      expect(json['headers_template'], {'X-Api-Key': 'k', 'X-Tenant': 't'});
+    });
+  });
+
+  group('AgentRuntime schema parsing edge', () {
+    test('fromJson reads top-level context_window independently of the agent',
+        () {
+      final runtime = AgentRuntime.fromJson({
+        'agent': {
+          'agent_id': 'a1',
+          'name': 'Alpha',
+          'context_window': 8192,
+        },
+        'context_window': 16384,
+      });
+
+      expect(runtime.agent.contextWindow, 8192);
+      expect(runtime.contextWindow, 16384);
+    });
+  });
 }

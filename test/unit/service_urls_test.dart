@@ -224,5 +224,25 @@ void main() {
       expect(lastUrl().path, '/agents/a1/context');
       expect(result, {'context': 'hello', 'last_updated': isNull});
     });
+
+    test('getAgentContext defaults an absent context and passes timestamps',
+        () async {
+      // An empty payload must not throw on the `as String? ?? ''` fallback.
+      fake.jsonGet('/agents/a1/context', <String, dynamic>{});
+      final empty =
+          await withFakeHttp(fake, () => service.getAgentContext('a1'));
+      expect(empty, {'context': '', 'last_updated': isNull});
+
+      fake.jsonGet('/agents/a1/context', {
+        'context': 'notes',
+        'last_updated': '2026-11-19T00:00:00Z',
+      });
+      final full =
+          await withFakeHttp(fake, () => service.getAgentContext('a1'));
+      expect(full, {
+        'context': 'notes',
+        'last_updated': '2026-11-19T00:00:00Z',
+      });
+    });
   });
 }
