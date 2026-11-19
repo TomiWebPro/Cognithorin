@@ -298,6 +298,70 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
                 ),
             ]),
 
+            _section('Request Mapping', [
+              TextFormField(
+                controller: _bodyTemplateCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Request Body Template',
+                  helperText:
+                      'Placeholders: \${model}, \${messages_json}, '
+                      '\${temperature}, \${max_tokens}',
+                  helperMaxLines: 2,
+                ),
+                maxLines: 4,
+                keyboardType: TextInputType.multiline,
+              ),
+              TextFormField(
+                controller: _headerTemplateCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Custom Headers',
+                  helperText: 'One "Name: value" per line',
+                ),
+                maxLines: 3,
+                keyboardType: TextInputType.multiline,
+              ),
+            ]),
+
+            _section('Response Mapping', [
+              TextFormField(
+                controller: _contentPathCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Content JSON Path',
+                  helperText: 'e.g. choices.0.message.content',
+                ),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _usageInputPathCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Input Tokens Path',
+                        helperText: 'e.g. usage.prompt_tokens',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _usageOutputPathCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Output Tokens Path',
+                        helperText: 'e.g. usage.completion_tokens',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              TextFormField(
+                controller: _usageCostPathCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Cost Path (optional)',
+                  helperText: 'Leave empty if the API reports no cost',
+                ),
+              ),
+            ]),
+
             _section('Advanced', [
               Row(
                 children: [
