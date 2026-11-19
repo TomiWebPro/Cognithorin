@@ -1,0 +1,80 @@
+import 'package:flutter/material.dart';
+
+/// A themed, accessible placeholder for lists and detail views that have no
+/// content to show.
+///
+/// All colours and text styles come from the ambient [Theme], so an
+/// [EmptyState] reads correctly in both light and dark schemes. The whole
+/// state is exposed as a single semantic label so screen readers announce a
+/// coherent message instead of a set of disconnected texts and icons.
+class EmptyState extends StatelessWidget {
+  final String title;
+  final String? message;
+  final IconData icon;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+
+  const EmptyState({
+    super.key,
+    required this.title,
+    this.message,
+    this.icon = Icons.inbox_outlined,
+    this.actionLabel,
+    this.onAction,
+  }) : assert(actionLabel == null || onAction != null);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final msg = message;
+    final label = msg == null ? title : '$title. $msg';
+
+    return Semantics(
+      container: true,
+      label: label,
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ExcludeSemantics(
+                child: Icon(icon, size: 56, color: colors.outline),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleMedium?.copyWith(
+                  color: colors.onSurface,
+                ),
+              ),
+              if (msg != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  msg,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ],
+              if (onAction != null && actionLabel != null) ...[
+                const SizedBox(height: 20),
+                FilledButton(
+                  onPressed: onAction,
+                  // Keep the action at a 48dp minimum tap target.
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(64, 48),
+                  ),
+                  child: Text(actionLabel!),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
