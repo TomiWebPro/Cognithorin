@@ -4,6 +4,41 @@ Findings observed while writing hermetic tests under `test/`. These are app
 behaviours the test dept cannot fix (lib/** is read-only for this dept).
 Tests lock the current, observable behaviour and reference entries here.
 
+## 2026-11-20 — AuthService transport failures escape login and the identity probe
+
+**Severity:** medium  
+**Location:** `lib/services/api_service/auth_service.dart` — `login` (lines
+8-26) and `getUserInfo` (lines 34-40).
+
+**Observed:** Both methods only catch `ApiException` (an HTTP-level rejection).
+The http package reports an unreachable or slow backend as either an
+`http.ClientException` (socket/DNS/connection failure) or a `dart:async
+TimeoutException` from `ApiClient`'s `.timeout(_timeout)` wrapper. Neither is an
+`ApiException`, so both escape uncaught:
+
+- a transport failure during onboarding `POST /token` throws out of `login()`
+  instead of returning `false`. Any caller that does not wrap the call in its
+  own `try/catch` gets an unhandled async error and no "Login failed" feedback;
+- a transport failure during `GET /users/me` throws out of `getUserInfo()`
+  instead of returning `null`, so the identity probe has no graceful
+  unreachable-backend path.
+
+HTTP-level rejections (401 bad credentials, 500, …) *are* correctly collapsed
+to `false`/`null` — the gap is specifically the transport layer.
+
+**Expected:** Catch transport failures alongside `ApiException` and return the
+documented failure value (`false` from `login`, `null` from `getUserInfo`) so a
+slow/unreachable backend is indistinguishable from a rejected credential at the
+call site. A fix already exists on the sibling `build/fe-api` branch (commits
+`6b71eb2` for login and `c412d69` for getUserInfo, adding `on TimeoutException`
+and `on http.ClientException` branches) and is awaiting merge into this branch.
+
+**Test impact:** `test/unit/auth_service_transport_failure_test.dart` locks the
+current contract: a `ClientException` or `TimeoutException` propagates out of
+both methods (with no token installed on the login path), while 401/500 still
+return `false`/`null`. Once the fix is merged, flip the four `throwsA`
+expectations to `isFalse`/`isNull` and keep the HTTP-rejection anchor tests.
+
 ## 2026-11-19 — Stats "Total" token bar always renders as a full track
 
 **Severity:** low (visual)  
