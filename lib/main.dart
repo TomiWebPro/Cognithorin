@@ -104,8 +104,33 @@ class _MyAppState extends State<MyApp> {
     // flip path below still covers disconnects, where there is no new token to
     // compare against.
     if (connected) {
-      final fingerprint =
-          '${_backendService.currentUrl}|${_backendService.token}';
+      // Make this listener the single authority for handing an authenticated
+      // session to the ApiClient and starting health checks. There are paths
+      // into `connected` that bypass both explicit hand-off sites:
+      //   * `_init` bounds the restore with `.timeout(_authTimeout, ...)`, but
+      //     `Future.timeout` does not cancel its source. A backend that answers
+      //     the root probe then stalls on POST /token makes `_init` time out
+      //     and fall through to the connect screen; when that same tryConnect
+      //     finally succeeds it flips the service to `connected` with a fresh
+      //     token long after `_init`'s `if (ok)` branch (the only place that
+      //     set the ApiClient token and called startMonitoring) was skipped.
+      //   * a background `_tryRecover` can restore `connected` in place.
+      // Previously such a late `connected` was treated as a genuine flip
+      // below (_wasConnected = true, plus a stray popUntil), yet the ApiClient
+      // still had no token — so the home gate stayed on the connect screen
+      // while the service claimed a live, unmonitored session. The only escape
+      // was re-authenticating from scratch. Syncing here closes both gaps: the
+      // gate sees the token and health checks become active for every route
+      // into `connected`. The redundant sets in `_init`/`_onConnected` are
+      // harmless; this also keeps a recovered/superseded token consistent with
+      // the service's current one.
+      final url = _backendService.currentUrl;
+      if (url != null) _apiClient.setBaseUrl(url);
+      final token = _backendService.token;
+      if (token != null) _apiClient.setToken(token);
+      _backendService.startMonitoring();
+
+      final fingerprint = '$url|$token';
       if (fingerprint != _sessionFingerprint) {
         _sessionFingerprint = fingerprint;
         DataCache.instance.invalidateAll();
