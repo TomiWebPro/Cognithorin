@@ -707,6 +707,79 @@ class AgentTokenSummary {
       );
 }
 
+/// Idle breakdown returned alongside `GET /stats/timing` in the `idle` object.
+///
+/// The backend derives these from the gaps between agent runs over the first
+/// requested period's window: [totalGapMs] is the whole gap, [waitingMs] is the
+/// portion where the agent explicitly waited, and [idleMs] is the remainder.
+class IdleBreakdown {
+  final double idleMs;
+  final double waitingMs;
+  final double totalGapMs;
+
+  const IdleBreakdown({
+    this.idleMs = 0.0,
+    this.waitingMs = 0.0,
+    this.totalGapMs = 0.0,
+  });
+
+  factory IdleBreakdown.fromJson(Map<String, dynamic> json) => IdleBreakdown(
+        idleMs: (json['idle_ms'] as num?)?.toDouble() ?? 0.0,
+        waitingMs: (json['waiting_ms'] as num?)?.toDouble() ?? 0.0,
+        totalGapMs: (json['total_gap_ms'] as num?)?.toDouble() ?? 0.0,
+      );
+}
+
+/// Typed form of the `GET /stats/timing` response.
+///
+/// The endpoint returns `{"periods": {...}, "idle": {...}}`; keeping the two
+/// parts together lets callers consume both without re-parsing raw maps.
+class TimingSnapshot {
+  final Map<String, TimingBreakdown> periods;
+  final IdleBreakdown idle;
+
+  const TimingSnapshot({
+    this.periods = const {},
+    this.idle = const IdleBreakdown(),
+  });
+
+  factory TimingSnapshot.fromJson(Map<String, dynamic> json) => TimingSnapshot(
+        periods: (json['periods'] as Map<String, dynamic>?)?.map(
+              (k, v) => MapEntry(
+                k,
+                TimingBreakdown.fromJson(v as Map<String, dynamic>),
+              ),
+            ) ??
+            {},
+        idle: json['idle'] is Map<String, dynamic>
+            ? IdleBreakdown.fromJson(json['idle'] as Map<String, dynamic>)
+            : const IdleBreakdown(),
+      );
+}
+
+/// Per-agent row of `GET /stats/timing/by-agent`.
+///
+/// The backend mixes a special `_name` key into the same map as the period
+/// rows, so [fromJson] strips it out of [periods] and exposes it as [name].
+class AgentTimingSummary {
+  final String name;
+  final Map<String, TimingBreakdown> periods;
+
+  AgentTimingSummary({required this.name, required this.periods});
+
+  factory AgentTimingSummary.fromJson(
+          String agentId, Map<String, dynamic> json) =>
+      AgentTimingSummary(
+        name: json['_name'] as String? ?? agentId,
+        periods: json.entries
+            .where((e) => e.key != '_name')
+            .fold<Map<String, TimingBreakdown>>({}, (map, e) {
+          map[e.key] = TimingBreakdown.fromJson(e.value as Map<String, dynamic>);
+          return map;
+        }),
+      );
+}
+
 class TimingBreakdown {
   final double generatingMs;
   final double harnessMs;

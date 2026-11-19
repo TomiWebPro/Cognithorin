@@ -432,8 +432,21 @@ the authoritative agent context is read separately via `getAgentContext()`.
 | GET | `/stats/timing` | `StatsService.getTiming({periods, agentId})` | → `{periods, idle}` |
 | GET | `/stats/timing/by-agent` | `StatsService.getTimingByAgent({periods})` | → `{agents}` |
 
-Stats responses are returned as raw maps; the dashboard parses the period rows
-into `PeriodTokenUsage` (token usage) and `TimingBreakdown` (timing) directly.
+The `*ByPeriod`/`*PerAgent` methods parse each payload into typed models,
+so every stats endpoint has a correctly parsed service method:
+
+| Method | Endpoint | Typed service method | Parsed result |
+|---|---|---|---|
+| GET | `/stats/tokens` | `StatsService.getTokenUsageByPeriod()` | `{period: PeriodTokenUsage}` |
+| GET | `/stats/tokens/by-agent` | `StatsService.getTokenUsagePerAgent()` | `{agent_id: AgentTokenSummary}` |
+| GET | `/stats/timing` | `StatsService.getTimingByPeriod()` | `TimingSnapshot` (`periods` + `idle`) |
+| GET | `/stats/timing/by-agent` | `StatsService.getTimingPerAgent()` | `{agent_id: AgentTimingSummary}` |
+
+`IdleBreakdown` parses the `idle` object (`idle_ms`, `waiting_ms`,
+`total_gap_ms`) that accompanies `GET /stats/timing`. Both per-agent summaries
+strip the backend's mixed-in `_name` key from the period map and expose it as
+`name`. The original `getTokenUsage`/`getTiming`/… methods still return raw
+maps for callers that need the unmodified envelopes (e.g. the dashboard).
 
 ## Key Files
 
@@ -447,7 +460,7 @@ into `PeriodTokenUsage` (token usage) and `TimingBreakdown` (timing) directly.
 | `lib/services/api_service/runtime_service.dart` | Batched agent runtime + context (`/agents/*/runtime`, `/context`) |
 | `lib/services/api_service/provider_service.dart` | Providers CRUD + status/model tests (`/providers*`) |
 | `lib/services/api_service/settings_service.dart` | Settings, users, security, token refresh (`/settings*`) |
-| `lib/services/api_service/stats_service.dart` | Token/timing statistics (`/stats/*`) |
+| `lib/services/api_service/stats_service.dart` | Token/timing statistics (`/stats/*`), raw + typed (`PeriodTokenUsage`, `TimingSnapshot`, per-agent summaries) |
 | `lib/services/api_service/note_service.dart` | Agent notes CRUD (agent-scoped) |
 | `lib/services/api_service/alarm_service.dart` | Agent alarms CRUD (owner-scoped cancel, #145) |
 | `lib/services/api_service/diary_service.dart` | Agent diary list + append |
