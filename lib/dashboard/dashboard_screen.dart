@@ -174,6 +174,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // in place so a transient failure degrades to the last good data.
       _runtimes = [];
       _cache.invalidate('dashboard:runtimes');
+      // In-flight status changes belong to the *old* session. Clear their
+      // optimistic overrides and busy flags before the refetch below: the
+      // refetch calls [_applyPendingStatuses], which would otherwise re-apply
+      // a previous backend's optimistic status to the new session's cards (a
+      // value the old backend may never have confirmed). The in-flight
+      // [_setAgentStatus] calls also skip their UI hand-off once they see the
+      // changed fingerprint, so these maps must not outlive the swap.
+      _pendingStatuses.clear();
+      _busyAgentIds.clear();
     }
     _error = null;
     _dataSessionFingerprint = fingerprint;
@@ -386,6 +395,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final target = _runtimes[idx];
     final oldStatus = target.agent.status;
     if (oldStatus == newStatus) return;
+    // Remember the session this change is made against. A background token
+    // recovery (or a Settings → Reconnect to a different backend) can swap the
+    // session while the PUT is in flight without ever leaving `connected`, so
+    // main.dart keeps this screen mounted and only the fingerprint reveals the
+    // swap. Without this guard the success/failure handlers below would force
+    // the old session's status onto a card owned by the new session and show a
+    // success message for a change the current backend never saw. The
+    // session-change listener has already dropped the old data and started a
+    // fresh load, so skip the stale hand-off entirely in that case.
+    final fingerprint = _sessionFingerprint();
 
     setState(() {
       target.agent.status = newStatus;
@@ -400,6 +419,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
       await _agentService.updateAgent(agentId, {'status': newStatus});
       _cache.invalidate('dashboard:runtimes');
       if (!mounted) return;
+      // A session swap during the PUT means this confirmation belongs to the
+      // previous backend. Do not write its status into the current session's
+      // list or claim success for a change that backend never received; the
+      // session-change listener is already refetching the authoritative value.
+      // Compare session identity only (not `isConnected`): a transient reconnect
+      // on the *same* session leaves the result valid and must still hand off.
+      if (fingerprint != _sessionFingerprint()) return;
       // A refresh that ran during the PUT may have swapped in a fresh list
       // carrying the old value by the time the backend confirms the change.
       // Re-resolve by id (the captured [idx] may be stale) and force the
@@ -423,6 +449,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // success path and the rest of the async handlers, otherwise a failed
       // status change throws "setState() called after dispose()".
       if (!mounted) return;
+      // Don't roll back a stale optimistic status onto (or raise an error
+      // dialog over) a card that now belongs to a different session. The
+      // failure came from the previous backend; the current session's real
+      // status is being refetched by the session-change listener, so reverting
+      // here would corrupt that card with the old backend's value. Compare
+      // identity only so a same-session reconnect still gets its rollback.
+      if (fingerprint != _sessionFingerprint()) return;
       // A background refresh (pull-to-refresh, or returning from Settings)
       // replaces `_runtimes` with a freshly fetched list while this request is
       // in flight, so the captured [idx] is no longer trustworthy: it can now
