@@ -18,6 +18,12 @@ enum LoadingIndicatorType { circular, linear }
 ///
 /// Pass a dynamic [label] when the status text changes (e.g. 'Connecting…'
 /// then 'Loading…') and the live region will announce each change.
+///
+/// The indicator honours the OS "reduce motion" accessibility setting: when
+/// animations are disabled, an indeterminate spinner/bar is frozen into a
+/// static in-progress mark instead of looping forever (mirroring the shimmer
+/// widgets). Determinate progress is always drawn at its exact [value].
+/// The spoken [label]/percentage are unchanged, so this is purely visual.
 class LoadingIndicator extends StatelessWidget {
   /// Creates a standard, centred loading indicator.
   const LoadingIndicator({
@@ -81,6 +87,12 @@ class LoadingIndicator extends StatelessWidget {
 
   final EdgeInsetsGeometry padding;
 
+  /// A static "in progress" arc for indeterminate indicators when the user has
+  /// requested reduced motion. Deliberately not a percentage: the semantic
+  /// announcement stays 'Loading…' with no value, so no false progress is
+  /// claimed — it is simply a non-animated glyph.
+  static const double _staticProgress = 0.35;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -88,12 +100,21 @@ class LoadingIndicator extends StatelessWidget {
     final indicatorColor = color ?? colors.primary;
     final trackColor = backgroundColor ?? colors.surfaceContainerHighest;
 
+    // Honour the OS "reduce motion" setting. `maybeDisableAnimationsOf` keeps
+    // the widget usable in isolation (e.g. a bare widget test with no
+    // MediaQuery ancestor), defaulting to animating when there is no setting.
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    // Determinate progress is always exact; only an indeterminate indicator is
+    // frozen into a static mark when motion is reduced.
+    final resolvedValue =
+        reduceMotion && value == null ? _staticProgress : value;
+
     final Widget indicator = switch (type) {
       LoadingIndicatorType.circular => SizedBox(
           width: size,
           height: size,
           child: CircularProgressIndicator(
-            value: value,
+            value: resolvedValue,
             color: indicatorColor,
             backgroundColor: trackColor,
             strokeWidth: strokeWidth,
@@ -102,7 +123,7 @@ class LoadingIndicator extends StatelessWidget {
       LoadingIndicatorType.linear => SizedBox(
           width: width,
           child: LinearProgressIndicator(
-            value: value,
+            value: resolvedValue,
             color: indicatorColor,
             backgroundColor: trackColor,
             minHeight: strokeWidth,
