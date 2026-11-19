@@ -9,6 +9,26 @@ export 'app_typography.dart';
 
 const Color _seedColor = Colors.deepPurple;
 
+/// App-wide minimum size for labelled buttons.
+///
+/// Material 3 buttons default to `Size(64, 40)`, which is shorter than the
+/// 48dp minimum touch target required by Material 3 and WCAG 2.5.8. Screens
+/// were repeatedly asked to bolt `minimumSize: const Size(64, 48)` onto each
+/// individual button; setting it once on the button themes fixes every button
+/// that does not override it (and every future one) with no per-screen churn.
+/// A widget that supplies its own `style:` still wins, so bespoke buttons are
+/// unaffected — this is only the shared default.
+const ButtonStyle _kButtonTapTarget = ButtonStyle(
+  minimumSize: WidgetStatePropertyAll<Size?>(Size(64, AppSpacing.tapTarget)),
+);
+
+/// Square 48dp minimum for icon-only buttons, which M3 defaults to 40dp.
+const ButtonStyle _kIconButtonTapTarget = ButtonStyle(
+  minimumSize: WidgetStatePropertyAll<Size?>(
+    Size(AppSpacing.tapTarget, AppSpacing.tapTarget),
+  ),
+);
+
 /// The app's design system, defined once and shared by both themes.
 ///
 /// Previously the light and dark `ThemeData` were duplicated inline in
@@ -49,6 +69,13 @@ abstract final class AppTheme {
         elevation: 0,
         scrolledUnderElevation: 1,
       ),
+      // Tap-target accessibility is a property of the theme, not of each
+      // screen: every button variant gets a 48dp minimum from these tokens.
+      textButtonTheme: TextButtonThemeData(style: _kButtonTapTarget),
+      filledButtonTheme: FilledButtonThemeData(style: _kButtonTapTarget),
+      outlinedButtonTheme: OutlinedButtonThemeData(style: _kButtonTapTarget),
+      elevatedButtonTheme: ElevatedButtonThemeData(style: _kButtonTapTarget),
+      iconButtonTheme: IconButtonThemeData(style: _kIconButtonTapTarget),
       textTheme: AppTypography.textTheme,
       // Progress indicators inherit themed colours instead of falling back to
       // the default accent, and get a visible track in both themes.
