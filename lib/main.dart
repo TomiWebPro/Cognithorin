@@ -49,15 +49,25 @@ class _MyAppState extends State<MyApp> {
   }
 
   void _onConnectionChanged() {
-    // `tryConnect` emits a transient `connecting` state at the start of every
-    // (re)connection attempt — including the Settings → Reconnect route, which
-    // builds its own ConnectContent and probes immediately. `isConnected`
-    // reads false during that phase, so treating it as a loss would run the
-    // popUntil below and yank the user out of the Reconnect/Settings routes
-    // mid-attempt (after which the route's own `onConnected` pop hits a route
-    // that is already gone). Ignore `connecting` and only react to genuine
-    // connected/disconnected/failed transitions.
-    if (_backendService.status == ConnectionStatus.connecting) return;
+    // `tryConnect` emits `connecting` at the start of every (re)connection
+    // attempt and `failed` when an attempt is rejected — both happen inside the
+    // Settings → Reconnect route's own ConnectContent (and on the main
+    // onboarding screen). `isConnected` reads false during `connecting`, and a
+    // rejected login (wrong password / rotated credentials / unreachable
+    // backend) also leaves it false via `failed`. Treating either as a loss
+    // would run the popUntil below and yank the user out of the Reconnect /
+    // Settings routes mid-attempt, so the login error they need to correct is
+    // never shown and the route's own `onConnected` pop later targets a route
+    // that is already gone. Ignore both transient attempt states.
+    //
+    // Genuine connection losses are always reported as `disconnected`: by the
+    // health monitor, by an explicit Disconnect, and by a failed unauthorized
+    // recovery. Those still pop back to the connect/dashboard gate, so leaving
+    // `failed` alone here cannot strand anyone on a stale connection.
+    if (_backendService.status == ConnectionStatus.connecting ||
+        _backendService.status == ConnectionStatus.failed) {
+      return;
+    }
     final connected = _backendService.isConnected;
     if (connected == _wasConnected) return;
     _wasConnected = connected;
