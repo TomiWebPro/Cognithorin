@@ -456,10 +456,14 @@ missing.
 `AppConfigSchema` holds `appId` plus a `List<AppConfigField>`. Each field
 parses `name`, `type`, `label`, `description`, `required`, the raw `default`
 value (which may be a string, int or bool depending on the app manifest) and
-the optional `enum` list into `enumValues` (`List<String>`). The backend
-advertises `enum` on select/operation fields (e.g. an `op` field restricted to
-`send|inbox|sent`), so preserving it lets callers render a constrained picker
-rather than dropping the allowed values on parsing.
+the optional `enum` list into `enumValues` (`List<String>`). In the shipped
+manifests `enum` is declared on `parameters`/`outputs` entries — e.g. the
+`agent_mail` `op` field restricted to `send|inbox|sent|…` — which are parsed by
+`AppParameter` (below), not returned by `GET /apps/{app_id}/config-schema` (the
+backend passes the manifest's `config_schema` array through verbatim, and none
+of those entries declare `enum`). `AppConfigField` still preserves `enum`
+defensively, so if a config field ever declares one a caller can render a
+constrained picker rather than silently losing the allowed values.
 
 `AppParameter` (the manifest parameter/output model used when building an app
 registration body for `POST /apps`) parses `default` the same way — as a raw
