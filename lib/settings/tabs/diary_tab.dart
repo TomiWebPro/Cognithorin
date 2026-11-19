@@ -58,6 +58,26 @@ class _DiaryTabState extends State<DiaryTab> {
     return null;
   }
 
+  /// GET /agents/{id}/diary returns both `created_at` and `updated_at` on every
+  /// entry, but the Diary tab used to render only `updated_at` — and that raw
+  /// — leaving the creation timestamp with no surface anywhere in the UI. The
+  /// Notes and Alarms tabs already surface their backend timestamps; do the
+  /// same here. Render defensively: a null/absent value (e.g. the optimistic
+  /// temp entry when no clocks are seeded) shows a dash, and an unparseable
+  /// timestamp is echoed verbatim rather than blanked.
+  static String _formatTimestamp(dynamic value) {
+    final raw = value?.toString() ?? '';
+    if (raw.isEmpty) return '-';
+    final parsed = DateTime.tryParse(raw);
+    if (parsed == null) return raw;
+    final y = parsed.year.toString().padLeft(4, '0');
+    final mo = parsed.month.toString().padLeft(2, '0');
+    final d = parsed.day.toString().padLeft(2, '0');
+    final h = parsed.hour.toString().padLeft(2, '0');
+    final mi = parsed.minute.toString().padLeft(2, '0');
+    return '$y-$mo-$d  $h:$mi';
+  }
+
   @override
   void initState() {
     super.initState();
@@ -151,7 +171,16 @@ class _DiaryTabState extends State<DiaryTab> {
         '${now.year.toString().padLeft(4, '0')}-'
         '${now.month.toString().padLeft(2, '0')}-'
         '${now.day.toString().padLeft(2, '0')}';
-    final tempEntry = DiaryEntry(date: today, content: content);
+    // Seed both backend timestamps on the optimistic row so the new entry shows
+    // its created/updated values immediately instead of blank timestamps until
+    // the reload resolves (the backend stamps `created_at`/`updated_at` on POST).
+    final nowIso = now.toUtc().toIso8601String();
+    final tempEntry = DiaryEntry(
+      date: today,
+      content: content,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    );
     setState(() => _entries.insert(0, tempEntry));
 
     try {
@@ -331,6 +360,7 @@ class _DiaryTabState extends State<DiaryTab> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
                                       e.date,
@@ -340,14 +370,32 @@ class _DiaryTabState extends State<DiaryTab> {
                                       ),
                                     ),
                                     const Spacer(),
-                                    if (e.updatedAt != null)
-                                      Text(
-                                        e.updatedAt!,
-                                        style: const TextStyle(
-                                          fontSize: 10,
-                                          color: Colors.grey,
-                                        ),
-                                      ),
+                                    // Both timestamps are returned by
+                                    // GET /agents/{id}/diary. The creation time
+                                    // had no surface at all before; render it
+                                    // alongside the update time, matching the
+                                    // Notes and Alarms tabs' timestamp style.
+                                    Column(
+                                      crossAxisAlignment: CrossAxisAlignment.end,
+                                      children: [
+                                        if (e.createdAt != null)
+                                          Text(
+                                            'Created: ${_formatTimestamp(e.createdAt)}',
+                                            style: const TextStyle(
+                                              fontSize: 10,
+                                              color: Colors.grey,
+                                            ),
+                                          ),
+                                        if (e.updatedAt != null)
+                                          Text(
+                                            'Updated: ${_formatTimestamp(e.updatedAt)}',
+                                            style: const TextStyle(
+                                              fontSize: 10,
+                                              color: Colors.grey,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
                                   ],
                                 ),
                                 const SizedBox(height: 8),
