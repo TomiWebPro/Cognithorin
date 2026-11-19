@@ -45,8 +45,16 @@ class _ConnectContentState extends State<ConnectContent> {
     if (widget.initialUrl != null) {
       final uri = Uri.parse(widget.initialUrl!);
       _hostController.text = uri.host;
-      _portController.text = uri.port.toString();
-      _error = 'Could not reach ${widget.initialUrl}';
+      _portController.text = uri.hasPort ? uri.port.toString() : '';
+      // A saved URL means a previous session reached this backend. `_init` may
+      // already have confirmed it is reachable but had no usable credentials,
+      // which routes here. Claiming "Could not reach" and sitting idle is a
+      // dead-end that contradicts what we just observed. Probe the exact saved
+      // URL instead: a reachable-but-unauthenticated backend goes straight to
+      // the login form, and a genuinely unreachable one surfaces the real
+      // failure with a retry. Probing the exact URL (rather than rebuilding it
+      // from host/port) also preserves https and any non-default port/path.
+      _testConnection(url: widget.initialUrl);
     } else {
       _autoDetect();
     }
