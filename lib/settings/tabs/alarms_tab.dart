@@ -57,12 +57,26 @@ class _AlarmsTabState extends State<AlarmsTab> {
   void didUpdateWidget(AlarmsTab old) {
     super.didUpdateWidget(old);
     final requested = widget.initialAgentId;
-    if (requested != null &&
+    final handoff = requested != null &&
         widget.focusToken != old.focusToken &&
-        _selectedAgentId != requested) {
-      setState(() => _selectedAgentId = requested);
-      _loadAlarms();
-    }
+        _selectedAgentId != requested;
+    // The selected agent can be deleted from the Agents tab without a hand-off
+    // (it was picked in this tab's own dropdown, so the focus token did not
+    // change). DropdownButtonFormField asserts when its value is no longer one
+    // of its items — re-point to a surviving agent before build runs instead of
+    // crashing the whole Settings screen. Also seed a selection when agents
+    // arrive after this tab was created with an empty list.
+    final stale = _selectedAgentId != null &&
+        !widget.agents.any((a) => a.agentId == _selectedAgentId);
+    final missing = _selectedAgentId == null && widget.agents.isNotEmpty;
+    if (!handoff && !stale && !missing) return;
+    final next = widget.agents.isEmpty
+        ? null
+        : (handoff && widget.agents.any((a) => a.agentId == requested))
+            ? requested
+            : widget.agents.first.agentId;
+    setState(() => _selectedAgentId = next);
+    if (next != null) _loadAlarms();
   }
 
   @override

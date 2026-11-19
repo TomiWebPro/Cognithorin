@@ -906,12 +906,23 @@ class _OpenTabsSectionState extends State<_OpenTabsSection> {
   void didUpdateWidget(_OpenTabsSection old) {
     super.didUpdateWidget(old);
     final requested = widget.initialAgentId;
-    if (requested != null &&
+    final handoff = requested != null &&
         widget.focusToken != old.focusToken &&
-        _agentId != requested) {
-      setState(() => _agentId = requested);
-      _loadTabs();
-    }
+        _agentId != requested;
+    // This card has its own agent dropdown. If that agent is deleted elsewhere
+    // without a hand-off, DropdownButtonFormField throws when its value is no
+    // longer among its items — re-point to a surviving agent before build runs.
+    final stale = _agentId != null &&
+        !widget.agents.any((a) => a.agentId == _agentId);
+    final missing = _agentId == null && widget.agents.isNotEmpty;
+    if (!handoff && !stale && !missing) return;
+    final next = widget.agents.isEmpty
+        ? null
+        : (handoff && widget.agents.any((a) => a.agentId == requested))
+            ? requested
+            : widget.agents.first.agentId;
+    setState(() => _agentId = next);
+    if (next != null) _loadTabs();
   }
 
   @override
@@ -1158,12 +1169,23 @@ class _EnabledAppsSectionState extends State<_EnabledAppsSection> {
   void didUpdateWidget(_EnabledAppsSection old) {
     super.didUpdateWidget(old);
     final requested = widget.initialAgentId;
-    if (requested != null &&
+    final handoff = requested != null &&
         widget.focusToken != old.focusToken &&
-        _agentId != requested) {
-      setState(() => _agentId = requested);
-      _load();
-    }
+        _agentId != requested;
+    // This card has its own agent dropdown. If that agent is deleted elsewhere
+    // without a hand-off, DropdownButtonFormField throws when its value is no
+    // longer among its items — re-point to a surviving agent before build runs.
+    final stale = _agentId != null &&
+        !widget.agents.any((a) => a.agentId == _agentId);
+    final missing = _agentId == null && widget.agents.isNotEmpty;
+    if (!handoff && !stale && !missing) return;
+    final next = widget.agents.isEmpty
+        ? null
+        : (handoff && widget.agents.any((a) => a.agentId == requested))
+            ? requested
+            : widget.agents.first.agentId;
+    setState(() => _agentId = next);
+    if (next != null) _load();
   }
 
   Future<void> _load() async {
