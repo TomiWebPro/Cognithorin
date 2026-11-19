@@ -46,6 +46,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // [_applyPendingStatuses].
   final Map<String, String> _pendingStatuses = {};
 
+  // Identity (URL + authenticated token) of the session [_runtimes] describe.
+  // A background token recovery (`_tryRecover`) swaps the token in place and
+  // notifies listeners without ever leaving `connected`, so main.dart's home
+  // gate keeps this screen mounted and only a fingerprint change reveals that
+  // the list now belongs to a different session. Without a baseline, a swap
+  // with no visible error leaves the previous backend's agents on screen
+  // indefinitely — stale data with no indication and no way to notice. Mirrors
+  // the stats screen's `_dataSessionFingerprint`.
+  String? _dataSessionFingerprint;
+
   /// Identity (URL + authenticated token) of the session a fetch is for.
   ///
   /// `DataCache` is a process-wide singleton keyed only by names like
@@ -112,10 +122,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // registered first and invalidates the cache on a changed session
     // fingerprint, so `_load` does a real fetch instead of reusing a snapshot
     // from the failed (pre-recovery) session.
-    if (widget.backendService.isConnected && _error != null) {
-      _error = null;
-      _load();
+    //
+    // A background token recovery (or an in-place session migration) also
+    // reaches here with a live connection but *no* error: `_tryRecover` swaps
+    // the token in place and never leaves `connected`, so main.dart's home gate
+    // keeps this screen mounted and only the fingerprint below reveals that
+    // [_runtimes] now belong to a different session. Without detecting it, the
+    // previous backend's agent list stays on screen with no indication it is
+    // stale. The stats screen already refetches on the same swap; mirror it
+    // here. main.dart's listener runs first and invalidates the process-wide
+    // cache on the fingerprint change, so the refetch below is a real fetch
+    // rather than a cached snapshot from the previous session.
+    if (!widget.backendService.isConnected) return;
+    final fingerprint = _sessionFingerprint();
+    final sessionChanged = _dataSessionFingerprint != null &&
+        fingerprint != _dataSessionFingerprint;
+    if (!sessionChanged && _error == null) return;
+    if (sessionChanged) {
+      // A different session owns none of the current list. Drop it (and the
+      // matching cache entry, in case main.dart's invalidation was skipped)
+      // so a failed refetch surfaces ErrorWithRetry instead of silently keeping
+      // another backend's agents. For a same-session error heal, leave the list
+      // in place so a transient failure degrades to the last good data.
+      _runtimes = [];
+      _cache.invalidate('dashboard:runtimes');
     }
+    _error = null;
+    _dataSessionFingerprint = fingerprint;
+    _load();
   }
 
   Future<void> _prefetchSettings() async {
@@ -144,6 +178,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
         // never clears it. Applying the snapshot means the error is resolved.
         _error = null;
       });
+      // The cache is only populated for the current session (main.dart
+      // invalidates it on every fingerprint change), so this snapshot's
+      // session is the one live now.
+      _dataSessionFingerprint = _sessionFingerprint();
       _refreshInBackground();
       return;
     }
@@ -164,6 +202,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // agents into a cache main.dart already cleared.
       if (_isSessionCurrent(fingerprint)) {
         _cache.set('dashboard:runtimes', runtimes, group: 'runtimes');
+        _dataSessionFingerprint = fingerprint;
       }
       if (!mounted) return;
       setState(() {
@@ -211,6 +250,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // cache (or into the new session's cache).
       if (_isSessionCurrent(fingerprint)) {
         _cache.set('dashboard:runtimes', runtimes, group: 'runtimes');
+        _dataSessionFingerprint = fingerprint;
       }
       if (mounted) setState(() => _runtimes = runtimes);
     } catch (_) {
@@ -255,6 +295,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // happened while the pull-to-refresh request was in flight.
       if (_isSessionCurrent(fingerprint)) {
         _cache.set('dashboard:runtimes', runtimes, group: 'runtimes');
+        _dataSessionFingerprint = fingerprint;
       }
       if (!mounted) return;
       setState(() {
