@@ -1,0 +1,265 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:cognithor_frontend/services/api_service/api_client.dart';
+import 'package:cognithor_frontend/services/api_service/models.dart';
+import 'package:cognithor_frontend/settings/tabs/alarms_tab.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+
+import '../helpers/fake_http.dart';
+
+/// All requests go through the top-level `http.*` functions in [ApiClient], so
+/// [withFakeHttp] keeps this widget fully offline and deterministic. No
+/// mockito/mocktail is available in this project, hence the in-memory
+/// [FakeHttp] transport.
+
+String requestBody(FakeHttp fake) => (fake.requests.last as http.Request).body;
+
+Map<String, dynamic> alarmJson({
+  required String id,
+  required String message,
+  String alarmTime = '2026-06-09T10:00:00+00:00',
+  String timeType = 'agent',
+  bool triggered = false,
+}) =>
+    {
+      'id': id,
+      'message': message,
+      'alarm_time': alarmTime,
+      'time_type': timeType,
+      'triggered': triggered,
+    };
+
+void main() {
+  late FakeHttp fake;
+  late ApiClient apiClient;
+  late List<AgentRecord> agents;
+
+  /// Mutable store backing the GET handler, so a create/cancel can change what
+  /// the following reload returns without re-registering the route.
+  late List<Map<String, dynamic>> alarms;
+
+  setUp(() {
+    fake = FakeHttp();
+    apiClient = ApiClient();
+    agents = [
+      AgentRecord(agentId: 'a1', name: 'Alpha'),
+      AgentRecord(agentId: 'b2', name: 'Bravo'),
+    ];
+    alarms = <Map<String, dynamic>>[];
+    fake.handle('GET', '/agents/a1/alarms', (_) async {
+      return FakeHttp.json(200, {'alarms': alarms});
+    });
+  });
+
+  Finder fieldByLabel(String label) => find.byWidgetPredicate(
+        (widget) => widget is TextField && widget.decoration?.labelText == label,
+      );
+
+  /// Scopes a message assertion to the alarm row. The create dialog's
+  /// EditableText briefly lingers during its dismissal animation and would
+  /// otherwise also match a plain [find.text] for the same string.
+  Finder alarmRow(String message) => find.widgetWithText(ListTile, message);
+
+  Future<void> pumpAlarms(
+    WidgetTester tester, {
+    List<AgentRecord>? withAgents,
+  }) async {
+    await withFakeHttp(fake, () async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AlarmsTab(
+              apiClient: apiClient,
+              agents: withAgents ?? agents,
+            ),
+          ),
+        ),
+      );
+      await pumpSettled(tester);
+    });
+  }
+
+  Future<void> openCreateDialog(WidgetTester tester) async {
+    await withFakeHttp(fake, () async {
+      await tester.tap(find.byType(FloatingActionButton));
+      await pumpSettled(tester);
+    });
+    expect(find.text('Create Alarm'), findsOneWidget);
+  }
+
+  Future<void> submitCreateDialog(WidgetTester tester) async {
+    await withFakeHttp(fake, () async {
+      await tester.tap(find.widgetWithText(FilledButton, 'Create'));
+      await pumpSettled(tester);
+    });
+  }
+
+  group('AlarmsTab loading and empty states', () {
+    testWidgets('renders each alarm with its status and time type',
+        (tester) async {
+      alarms = [
+        alarmJson(id: 'x1', message: 'Standup', timeType: 'real'),
+        alarmJson(id: 'x2', message: 'Done', triggered: true),
+      ];
+
+      await pumpAlarms(tester);
+
+      expect(fake.callCount('GET', '/agents/a1/alarms'), 1);
+      expect(find.text('Standup'), findsOneWidget);
+      expect(
+        find.textContaining('2026-06-09T10:00:00+00:00  |  real'),
+        findsOneWidget,
+      );
+      expect(find.text('Done'), findsOneWidget);
+      expect(find.text('Triggered'), findsOneWidget);
+      expect(find.text('No alarms'), findsNothing);
+      expect(find.text('No agents available'), findsNothing);
+      // Only the un-triggered alarm offers a cancel action.
+      expect(find.byIcon(Icons.cancel), findsOneWidget);
+    });
+
+    testWidgets('shows the empty state when the agent has no alarms',
+        (tester) async {
+      await pumpAlarms(tester);
+
+      expect(find.text('No alarms'), findsOneWidget);
+      expect(find.byType(FloatingActionButton), findsOneWidget);
+    });
+
+    testWidgets('shows a message and performs no request without agents',
+        (tester) async {
+      await pumpAlarms(tester, withAgents: <AgentRecord>[]);
+
+      expect(find.text('No agents available'), findsOneWidget);
+      expect(fake.requests, isEmpty);
+      expect(find.byType(FloatingActionButton), findsNothing);
+    });
+
+    testWidgets('switching agents reloads that agent\'s alarms', (tester) async {
+      fake.jsonGet('/agents/b2/alarms', {
+        'alarms': [alarmJson(id: 'b9', message: 'Bravo Alarm')],
+      });
+
+      await pumpAlarms(tester);
+      expect(find.text('No alarms'), findsOneWidget);
+
+      await withFakeHttp(fake, () async {
+        await tester.tap(find.byType(DropdownButtonFormField<String>));
+        await pumpSettled(tester);
+        await tester.tap(find.text('Bravo (b2)').last);
+        await pumpSettled(tester);
+      });
+
+      expect(fake.callCount('GET', '/agents/b2/alarms'), 1);
+      expect(find.text('Bravo Alarm'), findsOneWidget);
+    });
+  });
+
+  group('AlarmsTab create', () {
+    testWidgets('optimistically inserts a temp alarm, then the server row',
+        (tester) async {
+      final postGate = Completer<http.StreamedResponse>();
+      fake.handle('POST', '/agents/a1/alarms', (_) => postGate.future);
+
+      await pumpAlarms(tester);
+      await openCreateDialog(tester);
+      await withFakeHttp(fake, () async {
+        await tester.enterText(fieldByLabel('Time'), '2026-06-09T11:00:00Z');
+        await tester.enterText(fieldByLabel('Message'), 'Wake up');
+        await pumpSettled(tester);
+      });
+      await submitCreateDialog(tester);
+
+      // The POST is still pending: the optimistic temp row is visible.
+      expect(fake.callCount('POST', '/agents/a1/alarms'), 1);
+      expect(jsonDecode(requestBody(fake)), {
+        'time': '2026-06-09T11:00:00Z',
+        'message': 'Wake up',
+        'time_type': 'agent',
+      });
+      expect(alarmRow('Wake up'), findsOneWidget);
+      expect(
+        find.textContaining('2026-06-09T11:00:00Z  |  agent'),
+        findsOneWidget,
+      );
+
+      // Server confirms; the reload replaces the temp row with the real one.
+      alarms = [alarmJson(id: 'real-1', message: 'Wake up', alarmTime: '2026-06-09T11:00:00Z')];
+      await withFakeHttp(fake, () async {
+        postGate.complete(FakeHttp.json(200, {'id': 'real-1'}));
+        await pumpSettled(tester);
+      });
+
+      expect(fake.callCount('GET', '/agents/a1/alarms'), 2);
+      expect(alarmRow('Wake up'), findsOneWidget);
+      expect(find.byIcon(Icons.cancel), findsOneWidget);
+    });
+
+    testWidgets('rolls back the temp alarm and shows an error when POST fails',
+        (tester) async {
+      fake.jsonPost('/agents/a1/alarms', {'detail': 'boom'}, statusCode: 500);
+
+      await pumpAlarms(tester);
+      await openCreateDialog(tester);
+      await withFakeHttp(fake, () async {
+        await tester.enterText(fieldByLabel('Time'), '2026-06-09T11:00:00Z');
+        await tester.enterText(fieldByLabel('Message'), 'Wake up');
+        await pumpSettled(tester);
+      });
+      await submitCreateDialog(tester);
+
+      expect(fake.callCount('POST', '/agents/a1/alarms'), 1);
+      expect(alarmRow('Wake up'), findsNothing);
+      expect(find.text('No alarms'), findsOneWidget);
+      expect(find.textContaining('ApiException(500)'), findsOneWidget);
+    });
+  });
+
+  group('AlarmsTab cancel', () {
+    testWidgets('optimistically removes an alarm and confirms via DELETE',
+        (tester) async {
+      alarms = [alarmJson(id: 'alarm-9', message: 'Standup')];
+      final deleteGate = Completer<http.StreamedResponse>();
+      fake.handle('DELETE', '/alarms/alarm-9', (_) => deleteGate.future);
+
+      await pumpAlarms(tester);
+      expect(find.text('Standup'), findsOneWidget);
+
+      await withFakeHttp(fake, () async {
+        await tester.tap(find.byIcon(Icons.cancel));
+        await pumpSettled(tester);
+      });
+
+      // Optimistic removal is observable while the DELETE is in flight.
+      expect(fake.callCount('DELETE', '/alarms/alarm-9'), 1);
+      expect(find.text('Standup'), findsNothing);
+
+      alarms = <Map<String, dynamic>>[];
+      await withFakeHttp(fake, () async {
+        deleteGate.complete(FakeHttp.json(200, <String, dynamic>{}));
+        await pumpSettled(tester);
+      });
+
+      expect(find.text('No alarms'), findsOneWidget);
+    });
+
+    testWidgets('restores the alarm and shows an error when DELETE fails',
+        (tester) async {
+      alarms = [alarmJson(id: 'alarm-9', message: 'Standup')];
+      fake.jsonDelete('/alarms/alarm-9', statusCode: 500);
+
+      await pumpAlarms(tester);
+      await withFakeHttp(fake, () async {
+        await tester.tap(find.byIcon(Icons.cancel));
+        await pumpSettled(tester);
+      });
+
+      expect(fake.callCount('DELETE', '/alarms/alarm-9'), 1);
+      expect(find.text('Standup'), findsOneWidget);
+      expect(find.textContaining('ApiException(500)'), findsOneWidget);
+    });
+  });
+}
