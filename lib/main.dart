@@ -112,6 +112,17 @@ class _MyAppState extends State<MyApp> {
     _init();
   }
 
+  void _connectManually() {
+    // A startup failure (secure storage / SharedPreferences / a stalled
+    // restore) can be deterministic, so "Retry" can loop forever. Let the user
+    // bypass the restore entirely and reach the connect screen: it has its own
+    // auto-detect / manual URL / passkey paths and already tolerates the same
+    // storage failures. Keep `_ready` true and just drop the error so `build`
+    // falls through to the connect/dashboard gate.
+    if (!mounted) return;
+    setState(() => _initError = null);
+  }
+
   Future<void> _prefetchDashboard() async {
     final preloader = DataPreloader(_apiClient);
     await preloader.preloadDashboardData();
@@ -230,11 +241,23 @@ class _MyAppState extends State<MyApp> {
                   body: Center(
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.all(24),
-                      child: ErrorWithRetry(
-                        icon: Icons.cloud_off,
-                        message: 'Could not initialize: $_initError',
-                        retryLabel: 'Retry',
-                        onRetry: _retryInit,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          ErrorWithRetry(
+                            icon: Icons.cloud_off,
+                            message: 'Could not initialize: $_initError',
+                            retryLabel: 'Retry',
+                            onRetry: _retryInit,
+                          ),
+                          const SizedBox(height: 12),
+                          TextButton.icon(
+                            onPressed: _connectManually,
+                            icon: const Icon(Icons.wifi_find),
+                            label: const Text('Connect manually instead'),
+                          ),
+                        ],
                       ),
                     ),
                   ),
