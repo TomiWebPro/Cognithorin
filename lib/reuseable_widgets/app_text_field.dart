@@ -31,7 +31,13 @@ import '../theme/theme.dart';
 ///    dark mode;
 ///  * `keyboardType` is set but `textInputAction` / `onFieldSubmitted` are not,
 ///    so the keyboard's action/done key never commits the value (e.g. the
-///    provider form, the connect screen and the Settings dialogs).
+///    provider form, the connect screen and the Settings dialogs);
+///  * `textCapitalization`, `autocorrect` and `enableSuggestions` are left at
+///    their Flutter defaults, so the on-screen keyboard silently rewrites
+///    technical identifiers and secrets — sentence-casing and autocorrecting
+///    `https://…` into `Https://…`, a header `x-api-key` into `X-api-key`, or a
+///    password `hunter2` into `Hunter2` — with no hint that the value changed
+///    (the recurring keyboard-rewriting finding class, e.g. #483/#486/#491).
 ///
 /// [AppTextField] fixes all of these in one place:
 ///
@@ -43,6 +49,12 @@ import '../theme/theme.dart';
 ///    reads correctly in both light and dark schemes;
 ///  * [textInputAction] and [onFieldSubmitted] are first-class so the keyboard
 ///    action can commit the value;
+///  * [textCapitalization], [autocorrect] and [enableSuggestions] all default to
+///    "do not rewrite" (`none` / `false` / `false`), so a value reaches the
+///    caller byte-for-byte — this is what makes adopting this widget a complete
+///    fix for the keyboard-rewriting findings rather than a partial one. Each is
+///    still overridable for a field whose content genuinely needs autocorrect
+///    (e.g. a free-text note);
 ///  * the visible [label] doubles as the field's accessible name, and helper /
 ///    error text stay connected to the field for screen readers — the built-in
 ///    [TextFormField] semantics are deliberately preserved rather than
@@ -81,6 +93,8 @@ class AppTextField extends StatelessWidget {
     this.focusNode,
     this.autofillHints,
     this.textCapitalization = TextCapitalization.none,
+    this.autocorrect = false,
+    this.enableSuggestions = false,
     this.inputFormatters,
   }) : assert(label != '', 'label must not be empty');
 
@@ -144,6 +158,15 @@ class AppTextField extends StatelessWidget {
 
   final TextCapitalization textCapitalization;
 
+  /// Whether the platform keyboard may autocorrect typed input. Defaults to
+  /// false so technical identifiers and secrets are not silently rewritten;
+  /// set true for a genuine free-text field.
+  final bool autocorrect;
+
+  /// Whether the platform keyboard may offer word substitutions. Defaults to
+  /// false for the same reason as [autocorrect].
+  final bool enableSuggestions;
+
   final List<TextInputFormatter>? inputFormatters;
 
   @override
@@ -205,6 +228,8 @@ class AppTextField extends StatelessWidget {
         focusNode: focusNode,
         autofillHints: autofillHints,
         textCapitalization: textCapitalization,
+        autocorrect: autocorrect,
+        enableSuggestions: enableSuggestions,
         inputFormatters: inputFormatters,
       ),
     );
