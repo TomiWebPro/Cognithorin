@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
@@ -180,6 +181,42 @@ void main() {
       expect(find.text('Connection Info'), findsOneWidget);
       expect(find.text('Could not load passkey'), findsOneWidget);
       expect(find.text('Copy Passkey'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a pending passkey fetch shows a progress bar before the info',
+        (tester) async {
+      backend.connected = true;
+      backend.url = 'http://10.0.0.2:4464';
+      backend.info = makeInfo();
+      final gate = Completer<void>();
+      fake.handle('GET', '/onboarding/passkey', (_) async {
+        await gate.future;
+        return FakeHttp.json(200, {
+          'passkey': makePasskey(
+            host: '10.0.0.2',
+            port: 4464,
+            username: 'admin',
+            password: 's3cret',
+          ),
+        });
+      });
+
+      await withFakeHttp(fake, () async {
+        await pumpConnection(tester);
+      });
+
+      expect(fake.callCount('GET', '/onboarding/passkey'), 1);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(find.text('Connection Info'), findsOneWidget);
+      expect(find.text('Could not load passkey'), findsNothing);
+      expect(find.text('admin'), findsNothing);
+
+      gate.complete();
+      await pumpSettled(tester);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.text('admin'), findsOneWidget);
+      expect(find.text('10.0.0.2:4464'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

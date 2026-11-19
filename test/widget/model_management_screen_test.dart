@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
 import 'package:cognithor_frontend/services/api_service/provider_service.dart';
 import 'package:cognithor_frontend/settings/model_management_screen.dart';
@@ -16,9 +18,15 @@ class FakeProviderService extends ProviderService {
   };
   Object? testError;
 
+  /// A model id present here has its probe held open on that completer, so a
+  /// test can observe the per-row in-flight spinner/disabled state.
+  final Map<String, Completer<void>> testGates = <String, Completer<void>>{};
+
   @override
   Future<Map<String, dynamic>> testModel(String provider, String model) async {
     testedModels.add((provider, model));
+    final gate = testGates[model];
+    if (gate != null) await gate.future;
     if (testError != null) throw testError!;
     return Map<String, dynamic>.from(testResult);
   }
@@ -31,6 +39,7 @@ void main() {
   late int saveCalls;
   late Map<String, String> savedModels;
   late Map<String, bool> savedActive;
+  Future<void>? saveGate;
 
   setUp(() {
     service = FakeProviderService();
@@ -39,6 +48,7 @@ void main() {
     saveCalls = 0;
     savedModels = const <String, String>{};
     savedActive = const <String, bool>{};
+    saveGate = null;
   });
 
   Future<void> onSave(
@@ -49,6 +59,7 @@ void main() {
     saveCalls++;
     savedModels = Map<String, String>.from(models);
     savedActive = Map<String, bool>.from(active);
+    if (saveGate != null) await saveGate!;
     if (saveError != null) throw saveError!;
   }
 
@@ -205,6 +216,34 @@ void main() {
       expect(saveCalls, 1);
       expect(popped, isNull);
     });
+
+    testWidgets('Save shows a spinner and ignores taps while onSave is pending',
+        (tester) async {
+      final gate = Completer<void>();
+      saveGate = gate.future;
+      await pumpScreen(tester);
+
+      await tester.tap(find.widgetWithText(TextButton, 'Save'));
+      await tester.pump();
+
+      expect(
+        tester.widget<TextButton>(find.widgetWithText(TextButton, 'Save')).onPressed,
+        isNull,
+      );
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(saveCalls, 1);
+      expect(popped, isNull);
+
+      // The disabled button must not re-enter _save while the write is in flight.
+      await tester.tap(find.widgetWithText(TextButton, 'Save'));
+      await tester.pump();
+      expect(saveCalls, 1);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(popped, isA<Map<String, dynamic>>());
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+    });
   });
 
   group('ModelManagementScreen test model', () {
@@ -274,6 +313,38 @@ void main() {
       expect(service.testedModels, isEmpty);
       expect(find.text('Model OK'), findsNothing);
       expect(find.text('Model failed'), findsNothing);
+    });
+
+    testWidgets('the probed row is busy and guarded while its result is '
+        'pending; other rows stay tappable', (tester) async {
+      final gate = Completer<void>();
+      service.testGates['claude'] = gate;
+      await pumpScreen(tester);
+
+      Finder testButtons() => find.byWidgetPredicate(
+            (w) => w is IconButton && w.tooltip == 'Test model',
+          );
+
+      await tester.tap(testButtons().at(1)); // claude
+      await tester.pump();
+
+      expect(testButtons(), findsNWidgets(2));
+      expect(tester.widget<IconButton>(testButtons().at(1)).onPressed, isNull);
+      expect(tester.widget<IconButton>(testButtons().at(0)).onPressed, isNotNull);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(service.testedModels, [('Acme', 'claude')]);
+      expect(find.text('Model OK'), findsNothing);
+
+      // Re-tapping a busy row cannot issue a second probe.
+      await tester.tap(testButtons().at(1));
+      await tester.pump();
+      expect(service.testedModels, [('Acme', 'claude')]);
+
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('Model OK'), findsOneWidget);
+      await dismissDialog(tester);
+      expect(tester.widget<IconButton>(testButtons().at(1)).onPressed, isNotNull);
     });
   });
 

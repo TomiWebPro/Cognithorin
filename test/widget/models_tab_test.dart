@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
 import 'package:cognithor_frontend/services/api_service/models.dart';
 import 'package:cognithor_frontend/services/api_service/provider_service.dart';
@@ -19,9 +21,14 @@ class FakeModelService extends ProviderService {
   Object? errorToThrow;
   final List<String> tested = <String>[];
 
+  /// When set, the probe waits on this future before returning, holding the
+  /// row's Test button in its in-flight spinner/disabled state.
+  Future<void>? testGate;
+
   @override
   Future<Map<String, dynamic>> testModel(String provider, String model) async {
     tested.add('$provider/$model');
+    if (testGate != null) await testGate!;
     if (errorToThrow != null) throw errorToThrow!;
     return Map<String, dynamic>.from(result);
   }
@@ -188,6 +195,39 @@ void main() {
       expect(find.byIcon(Icons.radio_button_unchecked), findsOneWidget);
       // onReload is only called on a returned result, not on a thrown error.
       expect(reloads, 0);
+    });
+
+    testWidgets('the Test button is disabled with a spinner while pending',
+        (tester) async {
+      final gate = Completer<void>();
+      service.testGate = gate.future;
+      await pumpModels(tester, [provider()]);
+
+      Finder testButton() => find.byWidgetPredicate(
+            (w) => w is IconButton && w.tooltip == 'Test connection',
+          );
+
+      await tester.tap(testButton());
+      await tester.pump();
+
+      expect(tester.widget<IconButton>(testButton()).onPressed, isNull);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(service.tested, ['OpenAI/gpt-4']);
+      expect(reloads, 0);
+      expect(find.text('Model OK'), findsNothing);
+
+      // A disabled Test button cannot issue a second probe.
+      await tester.tap(testButton());
+      await tester.pump();
+      expect(service.tested, ['OpenAI/gpt-4']);
+
+      gate.complete();
+      await pumpSettled(tester);
+      expect(find.text('Model OK'), findsOneWidget);
+      expect(reloads, 1);
+      await tester.tap(find.widgetWithText(FilledButton, 'OK'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<IconButton>(testButton()).onPressed, isNotNull);
     });
   });
 }

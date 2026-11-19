@@ -30,6 +30,10 @@ class FakeSettingsService extends SettingsService {
   /// the write, letting tests hold the tab in its in-flight toggle state.
   Future<void>? updateGate;
 
+  /// When set, [refreshToken] waits on this future, letting tests hold the
+  /// Refresh button in its in-flight "Refreshing..." state.
+  Future<void>? refreshGate;
+
   int loadCalls = 0;
   int refreshCalls = 0;
   final List<Map<String, String>> updateCalls = [];
@@ -55,6 +59,7 @@ class FakeSettingsService extends SettingsService {
   @override
   Future<Map<String, dynamic>> refreshToken() async {
     refreshCalls++;
+    if (refreshGate != null) await refreshGate!;
     if (throwOnRefresh) throw StateError('refresh failed');
     return refreshResult ?? <String, dynamic>{'access_token': 'fresh-jwt'};
   }
@@ -293,6 +298,40 @@ void main() {
       expect(find.text('Token expiry saved'), findsNothing);
       expect(find.textContaining('Failed to save'), findsOneWidget);
     });
+
+    testWidgets('Save is disabled with a spinner while the write is pending',
+        (tester) async {
+      final gate = Completer<void>();
+      settings.updateGate = gate.future;
+      await pumpSecurity(tester);
+      await tester.enterText(expiryField(), '5');
+
+      await tester.tap(find.byType(FilledButton));
+      await pumpFrames(tester);
+
+      expect(settings.updateCalls, [
+        {'access_token_expire_minutes': '5.0'},
+      ]);
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNull,
+      );
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('Token expiry saved'), findsNothing);
+
+      // A disabled Save cannot issue a second write while the first is open.
+      await tester.tap(find.byType(FilledButton));
+      await pumpFrames(tester);
+      expect(settings.updateCalls, hasLength(1));
+
+      gate.complete();
+      await pumpFrames(tester);
+      expect(find.text('Token expiry saved'), findsOneWidget);
+      expect(
+        tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+        isNotNull,
+      );
+    });
   });
 
   group('SecurityTab token refresh', () {
@@ -340,6 +379,42 @@ void main() {
         find.textContaining('Failed to refresh token'),
         findsOneWidget,
       );
+    });
+
+    testWidgets('the button is relabelled and disabled while the refresh is '
+        'pending, and the token swaps only on success', (tester) async {
+      settings.refreshResult = {'access_token': 'brand-new-jwt'};
+      final gate = Completer<void>();
+      settings.refreshGate = gate.future;
+      await pumpSecurity(tester);
+
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Refresh Token Now'));
+      await pumpFrames(tester);
+
+      expect(settings.refreshCalls, 1);
+      expect(find.text('Refreshing...'), findsOneWidget);
+      expect(find.text('Refresh Token Now'), findsNothing);
+      expect(
+        tester
+            .widget<OutlinedButton>(
+              find.widgetWithText(OutlinedButton, 'Refreshing...'),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(apiClient.token, 'old-jwt');
+
+      // The disabled button ignores re-taps while the refresh is in flight.
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Refreshing...'));
+      await pumpFrames(tester);
+      expect(settings.refreshCalls, 1);
+
+      gate.complete();
+      await pumpFrames(tester);
+      expect(apiClient.token, 'brand-new-jwt');
+      expect(find.text('Refreshing...'), findsNothing);
+      expect(find.text('Token refreshed successfully'), findsOneWidget);
     });
   });
 
