@@ -470,6 +470,15 @@ class _ConnectionTabState extends State<ConnectionTab> {
                     const SizedBox(height: 12),
                     _infoRow('Host', '${_passkeyData!['host'] ?? '-'}:${_passkeyData!['port'] ?? '-'}'),
                     _infoRow('Username', _passkeyData!['username']?.toString() ?? '-'),
+                    // The passkey payload also carries the backend's SQLCipher
+                    // capability flag. Surface it here alongside the other
+                    // decoded fields so the connection card reflects every
+                    // value GET /onboarding/passkey offers, not just the
+                    // credential fields.
+                    _infoRow(
+                      'Encryption Available',
+                      _passkeyData!['encryption_available'] == true ? 'Yes' : 'No',
+                    ),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
