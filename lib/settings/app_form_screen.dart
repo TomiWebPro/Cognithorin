@@ -252,13 +252,20 @@ class _AppFormScreenState extends State<AppFormScreen> {
                 controller: _iconCtrl,
                 decoration: const InputDecoration(
                   labelText: 'Icon',
-                  helperText: 'A single character or emoji',
+                  helperText: 'One or two characters, or a single emoji',
                 ),
                 validator: (v) {
                   final icon = v ?? '';
                   if (icon.isEmpty) return 'Required';
                   if (icon.trim() != icon) return 'No leading/trailing spaces';
-                  if (icon.length > 2) return 'One character or emoji only';
+                  // Mirror the backend's validate_icon(): it counts Unicode
+                  // code points (Python len), while Dart's String.length counts
+                  // UTF-16 code units. A flag emoji or two single-code-point
+                  // emoji is 2 code points (accepted by the backend) but 4
+                  // UTF-16 units, so a length check here wrongly blocked them.
+                  if (icon.runes.length > 2) {
+                    return 'One or two characters or a single emoji only';
+                  }
                   return null;
                 },
               ),
