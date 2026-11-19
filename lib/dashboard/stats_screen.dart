@@ -836,8 +836,16 @@ class _StatsScreenState extends State<StatsScreen> {
                 color: Theme.of(context).colorScheme.primary),
             const SizedBox(width: 8),
             Expanded(
-              child: Text(agent.name,
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+              child: Text(
+                agent.name,
+                // Agent names come from the backend and are unbounded. An
+                // unbreakable name (no spaces) still overflows its box at
+                // narrow widths or large OS text-scaling even inside Expanded
+                // — the same RenderFlex crash fixed on dashboard cards. The
+                // full name stays available via the backend/agent detail.
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+              ),
             ),
             Text(t.totalLabel,
                 style: TextStyle(
@@ -870,8 +878,15 @@ class _StatsScreenState extends State<StatsScreen> {
                 color: Theme.of(context).colorScheme.primary),
             const SizedBox(width: 8),
             Expanded(
-              child: Text(agent.name,
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+              child: Text(
+                agent.name,
+                // Mirror the per-agent timing tile and dashboard cards:
+                // backend agent names are unbounded, so ellipsise a single
+                // unbreakable name instead of letting it overflow the tile at
+                // narrow widths or large OS text-scaling.
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+              ),
             ),
             Text(_fmtTokens(agent.tokenUsage.inputTokens + agent.tokenUsage.outputTokens),
                 style: TextStyle(
