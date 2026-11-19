@@ -109,8 +109,12 @@ class AgentsTab extends StatelessWidget {
                       children: [
                         _agentField('Context Window', a.contextWindow.toString()),
                         _agentField('Past Actions', a.maxPastActions.toString()),
-                        _agentField('Primary Model', a.modelRef ?? '(none)'),
-                        _agentField('Backup Model', a.backupModelRef ?? '(none)'),
+                        // The backend stores an unlinked model as an empty
+                        // string (COALESCE on PUT), so render it like null.
+                        _agentField('Primary Model',
+                            (a.modelRef?.isNotEmpty ?? false) ? a.modelRef! : '(none)'),
+                        _agentField('Backup Model',
+                            (a.backupModelRef?.isNotEmpty ?? false) ? a.backupModelRef! : '(none)'),
                         const Divider(height: 16),
                         // PUT /agents/{agent_id} only forwards
                         // `agent_can_change_max_past_actions` and `show_time`

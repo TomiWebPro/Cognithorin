@@ -405,7 +405,13 @@ class _SettingsScreenState extends State<SettingsScreen>
         modelRefs.add('${p.name}::$m');
       }
     }
-    if (modelRefs.isEmpty) {
+    final field = backup ? 'backup_model_ref' : 'model_ref';
+    final current = backup ? agent.backupModelRef : agent.modelRef;
+    // PUT /agents/{id} persists these refs with COALESCE(?, model_ref): a null
+    // keeps the existing link, while an empty string clears it. Expose the
+    // clear case explicitly so a linked model can be unlinked from the UI.
+    final canUnlink = current != null && current.isNotEmpty;
+    if (modelRefs.isEmpty && !canUnlink) {
       _showError('No models available. Add a provider first.');
       return;
     }
@@ -414,26 +420,37 @@ class _SettingsScreenState extends State<SettingsScreen>
       builder: (ctx) => SimpleDialog(
         title: Text(backup ? 'Link Backup Model' : 'Link Primary Model'),
         children: [
-          SizedBox(
-            height: 300,
-            width: double.maxFinite,
-            child: ListView.builder(
-              itemCount: modelRefs.length,
-              itemBuilder: (ctx, i) => ListTile(
-                dense: true,
-                title: Text(modelRefs[i], style: const TextStyle(fontSize: 14)),
-                selected: (backup ? agent.backupModelRef : agent.modelRef) == modelRefs[i],
-                onTap: () async {
-                  Navigator.pop(ctx);
-                  await _updateAgentField(
-                    agent.agentId,
-                    backup ? {'backup_model_ref': modelRefs[i]} : {'model_ref': modelRefs[i]},
-                  );
-                  _showSuccess('Model linked');
-                },
+          if (canUnlink)
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.link_off, size: 18),
+              title: const Text('None (unlink)', style: TextStyle(fontSize: 14)),
+              selected: false,
+              onTap: () async {
+                Navigator.pop(ctx);
+                await _updateAgentField(agent.agentId, {field: ''});
+                _showSuccess('Model unlinked');
+              },
+            ),
+          if (canUnlink && modelRefs.isNotEmpty) const Divider(height: 1),
+          if (modelRefs.isNotEmpty)
+            SizedBox(
+              height: 300,
+              width: double.maxFinite,
+              child: ListView.builder(
+                itemCount: modelRefs.length,
+                itemBuilder: (ctx, i) => ListTile(
+                  dense: true,
+                  title: Text(modelRefs[i], style: const TextStyle(fontSize: 14)),
+                  selected: current == modelRefs[i],
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    await _updateAgentField(agent.agentId, {field: modelRefs[i]});
+                    _showSuccess('Model linked');
+                  },
+                ),
               ),
             ),
-          ),
         ],
       ),
     );
