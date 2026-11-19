@@ -1432,7 +1432,14 @@ class EndpointStatus {
         model: json['model'] as String?,
         available: json['available'] as bool? ?? false,
         latencyMs: (json['latency_ms'] as num?)?.toDouble(),
-        outputTokens: json['output_tokens'] as int?,
+        // The backend reflects `usage.output_tokens` verbatim from the
+        // provider's configurable `response_usage_output_path` (see
+        // `endpoint/manager.py:test_model`). The built-in HTTP provider coerces
+        // it to int, but a custom provider's response path can yield any JSON
+        // number (e.g. 1.0), which a strict `as int?` cast rejects with a
+        // TypeError. Coerce through num like the other numeric fields above so
+        // a fractional encoding cannot crash the provider-test result parsing.
+        outputTokens: (json['output_tokens'] as num?)?.toInt(),
         error: json['error'] as String?,
         lastChecked: json['last_checked'] as String?,
       );
