@@ -220,6 +220,67 @@ class ProviderRecord {
   }
 }
 
+/// Typed request payload for `POST /agents` and `PUT /agents/{agent_id}`.
+///
+/// Mirrors exactly the keys the backend's `create_agent`/`update_agent` routers
+/// read from the encrypted body. Read-only/derived fields carried by
+/// [AgentRecord] (`agent_id`, `last_context`, timestamps, …) are deliberately
+/// not emitted — the backend ignores them on write. Fields are nullable so an
+/// update can be a true partial update (omitted keys mean "leave unchanged"),
+/// while [toCreateJson] lets the backend apply its documented defaults for any
+/// field the caller leaves unset.
+class AgentMutation {
+  final String name;
+  final int? contextWindow;
+  final String? modelRef;
+  final String? backupModelRef;
+  final int? maxPastActions;
+  final bool? agentCanChangeMaxPastActions;
+  final bool? showTime;
+  final String? status;
+
+  const AgentMutation({
+    this.name = '',
+    this.contextWindow,
+    this.modelRef,
+    this.backupModelRef,
+    this.maxPastActions,
+    this.agentCanChangeMaxPastActions,
+    this.showTime,
+    this.status,
+  });
+
+  /// Body for `POST /agents`. `name` is always sent (the backend rejects an
+  /// empty/missing name with 422); omitted fields fall back to the backend's
+  /// defaults (`context_window=4096`, `max_past_actions=15`, `show_time=true`).
+  Map<String, dynamic> toCreateJson() => <String, dynamic>{
+        'name': name,
+        if (contextWindow != null) 'context_window': contextWindow,
+        if (modelRef != null) 'model_ref': modelRef,
+        if (backupModelRef != null) 'backup_model_ref': backupModelRef,
+        if (maxPastActions != null) 'max_past_actions': maxPastActions,
+        if (agentCanChangeMaxPastActions != null)
+          'agent_can_change_max_past_actions': agentCanChangeMaxPastActions,
+        if (showTime != null) 'show_time': showTime,
+      };
+
+  /// Body for `PUT /agents/{agent_id}` — a partial update of the supplied keys.
+  /// Only non-null fields are emitted; `name` is included only when non-empty
+  /// (the backend treats an absent name as "leave unchanged"). `status` is
+  /// writable here but not on create, matching the backend routers.
+  Map<String, dynamic> toUpdateJson() => <String, dynamic>{
+        if (name.isNotEmpty) 'name': name,
+        if (contextWindow != null) 'context_window': contextWindow,
+        if (modelRef != null) 'model_ref': modelRef,
+        if (backupModelRef != null) 'backup_model_ref': backupModelRef,
+        if (maxPastActions != null) 'max_past_actions': maxPastActions,
+        if (agentCanChangeMaxPastActions != null)
+          'agent_can_change_max_past_actions': agentCanChangeMaxPastActions,
+        if (showTime != null) 'show_time': showTime,
+        if (status != null) 'status': status,
+      };
+}
+
 class AgentRecord {
   final int? id;
   final String agentId;

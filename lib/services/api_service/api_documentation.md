@@ -430,9 +430,19 @@ if it were the real key. `secret_key` is never writable through `/settings`.
 |---|---|---|---|
 | GET | `/agents` | `AgentService.getAgents()` | → `List<AgentRecord>` |
 | GET | `/agents/{agent_id}` | `AgentService.getAgent(agentId)` | → `AgentRecord` |
-| POST | `/agents` | `AgentService.createAgent(body)` | Body keys: `name` (required), `context_window`, `model_ref`, `backup_model_ref`, `max_past_actions`, `agent_can_change_max_past_actions`, `show_time` → `AgentRecord` |
-| PUT | `/agents/{agent_id}` | `AgentService.updateAgent(agentId, body)` | Partial update of the same keys plus `status` → `AgentRecord` |
+| POST | `/agents` | `AgentService.createAgent(body)` / `AgentService.createAgentTyped(mutation)` | Body keys: `name` (required), `context_window`, `model_ref`, `backup_model_ref`, `max_past_actions`, `agent_can_change_max_past_actions`, `show_time` → `AgentRecord` |
+| PUT | `/agents/{agent_id}` | `AgentService.updateAgent(agentId, body)` / `AgentService.updateAgentTyped(agentId, mutation)` | Partial update of the same keys plus `status` → `AgentRecord` |
 | DELETE | `/agents/{agent_id}` | `AgentService.deleteAgent(agentId)` | Returns `DeleteResult` (`deleted`) |
+
+`AgentMutation` is the typed request payload for the two agent write routes,
+mirroring `AppManifest` for `POST /apps`. Its `toCreateJson()` emits exactly the
+keys the backend's `create_agent` router reads (`name` is always sent; omitted
+fields fall back to the backend defaults) and its `toUpdateJson()` emits only
+the supplied keys — including `status`, which is writable on update but not on
+create — so a partial update cannot zero out unrelated settings. Read-only
+fields carried by `AgentRecord` (`agent_id`, `last_context`, timestamps) are
+deliberately not emitted, since the backend ignores them on write. The raw
+`createAgent`/`updateAgent` methods remain for callers that build a body map.
 
 `AgentRecord` also parses the server-managed `last_context` and
 `last_context_updated_at` fields (`lastContext`, `lastContextUpdatedAt`), which
