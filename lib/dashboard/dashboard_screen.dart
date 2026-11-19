@@ -181,8 +181,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _prefetchSettings() async {
-    final preloader = DataPreloader(widget.apiClient);
-    await preloader.preloadSettingsData();
+    // This runs fire-and-forget from initState, so there is no caller awaiting
+    // it to catch a thrown error. DataPreloader swallows its own request
+    // failures today, but the cache writes it performs (and Future.wait's
+    // aggregation in preloadSettingsData) can still throw — a platform/cache
+    // error, or any future change to the preloader. Without a guard here that
+    // error escapes as an unhandled async exception: a red overlay on top of a
+    // fully booted, working dashboard, for an optimisation the user never
+    // asked for. Settings fetches its own data and has its own error state, so
+    // a missed prefetch only costs one extra request and must never break the
+    // connect → dashboard hand-off. Mirror main.dart's _prefetchDashboard guard.
+    try {
+      final preloader = DataPreloader(widget.apiClient);
+      await preloader.preloadSettingsData();
+    } catch (_) {
+      // Best-effort only: the screens fetch their own data on a miss.
+    }
   }
 
   Future<void> _load() async {
