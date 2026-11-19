@@ -41,7 +41,46 @@ class _StatsScreenState extends State<StatsScreen> {
     super.initState();
     _statsService = StatsService(widget.apiClient);
     widget.backendService.addListener(_onBackendChanged);
-    _load();
+    // Mirror the dashboard's cached fast-path: reuse the last snapshot so
+    // reopening Stats shows data immediately instead of a blank shimmer, and a
+    // transient backend failure degrades to that snapshot instead of a full
+    // screen error with no content. main.dart invalidates the whole cache on a
+    // genuine connection/session change, so a restored snapshot can only ever
+    // belong to the current session. Refresh in the background so a stale
+    // snapshot is replaced as soon as fresh data arrives.
+    final restored = _restoreFromCache();
+    _load(force: restored);
+  }
+
+  /// Copy the last cached snapshot into this screen's in-memory maps and apply
+  /// it to the selected period. Returns true when usable data was restored.
+  /// The cached maps belong to the previous StatsScreen State, so copy their
+  /// entries into this State's maps instead of aliasing them — the in-place
+  /// `clear()`/`addAll()` a refresh performs would otherwise also wipe the very
+  /// cache entry we are falling back to.
+  bool _restoreFromCache() {
+    final cachedTokens =
+        _cache.get<Map<String, PeriodTokenUsage>>('stats:all');
+    final cachedTiming =
+        _cache.get<Map<String, TimingBreakdown>>('stats:timing');
+    final cachedAgents =
+        _cache.get<Map<String, List<_AgentStat>>>('stats:agents');
+    if (cachedTokens == null ||
+        cachedTiming == null ||
+        cachedAgents == null) {
+      return false;
+    }
+    if (cachedTokens.isEmpty &&
+        cachedTiming.isEmpty &&
+        cachedAgents.isEmpty) {
+      return false;
+    }
+    _allTokenData.addAll(cachedTokens);
+    _allTimingData.addAll(cachedTiming);
+    _allAgentData.addAll(cachedAgents);
+    _dataFullyLoaded = true;
+    _applyPeriod();
+    return true;
   }
 
   @override
