@@ -313,11 +313,20 @@ class ApiClient {
     if (_derivedKey == null || response.body.isEmpty) {
       return _handleListResponse(response);
     }
-    final encPayload = jsonDecode(response.body) as Map<String, dynamic>;
-    final plaintext = EncryptionService.decrypt(encPayload, _derivedKey!);
-    final data = jsonDecode(plaintext);
-    if (data is List) return data;
-    return [data];
+    // The backend only encrypts 2xx/3xx responses. An error (e.g. 401) arrives
+    // as a plain {"detail": ...} body, which cannot be AES-decrypted. Mirror
+    // get()/_decryptResponse: fall back to status handling so the real
+    // ApiException is thrown and onUnauthorized fires on 401. Without this the
+    // decrypt throws a type error and token recovery for list endpoints breaks.
+    try {
+      final encPayload = jsonDecode(response.body) as Map<String, dynamic>;
+      final plaintext = EncryptionService.decrypt(encPayload, _derivedKey!);
+      final data = jsonDecode(plaintext);
+      if (data is List) return data;
+      return [data];
+    } catch (_) {
+      return _handleListResponse(response);
+    }
   }
 
   List<dynamic> _handleListResponse(http.Response response) {
