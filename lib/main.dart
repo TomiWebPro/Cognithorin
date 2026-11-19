@@ -92,6 +92,24 @@ class _MyAppState extends State<MyApp> {
     }
     final connected = _backendService.isConnected;
 
+    // A `connected` notification that arrives while the host is in
+    // manual-connect mode did NOT come from the connect screen's explicit
+    // hand-off (`onConnected` clears this flag before it opens the gate). The
+    // main case is a startup restore whose `POST /token` has no timeout of its
+    // own: `_init` bounds the restore with `.timeout(_authTimeout)`, but that
+    // does not cancel the source future, so a backend that answers the root
+    // probe and then stalls on the credential exchange resolves *after*
+    // `_init` timed out. If the user used "Connect manually instead" (or an
+    // explicit Disconnect) in the meantime, that late success flips the
+    // service to `connected` with a fresh token and reaches this listener.
+    // Treating it as a genuine flip would set `_wasConnected` and hand the app
+    // to a DashboardScreen for the very backend the user explicitly rejected,
+    // with no login form to correct it — undoing the escape. Ignore the
+    // notification here; a *legitimate* manual connection always finishes its
+    // bounded `tryConnect` and calls `onConnected`, which opens the gate and
+    // syncs the ApiClient itself (see `_onConnected`).
+    if (connected && _skipAutoReconnect) return;
+
     // A session can change without `isConnected` ever flipping: a successful
     // Settings → Reconnect goes connected → connecting → connected (the
     // `connecting` emit is ignored above), and an unauthorized recovery swaps
@@ -321,6 +339,15 @@ class _MyAppState extends State<MyApp> {
     }
     _backendService.startMonitoring();
     _prefetchDashboard();
+    // This is the explicit hand-off from the connect screen. `_onConnectionChanged`
+    // deliberately ignores `connected` notifications while `_skipAutoReconnect`
+    // is set (so a late, abandoned restore cannot reopen the dashboard), so a
+    // genuine manual connection must open the gate here instead. Opening it in
+    // this callback — where we already have the authoritative URL/token, before
+    // clearing the flag — keeps the two paths consistent and means a stale
+    // restore can never flip `_wasConnected` on its own in manual mode.
+    _wasConnected = true;
+    _sessionFingerprint = '$url|$token';
     _skipAutoReconnect = false;
     if (!mounted) return;
     setState(() {});
