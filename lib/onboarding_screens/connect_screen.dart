@@ -281,6 +281,17 @@ class _ConnectContentState extends State<ConnectContent> {
         }
       } else {
         _error = widget.backendService.error ?? 'Connection failed';
+        // A reachable backend that rejects the stored/prefilled credentials
+        // (e.g. a rotated password) used to drop us into manual entry, which
+        // has only host/port fields — a dead-end with no way to correct the
+        // credentials that just failed. The probe has already loaded backend
+        // info, so route to the "Backend Found" login card instead: it has
+        // editable username/password fields and renders this error banner,
+        // letting the user sign in with fresh credentials and finish the
+        // hand-off via `_login` → `onConnected`.
+        if (creds != null && widget.backendService.backendInfo != null) {
+          _detectedUrl = targetUrl;
+        }
       }
     });
   }
