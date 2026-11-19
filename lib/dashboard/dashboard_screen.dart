@@ -1307,6 +1307,17 @@ class _AgentContextDialog extends StatefulWidget {
 }
 
 class _AgentContextDialogState extends State<_AgentContextDialog> {
+  // `GET /agents/{id}/context` is an ApiClient request bounded only by its
+  // 60s default. A backend that answers the dashboard's runtime probe but
+  // stalls on this endpoint left this dialog's loading branch up for a full
+  // minute with no Retry on that state — the only escape was the close button,
+  // which discarded the dialog entirely instead of recovering in place. The
+  // dashboard and stats loads are already bounded so a stall lands in their
+  // catch and surfaces ErrorWithRetry (with Retry); bound this load the same
+  // way. [_retry] issues a fresh request through the same provider, so a
+  // timeout becomes a recoverable error in place rather than a dead-end.
+  static const _loadTimeout = Duration(seconds: 30);
+
   String? _content;
   String? _lastUpdated;
   String? _error;
@@ -1333,8 +1344,11 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
   Future<void> _load() async {
     try {
       // Each call starts a new request, so the error-state Retry actually
-      // re-fetches instead of re-reading an already-failed future.
-      final data = await widget.load();
+      // re-fetches instead of re-reading an already-failed future. Bound the
+      // request so a backend that stalls on this endpoint resolves into the
+      // catch's retryable error instead of holding the spinner open until
+      // ApiClient's own 60s timeout fires with no in-place recovery.
+      final data = await widget.load().timeout(_loadTimeout);
       if (!mounted) return;
       setState(() {
         _content = data['context'] as String? ?? '';
