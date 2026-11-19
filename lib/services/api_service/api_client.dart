@@ -239,7 +239,14 @@ class ApiClient {
   }) async {
     final uri =
         Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
-    final requestBody = body != null ? _encryptBody(body) : null;
+    // The backend skips the AES middleware for the excluded paths (see
+    // [_isEncryptionExcluded]). Send those bodies plain and read their response
+    // plain, mirroring [get]/[getList], so the three-tier model is enforced for
+    // every verb rather than only for reads.
+    final excluded = _isEncryptionExcluded(path);
+    final requestBody = body != null
+        ? (excluded ? body : _encryptBody(body))
+        : null;
     final response = await _httpWithCancel(
       () => http
           .post(
@@ -250,7 +257,7 @@ class ApiClient {
           .timeout(_timeout),
       cancelToken,
     );
-    return _decryptResponse(response);
+    return excluded ? _handleResponse(response) : _decryptResponse(response);
   }
 
   Future<Map<String, dynamic>> postForm(
@@ -275,7 +282,11 @@ class ApiClient {
           .timeout(_timeout),
       cancelToken,
     );
-    return _decryptResponse(response);
+    // Form posts are never AES-wrapped on the request side; read an excluded
+    // path's response plain just like the other verbs.
+    return _isEncryptionExcluded(path)
+        ? _handleResponse(response)
+        : _decryptResponse(response);
   }
 
   Future<Map<String, dynamic>> put(
@@ -286,7 +297,10 @@ class ApiClient {
   }) async {
     final uri =
         Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
-    final requestBody = body != null ? _encryptBody(body) : null;
+    final excluded = _isEncryptionExcluded(path);
+    final requestBody = body != null
+        ? (excluded ? body : _encryptBody(body))
+        : null;
     final response = await _httpWithCancel(
       () => http
           .put(
@@ -297,10 +311,12 @@ class ApiClient {
           .timeout(_timeout),
       cancelToken,
     );
-    return _decryptResponse(response);
+    return excluded ? _handleResponse(response) : _decryptResponse(response);
   }
 
   /// PATCH with encrypted body + decrypted response (authenticated tier).
+  ///
+  /// Encryption-excluded paths are sent/read plain like the other verbs.
   Future<Map<String, dynamic>> patch(
     String path, {
     Map<String, dynamic>? body,
@@ -309,7 +325,10 @@ class ApiClient {
   }) async {
     final uri =
         Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
-    final requestBody = body != null ? _encryptBody(body) : null;
+    final excluded = _isEncryptionExcluded(path);
+    final requestBody = body != null
+        ? (excluded ? body : _encryptBody(body))
+        : null;
     final response = await _httpWithCancel(
       () => http
           .patch(
@@ -320,7 +339,7 @@ class ApiClient {
           .timeout(_timeout),
       cancelToken,
     );
-    return _decryptResponse(response);
+    return excluded ? _handleResponse(response) : _decryptResponse(response);
   }
 
   Future<Map<String, dynamic>> delete(
@@ -340,7 +359,9 @@ class ApiClient {
       () => http.delete(uri, headers: headers).timeout(_timeout),
       cancelToken,
     );
-    return _decryptResponse(response);
+    return _isEncryptionExcluded(path)
+        ? _handleResponse(response)
+        : _decryptResponse(response);
   }
 
   Future<http.Response> _httpWithCancel(

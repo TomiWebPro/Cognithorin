@@ -61,14 +61,23 @@ final client = ApiClient(baseUrl: 'http://localhost:4464');
 | `setBaseUrl(url)` | Change backend URL — trims whitespace and strips trailing slashes so `/token`, `/health`, etc. are not addressed as `//token`, `//health` (which the backend 404s) |
 | `setToken(token?)` | Set/clear JWT — derives AES key automatically |
 | `get(path)` | GET with encrypted response; for encryption-excluded paths (the exact-excluded set plus `/onboarding/*`) it returns the plain response directly instead of attempting decryption |
-| `post(path, body)` | POST with encrypted body + decrypted response |
-| `put(path, body)` | PUT with encrypted body + decrypted response |
-| `patch(path, body)` | PATCH with encrypted body + decrypted response |
-| `delete(path)` | DELETE with encrypted response |
+| `post(path, body)` | POST with encrypted body + decrypted response (plain for encryption-excluded paths) |
+| `put(path, body)` | PUT with encrypted body + decrypted response (plain for encryption-excluded paths) |
+| `patch(path, body)` | PATCH with encrypted body + decrypted response (plain for encryption-excluded paths) |
+| `delete(path)` | DELETE with encrypted response (plain for encryption-excluded paths) |
+| `postForm(path, fields)` | POST form-urlencoded (not encrypted); plain response for encryption-excluded paths |
 | `getList(path)` | GET expecting JSON array response (plain for encryption-excluded paths) |
 | `getPlain(path)` | Authenticated GET returning plain JSON (no decryption) — used for `/onboarding/passkey`, which requires a JWT but is excluded from the encryption middleware |
 | `getBytes(path)` | Authenticated GET returning raw bytes (no decryption) — used for the onboarding QR PNG |
-| `postForm(path, fields)` | POST form-urlencoded (not encrypted) |
+
+The encryption-exclusion rule (backend `EXACT_EXCLUDED` + `/onboarding/*`) is
+enforced at the transport layer for **every** verb: `post`, `put`, `patch`,
+`delete` and `postForm` send plain bodies and read plain responses for excluded
+paths, just like `get`/`getList`. No current write route is excluded, so this is
+a defensive guarantee — it keeps the three-tier model correct if a write route
+is later moved under an excluded prefix (or the login tier is routed through
+`post`), instead of silently emitting an AES envelope the backend would not
+unwrap.
 
 ### AuthService
 
