@@ -73,6 +73,25 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
     });
   }
 
+  /// Writes the backend's `active_models[model]` flag. The flag is persisted by
+  /// PUT /providers/{name} via _save(); there is no dedicated activation route.
+  void _setActive(_ModelEntry entry, bool value) {
+    final name = entry.label.trim();
+    if (name.isEmpty) return;
+    setState(() => _activeModels[name] = value);
+  }
+
+  /// `_activeModels` is keyed by model name, so renaming a model has to carry
+  /// its activation flag over or the flag would be silently lost on save.
+  void _renameModel(_ModelEntry entry, String value) {
+    final newName = value.trim();
+    final oldName = entry.label;
+    entry.label = newName;
+    if (oldName == newName) return;
+    final active = _activeModels.remove(oldName);
+    if (active != null) _activeModels[newName] = active;
+  }
+
   Future<void> _testModel(_ModelEntry entry) async {
     final name = entry.label.trim();
     if (name.isEmpty) return;
@@ -186,14 +205,20 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
                       children: [
                         Row(
                           children: [
-                            Icon(
-                              isActive
-                                  ? Icons.check_circle
-                                  : Icons.radio_button_unchecked,
-                              color: isActive ? Colors.green : Colors.grey,
-                              size: 18,
+                            Tooltip(
+                              message: 'Active model — route agent requests to it',
+                              child: Switch(
+                                value: isActive,
+                                onChanged: (v) => _setActive(entry, v),
+                                activeTrackColor:
+                                    Colors.green.withValues(alpha: 0.4),
+                                activeThumbColor: Colors.green,
+                                materialTapTargetSize:
+                                    MaterialTapTargetSize.shrinkWrap,
+                                padding: EdgeInsets.zero,
+                              ),
                             ),
-                            const SizedBox(width: 8),
+                            const SizedBox(width: 4),
                             Expanded(
                               child: TextField(
                                 decoration: const InputDecoration(
@@ -208,7 +233,7 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
                                 ),
                                 controller: entry.labelCtrl,
                                 style: const TextStyle(fontSize: 14),
-                                onChanged: (v) => entry.label = v,
+                                onChanged: (v) => _renameModel(entry, v),
                               ),
                             ),
                             const SizedBox(width: 4),
