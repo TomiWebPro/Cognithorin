@@ -135,7 +135,7 @@ class AgentsTab extends StatelessWidget {
                           onToggleField(a.agentId, {'show_time': v});
                         }),
                         const Divider(height: 16),
-                        _buildPauseToggle(context, a),
+                        _buildStatusSelector(context, a),
                         const Divider(height: 16),
                         Wrap(
                           spacing: 8,
@@ -265,33 +265,54 @@ class AgentsTab extends StatelessWidget {
     );
   }
 
-  Widget _buildPauseToggle(BuildContext context, AgentRecord agent) {
-    final isPaused = agent.status == 'paused';
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+  /// The backend accepts three agent statuses on PUT /agents/{agent_id}:
+  /// `active` (running), `idle` (sleeping — the alarm scheduler wakes it when
+  /// an alarm fires) and `paused` (fully stopped — the runner refuses to
+  /// execute it). The old binary Pause switch could only reach active/paused,
+  /// leaving the documented `idle` state unreachable from the UI. Expose all
+  /// three so every backend status can be selected.
+  Widget _buildStatusSelector(BuildContext context, AgentRecord agent) {
+    // An unrecognised status (e.g. one written by an older client) is not a
+    // dropdown item; fall back to `active` so DropdownButton never throws.
+    final current = _statusColor.containsKey(agent.status) ? agent.status : 'active';
+    final hint = switch (current) {
+      'idle' => 'Sleeping — wakes automatically when an alarm fires',
+      'paused' => 'Stopped — will not run until resumed',
+      _ => 'Running normally',
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Icon(
-              isPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
-              size: 18,
-              color: isPaused ? Colors.green : Colors.orange,
+            const Text('Status',
+                style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+            DropdownButton<String>(
+              value: current,
+              isDense: true,
+              items: const [
+                DropdownMenuItem(
+                    value: 'active',
+                    child: Text('Active', style: TextStyle(fontSize: 13))),
+                DropdownMenuItem(
+                    value: 'idle',
+                    child: Text('Idle (sleep)', style: TextStyle(fontSize: 13))),
+                DropdownMenuItem(
+                    value: 'paused',
+                    child: Text('Paused', style: TextStyle(fontSize: 13))),
+              ],
+              onChanged: (v) {
+                if (v == null || v == agent.status) return;
+                onToggleField(agent.agentId, {'status': v});
+              },
             ),
-            const SizedBox(width: 8),
-            Text(isPaused ? 'Resume Agent' : 'Pause Agent',
-                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
           ],
         ),
-        Switch(
-          value: !isPaused,
-          activeTrackColor: Colors.green.withValues(alpha: 0.4),
-          activeThumbColor: Colors.green,
-          onChanged: (v) {
-            onToggleField(agent.agentId, {
-              'status': v ? 'active' : 'paused',
-            });
-          },
-          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        Padding(
+          padding: const EdgeInsets.only(top: 2),
+          child: Text(hint,
+              style: const TextStyle(fontSize: 11, color: Colors.grey)),
         ),
       ],
     );

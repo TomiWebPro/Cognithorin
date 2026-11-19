@@ -1143,14 +1143,20 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
                       margin: const EdgeInsets.only(bottom: 6),
                       child: ListTile(
                         dense: true,
+                        // Match the Agents tab's three-state status display:
+                        // idle is sleeping (woken by an alarm), not running.
                         leading: Icon(
-                          r.agent.status == 'paused'
-                              ? Icons.pause_circle
-                              : Icons.play_circle,
+                          switch (r.agent.status) {
+                            'paused' => Icons.pause_circle,
+                            'idle' => Icons.nightlight_round,
+                            _ => Icons.play_circle,
+                          },
                           size: 20,
-                          color: r.agent.status == 'paused'
-                              ? Colors.red
-                              : Colors.green,
+                          color: switch (r.agent.status) {
+                            'paused' => Colors.red,
+                            'idle' => Colors.orange,
+                            _ => Colors.green,
+                          },
                         ),
                         title: Text(
                           r.agent.name,
