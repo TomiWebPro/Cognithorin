@@ -1484,6 +1484,15 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                 Expanded(
                   child: Text(
                     'Context — ${widget.agentName}',
+                    // Agent names come from the backend and are unbounded.
+                    // `Expanded` bounds the width, but a single unbreakable
+                    // name (no spaces) still overflows its box at narrow widths
+                    // or large OS text-scaling — the same RenderFlex crash the
+                    // agent detail dialog's title and the dashboard cards
+                    // already guard against. Ellipsise it here too so a long
+                    // name can never inflate this header and push the context
+                    // body (with its Retry / Close actions) out of reach.
+                    overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                 ),
