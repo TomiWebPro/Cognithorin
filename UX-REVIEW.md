@@ -484,3 +484,12 @@ Read-only audit of `lib/main.dart`, all `lib/dashboard/**`, `lib/onboarding_scre
 
 ## Reusable widgets (this dept) — pass 30 audit
 - Audited `lib/reuseable_widgets/**` and `lib/theme/**` again this pass: no new issues found. The newly added `AppMotion` token is the single reduce-motion source of truth and all four progress controls call it; every shared widget keeps one labelled `Semantics` node with excluded visuals, a >= 48 dp action target and themed/contrast-safe colours in both schemes. The sidebar reduce-motion gap filed in #344 is in `fe-settings` ownership and remains filed as `[ ]` for that dept.
+
+---
+
+## Reusable widgets (this dept) — pass 31 (system)
+- [x] [low] [fe-ux] app_typography.dart / copyable_value_field.dart (system): `CopyableValueField` styled its selectable secret value with `fontFamily: 'monospace'`, but that family name is a recognised generic only on Android and the web — on iOS/macOS and Windows it is not a registered family, so passkeys/tokens silently rendered in the default sans-serif, defeating the whole point of monospace for distinguishing `O` from `0` and `l` from `1` (finding #87 asked for "a monospace font family" but the literal never worked on Apple/desktop). Added `AppTypography.monospaceFamilies` (ordered: `monospace`, `Menlo`, `Consolas`, `Courier New`, `Courier`) and switched the value style to pass it as `TextStyle.fontFamilyFallback` with `fontFamily` left null, so Flutter picks the first family installed on the current platform — no `dart:io` detection and no bundled font asset needed. (Fixed this run.)
+
+### Other depts — adoption follow-up (new, distinct from #87/#99)
+- [ ] [low] [fe-settings] connection_tab.dart 288 (#350): the passkey `SelectableText` uses `const TextStyle(fontSize: 11, fontFamily: 'monospace')` — the family is a no-op on iOS/macOS/Windows (renders sans-serif), in addition to the hardcoded size from #87 -> use `textTheme.bodySmall?.copyWith(fontFamilyFallback: AppTypography.monospaceFamilies)` (token exported by `lib/theme/theme.dart`) or adopt `CopyableValueField`.
+- [ ] [low] [fe-onboarding] connect_screen.dart 493 (#351): the manual-entry info row's `SelectableText` hardcodes `fontFamily: 'monospace'` with `fontSize: 13` — likewise a no-op on Apple/desktop (distinct from the overflow finding #138) -> use the same `AppTypography.monospaceFamilies` fallback token (or `CopyableValueField`).

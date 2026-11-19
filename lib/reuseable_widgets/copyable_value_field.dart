@@ -34,7 +34,10 @@ import 'inline_action_button.dart';
 ///    is announced once and coherently;
 ///  * typography uses `textTheme` tokens, spacing uses [AppSpacing], and the
 ///    value box derives its colour and radius from the ambient [ColorScheme],
-///    so the field reads correctly in light and dark schemes;
+///    so the field reads correctly in light and dark schemes. Monospace values
+///    use [AppTypography.monospaceFamilies], which resolves to a real fixed-
+///    width font on every platform (a bare `fontFamily: 'monospace'` silently
+///    renders as sans-serif on iOS/macOS/Windows);
 ///  * copying shows themed success feedback through [AppSnackBar] and never
 ///    fires for an empty value.
 ///
@@ -101,7 +104,11 @@ class CopyableValueField extends StatelessWidget {
     final hasValue = value.isNotEmpty;
 
     final valueStyle = theme.textTheme.bodyMedium?.copyWith(
-      fontFamily: monospace ? 'monospace' : null,
+      // Leave `fontFamily` null and let the ordered fallback list pick the
+      // first monospace family installed on the current platform. A bare
+      // `fontFamily: 'monospace'` is a no-op on iOS/macOS/Windows, where secrets
+      // then rendered in the default sans-serif.
+      fontFamilyFallback: monospace ? AppTypography.monospaceFamilies : null,
       color: hasValue ? colors.onSurface : colors.onSurfaceVariant,
     );
 
