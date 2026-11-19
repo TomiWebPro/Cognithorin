@@ -4,6 +4,32 @@ Findings observed while writing hermetic tests under `test/`. These are app
 behaviours the test dept cannot fix (lib/** is read-only for this dept).
 Tests lock the current, observable behaviour and reference entries here.
 
+## 2026-11-19 — Stats "Total" token bar always renders as a full track
+
+**Severity:** low (visual)  
+**Location:** `lib/dashboard/stats_screen.dart` — `_tokenUsageCard` (lines
+186-207) and `_tokenBar` (lines 217-241).
+
+**Observed:** All three token bars are scaled against
+`maxVal = max(input, output)`. The "Total" bar is drawn with
+`value = input + output`, so its ratio is always `>= 1` for any non-zero
+period and `_TokenBarPainter.paint` clamps it to `1.0` — a completely full
+track. With `input = 1500, output = 500` the three painters get ratios
+`1.0`, `0.333`, `1.333`: the Total bar conveys no comparative information and
+the Input bar also looks full.
+
+**Expected:** Scale all three bars against the total (`input + output`, with
+a `>= 1` fallback for all-zero periods), so Input/Output show their share and
+Total is the full-track reference. This fix already exists on the sibling
+`build/fe-flow` branch (commit `bfceb1e`) and is awaiting merge into this
+branch.
+
+**Test impact:** `test/widget/stats_screen_bar_geometry_test.dart` locks the
+current geometry as a tripwire (via a recording canvas and the painters'
+ratio fields). Once the fix is merged, change the token-bar expectations from
+`1.0 / 1/3 / 4/3` to `0.75 / 0.25 / 1.0` (for the 1500/500 fixture). The
+timing-stack and all-zero-period cases in that file are unaffected by the fix.
+
 ## 2026-11-19 — A scanned `https://` QR is silently downgraded to `http://`
 
 **Severity:** low (informational)  
