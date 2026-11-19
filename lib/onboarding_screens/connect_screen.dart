@@ -307,7 +307,41 @@ class _ConnectContentState extends State<ConnectContent> {
   }
 
   void _processPasskey(OnboardingPasskey passkey) {
-    _hostController.text = passkey.host;
+    // The backend encodes its *bind* address in the onboarding QR (`api_host`,
+    // default `0.0.0.0`). A bind address is not a routable destination: on a
+    // phone — the intended QR-scanning client — `0.0.0.0`/`::` resolve to the
+    // device itself, so probing them can never reach the server. Firing that
+    // doomed probe left only a generic "Could not reach the backend" banner
+    // over a form pre-filled with the unusable address: a dead-end on the
+    // primary onboarding path, since editing the Host field then silently
+    // cleared the passkey credentials that were needed to finish the login.
+    // Treat these values as the placeholders they are: keep the port, but
+    // leave the address empty and surface actionable guidance instead of
+    // probing a destination that cannot work.
+    final host = passkey.host.trim();
+    if (host.isEmpty ||
+        host == '0.0.0.0' ||
+        host == '::' ||
+        host == '[::]') {
+      _detectedUrl = null;
+      _detectedInfo = null;
+      _hostController.clear();
+      _portController.text = passkey.port.toString();
+      // Editing Host/Port clears held credentials (a different backend must
+      // never inherit this passkey's login), so prefilling a secret here would
+      // only make it vanish on the user's first keystroke. Ask for the real
+      // address and password together instead.
+      _usernameController.clear();
+      _passwordController.clear();
+      _pendingPasskey = null;
+      _error = host.isEmpty
+          ? "This passkey has no address. Enter the backend's IP/host and password to connect."
+          : "This passkey uses the placeholder address $host, which can't be reached from here. Enter the backend's real IP/host and password to connect.";
+      setState(() {});
+      return;
+    }
+
+    _hostController.text = host;
     _portController.text = passkey.port.toString();
     _usernameController.text = passkey.username;
     _passwordController.text = passkey.password;
