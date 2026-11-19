@@ -102,7 +102,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final runtimes = await _runtimeService.getAllRuntimes();
       _cache.set('dashboard:runtimes', runtimes, group: 'runtimes');
       if (mounted) setState(() => _runtimes = runtimes);
-    } catch (_) {}
+    } catch (_) {
+      // This refresh is what replaces an instantly-shown cached snapshot with
+      // live data. Swallowing its failure left stale — or wrongly empty —
+      // agents on screen with no indication: an empty cached list rendered
+      // "No agents configured" even when the backend had agents and only the
+      // refresh failed. Keep the (still interactive) content mounted and
+      // surface the failure in a SnackBar, mirroring `_refresh`, so the user
+      // knows the list may be stale and can pull-to-refresh / tap Refresh to
+      // retry instead of trusting a misleading empty or outdated view.
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not refresh agents — showing cached data'),
+        ),
+      );
+    }
   }
 
   /// Pull-to-refresh must actually fetch from the backend before it completes.
