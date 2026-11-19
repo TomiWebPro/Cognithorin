@@ -31,6 +31,15 @@ class AppService {
     return AppRecord.fromJson(data);
   }
 
+  /// Typed variant of [registerApp] for `POST /apps`.
+  ///
+  /// [AppManifest.toJson] emits exactly the snake_case keys the backend's
+  /// register route reads, serialising the nested parameter/output lists (and
+  /// their polymorphic `default` values) via [AppParameter.toJson]. The raw
+  /// [registerApp] is kept for callers that already build a body map.
+  Future<AppRecord> registerAppManifest(AppManifest manifest) =>
+      registerApp(manifest.toJson());
+
   /// `DELETE /apps/{app_id}` → `{"deleted": true}`.
   Future<DeleteResult> unregisterApp(String appId) async =>
       DeleteResult.fromJson(await _client.delete('/apps/$appId'));

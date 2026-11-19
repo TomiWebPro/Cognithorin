@@ -298,7 +298,7 @@ missing.
 | GET | `/apps` | `AppService.getApps()` | Lists available apps → `List<AppRecord>` (`all: true` uses `/apps/all`) |
 | GET | `/apps/{app_id}` | `AppService.getApp(appId)` | Single app → `AppRecord` |
 | GET | `/apps/{app_id}/config-schema` | `AppService.getAppConfigSchema(appId)` | Returns `{app_id, config_schema:[…]}` parsed to `AppConfigSchema` |
-| POST | `/apps` | `AppService.registerApp(body)` | Register custom app from manifest fields |
+| POST | `/apps` | `AppService.registerApp(body)` / `AppService.registerAppManifest(manifest)` | Register custom app from manifest fields; the typed variant builds the body from `AppManifest.toJson()` |
 | PUT | `/apps/{app_id}` | `AppService.updateApp(appId, body)` | Update app metadata |
 | DELETE | `/apps/{app_id}` | `AppService.unregisterApp(appId)` | Unregister app → `DeleteResult` (`deleted`) |
 | GET | `/agents/{agent_id}/apps` | `AppService.getAgentApps(agentId)` | Installed apps (`enabledOnly: true` uses `/enabled`) |
@@ -325,6 +325,16 @@ registration body for `POST /apps`) parses `default` the same way — as a raw
 (and `toJson()` re-emits it) so a manifest round-trip does not lose or crash on
 its declared defaults. `enum` values are coerced with `toString()` for the same
 reason.
+
+`AppManifest` is the typed request payload for `POST /apps`. Its `toJson()`
+emits the snake_case keys the backend's register route reads (`name`,
+`description`, `version`, `author`, `icon`, `parameters`, `outputs`,
+`requires_confirmation`, `timeout_seconds` and optional `app_id`/`directory`),
+serialising each parameter/output through `AppParameter.toJson()`. `AppService.registerAppManifest()`
+sends that payload, so a manifest round-trip keeps correctly typed defaults
+instead of relying on a hand-written map. The backend derives `app_id` when it
+is empty and forces `type` to `"custom"`, so those keys are not sent;
+`config_schema` is not read by the register route and is likewise omitted.
 
 ### App tabs (authenticated, AES-256-GCM)
 

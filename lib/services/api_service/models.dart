@@ -617,6 +617,59 @@ class AppParameter {
       };
 }
 
+/// Typed request payload for `POST /apps` (register a custom app).
+///
+/// Mirrors the keys the backend's `register_app` router reads from the
+/// encrypted body (`apps_service/models.py` `AppManifest` plus the router's
+/// `directory` field). Building the body with [toJson] instead of a hand-written
+/// map keeps the snake_case keys, the nested [AppParameter] parameter/output
+/// lists and their polymorphic `default` values correctly typed.
+///
+/// The backend derives `app_id` from [name] when it is empty and always forces
+/// `type` to `"custom"`, so neither needs to be supplied. `config_schema` is
+/// likewise not read by the register route and is omitted on purpose.
+class AppManifest {
+  final String appId;
+  final String name;
+  final String description;
+  final String version;
+  final String author;
+  final String icon;
+  final List<AppParameter> parameters;
+  final List<AppParameter> outputs;
+  final bool requiresConfirmation;
+  final int timeoutSeconds;
+  final String? directory;
+
+  const AppManifest({
+    this.appId = '',
+    required this.name,
+    this.description = '',
+    this.version = '1.0.0',
+    this.author = 'custom',
+    this.icon = '◆',
+    this.parameters = const [],
+    this.outputs = const [],
+    this.requiresConfirmation = false,
+    this.timeoutSeconds = 30,
+    this.directory,
+  });
+
+  Map<String, dynamic> toJson() => {
+        if (appId.isNotEmpty) 'app_id': appId,
+        'name': name,
+        'description': description,
+        'version': version,
+        'author': author,
+        'icon': icon,
+        'parameters': parameters.map((p) => p.toJson()).toList(),
+        'outputs': outputs.map((p) => p.toJson()).toList(),
+        'requires_confirmation': requiresConfirmation,
+        'timeout_seconds': timeoutSeconds,
+        if (directory != null) 'directory': directory,
+      };
+}
+
 /// A single configurable field advertised by an app manifest's `config_schema`.
 ///
 /// Returned by `GET /apps/{app_id}/config-schema`. Defaults are polymorphic in
