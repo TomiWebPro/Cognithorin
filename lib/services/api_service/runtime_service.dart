@@ -24,4 +24,13 @@ class RuntimeService {
       'last_updated': data['last_updated'] as String?,
     };
   }
+
+  /// Typed variant of [getAgentContext]: parses `{context, last_updated}` into
+  /// an [AgentContext].
+  ///
+  /// [getAgentContext] stays raw for callers that read individual keys (e.g.
+  /// the dashboard context dialog); this method gives the endpoint a correctly
+  /// parsed model like the typed stats and provider-test variants.
+  Future<AgentContext> getAgentContextTyped(String agentId) async =>
+      AgentContext.fromJson(await getAgentContext(agentId));
 }

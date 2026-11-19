@@ -900,6 +900,28 @@ class TimeConfig {
       };
 }
 
+/// Typed form of the `GET /agents/{agent_id}/context` response.
+///
+/// The backend returns the agent's last persisted context string alongside the
+/// timestamp it was last updated. Providing this model gives callers a parsed
+/// alternative to the raw map returned by `RuntimeService.getAgentContext()`,
+/// matching the typed variants available for the stats and provider-test
+/// endpoints.
+class AgentContext {
+  final String context;
+  final String? lastUpdated;
+
+  const AgentContext({
+    this.context = '',
+    this.lastUpdated,
+  });
+
+  factory AgentContext.fromJson(Map<String, dynamic> json) => AgentContext(
+        context: json['context'] as String? ?? '',
+        lastUpdated: json['last_updated'] as String?,
+      );
+}
+
 /// A single open app tab for an agent, as returned by
 /// `GET /agents/{agent_id}/tabs`.
 class TabRecord {

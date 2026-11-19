@@ -390,6 +390,8 @@ values are still parsed from responses for UI state.
 | GET | `/agents/{agent_id}/runtime` | `RuntimeService.getAgentRuntime(agentId)` | → `AgentRuntime` |
 | GET | `/agents/{agent_id}/context` | `RuntimeService.getAgentContext(agentId)` | → `{context, last_updated}` |
 
+The context endpoint also has a typed variant, `RuntimeService.getAgentContextTyped(agentId)`, which parses `{context, last_updated}` into `AgentContext` (`context`, `lastUpdated`). The raw `getAgentContext()` map is kept for callers that read individual keys.
+
 `AgentRuntime` parses the batched summary shape: `agent` → `AgentRecord`,
 `recent_actions`, `notes`, `notes_count`, `diary_count`, `latest_diary`,
 `alarms`, `alarms_count`, `open_tabs`, `installed_apps_count`,
