@@ -102,8 +102,17 @@ class AgentCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 6),
+              // The agent id is an unbreakable UUID with no spaces. A bare
+              // `Text` in this Column cannot wrap it, so at narrow widths or
+              // large OS text-scaling it overflows the card with a RenderFlex
+              // error — the same crash the detail dialog's `_detailRow` and
+              // the `modelRef` line below already guard against. Bound it to
+              // one line and ellipsise; the full id stays visible in the
+              // detail dialog opened by tapping the card.
               Text(
                 'ID: ${a.agentId}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
