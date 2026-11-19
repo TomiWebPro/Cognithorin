@@ -24,8 +24,9 @@ import '../theme/theme.dart';
 ///  * one [Semantics] node names the control ([label], e.g. 'Time Ratio'), while
 ///    the [Slider] keeps its own value/increment/decrement semantics, so the
 ///    announcement is "Time Ratio, slider, 0.5" and stays fully operable;
-///  * [valueLabel] is passed to [Slider.label], so the human-readable value is
-///    both announced and shown in the value indicator while dragging;
+///  * [valueLabel] is announced as the slider's value via
+///    [Slider.semanticFormatterCallback], so the human-readable value is spoken
+///    ("Time Ratio, slider, 0.5x") while [label] names the focusable node;
 ///  * a visible heading ([title], defaulting to [label]) and optional
 ///    [helperText] use `textTheme` tokens and [AppSpacing];
 ///  * track, thumb, overlay and disabled colours come from the ambient
@@ -70,9 +71,9 @@ class AppSlider extends StatelessWidget {
   /// from the semantics tree because [label] already names the control.
   final String? title;
 
-  /// Human-readable current value, e.g. '0.5x'. Passed to [Slider.label] so it
-  /// is announced and shown in the value indicator while dragging. When null,
-  /// Flutter announces the raw numeric [value] instead.
+  /// Human-readable current value, e.g. '0.5x'. Announced as the slider's
+  /// value via [Slider.semanticFormatterCallback]. When null, a range-relative
+  /// percentage is announced instead.
   final String? valueLabel;
 
   /// Optional secondary line, e.g. 'Higher values speed up the agent clock'.
@@ -105,62 +106,72 @@ class AppSlider extends StatelessWidget {
 
     return Padding(
       padding: padding,
-      child: Semantics(
-        container: true,
-        label: label,
-        enabled: enabled,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ExcludeSemantics(
+            child: Text(
+              title ?? label,
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: enabled
+                    ? colors.onSurface
+                    : colors.onSurface.withValues(alpha: 0.6),
+              ),
+            ),
+          ),
+          // [Slider.label] is the accessible NAME of the focusable slider node
+          // (Slider copies it straight onto that node's semantics). Putting the
+          // name on a surrounding Semantics container instead strands it on a
+          // non-focusable grouping node that screen readers never land on, so
+          // the focused slider announces only its value ("0.5x, slider, 50%").
+          // [semanticFormatterCallback] then supplies the human-readable value
+          // as the slider's value, giving one clean node: "Time Ratio, slider,
+          // 0.5x" with the increment/decrement actions intact.
+          SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              activeTrackColor: active,
+              thumbColor: active,
+              inactiveTrackColor: colors.surfaceContainerHighest,
+              overlayColor: active.withValues(alpha: 0.12),
+              valueIndicatorColor: colors.primaryContainer,
+              valueIndicatorTextStyle: theme.textTheme.labelMedium?.copyWith(
+                color: colors.onPrimaryContainer,
+              ),
+              disabledThumbColor: colors.onSurface.withValues(alpha: 0.38),
+              disabledActiveTrackColor: colors.onSurface.withValues(alpha: 0.12),
+              disabledInactiveTrackColor:
+                  colors.onSurface.withValues(alpha: 0.12),
+            ),
+            child: Slider(
+              value: value,
+              onChanged: onChanged,
+              min: min,
+              max: max,
+              divisions: divisions,
+              label: label,
+              semanticFormatterCallback: (double v) =>
+                  v == value ? (valueLabel ?? _percent(v)) : _percent(v),
+            ),
+          ),
+          if (helperText != null) ...[
             ExcludeSemantics(
               child: Text(
-                title ?? label,
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: enabled
-                      ? colors.onSurface
-                      : colors.onSurface.withValues(alpha: 0.6),
+                helperText!,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
                 ),
               ),
             ),
-            SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                activeTrackColor: active,
-                thumbColor: active,
-                inactiveTrackColor: colors.surfaceContainerHighest,
-                overlayColor: active.withValues(alpha: 0.12),
-                valueIndicatorColor: colors.primaryContainer,
-                valueIndicatorTextStyle: theme.textTheme.labelMedium?.copyWith(
-                  color: colors.onPrimaryContainer,
-                ),
-                disabledThumbColor: colors.onSurface.withValues(alpha: 0.38),
-                disabledActiveTrackColor:
-                    colors.onSurface.withValues(alpha: 0.12),
-                disabledInactiveTrackColor:
-                    colors.onSurface.withValues(alpha: 0.12),
-              ),
-              child: Slider(
-                value: value,
-                onChanged: onChanged,
-                min: min,
-                max: max,
-                divisions: divisions,
-                label: valueLabel,
-              ),
-            ),
-            if (helperText != null) ...[
-              ExcludeSemantics(
-                child: Text(
-                  helperText!,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ],
           ],
-        ),
+        ],
       ),
     );
   }
+
+  /// Range-relative percentage used as the spoken value when [valueLabel] is
+  /// absent (or while an accessibility increment/decrement previews a value
+  /// other than the current one).
+  String _percent(double v) =>
+      '${(((v - min) / (max - min)) * 100).round()}%';
 }
