@@ -19,6 +19,16 @@ class MyApp extends StatefulWidget {
 }
 
 class _MyAppState extends State<MyApp> {
+  // Startup restore calls BackendConnectionService.tryConnect, whose credential
+  // exchange (login -> POST /token) has no timeout of its own. A backend that
+  // answers the initial probe but stalls on /token would otherwise keep _init
+  // awaiting forever, leaving _ready false and the app stranded on the startup
+  // spinner with no error banner and no way to reach the connect screen. Bound
+  // the restore the same way ConnectContent bounds its onboarding auth calls so
+  // a timeout simply falls through to the connect/dashboard gate (which can
+  // retry through the already-bounded ConnectContent).
+  static const _authTimeout = Duration(seconds: 15);
+
   final _apiClient = ApiClient(baseUrl: 'http://localhost:4464');
   final _backendService = BackendConnectionService();
   final _navigatorKey = GlobalKey<NavigatorState>();
@@ -76,11 +86,13 @@ class _MyAppState extends State<MyApp> {
 
         final creds = await _backendService.loadCredentials();
         if (creds.$1 != null && creds.$2 != null) {
-          final ok = await _backendService.tryConnect(
-            _backendService.savedUrl!,
-            username: creds.$1,
-            password: creds.$2,
-          );
+          final ok = await _backendService
+              .tryConnect(
+                _backendService.savedUrl!,
+                username: creds.$1,
+                password: creds.$2,
+              )
+              .timeout(_authTimeout, onTimeout: () => false);
           if (ok) {
             _apiClient.setToken(_backendService.token);
             _backendService.startMonitoring();
@@ -88,7 +100,9 @@ class _MyAppState extends State<MyApp> {
             return;
           }
         } else {
-          final ok = await _backendService.tryConnect(_backendService.savedUrl!);
+          final ok = await _backendService
+              .tryConnect(_backendService.savedUrl!)
+              .timeout(_authTimeout, onTimeout: () => false);
           if (ok) {
             _backendService.startMonitoring();
           }
