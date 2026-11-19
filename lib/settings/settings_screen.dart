@@ -628,6 +628,11 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// installed-app counts for every agent — a fleet-wide status view that the
   /// per-agent dialog cannot provide. Tapping a row drills into that agent's
   /// detailed runtime.
+  ///
+  /// The two per-agent stats capabilities are folded in as best-effort extras:
+  /// GET /stats/timing/by-agent (24h timing breakdown) and
+  /// GET /stats/tokens/by-agent (24h token usage). A stats outage must never
+  /// hide the runtime data, so each is fetched and parsed independently.
   Future<void> _viewFleetRuntime() async {
     try {
       final runtimes = await _runtimeService.getAllRuntimes();
@@ -646,6 +651,26 @@ class _SettingsScreenState extends State<SettingsScreen>
           final breakdown = periods?['24h'];
           if (breakdown is Map<String, dynamic>) {
             timingByAgent[entry.key] = TimingBreakdown.fromJson(breakdown);
+          }
+        }
+      } catch (_) {}
+
+      // GET /stats/tokens/by-agent is the token counterpart of the timing
+      // breakdown above: one call returns per-agent token usage for the same
+      // window, so every fleet row can answer "how many tokens" as well as
+      // "where did its time go?". Shape mirrors the dashboard stats screen:
+      // {"agents": {<id>: {"_name": ..., "24h": {input_tokens, output_tokens,
+      // cost, runs}}}}. Agents with no recorded usage are absent from the map.
+      final tokensByAgent = <String, PeriodTokenUsage>{};
+      try {
+        final tokenStats =
+            await _statsService.getTokenUsageByAgent(periods: const ['24h']);
+        final tokenAgents = tokenStats['agents'] as Map<String, dynamic>? ?? {};
+        for (final entry in tokenAgents.entries) {
+          final periods = entry.value as Map<String, dynamic>?;
+          final breakdown = periods?['24h'];
+          if (breakdown is Map<String, dynamic>) {
+            tokensByAgent[entry.key] = PeriodTokenUsage.fromJson(breakdown);
           }
         }
       } catch (_) {}
@@ -674,6 +699,13 @@ class _SettingsScreenState extends State<SettingsScreen>
                               '  ·  harness ${timing.harnessLabel}'
                               '  ·  wait ${timing.waitLabel}'
                               '  ·  idle ${timing.idlePct.toStringAsFixed(0)}%';
+                      final tokens = tokensByAgent[r.agent.agentId];
+                      final tokenLine = tokens == null
+                          ? '24h tokens: no data'
+                          : '24h tokens  ·  in ${tokens.inputTokens}'
+                              '  ·  out ${tokens.outputTokens}'
+                              '  ·  ${tokens.runs} runs'
+                              '  ·  cost \$${tokens.cost.toStringAsFixed(4)}';
                       return Card(
                         margin: const EdgeInsets.only(bottom: 6),
                         child: ListTile(
@@ -696,7 +728,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                             'Diary ${r.diaryCount}  ·  Alarms ${r.alarmsCount}\n'
                             'Apps ${r.enabledAppsCount}/${r.installedAppsCount} enabled  ·  '
                             'Tabs ${r.openTabs.length}  ·  Actions ${r.recentActions.length}\n'
-                            '$timingLine',
+                            '$timingLine\n'
+                            '$tokenLine',
                             style: const TextStyle(fontSize: 11),
                           ),
                           isThreeLine: true,
