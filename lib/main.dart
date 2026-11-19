@@ -43,7 +43,12 @@ class _MyAppState extends State<MyApp> {
   final _backendService = BackendConnectionService();
   final _navigatorKey = GlobalKey<NavigatorState>();
   bool _wasConnected = false;
-  bool _justDisconnected = false;
+  // When the connect screen is shown, suppress its automatic probe of the saved
+  // URL. Set on an explicit Disconnect (so the fire-and-forget credential
+  // deletion cannot silently bounce the user back to the dashboard) and on the
+  // "Connect manually instead" escape from a failed startup restore (so the
+  // deterministic failure the user is bypassing is not immediately retried).
+  bool _skipAutoReconnect = false;
   bool _ready = false;
   String? _initError;
 
@@ -153,9 +158,16 @@ class _MyAppState extends State<MyApp> {
     // bypass the restore entirely and reach the connect screen: it has its own
     // auto-detect / manual URL / passkey paths and already tolerates the same
     // storage failures. Keep `_ready` true and just drop the error so `build`
-    // falls through to the connect/dashboard gate.
+    // falls through to the connect/dashboard gate. Crucially, also suppress the
+    // connect screen's automatic probe of the saved URL: that is the very
+    // restore being escaped, and re-running it here drops the user straight
+    // back into the same failure (or 15s stall) with no manual-entry form. The
+    // saved URL stays pre-filled, so connecting is still one deliberate tap.
     if (!mounted) return;
-    setState(() => _initError = null);
+    setState(() {
+      _initError = null;
+      _skipAutoReconnect = true;
+    });
   }
 
   Future<void> _prefetchDashboard() async {
@@ -175,7 +187,7 @@ class _MyAppState extends State<MyApp> {
     }
     _backendService.startMonitoring();
     _prefetchDashboard();
-    _justDisconnected = false;
+    _skipAutoReconnect = false;
     if (!mounted) return;
     setState(() {});
   }
@@ -188,7 +200,7 @@ class _MyAppState extends State<MyApp> {
     // clears credentials without awaiting. Remember why we are showing the
     // connect screen so it does not auto-probe that saved URL and immediately
     // reconnect — often with credentials the async delete has not removed yet.
-    _justDisconnected = true;
+    _skipAutoReconnect = true;
     if (!mounted) return;
     setState(() {});
   }
@@ -322,7 +334,7 @@ class _MyAppState extends State<MyApp> {
                         onConnected: _onConnected,
                         apiClient: _apiClient,
                         initialUrl: _backendService.savedUrl,
-                        autoReconnect: !_justDisconnected,
+                        autoReconnect: !_skipAutoReconnect,
                       ),
                     ),
             ),
