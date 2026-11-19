@@ -64,7 +64,17 @@ class HomeContent extends StatelessWidget {
               onPressed: () => Navigator.push(
                 context,
                 MaterialPageRoute(
-                  builder: (_) => SettingsScreen(apiClient: apiClient, backendService: backendService, onDisconnect: () {}),
+                  // Forward the real disconnect callback. A no-op here leaves
+                  // the Connection tab's Disconnect button enabled but with no
+                  // effect — a dead-end unique to this onboarding Settings entry
+                  // point. The callback clears the session and notifies the
+                  // backend service, which pops this route back to the connect
+                  // screen just like every other Settings entry point does.
+                  builder: (_) => SettingsScreen(
+                    apiClient: apiClient,
+                    backendService: backendService,
+                    onDisconnect: onDisconnect,
+                  ),
                 ),
               ),
             ),

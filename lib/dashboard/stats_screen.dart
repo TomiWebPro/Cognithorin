@@ -2,12 +2,19 @@ import 'package:flutter/material.dart';
 import '../services/api_service/api_client.dart';
 import '../services/api_service/stats_service.dart';
 import '../services/api_service/models.dart';
+import '../services/backend_service.dart';
 import '../services/cache_service.dart';
 import '../reuseable_widgets/error_with_retry.dart';
+import '../reuseable_widgets/shimmer_widget.dart';
 
 class StatsScreen extends StatefulWidget {
   final ApiClient apiClient;
-  const StatsScreen({super.key, required this.apiClient});
+  final BackendConnectionService backendService;
+  const StatsScreen({
+    super.key,
+    required this.apiClient,
+    required this.backendService,
+  });
 
   @override
   State<StatsScreen> createState() => _StatsScreenState();
@@ -25,6 +32,26 @@ class _StatsScreenState extends State<StatsScreen> {
   bool _loading = true;
   String? _error;
   bool _dataFullyLoaded = false;
+  // Identity (URL + authenticated token) of the session the in-memory maps
+  // below describe. main.dart invalidates the process-wide DataCache when the
+  // session changes, but a background token recovery swaps the token in place
+  // without flipping `isConnected`, so it does not pop this pushed route. Track
+  // the session ourselves so an open Stats screen cannot keep rendering another
+  // session's snapshot with no indication it is stale.
+  String? _dataSessionFingerprint;
+  String _sessionFingerprint() =>
+      '${widget.backendService.currentUrl}|${widget.backendService.token}';
+  // main.dart invalidates the process-wide DataCache whenever the session
+  // identity changes (explicit Reconnect, or an in-place token swap from an
+  // unauthorized recovery). A fetch started before that moment can still be in
+  // flight when it happens, so its cache write would land *after* the
+  // invalidation and reseed `stats:*` with the previous session's numbers. Gate
+  // the in-memory swap, the cache writes and the fingerprint stamp on the
+  // session that was live when the fetch began, mirroring the dashboard's
+  // `_isSessionCurrent` guard.
+  bool _isSessionCurrent(String fingerprint) =>
+      widget.backendService.isConnected &&
+      fingerprint == _sessionFingerprint();
   final Map<String, PeriodTokenUsage> _allTokenData = {};
   final Map<String, TimingBreakdown> _allTimingData = {};
   final Map<String, List<_AgentStat>> _allAgentData = {};
@@ -33,25 +60,156 @@ class _StatsScreenState extends State<StatsScreen> {
   void initState() {
     super.initState();
     _statsService = StatsService(widget.apiClient);
+    widget.backendService.addListener(_onBackendChanged);
+    // Mirror the dashboard's cached fast-path: reuse the last snapshot so
+    // reopening Stats shows data immediately instead of a blank shimmer, and a
+    // transient backend failure degrades to that snapshot instead of a full
+    // screen error with no content. main.dart invalidates the whole cache on a
+    // genuine connection/session change, so a restored snapshot can only ever
+    // belong to the current session. Refresh in the background so a stale
+    // snapshot is replaced as soon as fresh data arrives.
+    final restored = _restoreFromCache();
+    _load(force: restored);
+  }
+
+  /// Copy the last cached snapshot into this screen's in-memory maps and apply
+  /// it to the selected period. Returns true when usable data was restored.
+  /// The cached maps belong to the previous StatsScreen State, so copy their
+  /// entries into this State's maps instead of aliasing them — the in-place
+  /// `clear()`/`addAll()` a refresh performs would otherwise also wipe the very
+  /// cache entry we are falling back to.
+  bool _restoreFromCache() {
+    final cachedTokens =
+        _cache.get<Map<String, PeriodTokenUsage>>('stats:all');
+    final cachedTiming =
+        _cache.get<Map<String, TimingBreakdown>>('stats:timing');
+    final cachedAgents =
+        _cache.get<Map<String, List<_AgentStat>>>('stats:agents');
+    if (cachedTokens == null ||
+        cachedTiming == null ||
+        cachedAgents == null) {
+      return false;
+    }
+    if (cachedTokens.isEmpty &&
+        cachedTiming.isEmpty &&
+        cachedAgents.isEmpty) {
+      return false;
+    }
+    _allTokenData.addAll(cachedTokens);
+    _allTimingData.addAll(cachedTiming);
+    _allAgentData.addAll(cachedAgents);
+    _dataFullyLoaded = true;
+    _dataSessionFingerprint = _sessionFingerprint();
+    _applyPeriod();
+    return true;
+  }
+
+  @override
+  void dispose() {
+    widget.backendService.removeListener(_onBackendChanged);
+    super.dispose();
+  }
+
+  void _onBackendChanged() {
+    if (!mounted) return;
+    // A 401 from a stats request fires BackendConnectionService.onUnauthorized,
+    // which swaps in a fresh token via a background recovery. That recovery
+    // never leaves `connected`, so main.dart's home gate does not swap this
+    // pushed route away. Two stale states can result, both dead-ends the user
+    // could otherwise only escape by manually pulling to refresh:
+    //   1. a failed request leaves its auth error on screen even though the
+    //      session is healthy again;
+    //   2. even when no error was visible, the in-memory maps still describe
+    //      the previous session (main.dart invalidated the process-wide cache,
+    //      but not this screen's copies), so the screen keeps rendering another
+    //      backend's stats with no indication they are stale.
+    // On a live connection, refetch whenever the session identity changed or a
+    // stale error is showing. Drop the old maps first so a failed refetch
+    // surfaces ErrorWithRetry instead of silently keeping the stale snapshot.
+    if (!widget.backendService.isConnected) return;
+    final fingerprint = _sessionFingerprint();
+    // A baseline can be absent: a freshly opened Stats screen whose *first*
+    // fetch failed with an auth error has `_error` set but never reached a
+    // successful load or cache restore, so `_dataSessionFingerprint` is still
+    // null. Requiring a baseline here made this handler return early after a
+    // background token recovery, leaving that auth error on screen until the
+    // user manually retried — the exact dead-end this listener exists to fix.
+    // Only the *swap* check needs a baseline; the error heal does not.
+    final sessionChanged = _dataSessionFingerprint != null &&
+        fingerprint != _dataSessionFingerprint;
+    if (!sessionChanged && _error == null) return;
+    _error = null;
+    _dataFullyLoaded = false;
+    if (sessionChanged) {
+      // A different session owns none of the current maps. Drop them so a
+      // failed refetch shows ErrorWithRetry rather than silently keeping the
+      // previous backend's snapshot. For a same-session error heal, leave them
+      // in place so a transient failure degrades to the last good data.
+      _allTokenData.clear();
+      _allTimingData.clear();
+      _allAgentData.clear();
+      _tokenUsage = null;
+      _timing = null;
+      _agents = [];
+    }
+    // Record the session whose data `_load` is about to fetch — whether this
+    // was a swap, a same-session error heal, or a fresh screen that had no
+    // snapshot at all. Without this, the no-baseline heal would keep a null
+    // fingerprint and skip every later session-change heal, stranding the
+    // screen on the next stale error.
+    _dataSessionFingerprint = fingerprint;
     _load();
   }
 
-  Future<void> _load() async {
-    if (_dataFullyLoaded) {
+  Future<void> _load({bool force = false}) async {
+    if (_dataFullyLoaded && !force) {
       _applyPeriod();
       return;
     }
 
-    setState(() {
-      _loading = true;
+    // Remember the session this fetch is for. If it changes before the three
+    // requests finish, the result must be discarded rather than written to the
+    // cache — main.dart has already dropped the old session's cache entries, and
+    // re-adding them here would make a reopened Stats screen restore stale data
+    // under the new session's fingerprint.
+    final fingerprint = _sessionFingerprint();
+
+    if (!force) {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    } else {
+      // Pull-to-refresh must actually re-fetch. Keep the existing content
+      // mounted (no `_loading = true`) while the future is pending: swapping
+      // the body for a spinner here would dispose the RefreshIndicator before
+      // `onRefresh` completes. Crucially, do NOT clear the in-memory maps here.
+      // The cache stores those same map objects by reference, so clearing them
+      // in place would also destroy the snapshot we fall back to on failure.
+      // Fetch into fresh locals and swap them in only once the whole request
+      // succeeds, so a failed refresh can never discard the last good data (or
+      // keep showing a period the backend no longer reports).
       _error = null;
-    });
+    }
+
+    final tokenData = <String, PeriodTokenUsage>{};
+    final timingData = <String, TimingBreakdown>{};
+    final agentData = <String, List<_AgentStat>>{};
+
     try {
       final tokRes = await _statsService.getTokenUsage(periods: _allPeriods);
       final timRes = await _statsService.getTiming(periods: _allPeriods);
       final agentRes = await _statsService.getTokenUsageByAgent(periods: _allPeriods);
 
       if (!mounted) return;
+      // A Reconnect / token swap may have invalidated the cache while these
+      // requests were in flight. Only commit data that still belongs to the
+      // session that started this fetch: swapping the maps, writing `stats:*`
+      // and stamping `_dataSessionFingerprint` with the *new* fingerprint would
+      // hide the swap from `_onBackendChanged` and serve another backend's
+      // stats. The session-change listener issues its own refetch, so dropping
+      // this result leaves the screen to heal from the current session.
+      if (!_isSessionCurrent(fingerprint)) return;
 
       final tokPeriods = (tokRes['periods'] as Map<String, dynamic>?) ?? {};
       final timPeriods = (timRes['periods'] as Map<String, dynamic>?) ?? {};
@@ -59,14 +217,14 @@ class _StatsScreenState extends State<StatsScreen> {
 
       for (final period in _allPeriods) {
         if (tokPeriods[period] != null) {
-          _allTokenData[period] = PeriodTokenUsage.fromJson(
+          tokenData[period] = PeriodTokenUsage.fromJson(
               tokPeriods[period] as Map<String, dynamic>);
         }
         if (timPeriods[period] != null) {
-          _allTimingData[period] = TimingBreakdown.fromJson(
+          timingData[period] = TimingBreakdown.fromJson(
               timPeriods[period] as Map<String, dynamic>);
         }
-        _allAgentData[period] = agentMap.entries.map((e) {
+        agentData[period] = agentMap.entries.map((e) {
           final v = e.value as Map<String, dynamic>;
           return _AgentStat(
             name: v['_name'] as String? ?? e.key,
@@ -81,18 +239,54 @@ class _StatsScreenState extends State<StatsScreen> {
                   .compareTo(a.tokenUsage.inputTokens + a.tokenUsage.outputTokens));
       }
 
+      _allTokenData
+        ..clear()
+        ..addAll(tokenData);
+      _allTimingData
+        ..clear()
+        ..addAll(timingData);
+      _allAgentData
+        ..clear()
+        ..addAll(agentData);
+
       _cache.set('stats:all', _allTokenData, group: 'stats');
       _cache.set('stats:timing', _allTimingData, group: 'stats');
       _cache.set('stats:agents', _allAgentData, group: 'stats');
 
       _dataFullyLoaded = true;
+      _dataSessionFingerprint = fingerprint;
       _applyPeriod();
     } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = e.toString();
-      });
+      // The session can also change while a failing fetch is in flight. Leave
+      // the error/fallback handling to the session-change listener's refetch
+      // rather than writing a stale-session error onto the current screen.
+      if (!_isSessionCurrent(fingerprint)) return;
+      // A transient backend failure (typical of a pull-to-refresh during a
+      // brief outage) must not replace every card with a full-screen error when
+      // a good snapshot is still available. The fetch above only swaps data on
+      // success, so the in-memory maps still hold the last good values here —
+      // including on the force path, where the cache shares those map objects
+      // by reference. Keep showing that data and reserve ErrorWithRetry for the
+      // no-data case, mirroring the dashboard's graceful degradation. For a
+      // refresh, surface the failure in a SnackBar so the user knows the data
+      // is stale rather than silently unchanged.
+      if (_allTokenData.isNotEmpty ||
+          _allTimingData.isNotEmpty ||
+          _allAgentData.isNotEmpty) {
+        _error = null;
+        if (force) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Could not refresh stats: $e')),
+          );
+        }
+        _applyPeriod();
+      } else {
+        setState(() {
+          _loading = false;
+          _error = e.toString();
+        });
+      }
     }
   }
 
@@ -114,6 +308,54 @@ class _StatsScreenState extends State<StatsScreen> {
     }
   }
 
+  /// A shape-matched placeholder for the initial stats fetch. The dashboard and
+  /// settings screens both show a shimmer while loading, but stats used to drop
+  /// a lone [CircularProgressIndicator] into an otherwise empty body. That made
+  /// the three-second, three-request load feel like the screen had failed to
+  /// render, with no hint of the cards that were on the way. Compose the same
+  /// [ShimmerWidget] the other screens use into a skeleton that mirrors the
+  /// period selector and the three result cards, so the loading state reads as
+  /// "content is coming" instead of a blank screen.
+  Widget _buildLoading() {
+    return SingleChildScrollView(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            // Six fixed-width (52 + 8) chips total 360px. The real period
+            // selector is a horizontal scroll view, so it never overflows, but
+            // this skeleton Row has no such scroll: on 360-393dp devices the
+            // available width (screen - 32px padding) is narrower than 360px,
+            // so the Row overflowed with a RenderFlex error while the initial
+            // stats load was showing. Let each placeholder flex and shrink to
+            // fit (width defaults to infinity inside the Expanded) so the
+            // shimmer mirrors the six period chips without ever overflowing —
+            // the same Expanded/flex guard used by DashboardShimmer's rows.
+            Row(
+              children: List.generate(
+                6,
+                (_) => const Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(right: 8),
+                    child: ShimmerWidget(height: 32, borderRadius: 16),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            const ShimmerWidget(height: 210, borderRadius: 12),
+            const SizedBox(height: 16),
+            const ShimmerWidget(height: 200, borderRadius: 12),
+            const SizedBox(height: 16),
+            const ShimmerWidget(height: 180, borderRadius: 12),
+            const SizedBox(height: 32),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -121,13 +363,31 @@ class _StatsScreenState extends State<StatsScreen> {
         title: const Text('Token Usage Stats'),
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? _buildLoading()
           : _error != null
-              ? ErrorWithRetry(message: _error!, onRetry: _load)
+              // Stats errors are `e.toString()`; a long message (malformed JSON
+              // body, verbose backend detail) overflows the non-scrolling
+              // ErrorWithRetry and can push Retry off-screen. main.dart's init
+              // error is already wrapped this way — do the same so Retry stays
+              // reachable at narrow widths / large text scaling.
+              ? SingleChildScrollView(
+                  child: ErrorWithRetry(message: _error!, onRetry: _load),
+                )
               : RefreshIndicator(
-                  onRefresh: _load,
+                  onRefresh: () => _load(force: true),
                   child: ListView(
                     padding: const EdgeInsets.all(16),
+                    // Pull-to-refresh is the only way to re-fetch stats (there
+                    // is no explicit Refresh button in the app bar). When the
+                    // three cards don't fill the viewport — e.g. all periods
+                    // report no data, so each card is just a short "No data
+                    // for this period" message — a bare ListView has no scroll
+                    // extent, so RefreshIndicator never sees the drag gesture
+                    // and the user has no way to refresh stale/empty data (a
+                    // dead-end). Always allow scrolling so the pull gesture is
+                    // recognized at any content height, mirroring the
+                    // dashboard's refreshable empty state.
+                    physics: const AlwaysScrollableScrollPhysics(),
                     children: [
                       _periodSelector(),
                       const SizedBox(height: 16),
@@ -288,7 +548,16 @@ class _StatsScreenState extends State<StatsScreen> {
                 timing.harnessPct, Colors.green),
             _timingLegend('Waiting', timing.waitLabel,
                 timing.waitPct, Colors.orange),
-            _timingLegend('Idle', timing.idleLabel,
+            // `TimingBreakdown.idleLabel` reports `total - generating - harness`,
+            // which still contains the requested wait time, while `idlePct`
+            // subtracts wait as well. That made this row read as, e.g.,
+            // "Idle 12s 40%" where the 12s already included the wait shown in the
+            // row above — a self-contradictory breakdown. The backend defines
+            // idle as the inter-run gap *minus* waiting (get_idle_breakdown:
+            // idle_ms = total_gap_ms - waiting_ms), so derive the displayed
+            // duration from the same components `idlePct` uses, keeping the
+            // value and the percentage in agreement.
+            _timingLegend('Idle', _idleLabel(timing),
                 timing.idlePct, Colors.grey),
             const Divider(height: 24),
             _infoRow('Total Duration', timing.totalLabel),
@@ -393,14 +662,28 @@ class _StatsScreenState extends State<StatsScreen> {
   }
 
   Widget _infoRow(String label, String value) {
+    // Some values come straight from the backend (e.g. timing.totalLabel is a
+    // formatted duration that grows with long runs). A bare `Text` as the
+    // second child of a `Row` is unbounded, so a long value at narrow widths or
+    // large OS text-scaling overflows the card with a RenderFlex error — the
+    // same crash already guarded against in the connect card and agent detail
+    // dialog. Let the value flex and ellipsise so it can never overflow.
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(label,
               style: const TextStyle(fontSize: 13, color: Colors.grey)),
-          Text(value, style: const TextStyle(fontSize: 13)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13),
+            ),
+          ),
         ],
       ),
     );
@@ -410,6 +693,18 @@ class _StatsScreenState extends State<StatsScreen> {
     if (n >= 1000000) return '${(n / 1000000).toStringAsFixed(1)}M';
     if (n >= 1000) return '${(n / 1000).toStringAsFixed(1)}K';
     return '$n';
+  }
+
+  /// Idle duration consistent with [TimingBreakdown.idlePct]: the portion of
+  /// total time left after generating, harness and requested wait are removed.
+  /// Mirrors the backend's idle definition (gap minus waiting) and the model's
+  /// own duration formatting so the legend's value and percentage match.
+  String _idleLabel(TimingBreakdown t) {
+    final ms = (t.totalMs - t.generatingMs - t.harnessMs - t.waitRequestedMs)
+        .clamp(0.0, double.infinity);
+    if (ms >= 60000) return '${(ms / 60000).toStringAsFixed(1)}m';
+    if (ms >= 1000) return '${(ms / 1000).toStringAsFixed(1)}s';
+    return '${ms.toStringAsFixed(0)}ms';
   }
 }
 

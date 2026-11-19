@@ -36,14 +36,64 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _loading = true;
   bool _contextDialogOpen = false;
   String? _error;
+  // Agent ids whose pause/resume request is still in flight. A Set keeps
+  // concurrent toggles on *different* cards independent while making repeat
+  // taps on the same card no-ops until the first request settles.
+  final Set<String> _busyAgentIds = {};
+
+  /// Identity (URL + authenticated token) of the session a fetch is for.
+  ///
+  /// `DataCache` is a process-wide singleton keyed only by names like
+  /// `dashboard:runtimes`; it has no notion of which backend/session produced
+  /// an entry. main.dart invalidates the whole cache whenever the session
+  /// changes (explicit Reconnect, or an in-place token swap from an
+  /// unauthorized recovery), but a fetch started *before* that moment can
+  /// still be in flight and land its write *after* the invalidation —
+  /// repopulating the cache with the previous session's agents. The next
+  /// screen to take the cached fast-path then renders another backend's data
+  /// with no way to tell it is stale. Capture the fingerprint when a fetch
+  /// starts and drop its write if the session (or the connection) changed by
+  /// the time it finishes, mirroring main.dart's `_prefetchDashboard` guard.
+  String _sessionFingerprint() =>
+      '${widget.backendService.currentUrl}|${widget.backendService.token}';
+  bool _isSessionCurrent(String fingerprint) =>
+      widget.backendService.isConnected &&
+      fingerprint == _sessionFingerprint();
 
   @override
   void initState() {
     super.initState();
     _runtimeService = RuntimeService(widget.apiClient);
     _agentService = AgentService(widget.apiClient);
+    widget.backendService.addListener(_onBackendChanged);
     _load();
     _prefetchSettings();
+  }
+
+  @override
+  void dispose() {
+    widget.backendService.removeListener(_onBackendChanged);
+    super.dispose();
+  }
+
+  void _onBackendChanged() {
+    if (!mounted) return;
+    // A 401 from any API call sets `_error` and shows the full-screen error
+    // state. In response, BackendConnectionService.onUnauthorized runs
+    // `_tryRecover`, which swaps in a fresh token but never leaves
+    // `connected` — so main.dart's home gate never swaps this screen away and
+    // nothing here clears the error. Without this listener the dashboard stays
+    // on an authentication error even though the session is healthy again, a
+    // dead-end the user can only escape by manually tapping Retry. When a
+    // notification arrives with a live connection, clear the stale error and
+    // refetch so the dashboard self-heals. main.dart's connection listener is
+    // registered first and invalidates the cache on a changed session
+    // fingerprint, so `_load` does a real fetch instead of reusing a snapshot
+    // from the failed (pre-recovery) session.
+    if (widget.backendService.isConnected && _error != null) {
+      _error = null;
+      _load();
+    }
   }
 
   Future<void> _prefetchSettings() async {
@@ -52,11 +102,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _load() async {
+    // `_load` is also called by `_openSettings` after its pushed route pops.
+    // Disconnecting from within Settings swaps the app's home away from this
+    // screen (disposing it) and pops that route, so by the time the awaited
+    // push returns this State can be unmounted. Bail out before the first
+    // `setState` to avoid "setState() called after dispose()".
+    if (!mounted) return;
+
     final cached = _cache.get<List<AgentRuntime>>('dashboard:runtimes');
     if (cached != null) {
       setState(() {
         _runtimes = cached;
         _loading = false;
+        // A foreground fetch can fail (setting `_error`) while the fire-and-
+        // forget preloader populates this cache entry moments later. When Retry
+        // then lands here with usable cached data, leaving `_error` set keeps
+        // the error widget on screen even though there is data to show — a
+        // dead-end, since the background refresh swallows its own failures and
+        // never clears it. Applying the snapshot means the error is resolved.
+        _error = null;
       });
       _refreshInBackground();
       return;
@@ -66,9 +130,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
       _loading = true;
       _error = null;
     });
+    final fingerprint = _sessionFingerprint();
     try {
       final runtimes = await _runtimeService.getAllRuntimes();
-      _cache.set('dashboard:runtimes', runtimes, group: 'runtimes');
+      // A Reconnect / token swap may have invalidated the cache while this
+      // request was in flight. Only write if it still belongs to the session
+      // that is live now, so a late response cannot reseed another session's
+      // agents into a cache main.dart already cleared.
+      if (_isSessionCurrent(fingerprint)) {
+        _cache.set('dashboard:runtimes', runtimes, group: 'runtimes');
+      }
       if (!mounted) return;
       setState(() {
         _runtimes = runtimes;
@@ -84,39 +155,123 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _refreshInBackground() async {
+    final fingerprint = _sessionFingerprint();
     try {
       final runtimes = await _runtimeService.getAllRuntimes();
-      _cache.set('dashboard:runtimes', runtimes, group: 'runtimes');
+      // See `_load`: a background refresh that outlives a session change must
+      // not write the old session's snapshot back into the freshly cleared
+      // cache (or into the new session's cache).
+      if (_isSessionCurrent(fingerprint)) {
+        _cache.set('dashboard:runtimes', runtimes, group: 'runtimes');
+      }
       if (mounted) setState(() => _runtimes = runtimes);
-    } catch (_) {}
+    } catch (_) {
+      // This refresh is what replaces an instantly-shown cached snapshot with
+      // live data. Swallowing its failure left stale — or wrongly empty —
+      // agents on screen with no indication: an empty cached list rendered
+      // "No agents configured" even when the backend had agents and only the
+      // refresh failed. Keep the (still interactive) content mounted and
+      // surface the failure in a SnackBar, mirroring `_refresh`, so the user
+      // knows the list may be stale and can pull-to-refresh / tap Refresh to
+      // retry instead of trusting a misleading empty or outdated view.
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not refresh agents — showing cached data'),
+        ),
+      );
+    }
   }
 
-  Future<void> _togglePause(String agentId, bool paused) async {
+  /// Pull-to-refresh must actually fetch from the backend before it completes.
+  /// Wiring `RefreshIndicator.onRefresh` to [_load] let the cached fast-path
+  /// short-circuit: with a cache hit it only kicked off [_refreshInBackground]
+  /// (fire-and-forget) and returned immediately, so the refresh indicator
+  /// stopped before any request was made and a failed refresh was swallowed
+  /// silently — the list looked refreshed but was stale, with no error shown.
+  /// Await a real fetch instead so the spinner lives until fresh data arrives.
+  /// Keep the existing content mounted (do not touch `_loading` or swap in the
+  /// error widget) while the future is pending: replacing the body here would
+  /// dispose the RefreshIndicator before `onRefresh` completes. Surface a
+  /// failure through a SnackBar, which leaves the list and its pull-to-refresh
+  /// reachable for another attempt, mirroring the stats screen's refresh fix.
+  Future<void> _refresh() async {
+    final fingerprint = _sessionFingerprint();
+    try {
+      final runtimes = await _runtimeService.getAllRuntimes();
+      // See `_load`: guard the cache write against a session change that
+      // happened while the pull-to-refresh request was in flight.
+      if (_isSessionCurrent(fingerprint)) {
+        _cache.set('dashboard:runtimes', runtimes, group: 'runtimes');
+      }
+      if (!mounted) return;
+      setState(() {
+        _runtimes = runtimes;
+        _error = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not refresh agents: $e')),
+      );
+    }
+  }
+
+  /// Write an explicit target status chosen from the card's status menu. The
+  /// backend has three states (`active`/`paused`/`idle`), so the old
+  /// pause/resume boolean could neither express Idle nor avoid overwriting it
+  /// on a single tap. [newStatus] is always one of those three values.
+  Future<void> _setAgentStatus(String agentId, String newStatus) async {
     final idx = _runtimes.indexWhere((r) => r.agent.agentId == agentId);
     if (idx < 0) return;
-    final oldStatus = _runtimes[idx].agent.status;
+    // A second change while the first request is pending used to write the
+    // status a second time and start another request. Whichever response
+    // arrived last won, so the card could settle on a status the backend never
+    // confirmed (and a failed first attempt could raise two error dialogs).
+    // Ignore changes for an agent that already has one in flight; other agents
+    // remain actionable. Selecting the status already shown is a no-op.
+    if (_busyAgentIds.contains(agentId)) return;
+    final target = _runtimes[idx];
+    final oldStatus = target.agent.status;
+    if (oldStatus == newStatus) return;
 
     setState(() {
-      _runtimes[idx].agent.status = paused ? 'paused' : 'active';
+      target.agent.status = newStatus;
+      _busyAgentIds.add(agentId);
     });
 
     try {
-      await _agentService.updateAgent(agentId, {
-        'status': paused ? 'paused' : 'active',
-      });
+      await _agentService.updateAgent(agentId, {'status': newStatus});
       _cache.invalidate('dashboard:runtimes');
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(paused ? 'Agent paused' : 'Agent resumed'),
+          content: Text(_statusMessage(newStatus)),
           backgroundColor: Colors.green.shade600,
         ),
       );
     } catch (e) {
-      setState(() {
-        _runtimes[idx].agent.status = oldStatus;
-      });
+      // The request can fail after this screen has been disposed — e.g. the
+      // user disconnects while the update is in flight, swapping the app's home
+      // away from this widget. Guard the optimistic-status revert just like the
+      // success path and the rest of the async handlers, otherwise a failed
+      // status change throws "setState() called after dispose()".
       if (!mounted) return;
+      // A background refresh (pull-to-refresh, or returning from Settings)
+      // replaces `_runtimes` with a freshly fetched list while this request is
+      // in flight, so the captured [idx] is no longer trustworthy: it can now
+      // point at a different agent or be out of range, and reverting through it
+      // either corrupts another card or throws a RangeError. Resolve the agent
+      // again by its stable id, and only roll back the optimistic value if it
+      // is still the one we set — a refresh that already reconciled the server
+      // state must not be clobbered with a stale local status.
+      final currentIdx =
+          _runtimes.indexWhere((r) => r.agent.agentId == agentId);
+      if (currentIdx >= 0 && _runtimes[currentIdx].agent.status == newStatus) {
+        setState(() {
+          _runtimes[currentIdx].agent.status = oldStatus;
+        });
+      }
       showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -132,6 +287,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ],
         ),
       );
+    } finally {
+      // Clear the busy flag on every outcome — success, failure, or a
+      // disconnect that disposed this screen mid-request — so the card can
+      // never keep a stuck spinner and a later retry stays possible. Guard
+      // setState because the early `!mounted` returns above still run this.
+      if (mounted) {
+        setState(() => _busyAgentIds.remove(agentId));
+      }
+    }
+  }
+
+  String _statusMessage(String status) {
+    switch (status) {
+      case 'paused':
+        return 'Agent paused';
+      case 'idle':
+        return 'Agent set to idle';
+      default:
+        return 'Agent resumed';
     }
   }
 
@@ -145,7 +319,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       barrierDismissible: false,
       builder: (ctx) => _AgentContextDialog(
         agentName: a.name,
-        future: _runtimeService.getAgentContext(a.agentId),
+        // Pass a provider, not a one-shot Future: the dialog's retry button
+        // must issue a fresh request. A pre-built future re-awaits the same
+        // completed (failed) result, so retry can never recover.
+        load: () => _runtimeService.getAgentContext(a.agentId),
       ),
     ).then((_) {
       if (mounted) _contextDialogOpen = false;
@@ -156,7 +333,44 @@ class _DashboardScreenState extends State<DashboardScreen> {
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => StatsScreen(apiClient: widget.apiClient),
+        builder: (_) => StatsScreen(
+          apiClient: widget.apiClient,
+          backendService: widget.backendService,
+        ),
+      ),
+    );
+  }
+
+  void _confirmDisconnect() {
+    // The dashboard is the app's home, but the only way to end a session was
+    // buried in Settings → Connection. That is an indirect, non-obvious path
+    // for a destructive action users expect to reach directly from the connected
+    // screen (the retired onboarding HomeContent had exactly such an action).
+    // Expose `onDisconnect` here — the same callback main.dart already threads
+    // into SettingsScreen — behind a confirmation so a stray tap cannot drop
+    // the session. On confirm, disconnect() swaps the app's home back to the
+    // connect screen and notifies listeners, which pops any routes pushed on
+    // top of this one, so no further navigation is needed here.
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.link_off),
+        title: const Text('Disconnect'),
+        content: const Text(
+            'Are you sure you want to disconnect from the backend?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              widget.onDisconnect();
+            },
+            child: const Text('Disconnect'),
+          ),
+        ],
       ),
     );
   }
@@ -172,6 +386,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
       ),
     );
+    // The Connection tab starts the health monitor on entry but stops it again
+    // on dispose. That stop cancels the monitor this screen (or main.dart)
+    // started, so simply visiting Settings and coming back leaves the app with
+    // no health checks: a later backend drop is never detected, the
+    // connection-change listener never fires, and the user is stranded on a
+    // dead dashboard with no pop back to the connect screen. Restart monitoring
+    // on the way out so connection loss stays detectable. Skip it when the
+    // session ended inside Settings (Disconnect): that path already called
+    // `disconnect()` (which stops monitoring) and swapped the app's home away
+    // from this screen, and `_load` below bails out via its `mounted` guard.
+    if (widget.backendService.isConnected) {
+      widget.backendService.startMonitoring();
+    }
+    // Settings can add/remove/edit agents, but it only invalidates its own
+    // `settings:agents` cache — the `dashboard:runtimes` snapshot we render is
+    // left untouched. `_load` would take its cached fast-path here and show the
+    // stale list; the follow-up `_refreshInBackground` is fire-and-forget and
+    // swallows its own failures, so a transient backend error leaves the old
+    // data on screen. When that stale snapshot is empty, `build` renders the
+    // empty state, which has no RefreshIndicator — a dead-end with no way to
+    // re-fetch. Drop the snapshot so `_load` does a real fetch: fresh agents
+    // appear immediately, and a failure surfaces ErrorWithRetry (with Retry)
+    // instead of an unrecoverable stale/empty view.
+    _cache.invalidate('dashboard:runtimes');
     _load();
   }
 
@@ -185,7 +423,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
           children: [
             Icon(Icons.person, color: Theme.of(context).colorScheme.primary),
             const SizedBox(width: 8),
-            Text(a.name),
+            // Agent names come from the backend and are unbounded. A bare
+            // `Text` as a Row child has no width bound, so a long name at
+            // narrow widths or large OS text-scaling overflows the dialog with
+            // a RenderFlex error — the same crash `_detailRow` (and the
+            // connect card's `_infoRow`) guard against below. Let the name
+            // flex and ellipsise so the dialog title can never overflow.
+            Expanded(
+              child: Text(
+                a.name,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
           ],
         ),
         content: SizedBox(
@@ -231,13 +480,29 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _detailRow(String label, String value) {
+    // Values here come straight from the backend (agentId is an unbreakable
+    // UUID, modelRef/backupModelRef can be long paths). A bare `Text` as the
+    // second child of a `Row` has no width bound, so at narrow widths or large
+    // OS text-scaling it overflows the detail dialog with a RenderFlex error —
+    // the same crash the connect card's `_infoRow` already guards against.
+    // Let the value flex, right-align it and ellipsise a single unbreakable
+    // token so it soft-wraps/truncates instead of overflowing the dialog.
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(label, style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13)),
-          Text(value, style: const TextStyle(fontSize: 13)),
+          Text(label,
+              style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13)),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 13),
+            ),
+          ),
         ],
       ),
     );
@@ -259,41 +524,84 @@ class _DashboardScreenState extends State<DashboardScreen> {
             tooltip: 'Settings',
             onPressed: _openSettings,
           ),
+          IconButton(
+            icon: const Icon(Icons.link_off),
+            tooltip: 'Disconnect',
+            onPressed: _confirmDisconnect,
+          ),
         ],
       ),
       body: _loading
           ? const DashboardShimmer()
           : _error != null
-              ? ErrorWithRetry(
-                  message: _error!,
-                  onRetry: _load,
+              // Backend failures are surfaced as `e.toString()`, which can
+              // embed a long body (e.g. a FormatException quoting a malformed
+              // JSON/HTML response, or a verbose backend `detail`). ErrorWithRetry
+              // is a non-scrolling Center → Column, so an unbounded message
+              // overflows the viewport at narrow widths or large OS text scaling
+              // and can push its Retry button off-screen — a dead-end with no
+              // way to retry. main.dart already wraps its init error this way;
+              // do the same here so Retry always stays reachable.
+              ? SingleChildScrollView(
+                  child: ErrorWithRetry(
+                    message: _error!,
+                    onRetry: _load,
+                  ),
                 )
               : _runtimes.isEmpty
-                  ? Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(Icons.smart_toy_outlined,
-                              size: 64, color: Theme.of(context).colorScheme.outline),
-                          const SizedBox(height: 16),
-                          Text('No agents configured',
-                              style: Theme.of(context).textTheme.titleMedium),
-                          const SizedBox(height: 8),
-                          Text('Create agents in Settings to get started',
-                              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                  )),
-                          const SizedBox(height: 16),
-                          FilledButton.icon(
-                            icon: const Icon(Icons.settings),
-                            label: const Text('Open Settings'),
-                            onPressed: _openSettings,
+                  // The empty state used to be a bare Center with no way to
+                  // re-fetch: an empty snapshot (e.g. a transient backend
+                  // hiccup that returned no agents, or agents added from
+                  // another client) left the user with only "Open Settings".
+                  // Route that recovery through Settings just to trigger the
+                  // reload on return is indirect and non-obvious. Give the
+                  // empty state the same pull-to-refresh as the populated list,
+                  // plus an explicit Refresh button for discoverability.
+                  // [_refresh] awaits a real fetch and surfaces failures in a
+                  // SnackBar, so a retry never blanks the accessible state.
+                  ? LayoutBuilder(
+                      builder: (context, constraints) => RefreshIndicator(
+                        onRefresh: _refresh,
+                        child: SingleChildScrollView(
+                          // Always scrollable so the pull gesture works even
+                          // though there is no content to scroll normally.
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          child: ConstrainedBox(
+                            constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                            child: Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.smart_toy_outlined,
+                                      size: 64, color: Theme.of(context).colorScheme.outline),
+                                  const SizedBox(height: 16),
+                                  Text('No agents configured',
+                                      style: Theme.of(context).textTheme.titleMedium),
+                                  const SizedBox(height: 8),
+                                  Text('Create agents in Settings to get started',
+                                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                            color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                          )),
+                                  const SizedBox(height: 16),
+                                  FilledButton.icon(
+                                    icon: const Icon(Icons.settings),
+                                    label: const Text('Open Settings'),
+                                    onPressed: _openSettings,
+                                  ),
+                                  TextButton.icon(
+                                    icon: const Icon(Icons.refresh, size: 18),
+                                    label: const Text('Refresh'),
+                                    onPressed: _refresh,
+                                  ),
+                                ],
+                              ),
+                            ),
                           ),
-                        ],
+                        ),
                       ),
                     )
                   : RefreshIndicator(
-                      onRefresh: _load,
+                      onRefresh: _refresh,
                       child: ListView.builder(
                         padding: const EdgeInsets.only(top: 8, bottom: 24),
                         itemCount: _runtimes.length,
@@ -301,9 +609,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           final r = _runtimes[index];
                           return AgentCard(
                             runtime: r,
-                            onTogglePause: _togglePause,
+                            onStatusChange: _setAgentStatus,
                             onTap: () => _showAgentDetail(r),
                             onViewContext: () => _viewContext(r),
+                            isBusy: _busyAgentIds.contains(r.agent.agentId),
                           );
                         },
                       ),
@@ -314,11 +623,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
 class _AgentContextDialog extends StatefulWidget {
   final String agentName;
-  final Future<Map<String, dynamic>> future;
+  final Future<Map<String, dynamic>> Function() load;
 
   const _AgentContextDialog({
     required this.agentName,
-    required this.future,
+    required this.load,
   });
 
   @override
@@ -337,9 +646,23 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
     _load();
   }
 
+  /// Start a fresh context request, resetting the result/error first so both
+  /// the error-state Retry and the empty-state Refresh issue a new request
+  /// instead of re-reading an already-completed (failed or empty) future.
+  void _retry() {
+    if (!mounted) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    _load();
+  }
+
   Future<void> _load() async {
     try {
-      final data = await widget.future;
+      // Each call starts a new request, so the error-state Retry actually
+      // re-fetches instead of re-reading an already-failed future.
+      final data = await widget.load();
       if (!mounted) return;
       setState(() {
         _content = data['context'] as String? ?? '';
@@ -403,18 +726,42 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                     ),
                   )
                 : _error != null
-                    ? ErrorWithRetry(
-                        message: _error!,
-                        onRetry: () {
-                          setState(() {
-                            _loading = true;
-                            _error = null;
-                          });
-                          _load();
-                        },
+                    // The context request's error is also `e.toString()` and
+                    // sits inside a height-bounded Flexible, so a long backend
+                    // message overflows the dialog. Let it scroll so Retry is
+                    // never clipped out of reach, matching the dashboard and
+                    // stats error states.
+                    ? SingleChildScrollView(
+                        child: ErrorWithRetry(
+                          message: _error!,
+                          onRetry: _retry,
+                        ),
                       )
                     : _content!.isEmpty
-                        ? const Center(child: Text('Context is empty'))
+                        // An empty context used to be a bare, non-recoverable
+                        // label: an agent whose context had not been generated
+                        // yet (or was cleared) left the user with no way to
+                        // re-fetch without dismissing and reopening the dialog.
+                        // Give the empty state the same in-place refresh the
+                        // error state has, so a context generated moments after
+                        // the dialog opened can be picked up without losing
+                        // the dialog. [_retry] issues a fresh request through
+                        // the same provider the error-state Retry uses.
+                        ? Center(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text('Context is empty',
+                                    style: Theme.of(context).textTheme.bodyMedium),
+                                const SizedBox(height: 8),
+                                OutlinedButton.icon(
+                                  onPressed: _retry,
+                                  icon: const Icon(Icons.refresh, size: 18),
+                                  label: const Text('Refresh'),
+                                ),
+                              ],
+                            ),
+                          )
                         : SingleChildScrollView(
                             padding: const EdgeInsets.all(20),
                             child: Column(

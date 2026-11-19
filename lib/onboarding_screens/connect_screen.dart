@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import '../services/api_service/api_client.dart';
 import '../services/backend_service.dart';
@@ -10,6 +11,13 @@ class ConnectContent extends StatefulWidget {
   final VoidCallback onConnected;
   final ApiClient apiClient;
   final String? initialUrl;
+  /// Whether [initialUrl] should be probed automatically on entry. Startup
+  /// restore wants this (it completes the saved-session hand-off), but a
+  /// connect screen shown right after an explicit Disconnect does not: the
+  /// service keeps the saved URL and clears credentials fire-and-forget, so an
+  /// automatic probe can read credentials that have not been deleted yet and
+  /// bounce the user straight back to the dashboard against their will.
+  final bool autoReconnect;
 
   const ConnectContent({
     super.key,
@@ -17,6 +25,7 @@ class ConnectContent extends StatefulWidget {
     required this.onConnected,
     required this.apiClient,
     this.initialUrl,
+    this.autoReconnect = true,
   });
 
   @override
@@ -24,6 +33,23 @@ class ConnectContent extends StatefulWidget {
 }
 
 class _ConnectContentState extends State<ConnectContent> {
+  // `BackendConnectionService.login` posts to /token with no timeout, so a
+  // backend that answers the initial probe but stalls on the credential
+  // exchange would otherwise leave this screen spinning forever with no error
+  // banner and no retry button. Bound every onboarding call that can reach
+  // login so the existing error state always stays reachable.
+  static const _authTimeout = Duration(seconds: 15);
+
+  // `loadCredentials` reads FlutterSecureStorage through platform channels with
+  // no timeout of its own. A channel that never replies used to leave
+  // `_reconnect` awaiting forever with `_isDetecting` still true, so `build`
+  // rendered only the spinner — no error banner and no way to reach manual
+  // entry, Retry Auto-Detect, camera/file QR or paste-passkey. Bound the read
+  // the same way main.dart bounds its storage reads: a timeout throws into the
+  // existing catch below and falls through to the unauthenticated probe, which
+  // restores the reachable login/error states instead of a stuck spinner.
+  static const _storageTimeout = Duration(seconds: 10);
+
   final _hostController = TextEditingController();
   final _portController = TextEditingController();
   final _usernameController = TextEditingController();
@@ -42,14 +68,75 @@ class _ConnectContentState extends State<ConnectContent> {
     super.initState();
     _usernameController.text = 'admin';
 
-    if (widget.initialUrl != null) {
-      final uri = Uri.parse(widget.initialUrl!);
-      _hostController.text = uri.host;
-      _portController.text = uri.port.toString();
-      _error = 'Could not reach ${widget.initialUrl}';
-    } else {
+    if (widget.initialUrl == null) {
       _autoDetect();
+      return;
     }
+
+    // The saved URL is loaded from SharedPreferences during startup restore and
+    // handed here as [initialUrl]. It can be stale or corrupt (an older build, a
+    // partially written prefs value, external tampering) and `Uri.parse` throws
+    // FormatException on malformed input. In initState that is an uncaught
+    // exception before any UI is built, stranding the user on a blank/crashed
+    // screen with no manual entry, scan, passkey or retry. Treat an unparseable
+    // or host-less URL as "no usable address": surface it through the existing
+    // error banner and leave the manual-entry form up, where every recovery
+    // path (manual address, retry auto-detect, camera/file QR, passkey) is still
+    // reachable. Deliberately do not auto-probe here so an explicit Disconnect
+    // (autoReconnect: false) is never silently undone by a fallback scan.
+    final uri = Uri.tryParse(widget.initialUrl!);
+    if (uri == null || uri.host.isEmpty) {
+      setState(() => _error =
+          'Saved connection address is invalid. Enter the address manually or scan/paste a passkey.');
+      return;
+    }
+
+    _hostController.text = uri.host;
+    _portController.text = uri.hasPort ? uri.port.toString() : '';
+    // A known URL means a previous session reached this backend. Reuse that
+    // session's stored credentials so the reconnect can finish the
+    // authenticated hand-off and go straight back to the dashboard — unless
+    // this screen was opened by an explicit Disconnect, where probing would
+    // silently undo it. The URL stays pre-filled so "Test Connection" is a
+    // single, deliberate tap away.
+    if (widget.autoReconnect) _reconnect();
+  }
+
+  /// Reconnect to a URL we already know (startup restore or Settings →
+  /// Reconnect). The credentials were saved to secure storage on the original
+  /// login, so prefill and probe with them: a reachable backend then completes
+  /// login via [tryConnect] and calls [onConnected]. Probing with empty fields
+  /// stopped at the "Backend Found" login form and forced the user to retype a
+  /// password the app already had — a dead-end when the only reason we landed
+  /// here was a startup restore that failed because the backend was briefly
+  /// unreachable. If no credentials are stored (or storage fails), fall back
+  /// to an unauthenticated probe so the manual login form still appears.
+  ///
+  /// Probe the exact saved URL (rather than rebuilding it from host/port) so
+  /// https and any non-default port/path are preserved.
+  Future<void> _reconnect() async {
+    setState(() {
+      _isDetecting = true;
+      _detectStatus = 'Connecting...';
+    });
+
+    try {
+      final creds = await widget.backendService
+          .loadCredentials()
+          .timeout(_storageTimeout);
+      if (!mounted) return;
+      if (creds.$1 != null && creds.$2 != null) {
+        _usernameController.text = creds.$1!;
+        _passwordController.text = creds.$2!;
+      }
+    } catch (_) {
+      // Secure storage can fail; continue with an unauthenticated probe so the
+      // login form remains reachable and the user can enter credentials.
+      if (!mounted) return;
+    }
+
+    if (!mounted) return;
+    await _testConnection(url: widget.initialUrl);
   }
 
   @override
@@ -70,33 +157,68 @@ class _ConnectContentState extends State<ConnectContent> {
       _detectStatus = 'Scanning common ports...';
     });
 
-    final detected = await widget.backendService.autoDetect();
+    String? detected;
+    try {
+      detected = await widget.backendService.autoDetect();
+    } catch (e) {
+      // `autoDetect` runs connection probes in parallel and notifies listeners
+      // on every state change. An error before a probe reaches its own try/catch
+      // (platform/network failure, or a throwing listener) can escape here.
+      // Without handling it `_isDetecting` stays true forever, stranding the
+      // user on the scanning spinner with no error and no way to reach manual
+      // entry or Retry. Surface it through the existing error state instead.
+      if (!mounted) return;
+      setState(() {
+        _isDetecting = false;
+        _detectStatus = '';
+        _error = 'Auto-detection failed: $e';
+      });
+      return;
+    }
 
     if (!mounted) return;
 
+    if (detected != null) {
+      // `autoDetect` probes every candidate URL in parallel and leaves the
+      // service pointing at whichever probe finished last, which need not be
+      // the URL it returns. Re-run a single, deterministic connect against that
+      // exact URL so the backend info shown below — and the login that follows
+      // — talk to the same backend instead of a stale probe result.
+      final uri = Uri.parse(detected);
+      _hostController.text = uri.host;
+      _portController.text = uri.hasPort ? uri.port.toString() : '';
+      setState(() => _detectStatus = 'Connecting...');
+      await _testConnection(url: detected);
+      return;
+    }
+
     setState(() {
       _isDetecting = false;
-      if (detected != null) {
-        _detectedUrl = detected;
-        _detectStatus = '';
-      } else {
-        _detectStatus = '';
-        _error =
-            'No backend found on common ports. Enter address manually or scan/paste a passkey.';
-      }
+      _detectStatus = '';
+      _error =
+          'No backend found on common ports. Enter address manually or scan/paste a passkey.';
     });
   }
 
   void _processQrText(String text) {
-    if (text.startsWith('http://') || text.startsWith('https://')) {
-      final uri = Uri.parse(text);
+    final scanned = text.trim();
+    final uri = Uri.tryParse(scanned);
+    if (uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty) {
+      // Populate the manual-entry fields for display, but probe/save the exact
+      // URL that was scanned. Rebuilding it from host/port forced `http`
+      // (silently dropping https), appended a default port for port-less URLs
+      // (Uri.port is 80/443 even without an explicit port), and discarded any
+      // path/query — each of which pointed the connection at a different
+      // endpoint than the one the user scanned, with no way to recover.
       _hostController.text = uri.host;
-      _portController.text = uri.port.toString();
+      _portController.text = uri.hasPort ? uri.port.toString() : '';
       _error = null;
       setState(() => _pendingPasskey = null);
-      _testConnection();
+      _testConnection(url: scanned);
     } else {
-      final passkey = OnboardingPasskey.decode(text);
+      final passkey = OnboardingPasskey.decode(scanned);
       if (passkey != null) {
         _processPasskey(passkey);
       } else {
@@ -130,13 +252,39 @@ class _ConnectContentState extends State<ConnectContent> {
   }
 
   Future<void> _pickAndScanQr() async {
-    final result = await FilePicker.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['png', 'jpg', 'jpeg'],
-    );
-    if (result == null || result.files.single.path == null) return;
+    // `pickFiles` can throw (unsupported platform / plugin error) and can also
+    // return a non-null result with no files. Neither case was handled: `.single`
+    // on an empty list throws a StateError, and a thrown platform error surfaced
+    // as an unhandled async exception with no error banner — leaving the user
+    // staring at the manual-entry form with no explanation and no retry. Surface
+    // real failures through the existing error state while keeping a plain
+    // cancellation quiet.
+    FilePickerResult? result;
+    try {
+      result = await FilePicker.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['png', 'jpg', 'jpeg'],
+      );
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = 'Could not open the file picker: $e';
+      });
+      return;
+    }
 
-    final path = result.files.single.path!;
+    if (!mounted) return;
+    // A null/empty pick is a user cancellation, not a failure.
+    if (result == null || result.files.isEmpty) return;
+
+    final path = result.files.first.path;
+    if (path == null) {
+      setState(() {
+        _error = 'Could not decode QR code from file';
+      });
+      return;
+    }
+
     final text = await decodeQrFromFile(path);
 
     if (!mounted) return;
@@ -152,7 +300,16 @@ class _ConnectContentState extends State<ConnectContent> {
 
   Future<void> _applyPasskey() async {
     final text = _passkeyController.text.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty) {
+      // "Apply Passkey" is always enabled once the paste field is revealed. An
+      // empty field used to hit a bare `return`, so tapping it produced no
+      // feedback at all: no probe, no banner, spinner unchanged — a dead-end
+      // with no explanation of why nothing happened. Surface it through the
+      // existing error banner (rendered at the top of manual entry, where the
+      // passkey field lives), keeping every recovery path reachable.
+      setState(() => _error = 'Enter a passkey to apply.');
+      return;
+    }
 
     final passkey = OnboardingPasskey.decode(text);
     if (passkey != null) {
@@ -165,16 +322,65 @@ class _ConnectContentState extends State<ConnectContent> {
   }
 
   String _buildUrl() {
-    final host = _hostController.text.trim();
+    var host = _hostController.text.trim();
     final port = _portController.text.trim();
+    if (host.isEmpty) return '';
+    // A user who pastes a full address ("http://192.168.1.100") into the Host
+    // field used to get `http://http://192.168.1.100`. Uri.parse accepts that
+    // and resolves it to host `http` on port 80 — a silent connection to the
+    // wrong endpoint (or a confusing failure) with the real address still
+    // sitting in the field. Strip any leading scheme so the manual path always
+    // probes the host the user actually entered. The QR/passkey paths pass an
+    // explicit URL to _testConnection and are unaffected by this.
+    final scheme = RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*://').firstMatch(host);
+    if (scheme != null) host = host.substring(scheme.end);
     if (host.isEmpty) return '';
     if (port.isEmpty) return 'http://$host';
     return 'http://$host:$port';
   }
 
-  Future<void> _testConnection() async {
-    final url = _buildUrl();
-    if (url.isEmpty) return;
+  /// Validate the manual Host/Port fields before probing. Returns a
+  /// user-facing error message, or null when the address is usable. A port
+  /// outside 1–65535 makes Uri.parse either throw ("Invalid port" for text) or
+  /// build an unreachable URL (e.g. :99999); both previously surfaced as a raw
+  /// exception banner with no hint about which field was wrong.
+  String? _validateManualAddress() {
+    final port = _portController.text.trim();
+    if (port.isEmpty) return null;
+    final value = int.tryParse(port);
+    if (value == null || value < 1 || value > 65535) {
+      return 'Port must be a number between 1 and 65535';
+    }
+    return null;
+  }
+
+  Future<void> _testConnection({String? url}) async {
+    // Only the manual/passkey path builds its URL from the editable fields;
+    // explicit URLs (auto-detect, saved restore, scanned QR) are already
+    // well-formed and must not be blocked by manual-field validation.
+    if (url == null) {
+      final addressError = _validateManualAddress();
+      if (addressError != null) {
+        setState(() => _error = addressError);
+        return;
+      }
+    }
+    final targetUrl = url ?? _buildUrl();
+    if (targetUrl.isEmpty) {
+      // An empty address used to be a silent no-op. That is a dead-end on all
+      // three paths that reach here: "Test Connection" with blank host/port, a
+      // scanned QR with no usable host, and a pasted passkey whose decoded JSON
+      // has a missing/empty `host` (OnboardingPasskey defaults it to ''). In
+      // each case `_pendingPasskey`/the form is updated as if the attempt were
+      // accepted, but no probe runs and no feedback is shown — the user is left
+      // staring at an unchanged form with no idea why nothing happened. Surface
+      // it through the existing error banner, keeping manual entry, Retry
+      // Auto-Detect, camera/file QR and paste-passkey all reachable.
+      setState(() {
+        _error = 'Enter a backend address (IP / host) or scan/paste a passkey.';
+      });
+      return;
+    }
 
     setState(() {
       _isDetecting = true;
@@ -187,30 +393,101 @@ class _ConnectContentState extends State<ConnectContent> {
     final creds = username.isNotEmpty && password.isNotEmpty
         ? (username, password)
         : null;
-    final success = await widget.backendService.tryConnect(
-      url,
-      username: creds?.$1,
-      password: creds?.$2,
-    );
+
+    // `tryConnect` catches its own HTTP errors, but its opening
+    // `notifyListeners` runs outside that try/catch — a throwing listener
+    // (the same scenario `_autoDetect` guards) escapes as a thrown error, and
+    // `Future.timeout` rethrows source errors rather than swallowing them.
+    // Without a catch here `_isDetecting` would stay true forever, stranding
+    // the user on the "Connecting..." spinner with no error banner and no way
+    // back to manual entry. Treat a throw like a failed probe so the existing
+    // error state (and its retry/manual-entry paths) stays reachable — mirroring
+    // the guard `_login` already applies to the same call.
+    // `tryConnect` only *replaces* `backendInfo` once a probe reaches the
+    // backend root; on a non-200 or an unreachable host it leaves whatever
+    // object was there from a previous probe untouched. Remember the object we
+    // start with so we can tell whether *this* attempt actually obtained info.
+    // Without that check a failed probe to a new address (e.g. a scanned QR or
+    // a pasted passkey after "Choose Different") still sees the previous
+    // backend's info below and is rendered as a false "Backend Found" card —
+    // the new URL paired with the old backend's name/version and a login form
+    // for a host that never answered.
+    final previousInfo = widget.backendService.backendInfo;
+
+    bool success;
+    String? thrownError;
+    try {
+      success = await widget.backendService
+          .tryConnect(
+            targetUrl,
+            username: creds?.$1,
+            password: creds?.$2,
+          )
+          .timeout(_authTimeout, onTimeout: () => false);
+    } catch (e) {
+      success = false;
+      thrownError = e.toString();
+    }
 
     if (!mounted) return;
+
+    // tryConnect builds a brand-new BackendInfo whenever the root probe
+    // succeeds, so an identity change means the metadata on the service now
+    // belongs to [targetUrl]. If the object is unchanged, the probe never
+    // reached the root and the info (if any) is stale from another backend.
+    final infoFromThisProbe =
+        !identical(previousInfo, widget.backendService.backendInfo);
+
+    // An authenticated probe finishes the same hand-off `_login` does: swap the
+    // app's home to the dashboard (main.dart) or pop the Settings reconnect
+    // route (connection_tab.dart). Both actions dispose *this* ConnectContent,
+    // so they must run only after our own setState has committed. Calling
+    // `onConnected` from inside the setState callback let the ancestor rebuild
+    // unmount this State mid-setState, leaving setState to mark a deactivated
+    // element dirty — a fragile connect→navigation hand-off that could throw.
+    // `_login` already calls onConnected after setState for exactly this reason.
+    final didConnect = success && creds != null;
 
     setState(() {
       _isDetecting = false;
       _detectStatus = '';
       if (success) {
-        _detectedUrl = url;
+        _detectedUrl = targetUrl;
         if (creds != null) {
-          widget.backendService.saveUrl(url);
-          widget.backendService.saveCredentials(creds.$1, creds.$2);
-          widget.apiClient.setBaseUrl(url);
+          // Best-effort persistence: the authenticated session is already live
+          // once tryConnect returned a token, so a secure-storage / prefs
+          // failure here must not keep onConnected from finishing the hand-off.
+          // Handle the futures' errors so they can't surface as unhandled async
+          // exceptions; the writes only affect automatic restore next launch.
+          widget.backendService
+              .saveCredentials(creds.$1, creds.$2)
+              .catchError((_) {});
+          widget.backendService.saveUrl(targetUrl).catchError((_) {});
+          widget.apiClient.setBaseUrl(targetUrl);
           widget.apiClient.setToken(widget.backendService.token);
-          widget.onConnected();
         }
       } else {
-        _error = widget.backendService.error ?? 'Connection failed';
+        _error = thrownError != null
+            ? 'Connection failed: $thrownError'
+            : widget.backendService.error ?? 'Connection failed';
+        // A reachable backend that rejects the stored/prefilled credentials
+        // (e.g. a rotated password) used to drop us into manual entry, which
+        // has only host/port fields — a dead-end with no way to correct the
+        // credentials that just failed. When this probe actually reached the
+        // root (fresh [infoFromThisProbe]) and had credentials to try, route to
+        // the "Backend Found" login card instead: it has editable
+        // username/password fields and renders this error banner, letting the
+        // user sign in with fresh credentials and finish the hand-off via
+        // `_login` → `onConnected`. Requiring a fresh object (not merely a
+        // non-null one) is what keeps a failed probe to a different address
+        // from reusing an earlier backend's info in that login card.
+        if (creds != null && infoFromThisProbe) {
+          _detectedUrl = targetUrl;
+        }
       }
     });
+
+    if (didConnect) widget.onConnected();
   }
 
   Future<void> _login() async {
@@ -229,22 +506,117 @@ class _ConnectContentState extends State<ConnectContent> {
       _error = null;
     });
 
-    final token = await widget.backendService.login(username, password);
+    bool connected;
+    try {
+      // Re-probe with the freshly entered credentials instead of calling
+      // `login` directly. `login` only stores a token; it leaves the service in
+      // the `failed` state set by the rejected probe that showed this card (the
+      // stale-credentials reconnect path). The app's connect/dashboard gate
+      // requires `isConnected`, so onConnected would be ignored and the user
+      // stranded on this card until a health probe happened to flip the state
+      // seconds later — or forever if that probe failed. `tryConnect` completes
+      // the authenticated hand-off and puts the service back in `connected`,
+      // notifying listeners so the gate opens. This mirrors `_testConnection`,
+      // which already relies on tryConnect to finish the same hand-off.
+      connected = await widget.backendService
+          .tryConnect(url, username: username, password: password)
+          .timeout(_authTimeout);
+    } catch (_) {
+      // A timeout (or any unexpected platform error) is just a failed login:
+      // fall through to the error banner so the user can retry or reselect a
+      // backend instead of staring at an endless "Logging in..." spinner.
+      connected = false;
+    }
 
+    // "Choose Different" stays enabled while Login is in flight, so the user
+    // can abandon this backend mid-request. That clears `_detectedUrl` but does
+    // NOT dispose this widget, so the `mounted` check alone cannot detect it.
+    // Without an identity check the abandoned login still finishes the hand-off
+    // below — navigating into the backend the user just rejected — or writes a
+    // misleading "Login failed" banner onto the manual-entry form for a
+    // different backend. Discard the *UI* hand-off for a card that is no longer
+    // shown, but do not leave the side effects `tryConnect` already committed
+    // behind (see the abandoned-success handling below).
     if (!mounted) return;
+    final abandoned = _detectedUrl != url;
 
-    if (token != null) {
-      widget.backendService.setToken(token);
-      widget.backendService.saveCredentials(username, password);
-      widget.apiClient.setToken(token);
-      await widget.backendService.saveUrl(url);
+    if (connected) {
+      if (abandoned) {
+        // The login finished successfully after the user tapped "Choose
+        // Different". `tryConnect` has *already* flipped the service to
+        // connected with a new URL/token and notified main.dart, whose home gate
+        // and session-fingerprint cache invalidation react to that regardless of
+        // what we do here. Simply returning would therefore strand the app in a
+        // phantom-connected state: the service/main think a session is live, but
+        // the ApiClient never got the new token or monitoring (we skip the
+        // hand-off below), so every request would 401 and no health check runs.
+        //
+        // Keep the original intent — do NOT navigate into the backend the user
+        // rejected and do NOT persist its credentials — but reconcile the
+        // already-committed service mutation with the UI:
+        //  * On the onboarding home (nothing to pop to), roll the service back
+        //    so it agrees with the connect screen still on display.
+        //  * On a pushed Settings → Reconnect route there is an existing
+        //    session to preserve, so keep the service migration but bring the
+        //    ApiClient with it. `_login` only sets the token (the base URL is
+        //    normally set by `onConnected`, which we skip here); leaving the
+        //    new token paired with the old base URL breaks every encrypted
+        //    request. Guard the `context`/`Navigator` use behind `mounted`.
+        if (!Navigator.of(context).canPop()) {
+          widget.backendService.disconnect();
+        } else {
+          final currentUrl = widget.backendService.currentUrl;
+          final token = widget.backendService.token;
+          if (currentUrl != null) widget.apiClient.setBaseUrl(currentUrl);
+          if (token != null) widget.apiClient.setToken(token);
+        }
+        return;
+      }
+      final token = widget.backendService.token;
+      if (token != null) widget.apiClient.setToken(token);
+      // Hand the successful login off *before any await*. `tryConnect` has
+      // already notified main.dart's connection listener and this builder's
+      // ListenableBuilder with `connected`, so as soon as the token above is
+      // set the home gate flips to DashboardScreen and disposes this widget on
+      // the next frame. Awaiting secure-storage / prefs writes first gave that
+      // rebuild a frame to dispose us; the identity guard below then bailed out
+      // and skipped `onConnected` entirely — leaving health monitoring
+      // unstarted (backend drops go undetected) and, on the Settings →
+      // Reconnect route, the login dialog unpopped. Mirror `_testConnection`:
+      // commit the hand-off with no await in between, then persist best-effort.
+      // The abandoned-login case was reconciled above; a login that reaches
+      // here still belongs to the card on screen, and nothing UI-related
+      // happens between that check and this hand-off.
       if (!mounted) return;
+      setState(() => _isLoggingIn = false);
       widget.onConnected();
+      // Persistence is best-effort: the authenticated session is already live
+      // in memory and the hand-off above is done, so a secure-storage /
+      // SharedPreferences failure cannot strand the user on a spinner. Await
+      // inside a catch so the error stays handled; after `onConnected` this
+      // State may already be disposed (onboarding swaps the home), but these
+      // writes touch no UI and are safe to finish on a disposed State.
+      try {
+        await widget.backendService.saveCredentials(username, password);
+        await widget.backendService.saveUrl(url);
+      } catch (_) {
+        // Credentials just won't be restored automatically next launch; the
+        // current session still works.
+      }
     } else {
-      setState(() {
-        _isLoggingIn = false;
-        _error = 'Login failed. Check credentials.';
-      });
+      // A failed login for a card the user already abandoned must not write a
+      // misleading "Login failed" banner onto the manual-entry form for a
+      // different backend. "Choose Different" already cleared the busy flag;
+      // otherwise clear it here so a later login is not left with a
+      // permanently disabled button.
+      if (abandoned) {
+        if (mounted) setState(() => _isLoggingIn = false);
+      } else {
+        setState(() {
+          _isLoggingIn = false;
+          _error = 'Login failed or timed out. Check credentials and try again.';
+        });
+      }
     }
   }
 
@@ -322,6 +694,10 @@ class _ConnectContentState extends State<ConnectContent> {
         _infoRow('Status', info.status),
         _infoRow('Time', info.timestamp),
         const SizedBox(height: 16),
+        // Login failures set `_error`, but this connected view is a different
+        // branch from manual entry — without rendering it here a bad login
+        // just resets the button and strands the user with no explanation.
+        if (_error != null) _errorBanner(),
         TextField(
           controller: _usernameController,
           decoration: const InputDecoration(
@@ -362,6 +738,14 @@ class _ConnectContentState extends State<ConnectContent> {
             _detectedUrl = null;
             _pendingPasskey = null;
             _error = null;
+            // A login may still be in flight for the card being abandoned. Its
+            // identity guard discards the stale result, but the spinner flag is
+            // left set — clear it here so a later "Backend Found" card can log
+            // in instead of showing a permanently disabled Login button. This
+            // action is deliberately kept enabled during login as the escape
+            // hatch for a slow/stalled request; the guards in `_login` make it
+            // safe to use at any point.
+            _isLoggingIn = false;
           }),
           icon: const Icon(Icons.close, size: 18),
           label: const Text('Choose Different'),
@@ -374,34 +758,7 @@ class _ConnectContentState extends State<ConnectContent> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_error != null)
-          Container(
-            margin: const EdgeInsets.only(bottom: 16),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.errorContainer,
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.warning,
-                  size: 18,
-                  color: Theme.of(context).colorScheme.error,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    _error!,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: Theme.of(context).colorScheme.onErrorContainer,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
+        if (_error != null) _errorBanner(),
         Text(
           'Manual Entry',
           style: Theme.of(context).textTheme.titleSmall,
@@ -441,6 +798,9 @@ class _ConnectContentState extends State<ConnectContent> {
                   ),
                 ),
                 keyboardType: TextInputType.number,
+                // Keep the field numeric so a stray letter cannot produce a
+                // malformed `http://host:abc` URL and a raw FormatException.
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 style: const TextStyle(fontSize: 14),
               ),
             ),
@@ -503,15 +863,62 @@ class _ConnectContentState extends State<ConnectContent> {
     );
   }
 
+  Widget _errorBanner() {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.errorContainer,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.warning,
+            size: 18,
+            color: Theme.of(context).colorScheme.error,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              _error!,
+              style: TextStyle(
+                fontSize: 13,
+                color: Theme.of(context).colorScheme.onErrorContainer,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _infoRow(String label, String value) {
+    // The values here come straight from the backend's `/` response (message,
+    // version, status, timestamp) and are unbounded in length. A bare `Text`
+    // as the second child of a `Row` has no width constraint, so a long value
+    // (e.g. an ISO-8601 timestamp) clips or throws a render-overflow error at
+    // narrow widths or large OS text-scaling — in the 440px-wide SetupDialog
+    // with its 32px horizontal padding there is little slack. Mirror
+    // home_screen's `_infoRow`: let the value flex, right-align it and use
+    // theme text tokens so it soft-wraps (ellipsising a single unbreakable
+    // token) instead of overflowing the card.
+    final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label,
-              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-          Text(value, style: const TextStyle(fontSize: 13)),
+          Text(label, style: theme.textTheme.labelLarge),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
         ],
       ),
     );

@@ -2,17 +2,30 @@ import 'package:flutter/material.dart';
 import '../services/api_service/models.dart';
 
 class AgentCard extends StatelessWidget {
+  /// The backend's status is three-valued (`active`/`paused`/`idle`). Pass the
+  /// exact target status to write, not a boolean: a binary "paused" toggle
+  /// collapses `idle` into the pause/active pair, so an idle agent renders a
+  /// misleading "Pause" action and a single tap destroys its real status with
+  /// no way to get it back from this card.
+  static const _statuses = ['active', 'paused', 'idle'];
+
   final AgentRuntime runtime;
-  final void Function(String agentId, bool paused) onTogglePause;
+  final void Function(String agentId, String newStatus) onStatusChange;
   final VoidCallback onTap;
   final VoidCallback? onViewContext;
+  /// Whether this agent's status-change request is still in flight. The card
+  /// shows the optimistic status immediately, so without a busy affordance the
+  /// tap looks finished before the backend has confirmed it (and a second tap
+  /// can launch another request for the same agent).
+  final bool isBusy;
 
   const AgentCard({
     super.key,
     required this.runtime,
-    required this.onTogglePause,
+    required this.onStatusChange,
     required this.onTap,
     this.onViewContext,
+    this.isBusy = false,
   });
 
   Color _statusColor(String status) {
@@ -41,12 +54,24 @@ class AgentCard extends StatelessWidget {
     }
   }
 
+  IconData _statusIcon(String status) {
+    switch (status) {
+      case 'active':
+        return Icons.play_circle_fill;
+      case 'paused':
+        return Icons.pause_circle;
+      case 'idle':
+        return Icons.schedule;
+      default:
+        return Icons.help_outline;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final a = runtime.agent;
     final theme = Theme.of(context);
     final statusColor = _statusColor(a.status);
-    final isPaused = a.status == 'paused';
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -96,8 +121,17 @@ class AgentCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 6),
+              // The agent id is an unbreakable UUID with no spaces. A bare
+              // `Text` in this Column cannot wrap it, so at narrow widths or
+              // large OS text-scaling it overflows the card with a RenderFlex
+              // error — the same crash the detail dialog's `_detailRow` and
+              // the `modelRef` line below already guard against. Bound it to
+              // one line and ellipsise; the full id stays visible in the
+              // detail dialog opened by tapping the card.
               Text(
                 'ID: ${a.agentId}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -114,16 +148,23 @@ class AgentCard extends StatelessWidget {
                 ),
               ],
               const Divider(height: 20),
-              Row(
+              // Every value here comes from the backend: the note/diary/alarm
+              // and app counts can grow large, and contextWindow can be a
+              // long number. A single Row of fixed-width chips plus a trailing
+              // label has no width bound, so at narrow widths or large OS
+              // text-scaling it overflows with a RenderFlex error — the same
+              // crash already guarded against in the connect card and the
+              // dashboard/stats detail rows. Flow the chips onto a second line
+              // instead of overflowing so every count stays visible.
+              Wrap(
+                spacing: 12,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   _miniChip(theme, Icons.note, '${runtime.notesCount}'),
-                  const SizedBox(width: 12),
                   _miniChip(theme, Icons.book, '${runtime.diaryCount}'),
-                  const SizedBox(width: 12),
                   _miniChip(theme, Icons.alarm, '${runtime.alarmsCount}'),
-                  const SizedBox(width: 12),
                   _miniChip(theme, Icons.apps, '${runtime.enabledAppsCount}/${runtime.installedAppsCount}'),
-                  const Spacer(),
                   Text(
                     'CW: ${a.contextWindow}',
                     style: theme.textTheme.bodySmall?.copyWith(
@@ -165,14 +206,61 @@ class AgentCard extends StatelessWidget {
                       tooltip: 'View agent context',
                       onPressed: onViewContext,
                     ),
-                  IconButton(
-                    icon: Icon(
-                      isPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
-                      color: isPaused ? Colors.green : Colors.orange,
+                  // While the request is pending, replace the status control
+                  // with a compact spinner. The status chip already shows the
+                  // optimistic value, so the spinner is what tells the user
+                  // the change is not confirmed yet and another tap is ignored.
+                  if (isBusy)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 14),
+                      child: SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                    )
+                  // A menu of all three real statuses replaces the old binary
+                  // pause/resume IconButton. That button could only express
+                  // paused/active, so an `idle` agent was told it could be
+                  // paused and one tap silently overwrote idle with `paused` —
+                  // a state the card could never restore. The menu shows the
+                  // current status (checkmark) and lets any status, including
+                  // Idle, be selected directly.
+                  else
+                    PopupMenuButton<String>(
+                      tooltip: 'Change status (${_statusLabel(a.status)})',
+                      icon: Icon(_statusIcon(a.status), color: statusColor),
+                      onSelected: (status) => onStatusChange(a.agentId, status),
+                      itemBuilder: (ctx) => [
+                        for (final status in _statuses)
+                          PopupMenuItem<String>(
+                            value: status,
+                            child: Row(
+                              // Menu items are measured with unbounded width
+                              // (IntrinsicWidth), so no Expanded here — keep
+                              // every child intrinsically sized.
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  _statusIcon(status),
+                                  size: 18,
+                                  color: _statusColor(status),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(_statusLabel(status)),
+                                if (a.status == status) ...[
+                                  const SizedBox(width: 8),
+                                  Icon(
+                                    Icons.check,
+                                    size: 18,
+                                    color: theme.colorScheme.primary,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                      ],
                     ),
-                    tooltip: isPaused ? 'Resume agent' : 'Pause agent',
-                    onPressed: () => onTogglePause(a.agentId, !isPaused),
-                  ),
                 ],
               ),
             ],
