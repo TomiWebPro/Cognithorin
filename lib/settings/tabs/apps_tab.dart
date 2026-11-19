@@ -9,6 +9,7 @@ import '../../services/api_service/app_service.dart';
 import '../../services/api_service/models.dart';
 import '../../services/cache_service.dart';
 import '../../reuseable_widgets/shimmer_widget.dart';
+import '../agent_section_nav.dart';
 import '../app_form_screen.dart';
 
 class AppsTab extends StatefulWidget {
@@ -21,6 +22,11 @@ class AppsTab extends StatefulWidget {
   final String? initialAgentId;
   /// Changes on every hand-off so a repeat selection re-focuses the card.
   final int focusToken;
+  /// Reused by [AgentSectionNav] to jump to a sibling agent-data tab. The
+  /// Notes/Diary/Alarms tabs all offer this bar; Apps is an agent-data tab too,
+  /// so without it there is no way to reach an agent's other sections from here
+  /// without bouncing back through Agents first.
+  final void Function(String agentId, String section)? onOpenAgentSection;
 
   const AppsTab({
     super.key,
@@ -30,6 +36,7 @@ class AppsTab extends StatefulWidget {
     required this.onRefresh,
     this.initialAgentId,
     this.focusToken = 0,
+    this.onOpenAgentSection,
   });
 
   @override
@@ -543,6 +550,17 @@ class _AppsTabState extends State<AppsTab> {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  // Apps is an agent-data tab like Notes/Diary/Alarms, so it
+                  // offers the same cross-tab jump bar for the handed-over
+                  // agent (the id both cards below default to). Without it the
+                  // only way from Apps to an agent's other data was back
+                  // through Agents.
+                  if (widget.onOpenAgentSection != null)
+                    AgentSectionNav(
+                      agentId: widget.initialAgentId ?? widget.agents.first.agentId,
+                      current: 'apps',
+                      onOpen: widget.onOpenAgentSection!,
+                    ),
                   _OpenTabsSection(
                     apiClient: widget.apiClient,
                     agents: widget.agents,

@@ -919,6 +919,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                             onRefresh: _loadApps,
                             initialAgentId: _focusedAgentId,
                             focusToken: _focusToken,
+                            onOpenAgentSection: _openAgentSection,
                           ),
                           NotesTab(
                             apiClient: widget.apiClient,
