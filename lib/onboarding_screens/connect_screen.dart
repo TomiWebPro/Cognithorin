@@ -300,7 +300,16 @@ class _ConnectContentState extends State<ConnectContent> {
 
   Future<void> _applyPasskey() async {
     final text = _passkeyController.text.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty) {
+      // "Apply Passkey" is always enabled once the paste field is revealed. An
+      // empty field used to hit a bare `return`, so tapping it produced no
+      // feedback at all: no probe, no banner, spinner unchanged — a dead-end
+      // with no explanation of why nothing happened. Surface it through the
+      // existing error banner (rendered at the top of manual entry, where the
+      // passkey field lives), keeping every recovery path reachable.
+      setState(() => _error = 'Enter a passkey to apply.');
+      return;
+    }
 
     final passkey = OnboardingPasskey.decode(text);
     if (passkey != null) {
