@@ -215,6 +215,44 @@ class DiaryEntry {
       );
 }
 
+/// A persistent note attached to an agent.
+///
+/// Backend responses use `note_id` as the identifier (not `id`). The create
+/// endpoint returns only a subset of fields, so every field except [noteId]
+/// and [agentId] has a safe default.
+class NoteRecord {
+  final String noteId;
+  final String agentId;
+  final String title;
+  final String content;
+  final int maxInteractions;
+  final int interactionCount;
+  final String? createdAt;
+  final String? updatedAt;
+
+  NoteRecord({
+    required this.noteId,
+    required this.agentId,
+    this.title = '',
+    this.content = '',
+    this.maxInteractions = 10,
+    this.interactionCount = 0,
+    this.createdAt,
+    this.updatedAt,
+  });
+
+  factory NoteRecord.fromJson(Map<String, dynamic> json) => NoteRecord(
+        noteId: (json['note_id'] ?? json['id']) as String? ?? '',
+        agentId: json['agent_id'] as String? ?? '',
+        title: json['title'] as String? ?? '',
+        content: json['content'] as String? ?? '',
+        maxInteractions: json['max_interactions'] as int? ?? 10,
+        interactionCount: json['interaction_count'] as int? ?? 0,
+        createdAt: json['created_at'] as String?,
+        updatedAt: json['updated_at'] as String?,
+      );
+}
+
 class AppParameter {
   final String name;
   final String type;

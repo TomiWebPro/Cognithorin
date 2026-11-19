@@ -116,9 +116,11 @@ class ApiClient {
   Future<Map<String, dynamic>> post(
     String path, {
     Map<String, dynamic>? body,
+    Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
-    final uri = Uri.parse('$_baseUrl$path');
+    final uri =
+        Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
     final requestBody = body != null ? _encryptBody(body) : null;
     final response = await _httpWithCancel(
       () => http
@@ -161,9 +163,11 @@ class ApiClient {
   Future<Map<String, dynamic>> put(
     String path, {
     Map<String, dynamic>? body,
+    Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
-    final uri = Uri.parse('$_baseUrl$path');
+    final uri =
+        Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
     final requestBody = body != null ? _encryptBody(body) : null;
     final response = await _httpWithCancel(
       () => http
@@ -180,9 +184,11 @@ class ApiClient {
 
   Future<Map<String, dynamic>> delete(
     String path, {
+    Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
-    final uri = Uri.parse('$_baseUrl$path');
+    final uri =
+        Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
     final headers = <String, String>{
       'Content-Type': 'application/json',
     };

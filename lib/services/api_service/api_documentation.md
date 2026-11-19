@@ -74,6 +74,25 @@ bool ok = await auth.login('admin', 'admin');
 // Token stored in ApiClient, encryption key derived automatically
 ```
 
+### NotesService
+
+**File:** `note_service.dart`
+
+CRUD service for the authenticated agent-notes endpoints. Bare-id routes require
+the owning `agent_id` as a query parameter (backend Issues #144/#145); the
+service always supplies it so requests are correctly scoped.
+
+```dart
+final notes = NotesService(client);
+final list = await notes.getNotes('agent-1');
+final created = await notes.createNote(
+  'agent-1', title: 'Todo', content: '...', maxInteractions: 10);
+final one = await notes.getNote(created.noteId, agentId: 'agent-1');
+await notes.updateNote(created.noteId, agentId: 'agent-1', content: 'updated');
+await notes.extendNote(created.noteId, agentId: 'agent-1', maxInteractions: 20);
+await notes.deleteNote(created.noteId, agentId: 'agent-1');
+```
+
 ### EncryptionService
 
 **File:** `encryption_service.dart`
@@ -154,6 +173,23 @@ Decoded from base64. Used to auto-fill connection form.
 └─────────────────────────────────────────────────────┘
 ```
 
+## Endpoint Coverage
+
+### Notes (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/agents/{agent_id}/notes` | `NotesService.getNotes(agentId)` | Returns `{agent_id, notes:[…]}` parsed to `List<NoteRecord>` |
+| POST | `/agents/{agent_id}/notes` | `NotesService.createNote(agentId, …)` | Body: `title`, `content`, `max_interactions` |
+| GET | `/notes/{note_id}` | `NotesService.getNote(noteId, agentId:)` | **Requires `agent_id` query param** |
+| PUT | `/notes/{note_id}` | `NotesService.updateNote(noteId, agentId:, …)` | **Requires `agent_id` query param**; body: `content`, optional `title` |
+| DELETE | `/notes/{note_id}` | `NotesService.deleteNote(noteId, agentId:)` | **Requires `agent_id` query param** |
+| POST | `/notes/{note_id}/extend` | `NotesService.extendNote(noteId, agentId:, …)` | **Requires `agent_id` query param**; body: `max_interactions` |
+
+`NoteRecord` parses the backend `note_id` field (the legacy UI used `id`, which
+the API does not return). `ApiClient.post/put/delete` now accept an optional
+`queryParams` map, matching `get`/`getList`.
+
 ## Key Files
 
 | File | Purpose |
@@ -161,6 +197,7 @@ Decoded from base64. Used to auto-fill connection form.
 | `lib/services/api_service/api_client.dart` | HTTP client with automatic JWT-derived AES-256-GCM |
 | `lib/services/encryption_service.dart` | AES-256-GCM + SHA-256 key derivation |
 | `lib/services/backend_service.dart` | Connection lifecycle, login, health monitoring |
+| `lib/services/api_service/note_service.dart` | Agent notes CRUD (agent-scoped) |
 | `lib/onboarding_screens/connect_screen.dart` | Connection UI with auto-detect, QR, manual entry |
 | `lib/main.dart` | App entry, wire up services |
 | `lib/settings/settings_screen.dart` | Connection, providers, security management |
