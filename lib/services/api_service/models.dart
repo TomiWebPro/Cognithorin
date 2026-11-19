@@ -643,9 +643,17 @@ class NoteRecord {
         agentId: json['agent_id'] as String? ?? agentId ?? '',
         title: json['title'] as String? ?? '',
         content: json['content'] as String? ?? '',
-        maxInteractions:
-            json['max_interactions'] as int? ?? maxInteractions ?? 10,
-        interactionCount: json['interaction_count'] as int? ?? 0,
+        // The create router takes `max_interactions` straight from the request
+        // payload with no validation and the DB column is INTEGER-affinity, so
+        // a fractional JSON number is stored as REAL and read back as a `num`.
+        // Coerce through num (as for the provider numeric fields) so a single
+        // such row cannot throw a TypeError and take down the whole notes list.
+        // A value present in the JSON still wins over the request-context
+        // override.
+        maxInteractions: json['max_interactions'] != null
+            ? _coerceInt(json['max_interactions'], maxInteractions ?? 10)
+            : (maxInteractions ?? 10),
+        interactionCount: _coerceInt(json['interaction_count'], 0),
         createdAt: json['created_at'] as String?,
         updatedAt: json['updated_at'] as String?,
       );
@@ -670,7 +678,9 @@ class NoteExtendResult {
   factory NoteExtendResult.fromJson(Map<String, dynamic> json) =>
       NoteExtendResult(
         noteId: (json['note_id'] ?? json['id']) as String? ?? '',
-        maxInteractions: json['max_interactions'] as int? ?? 10,
+        // The extend router echoes `max_interactions` verbatim from the payload
+        // (no validation), so a fractional JSON number comes back as a `num`.
+        maxInteractions: _coerceInt(json['max_interactions'], 10),
         status: json['status'] as String? ?? '',
       );
 }

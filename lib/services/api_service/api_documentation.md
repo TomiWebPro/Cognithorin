@@ -393,6 +393,17 @@ fields from the request context rather than letting the model default them:
 value actually present in the JSON wins, so the full row from
 `GET /notes/{note_id}` parses unchanged.
 
+Both `max_interactions` and `interaction_count` (and the extend acknowledgement's
+`max_interactions`) are parsed through the shared `_coerceInt()` helper rather
+than a strict `as int?` cast. The backend's notes routers take `max_interactions`
+straight from the request payload with no validation
+(`payload.get("max_interactions", 10)`), and the underlying SQLite column has
+INTEGER affinity — a fractional JSON number is stored as REAL and read back as a
+`num`. A strict cast would throw a `TypeError` and take down the whole notes
+list (`GET /agents/{id}/notes`, `GET /notes/{id}`) or the extend result. Coercion
+keeps every row parseable for any JSON encoding, matching the provider numeric
+fields (`max_retries`, `timeout_seconds`, `max_concurrent`).
+
 The update route likewise returns only a partial acknowledgement
 (`{note_id, content, title}`), with no `agent_id`, `max_interactions` or
 timestamps. It is parsed with `NoteUpdateResult` (`noteId`, `content`, nullable
