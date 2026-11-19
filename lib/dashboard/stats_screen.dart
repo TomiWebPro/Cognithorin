@@ -327,6 +327,24 @@ class _StatsScreenState extends State<StatsScreen> {
       _timing = _allTimingData[_selectedPeriod];
       _agents = _allAgentData[_selectedPeriod] ?? [];
       _loading = false;
+      // A stale error can outlive the fetch that produced it. A pull-to-refresh
+      // (force load) can be in flight when a session swap lands: the swap's
+      // listener starts a fresh load, and the *older* force load then finishes
+      // with a changed session, so `_dropStaleFetch` writes its "Connection
+      // changed ... Tap Retry" error *after* the new load already cleared its
+      // own error. When that fresh load succeeds it marks the data fully loaded
+      // but, without clearing the error, `build` swaps the freshly loaded cards
+      // for ErrorWithRetry. Tapping Retry then takes `_load`'s
+      // `_dataFullyLoaded && !force` fast path, which calls this method and
+      // returns — leaving the error in place. Retry re-renders the same banner
+      // forever, a dead-end even though current-session data is on hand.
+      // Applying a period means there is data to show and the full-screen error
+      // is resolved, so clear it on every path that reaches here (successful
+      // loads, period selection, and the Retry fast path alike). This mirrors
+      // the dashboard's cached fast-path, which clears `_error` when it applies
+      // a usable snapshot. `_dropStaleFetch` never calls this, so a genuine
+      // no-data error is still surfaced and stays retryable.
+      _error = null;
     });
   }
 
