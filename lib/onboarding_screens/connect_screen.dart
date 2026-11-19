@@ -24,6 +24,13 @@ class ConnectContent extends StatefulWidget {
 }
 
 class _ConnectContentState extends State<ConnectContent> {
+  // `BackendConnectionService.login` posts to /token with no timeout, so a
+  // backend that answers the initial probe but stalls on the credential
+  // exchange would otherwise leave this screen spinning forever with no error
+  // banner and no retry button. Bound every onboarding call that can reach
+  // login so the existing error state always stays reachable.
+  static const _authTimeout = Duration(seconds: 15);
+
   final _hostController = TextEditingController();
   final _portController = TextEditingController();
   final _usernameController = TextEditingController();
@@ -213,11 +220,13 @@ class _ConnectContentState extends State<ConnectContent> {
     final creds = username.isNotEmpty && password.isNotEmpty
         ? (username, password)
         : null;
-    final success = await widget.backendService.tryConnect(
-      targetUrl,
-      username: creds?.$1,
-      password: creds?.$2,
-    );
+    final success = await widget.backendService
+        .tryConnect(
+          targetUrl,
+          username: creds?.$1,
+          password: creds?.$2,
+        )
+        .timeout(_authTimeout, onTimeout: () => false);
 
     if (!mounted) return;
 
@@ -255,7 +264,17 @@ class _ConnectContentState extends State<ConnectContent> {
       _error = null;
     });
 
-    final token = await widget.backendService.login(username, password);
+    String? token;
+    try {
+      token = await widget.backendService
+          .login(username, password)
+          .timeout(_authTimeout);
+    } catch (_) {
+      // A timeout (or any unexpected platform error) is just a failed login:
+      // fall through to the error banner so the user can retry or reselect a
+      // backend instead of staring at an endless "Logging in..." spinner.
+      token = null;
+    }
 
     if (!mounted) return;
 
@@ -269,7 +288,7 @@ class _ConnectContentState extends State<ConnectContent> {
     } else {
       setState(() {
         _isLoggingIn = false;
-        _error = 'Login failed. Check credentials.';
+        _error = 'Login failed or timed out. Check credentials and try again.';
       });
     }
   }
