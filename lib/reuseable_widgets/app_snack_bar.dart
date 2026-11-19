@@ -44,8 +44,12 @@ class AppSnackBar {
     switch (kind) {
       case AppFeedback.success:
         icon = Icons.check_circle_outline;
-        background = colors.primaryContainer;
-        foreground = colors.onPrimaryContainer;
+        // `primaryContainer` is this app's *warning* role (see
+        // `AppStatusColors.warningContainer`). Use the semantic success pair so
+        // a success toast matches a success StatusChip/StatusBanner for the
+        // same event instead of looking like a warning.
+        background = colors.successContainer;
+        foreground = colors.onSuccessContainer;
       case AppFeedback.error:
         icon = Icons.error_outline;
         background = colors.errorContainer;
