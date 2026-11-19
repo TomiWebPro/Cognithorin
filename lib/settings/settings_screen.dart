@@ -160,6 +160,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       _cache.set('settings:agents', agents, group: 'agents');
       if (!mounted) return;
       setState(() => _agents..clear()..addAll(agents));
+      _ensureFocusedAgentValid(agents);
     } catch (_) {
       if (_agents.isEmpty) { rethrow; }
     }
@@ -211,8 +212,38 @@ class _SettingsScreenState extends State<SettingsScreen>
     _tabController.animateTo(index);
   }
 
+  /// Keeps the cross-tab agent hand-off pointing at a real agent.
+  ///
+  /// The sibling data tabs seed their dropdown from [_focusedAgentId] and only
+  /// re-sync when [_focusToken] changes. If that agent is deleted (here or in
+  /// another session) the stale id is no longer among the tab's `agents`, so a
+  /// rebuilt dropdown fails Flutter's "value must be one of the items" assert.
+  /// Re-point to a surviving agent and bump the token so every tab re-syncs to
+  /// a valid selection. When no agents remain, clear the focus; tabs then show
+  /// their empty state, and a later load/add re-establishes a valid focus.
+  void _ensureFocusedAgentValid(List<AgentRecord> agents) {
+    if (agents.isEmpty) {
+      if (_focusedAgentId != null) {
+        setState(() {
+          _focusedAgentId = null;
+          _focusToken++;
+        });
+      }
+      return;
+    }
+    if (_focusedAgentId != null &&
+        agents.any((a) => a.agentId == _focusedAgentId)) {
+      return;
+    }
+    setState(() {
+      _focusedAgentId = agents.first.agentId;
+      _focusToken++;
+    });
+  }
+
   Future<void> _deleteAgent(String agentId) async {
     setState(() => _agents.removeWhere((a) => a.agentId == agentId));
+    _ensureFocusedAgentValid(_agents);
     try {
       await _agentService.deleteAgent(agentId);
       _cache.invalidateGroup('agents');
@@ -407,6 +438,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     _agents.removeWhere((a) => a.agentId == tempId);
                     _agents.add(agent);
                   });
+                  _ensureFocusedAgentValid(_agents);
                   _showSuccess('Agent $name created');
                 } catch (e) {
                   setState(() => _agents.removeWhere((a) => a.agentId == tempId));
