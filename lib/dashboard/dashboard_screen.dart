@@ -29,6 +29,19 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
+  // The initial load awaits a single `/agents/runtime` request. ApiClient bounds
+  // each request at 60s, so a backend that answers the connection probe but then
+  // stalls on that endpoint keeps the plain DashboardShimmer up for a full
+  // minute with no Retry or RefreshIndicator on the loading state (both live on
+  // the *loaded* body, which is not built while `_loading` is true) — the only
+  // escape is a Settings/Stats/disconnect tap in the app bar. Stats already
+  // bounds its whole load so a stall lands in `_load`'s catch, which surfaces
+  // ErrorWithRetry (with Retry) for the no-data case. Bound the dashboard load
+  // the same way so a stall becomes a retryable error in place instead of an
+  // unrecoverable, minute-long shimmer. The fetch is best-effort and Retry
+  // re-fetches, so a timeout here costs one extra tap.
+  static const _loadTimeout = Duration(seconds: 30);
+
   late final RuntimeService _runtimeService;
   late final AgentService _agentService;
   final DataCache _cache = DataCache.instance;
@@ -278,7 +291,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
     });
     final fingerprint = _sessionFingerprint();
     try {
-      final runtimes = await _runtimeService.getAllRuntimes();
+      // Bound the whole load (mirroring StatsScreen's `_fetchStats().timeout`)
+      // so a backend that stalls on this endpoint resolves into the catch's
+      // retryable error instead of holding the shimmer open until ApiClient's
+      // own 60s timeout fires. Retry calls `_load` again, so this costs one tap.
+      final runtimes = await _runtimeService
+          .getAllRuntimes()
+          .timeout(_loadTimeout);
       if (!mounted) return;
       // A Reconnect / token swap may have invalidated the cache while this
       // request was in flight. Drop the whole result when it belongs to the
