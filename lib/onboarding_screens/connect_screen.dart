@@ -349,23 +349,33 @@ class _ConnectContentState extends State<ConnectContent> {
       _error = null;
     });
 
-    String? token;
+    bool connected;
     try {
-      token = await widget.backendService
-          .login(username, password)
+      // Re-probe with the freshly entered credentials instead of calling
+      // `login` directly. `login` only stores a token; it leaves the service in
+      // the `failed` state set by the rejected probe that showed this card (the
+      // stale-credentials reconnect path). The app's connect/dashboard gate
+      // requires `isConnected`, so onConnected would be ignored and the user
+      // stranded on this card until a health probe happened to flip the state
+      // seconds later — or forever if that probe failed. `tryConnect` completes
+      // the authenticated hand-off and puts the service back in `connected`,
+      // notifying listeners so the gate opens. This mirrors `_testConnection`,
+      // which already relies on tryConnect to finish the same hand-off.
+      connected = await widget.backendService
+          .tryConnect(url, username: username, password: password)
           .timeout(_authTimeout);
     } catch (_) {
       // A timeout (or any unexpected platform error) is just a failed login:
       // fall through to the error banner so the user can retry or reselect a
       // backend instead of staring at an endless "Logging in..." spinner.
-      token = null;
+      connected = false;
     }
 
     if (!mounted) return;
 
-    if (token != null) {
-      widget.backendService.setToken(token);
-      widget.apiClient.setToken(token);
+    if (connected) {
+      final token = widget.backendService.token;
+      if (token != null) widget.apiClient.setToken(token);
       // Persistence is best-effort: the authenticated session is already live
       // in memory once we have a token. A secure-storage / SharedPreferences
       // failure here must not strand the user on the "Logging in..." spinner —
@@ -381,6 +391,7 @@ class _ConnectContentState extends State<ConnectContent> {
         // current session still works, so continue into the app.
       }
       if (!mounted) return;
+      setState(() => _isLoggingIn = false);
       widget.onConnected();
     } else {
       setState(() {
