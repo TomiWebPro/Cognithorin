@@ -755,14 +755,31 @@ class _ConnectContentState extends State<ConnectContent> {
   }
 
   Widget _infoRow(String label, String value) {
+    // The values here come straight from the backend's `/` response (message,
+    // version, status, timestamp) and are unbounded in length. A bare `Text`
+    // as the second child of a `Row` has no width constraint, so a long value
+    // (e.g. an ISO-8601 timestamp) clips or throws a render-overflow error at
+    // narrow widths or large OS text-scaling — in the 440px-wide SetupDialog
+    // with its 32px horizontal padding there is little slack. Mirror
+    // home_screen's `_infoRow`: let the value flex, right-align it and use
+    // theme text tokens so it soft-wraps (ellipsising a single unbreakable
+    // token) instead of overflowing the card.
+    final theme = Theme.of(context);
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 2),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label,
-              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-          Text(value, style: const TextStyle(fontSize: 13)),
+          Text(label, style: theme.textTheme.labelLarge),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
         ],
       ),
     );
