@@ -474,26 +474,35 @@ class _ConnectContentState extends State<ConnectContent> {
     if (connected) {
       final token = widget.backendService.token;
       if (token != null) widget.apiClient.setToken(token);
+      // Hand the successful login off *before any await*. `tryConnect` has
+      // already notified main.dart's connection listener and this builder's
+      // ListenableBuilder with `connected`, so as soon as the token above is
+      // set the home gate flips to DashboardScreen and disposes this widget on
+      // the next frame. Awaiting secure-storage / prefs writes first gave that
+      // rebuild a frame to dispose us; the identity guard below then bailed out
+      // and skipped `onConnected` entirely — leaving health monitoring
+      // unstarted (backend drops go undetected) and, on the Settings →
+      // Reconnect route, the login dialog unpopped. Mirror `_testConnection`:
+      // commit the hand-off with no await in between, then persist best-effort.
+      // The identity re-check right after `await tryConnect` above still
+      // discards a login the user abandoned with "Choose Different"; nothing
+      // UI-related happens between that check and this hand-off.
+      if (!mounted) return;
+      setState(() => _isLoggingIn = false);
+      widget.onConnected();
       // Persistence is best-effort: the authenticated session is already live
-      // in memory once we have a token. A secure-storage / SharedPreferences
-      // failure here must not strand the user on the "Logging in..." spinner —
-      // onConnected is what swaps the app to the dashboard (or pops the
-      // Settings reconnect route), so it has to run regardless. This is the
-      // same fire-and-forget treatment _testConnection gives these writes,
-      // but awaited inside a catch so the error stays handled.
+      // in memory and the hand-off above is done, so a secure-storage /
+      // SharedPreferences failure cannot strand the user on a spinner. Await
+      // inside a catch so the error stays handled; after `onConnected` this
+      // State may already be disposed (onboarding swaps the home), but these
+      // writes touch no UI and are safe to finish on a disposed State.
       try {
         await widget.backendService.saveCredentials(username, password);
         await widget.backendService.saveUrl(url);
       } catch (_) {
         // Credentials just won't be restored automatically next launch; the
-        // current session still works, so continue into the app.
+        // current session still works.
       }
-      // The persistence writes above are also awaits, so "Choose Different"
-      // can be tapped during them too. Re-check the identity before handing off
-      // so a stale login cannot navigate after the user switched backends.
-      if (!mounted || _detectedUrl != url) return;
-      setState(() => _isLoggingIn = false);
-      widget.onConnected();
     } else {
       setState(() {
         _isLoggingIn = false;
