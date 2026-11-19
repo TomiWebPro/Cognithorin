@@ -28,6 +28,7 @@ class ConnectionTab extends StatefulWidget {
 class _ConnectionTabState extends State<ConnectionTab> {
   Map<String, dynamic>? _passkeyData;
   String? _passkeyString;
+  Uint8List? _passkeyQr;
   bool _loadingPasskey = false;
 
   Map<String, String> _settings = {};
@@ -63,6 +64,7 @@ class _ConnectionTabState extends State<ConnectionTab> {
     } else {
       _passkeyData = null;
       _passkeyString = null;
+      _passkeyQr = null;
       _settings = {};
     }
   }
@@ -79,10 +81,20 @@ class _ConnectionTabState extends State<ConnectionTab> {
           decoded = jsonDecode(raw) as Map<String, dynamic>;
         } catch (_) {}
       }
+      // The backend returns the same passkey as a PNG QR code (base64) so a
+      // second device can scan it instead of copying the long passkey string.
+      Uint8List? qrBytes;
+      final qrCode = data['qr_code'] as String?;
+      if (qrCode != null) {
+        try {
+          qrBytes = base64.decode(qrCode);
+        } catch (_) {}
+      }
       if (!mounted) return;
       setState(() {
         _passkeyString = passkeyStr;
         _passkeyData = decoded;
+        _passkeyQr = qrBytes;
         _loadingPasskey = false;
       });
     } catch (_) {
@@ -90,6 +102,7 @@ class _ConnectionTabState extends State<ConnectionTab> {
         setState(() {
           _passkeyData = null;
           _passkeyString = null;
+          _passkeyQr = null;
           _loadingPasskey = false;
         });
       }
@@ -374,6 +387,39 @@ class _ConnectionTabState extends State<ConnectionTab> {
                           onPressed: () => _copyToClipboard(_passkeyString!, 'Passkey'),
                           icon: const Icon(Icons.copy, size: 14),
                           label: const Text('Copy Passkey', style: TextStyle(fontSize: 12)),
+                        ),
+                      ),
+                    ],
+                    if (_passkeyQr != null) ...[
+                      const Divider(height: 16),
+                      const Text('Passkey QR Code',
+                          style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                      const SizedBox(height: 8),
+                      Center(
+                        child: Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.white,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Image.memory(
+                            _passkeyQr!,
+                            width: 180,
+                            height: 180,
+                            fit: BoxFit.contain,
+                            errorBuilder: (_, _, _) => const Icon(
+                              Icons.qr_code_2,
+                              size: 120,
+                              color: Colors.black54,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      const Center(
+                        child: Text(
+                          'Scan with another device to connect',
+                          style: TextStyle(fontSize: 11, color: Colors.grey),
                         ),
                       ),
                     ],
