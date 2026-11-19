@@ -261,7 +261,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     await Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => StatsScreen(apiClient: widget.apiClient),
+        builder: (_) => StatsScreen(
+          apiClient: widget.apiClient,
+          backendService: widget.backendService,
+        ),
       ),
     );
   }

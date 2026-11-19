@@ -2,13 +2,19 @@ import 'package:flutter/material.dart';
 import '../services/api_service/api_client.dart';
 import '../services/api_service/stats_service.dart';
 import '../services/api_service/models.dart';
+import '../services/backend_service.dart';
 import '../services/cache_service.dart';
 import '../reuseable_widgets/error_with_retry.dart';
 import '../reuseable_widgets/shimmer_widget.dart';
 
 class StatsScreen extends StatefulWidget {
   final ApiClient apiClient;
-  const StatsScreen({super.key, required this.apiClient});
+  final BackendConnectionService backendService;
+  const StatsScreen({
+    super.key,
+    required this.apiClient,
+    required this.backendService,
+  });
 
   @override
   State<StatsScreen> createState() => _StatsScreenState();
@@ -34,7 +40,33 @@ class _StatsScreenState extends State<StatsScreen> {
   void initState() {
     super.initState();
     _statsService = StatsService(widget.apiClient);
+    widget.backendService.addListener(_onBackendChanged);
     _load();
+  }
+
+  @override
+  void dispose() {
+    widget.backendService.removeListener(_onBackendChanged);
+    super.dispose();
+  }
+
+  void _onBackendChanged() {
+    if (!mounted) return;
+    // A 401 from a stats request fires BackendConnectionService.onUnauthorized,
+    // which swaps in a fresh token via a background recovery. That recovery
+    // never leaves `connected`, so main.dart's home gate does not swap this
+    // pushed route away — without a listener the screen keeps showing the auth
+    // error from the failed request even though the session is healthy again,
+    // a dead-end the user can only escape by manually tapping Retry. Mirror the
+    // dashboard's self-heal: once a live connection is reported, clear the
+    // stale error and refetch (main.dart invalidated the cache on the new
+    // session fingerprint, so this reads from the backend rather than a stale
+    // snapshot).
+    if (widget.backendService.isConnected && _error != null) {
+      _error = null;
+      _dataFullyLoaded = false;
+      _load();
+    }
   }
 
   Future<void> _load({bool force = false}) async {
