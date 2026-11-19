@@ -36,6 +36,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
 
   String _authType = 'bearer';
   bool _isStreaming = false;
+  bool _isActive = false;
   bool _saving = false;
   bool _testing = false;
   bool get _isNew => widget.existing == null;
@@ -83,6 +84,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
     );
     _authType = e?.authType ?? 'bearer';
     _isStreaming = e?.isStreaming ?? false;
+    _isActive = e?.isActive ?? false;
   }
 
   @override
@@ -142,7 +144,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
           ? null
           : _usageCostPathCtrl.text.trim(),
       isStreaming: _isStreaming,
-      isActive: widget.existing?.isActive ?? false,
+      isActive: _isActive,
       maxRetries: int.tryParse(_maxRetriesCtrl.text) ?? 3,
       timeoutSeconds: int.tryParse(_timeoutCtrl.text) ?? 60,
       maxConcurrent: int.tryParse(_maxConcurrentCtrl.text) ?? 5,
@@ -274,6 +276,17 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
                 controller: _apiKeyCtrl,
                 decoration: const InputDecoration(labelText: 'API Key'),
                 obscureText: true,
+              ),
+              SwitchListTile(
+                title: const Text('Active provider'),
+                subtitle: const Text(
+                  'Route agent requests through this provider when no model '
+                  'is individually activated.',
+                  style: TextStyle(fontSize: 12),
+                ),
+                value: _isActive,
+                onChanged: (v) => setState(() => _isActive = v),
+                contentPadding: EdgeInsets.zero,
               ),
             ]),
             _section('Authentication', [
