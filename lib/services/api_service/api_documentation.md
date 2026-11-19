@@ -346,6 +346,80 @@ real (non-redacted) string is the only way to create or rotate a key. This keeps
 the redacted marker out of the provider form and prevents it being persisted as
 if it were the real key. `secret_key` is never writable through `/settings`.
 
+### Public server info, health & login (public plain / login plain / authenticated AES-256-GCM)
+
+| Method | Endpoint | Tier | Service method | Notes |
+|---|---|---|---|---|
+| GET | `/` | public plain | `BackendConnectionService.tryConnect()` | Raw, unauthenticated probe of the base URL; body parsed to `BackendInfo` (`message`, `status`, `version`, `timestamp`) |
+| GET | `/health` | public plain | `BackendConnectionService._checkHealth()` | Raw, unauthenticated heartbeat (5s) — status code only, body ignored |
+| POST | `/token` | **login plain** | `AuthService.login()` / `BackendConnectionService.login()` | Credentials as plain JSON (never the AES envelope); returns `access_token` JWT. See login-tier note above |
+| GET | `/users/me` | authenticated, AES-256-GCM | `AuthService.getUserInfo()` | → `{username}`; also probed raw (Bearer only, status code) by `BackendConnectionService` after login/recovery |
+
+### Agents (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/agents` | `AgentService.getAgents()` | → `List<AgentRecord>` |
+| GET | `/agents/{agent_id}` | `AgentService.getAgent(agentId)` | → `AgentRecord` |
+| POST | `/agents` | `AgentService.createAgent(body)` | Body keys: `name` (required), `context_window`, `model_ref`, `backup_model_ref`, `max_past_actions`, `agent_can_change_max_past_actions`, `show_time` → `AgentRecord` |
+| PUT | `/agents/{agent_id}` | `AgentService.updateAgent(agentId, body)` | Partial update of the same keys plus `status` → `AgentRecord` |
+| DELETE | `/agents/{agent_id}` | `AgentService.deleteAgent(agentId)` | — |
+
+`AgentRecord.toJson()` also emits `show_context_window`, `show_notes` and
+`show_diary`. These exist on the backend dataclass/DB row but the create/update
+routers do not read them, so they are accepted-without-effect write keys; the
+values are still parsed from responses for UI state.
+
+### Agent runtime & context (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/agents/runtime` | `RuntimeService.getAllRuntimes()` | → `List<AgentRuntime>` (batched per-agent summary) |
+| GET | `/agents/{agent_id}/runtime` | `RuntimeService.getAgentRuntime(agentId)` | → `AgentRuntime` |
+| GET | `/agents/{agent_id}/context` | `RuntimeService.getAgentContext(agentId)` | → `{context, last_updated}` |
+
+`AgentRuntime` parses the batched summary shape: `agent` → `AgentRecord`,
+`recent_actions`, `notes`, `notes_count`, `diary_count`, `latest_diary`,
+`alarms`, `alarms_count`, `open_tabs`, `installed_apps_count`,
+`enabled_apps_count`, `context_window`. The list rows are kept as raw maps;
+the authoritative agent context is read separately via `getAgentContext()`.
+
+### Providers (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/providers` | `ProviderService.getProviders()` | → `List<ProviderRecord>` (`api_key` redacted → `null`) |
+| GET | `/providers/{name}` | `ProviderService.getProvider(name)` | → `ProviderRecord` |
+| POST | `/providers` | `ProviderService.createProvider(record)` | Body from `ProviderRecord.toJson()` |
+| PUT | `/providers/{name}` | `ProviderService.updateProvider(name, record)` | Omitting `api_key` keeps the stored key (#153) |
+| DELETE | `/providers/{name}` | `ProviderService.deleteProvider(name)` | — |
+| POST | `/providers/{name}/test` | `ProviderService.testProvider(name)` | Backend accepts an optional `model` body key; without it a provider-level status check runs → `{provider, available, latency_ms, error, last_checked}` |
+| POST | `/providers/{name}/test-model/{model}` | `ProviderService.testModel(provider, model)` | → `{provider, model, available, latency_ms, output_tokens, error?, last_checked}`. Both test responses are returned as raw maps (`EndpointStatus` shape) |
+
+### Settings, users & security (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/settings` | `SettingsService.getSettings()` | → `Map<String, String>` (secrets appear as `***redacted***`) |
+| PUT | `/settings` | `SettingsService.updateSettings(values)` | Strips `secret_key` and redacted echoes before the PUT (#153) |
+| GET | `/settings/users` | `SettingsService.getUsers()` | → `List<{username, created_at}>` |
+| POST | `/settings/users` | `SettingsService.createUser(username, password)` | Password must be ≥8 chars with upper/lower/digit |
+| PUT | `/settings/users/me/password` | `SettingsService.changePassword(old, new)` | Backend 403 if `old_password` is wrong |
+| GET | `/settings/security` | `SettingsService.getSecuritySettings()` | → TTL/encryption/keyring flags (raw map) |
+| PUT | `/settings/security` | `SettingsService.updateSecuritySettings(values)` | Keys: `access_token_expire_minutes` (0.5–10), `database_encryption_enabled` |
+
+### Statistics (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/stats/tokens` | `StatsService.getTokenUsage({periods, agentId})` | → `{periods}`; `periods` is a comma-joined list, default `1h,3h,12h,24h,7d,all` |
+| GET | `/stats/tokens/by-agent` | `StatsService.getTokenUsageByAgent({periods})` | → `{agents}` |
+| GET | `/stats/timing` | `StatsService.getTiming({periods, agentId})` | → `{periods, idle}` |
+| GET | `/stats/timing/by-agent` | `StatsService.getTimingByAgent({periods})` | → `{agents}` |
+
+Stats responses are returned as raw maps; the dashboard parses the period rows
+into `PeriodTokenUsage` (token usage) and `TimingBreakdown` (timing) directly.
+
 ## Key Files
 
 | File | Purpose |
@@ -353,6 +427,12 @@ if it were the real key. `secret_key` is never writable through `/settings`.
 | `lib/services/api_service/api_client.dart` | HTTP client with automatic JWT-derived AES-256-GCM |
 | `lib/services/encryption_service.dart` | AES-256-GCM + SHA-256 key derivation |
 | `lib/services/backend_service.dart` | Connection lifecycle, login, health monitoring, onboarding passkey/QR (`OnboardingService`, `OnboardingPasskeyBundle`) |
+| `lib/services/api_service/auth_service.dart` | Login (`/token`), `/users/me`, authenticated `/health/secured` |
+| `lib/services/api_service/agent_service.dart` | Agents CRUD (`/agents`) |
+| `lib/services/api_service/runtime_service.dart` | Batched agent runtime + context (`/agents/*/runtime`, `/context`) |
+| `lib/services/api_service/provider_service.dart` | Providers CRUD + status/model tests (`/providers*`) |
+| `lib/services/api_service/settings_service.dart` | Settings, users, security, token refresh (`/settings*`) |
+| `lib/services/api_service/stats_service.dart` | Token/timing statistics (`/stats/*`) |
 | `lib/services/api_service/note_service.dart` | Agent notes CRUD (agent-scoped) |
 | `lib/services/api_service/alarm_service.dart` | Agent alarms CRUD (owner-scoped cancel, #145) |
 | `lib/services/api_service/diary_service.dart` | Agent diary list + append |
