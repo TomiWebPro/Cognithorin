@@ -187,6 +187,37 @@ void main() {
       expect(cb.calls, ['toggle:a1:{agent_can_change_max_past_actions: true}']);
     });
 
+    // The remaining three feature toggles (CW / Diary / Time) share the same
+    // generic _buildToggle helper, so their *field-name* mapping was executed
+    // but never asserted — swapping two keys in onToggleField would have gone
+    // undetected. Pin each one to the exact API field it must send.
+    testWidgets('CW Tab toggle sends show_context_window', (tester) async {
+      await pumpAgents(tester, [agent()]);
+      await expandFirst(tester);
+
+      await tapVisible(tester, toggleFinder('CW Tab'));
+
+      expect(cb.calls, ['toggle:a1:{show_context_window: false}']);
+    });
+
+    testWidgets('Diary Tab toggle sends show_diary', (tester) async {
+      await pumpAgents(tester, [agent()]);
+      await expandFirst(tester);
+
+      await tapVisible(tester, toggleFinder('Diary Tab'));
+
+      expect(cb.calls, ['toggle:a1:{show_diary: false}']);
+    });
+
+    testWidgets('Time Tab toggle sends show_time', (tester) async {
+      await pumpAgents(tester, [agent()]);
+      await expandFirst(tester);
+
+      await tapVisible(tester, toggleFinder('Time Tab'));
+
+      expect(cb.calls, ['toggle:a1:{show_time: false}']);
+    });
+
     testWidgets('pausing an active agent sends status paused', (tester) async {
       await pumpAgents(tester, [agent(status: 'active')]);
       await expandFirst(tester);

@@ -100,6 +100,34 @@ void main() {
     });
   });
 
+  group('ModelsTab active-state resync', () {
+    testWidgets('mirrors a changed isActive into the local icon',
+        (tester) async {
+      await pumpModels(tester, [
+        provider(
+          models: {'gpt-4': 'gpt-4o'},
+          activeModels: {'gpt-4': true},
+        ),
+      ]);
+      expect(find.byIcon(Icons.check_circle), findsOneWidget);
+      expect(find.byIcon(Icons.radio_button_unchecked), findsNothing);
+
+      // The parent flips the model's active flag (e.g. after a save) and the
+      // list rebuilds with the same single entry at the same position.
+      // _ModelEntry keeps a local copy of `active`, so didUpdateWidget is the
+      // only thing that can refresh it — without it the stale icon lingers.
+      await pumpModels(tester, [
+        provider(
+          models: {'gpt-4': 'gpt-4o'},
+          activeModels: {'gpt-4': false},
+        ),
+      ]);
+
+      expect(find.byIcon(Icons.radio_button_unchecked), findsOneWidget);
+      expect(find.byIcon(Icons.check_circle), findsNothing);
+    });
+  });
+
   group('ModelsTab test connection', () {
     testWidgets('an available model activates and reports latency/tokens',
         (tester) async {
