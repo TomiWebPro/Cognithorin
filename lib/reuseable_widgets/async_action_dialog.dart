@@ -107,21 +107,13 @@ class AsyncActionDialog extends StatefulWidget {
   /// Falls back to [defaultErrorMessage] when omitted.
   final String Function(Object error)? formatError;
 
-  /// Converts a caught error into a readable inline message by stripping the
-  /// common exception type prefixes that leak implementation details.
-  static String defaultErrorMessage(Object error) {
-    final text = error.toString();
-    const prefixes = <String>[
-      'FormatException: ',
-      'HttpException: ',
-      'SocketException: ',
-      'Exception: ',
-    ];
-    for (final prefix in prefixes) {
-      if (text.startsWith(prefix)) return text.substring(prefix.length);
-    }
-    return text;
-  }
+  /// Converts a caught error into a readable inline message.
+  ///
+  /// Delegates to the shared [AppErrorMessage] formatter — the app's single
+  /// source of truth for friendly error wording — so this dialog can never
+  /// drift from the snackbars/banners that use the same helper.
+  static String defaultErrorMessage(Object error) =>
+      AppErrorMessage.friendly(error);
 
   /// Shows the dialog and returns `true` only when [onConfirm] succeeded.
   /// A cancel, barrier dismissal or failure returns `false`.

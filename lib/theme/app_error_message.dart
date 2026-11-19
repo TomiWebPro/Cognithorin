@@ -1,0 +1,125 @@
+/// Human-readable error wording for user-facing error states.
+///
+/// The app repeatedly surfaces a caught exception verbatim in snackbars and
+/// inline banners — `SocketException: Connection refused (errno 111)`,
+/// `FormatException: Invalid port`, `HttpException: ...`, a raw `e.toString()`
+/// (UX-REVIEW #210, #266, #488). Those strings leak implementation detail, are
+/// read aloud badly by assistive technology, and mean nothing to a non-
+/// technical user. This helper maps the common exception families to short,
+/// actionable wording and, for anything else, strips the noisy `SomeException: `
+/// type label while keeping a human-authored message (e.g.
+/// `Exception: Name already exists` becomes `Name already exists`).
+///
+/// It deliberately relies only on [Object.toString] string matching — no
+/// `dart:io` types — so it behaves identically on mobile, desktop and web.
+/// Callers that need operation-specific context should prepend it, e.g.
+/// `'Could not save note: ${AppErrorMessage.friendly(e)}'`.
+library;
+
+abstract final class AppErrorMessage {
+  /// Neutral wording when an error carries no useful, safe-to-show message.
+  static const String generic = 'Something went wrong. Please try again.';
+
+  /// Converts [error] into a short, friendly, user-facing message.
+  ///
+  /// A non-null [fallback] is returned only when [error] is null or its text is
+  /// empty; recognised exception families get their own stable wording.
+  static String friendly(Object? error, {String? fallback}) {
+    final text = error?.toString().trim() ?? '';
+    if (text.isEmpty) return fallback ?? generic;
+
+    final lower = text.toLowerCase();
+
+    // Certificate / TLS failures first: they are the most specific network
+    // class and would otherwise be swept up by the generic connection branch.
+    if (_containsAny(lower, const <String>[
+      'handshakeexception',
+      'tlsexception',
+      'certdata',
+      'certificate',
+      'ssl',
+    ])) {
+      return 'Could not establish a secure connection. Check the server address '
+          'and try again.';
+    }
+
+    if (_containsAny(lower, const <String>[
+      'timeoutexception',
+      'timeout',
+    ])) {
+      return 'The request took too long. Please try again.';
+    }
+
+    // Reachability failures: socket errors, failed DNS lookups, the `http`
+    // package's offline ClientException, etc.
+    if (_containsAny(lower, const <String>[
+      'socketexception',
+      'failed host lookup',
+      'connection refused',
+      'network is unreachable',
+      'no route to host',
+      'clientexception',
+      'network query failed',
+    ])) {
+      return 'Could not reach the server. Check your connection and try again.';
+    }
+
+    // A 4xx/5xx status embedded in the text gets stable, non-technical wording.
+    final status = _httpStatus(text);
+    if (status != null) return _statusMessage(status);
+
+    // Malformed values / JSON: often user input (a port, URL or passkey), so the
+    // wording must not claim a server response was at fault.
+    if (_containsAny(lower, const <String>[
+      'formatexception',
+      'jsondecoder',
+      '_jsonexception',
+      'unexpected character',
+    ])) {
+      return 'A value was not in the expected format. Please check it and try '
+          'again.';
+    }
+
+    // Unknown error: drop a leading `SomeException: ` label but keep any
+    // human-authored message that follows it.
+    return _stripTypeLabel(text);
+  }
+
+  static bool _containsAny(String value, List<String> needles) {
+    for (final needle in needles) {
+      if (value.contains(needle)) return true;
+    }
+    return false;
+  }
+
+  /// The first standalone 3-digit 4xx/5xx code in [text], if any.
+  ///
+  /// Word boundaries stop a port such as `5000` or `8443` being read as a
+  /// status code.
+  static int? _httpStatus(String text) {
+    final match = RegExp(r'\b(4[0-9]{2}|5[0-9]{2})\b').firstMatch(text);
+    return match == null ? null : int.tryParse(match.group(0)!);
+  }
+
+  static String _statusMessage(int status) => switch (status) {
+        400 => 'The request was not valid. Please check it and try again.',
+        401 || 403 =>
+          'You are not authorised for this action. Please sign in again.',
+        404 => 'The requested item could not be found.',
+        408 || 429 =>
+          'The request could not be completed right now. Please try again.',
+        >= 500 => 'The server had a problem. Please try again shortly.',
+        _ => 'The request could not be completed. Please try again.',
+      };
+
+  /// Matches a leading exception type label such as `Exception: ` or
+  /// `FormatException: `, leaving the message that follows it.
+  static final RegExp _typeLabel = RegExp(r'^\w*Exception: ');
+
+  static String _stripTypeLabel(String text) {
+    final match = _typeLabel.firstMatch(text);
+    final stripped = match == null ? text : text.substring(match.end);
+    final result = stripped.trim();
+    return result.isEmpty ? generic : result;
+  }
+}
