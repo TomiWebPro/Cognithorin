@@ -200,6 +200,23 @@ class _ConnectContentState extends State<ConnectContent> {
     });
   }
 
+  /// Drop credentials held in the manual-entry controllers. These fields are
+  /// filled only for a *specific* backend — the saved URL's stored credentials
+  /// in [_reconnect], or a passkey's credentials in [_processPasskey]. The
+  /// manual-entry form deliberately has no username/password fields, so once
+  /// they are filled the user cannot see or correct them there. If they survive
+  /// a switch to a different backend, [_testConnection] reads them again and
+  /// authenticates against the new host with the old host's credentials:
+  /// a confusing "Authentication failed" with no explanation, and a leak of
+  /// one backend's username/password to a server the user just selected. Call
+  /// this on every explicit switch to a backend those credentials do not belong
+  /// to. It does not disturb an in-flight login: [_login] captures its
+  /// username/password before the first await.
+  void _clearCredentials() {
+    _usernameController.clear();
+    _passwordController.clear();
+  }
+
   void _processQrText(String text) {
     final scanned = text.trim();
     final uri = Uri.tryParse(scanned);
@@ -212,6 +229,9 @@ class _ConnectContentState extends State<ConnectContent> {
       // (Uri.port is 80/443 even without an explicit port), and discarded any
       // path/query — each of which pointed the connection at a different
       // endpoint than the one the user scanned, with no way to recover.
+      // A URL-only QR carries no credentials. Clear any left over from a
+      // passkey or the saved URL so they are not sent to this new backend.
+      _clearCredentials();
       _hostController.text = uri.host;
       _portController.text = uri.hasPort ? uri.port.toString() : '';
       _error = null;
@@ -738,6 +758,14 @@ class _ConnectContentState extends State<ConnectContent> {
             _detectedUrl = null;
             _pendingPasskey = null;
             _error = null;
+            // "Choose Different" means the credentials on this card belong to
+            // a backend the user is rejecting. Drop them so the next probe of
+            // a different backend does not silently reuse them — the manual
+            // entry form has no credential fields, so leaving them populated
+            // would send this backend's username/password to the new host with
+            // no way for the user to notice or correct it. An in-flight login
+            // is unaffected: `_login` captured its credentials before awaiting.
+            _clearCredentials();
             // A login may still be in flight for the card being abandoned. Its
             // identity guard discards the stale result, but the spinner flag is
             // left set — clear it here so a later "Backend Found" card can log
