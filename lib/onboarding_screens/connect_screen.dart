@@ -375,6 +375,16 @@ class _ConnectContentState extends State<ConnectContent> {
 
     if (!mounted) return;
 
+    // An authenticated probe finishes the same hand-off `_login` does: swap the
+    // app's home to the dashboard (main.dart) or pop the Settings reconnect
+    // route (connection_tab.dart). Both actions dispose *this* ConnectContent,
+    // so they must run only after our own setState has committed. Calling
+    // `onConnected` from inside the setState callback let the ancestor rebuild
+    // unmount this State mid-setState, leaving setState to mark a deactivated
+    // element dirty — a fragile connect→navigation hand-off that could throw.
+    // `_login` already calls onConnected after setState for exactly this reason.
+    final didConnect = success && creds != null;
+
     setState(() {
       _isDetecting = false;
       _detectStatus = '';
@@ -392,7 +402,6 @@ class _ConnectContentState extends State<ConnectContent> {
           widget.backendService.saveUrl(targetUrl).catchError((_) {});
           widget.apiClient.setBaseUrl(targetUrl);
           widget.apiClient.setToken(widget.backendService.token);
-          widget.onConnected();
         }
       } else {
         _error = thrownError != null
@@ -411,6 +420,8 @@ class _ConnectContentState extends State<ConnectContent> {
         }
       }
     });
+
+    if (didConnect) widget.onConnected();
   }
 
   Future<void> _login() async {
