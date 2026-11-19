@@ -7,6 +7,7 @@ This document describes the frontend API service layer for communicating with th
 1. **Public** — health check, server info (plain HTTP)
 2. **Login** — credentials exchanged for JWT (plain HTTP)
 3. **Encrypted** — all authenticated payloads encrypted with AES-256-GCM using key derived from JWT
+4. **Onboarding (plain-authenticated)** — `/onboarding/*` requires a JWT Bearer header but the backend explicitly excludes it from the encryption middleware, so requests/responses are plain JSON or raw PNG bytes (not the AES envelope). See `OnboardingService`.
 
 ## Security Architecture
 
@@ -63,6 +64,7 @@ final client = ApiClient(baseUrl: 'http://localhost:4464');
 | `patch(path, body)` | PATCH with encrypted body + decrypted response |
 | `delete(path)` | DELETE with encrypted response |
 | `getList(path)` | GET expecting JSON array response |
+| `getBytes(path)` | Authenticated GET returning raw bytes (no decryption) — used for the onboarding QR PNG |
 | `postForm(path, fields)` | POST form-urlencoded (not encrypted) |
 
 ### AuthService
@@ -275,13 +277,29 @@ value (which may be a string, int or bool depending on the app manifest).
 `tab_id`. Tab mutations are scoped by the backend to the owning `agent_id`
 (Issue #027); the tab id in the path is sufficient for the persistence toggle.
 
+### Onboarding passkey (authenticated, plain — encryption-excluded)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/onboarding/passkey` | `OnboardingService.getPasskey()` | Returns `{passkey, qr_code}` (both base64 strings) parsed to `OnboardingPasskeyBundle`; `decodedPasskey` yields host/port/credentials, `qrCodeBytes` yields PNG bytes |
+| GET | `/onboarding/passkey.qr` | `OnboardingService.getPasskeyQr()` | Returns the QR as raw `image/png` bytes — uses `ApiClient.getBytes()` (no decryption). Requires JWT Bearer (`get_current_user`) but is excluded from the encryption middleware |
+
+The JWT Bearer header is still sent on both calls (enforced by the backend's
+`get_current_user` dependency since Issue #108), but these routes live under
+`/onboarding`, which the backend lists in `EXCLUDED_PREFIXES` — so bodies are
+**not** wrapped in the AES-256-GCM `{"iv","data"}` envelope. `ApiClient.getBytes`
+was added for the binary QR response; the JSON passkey response parses normally.
+
+`OnboardingService` and `OnboardingPasskeyBundle` live in `backend_service.dart`
+alongside `OnboardingPasskey`.
+
 ## Key Files
 
 | File | Purpose |
 |---|---|
 | `lib/services/api_service/api_client.dart` | HTTP client with automatic JWT-derived AES-256-GCM |
 | `lib/services/encryption_service.dart` | AES-256-GCM + SHA-256 key derivation |
-| `lib/services/backend_service.dart` | Connection lifecycle, login, health monitoring |
+| `lib/services/backend_service.dart` | Connection lifecycle, login, health monitoring, onboarding passkey/QR (`OnboardingService`, `OnboardingPasskeyBundle`) |
 | `lib/services/api_service/note_service.dart` | Agent notes CRUD (agent-scoped) |
 | `lib/services/api_service/alarm_service.dart` | Agent alarms CRUD (owner-scoped cancel, #145) |
 | `lib/services/api_service/diary_service.dart` | Agent diary list + append |

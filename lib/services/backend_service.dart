@@ -73,6 +73,61 @@ class OnboardingPasskey {
   }
 }
 
+/// Response of `GET /onboarding/passkey`.
+///
+/// The backend returns the base64-encoded passkey string plus a base64-encoded
+/// PNG QR image of it. The passkey is decoded with [OnboardingPasskey.decode]
+/// so the connection screen can auto-fill host/port/credentials.
+class OnboardingPasskeyBundle {
+  final String passkey;
+  final String qrCode;
+
+  const OnboardingPasskeyBundle({
+    required this.passkey,
+    required this.qrCode,
+  });
+
+  factory OnboardingPasskeyBundle.fromJson(Map<String, dynamic> json) =>
+      OnboardingPasskeyBundle(
+        passkey: json['passkey'] as String? ?? '',
+        qrCode: json['qr_code'] as String? ?? '',
+      );
+
+  /// The decoded passkey payload, or `null` if the string is malformed.
+  OnboardingPasskey? get decodedPasskey => OnboardingPasskey.decode(passkey);
+
+  /// Raw PNG bytes of the QR code, or `null` if `qr_code` is not valid base64.
+  Uint8List? get qrCodeBytes {
+    try {
+      return base64.decode(qrCode);
+    } catch (_) {
+      return null;
+    }
+  }
+}
+
+/// Service for the backend onboarding passkey endpoints.
+///
+/// Both endpoints are authenticated (JWT Bearer) but the backend explicitly
+/// excludes `/onboarding/*` from the AES-256-GCM encryption middleware, so
+/// these calls travel as plain JSON / raw PNG bytes rather than the encrypted
+/// envelope used by every other authenticated endpoint.
+class OnboardingService {
+  final ApiClient _client;
+
+  OnboardingService(this._client);
+
+  /// `GET /onboarding/passkey` — returns the passkey string and its PNG QR.
+  Future<OnboardingPasskeyBundle> getPasskey() async =>
+      OnboardingPasskeyBundle.fromJson(
+        await _client.get('/onboarding/passkey'),
+      );
+
+  /// `GET /onboarding/passkey.qr` — returns the QR as raw PNG bytes.
+  Future<Uint8List> getPasskeyQr() =>
+      _client.getBytes('/onboarding/passkey.qr');
+}
+
 enum ConnectionStatus { disconnected, connecting, connected, failed }
 
 class BackendConnectionService extends ChangeNotifier {

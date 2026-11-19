@@ -113,6 +113,31 @@ class ApiClient {
     return _decryptResponse(response);
   }
 
+  /// Authenticated GET returning raw response bytes without attempting
+  /// AES-256-GCM decryption of the body.
+  ///
+  /// Required for endpoints the backend excludes from the encryption
+  /// middleware (e.g. `/onboarding/passkey.qr`, which returns a PNG image
+  /// rather than a JSON envelope). The JWT Bearer header is still sent so the
+  /// backend's `get_current_user` dependency is satisfied.
+  Future<Uint8List> getBytes(
+    String path, {
+    Map<String, String>? queryParams,
+    CancelToken? cancelToken,
+  }) async {
+    final uri =
+        Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
+    final response = await _httpWithCancel(
+      () => http.get(uri, headers: _headers).timeout(_timeout),
+      cancelToken,
+    );
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      // Throws ApiException (and fires onUnauthorized on 401).
+      _handleResponse(response);
+    }
+    return response.bodyBytes;
+  }
+
   Future<Map<String, dynamic>> post(
     String path, {
     Map<String, dynamic>? body,
