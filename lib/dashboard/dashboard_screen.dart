@@ -217,18 +217,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  Future<void> _togglePause(String agentId, bool paused) async {
+  /// Write an explicit target status chosen from the card's status menu. The
+  /// backend has three states (`active`/`paused`/`idle`), so the old
+  /// pause/resume boolean could neither express Idle nor avoid overwriting it
+  /// on a single tap. [newStatus] is always one of those three values.
+  Future<void> _setAgentStatus(String agentId, String newStatus) async {
     final idx = _runtimes.indexWhere((r) => r.agent.agentId == agentId);
     if (idx < 0) return;
-    // A second tap while the first request is pending used to flip the status a
-    // second time and start another request. Whichever response arrived last
-    // won, so the card could settle on a status the backend never confirmed (and
-    // a failed first attempt could raise two error dialogs). Ignore taps for an
-    // agent that already has a toggle in flight; other agents remain togglable.
+    // A second change while the first request is pending used to write the
+    // status a second time and start another request. Whichever response
+    // arrived last won, so the card could settle on a status the backend never
+    // confirmed (and a failed first attempt could raise two error dialogs).
+    // Ignore changes for an agent that already has one in flight; other agents
+    // remain actionable. Selecting the status already shown is a no-op.
     if (_busyAgentIds.contains(agentId)) return;
     final target = _runtimes[idx];
     final oldStatus = target.agent.status;
-    final newStatus = paused ? 'paused' : 'active';
+    if (oldStatus == newStatus) return;
 
     setState(() {
       target.agent.status = newStatus;
@@ -241,7 +246,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(paused ? 'Agent paused' : 'Agent resumed'),
+          content: Text(_statusMessage(newStatus)),
           backgroundColor: Colors.green.shade600,
         ),
       );
@@ -250,7 +255,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // user disconnects while the update is in flight, swapping the app's home
       // away from this widget. Guard the optimistic-status revert just like the
       // success path and the rest of the async handlers, otherwise a failed
-      // pause/resume throws "setState() called after dispose()".
+      // status change throws "setState() called after dispose()".
       if (!mounted) return;
       // A background refresh (pull-to-refresh, or returning from Settings)
       // replaces `_runtimes` with a freshly fetched list while this request is
@@ -290,6 +295,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
       if (mounted) {
         setState(() => _busyAgentIds.remove(agentId));
       }
+    }
+  }
+
+  String _statusMessage(String status) {
+    switch (status) {
+      case 'paused':
+        return 'Agent paused';
+      case 'idle':
+        return 'Agent set to idle';
+      default:
+        return 'Agent resumed';
     }
   }
 
@@ -593,7 +609,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           final r = _runtimes[index];
                           return AgentCard(
                             runtime: r,
-                            onTogglePause: _togglePause,
+                            onStatusChange: _setAgentStatus,
                             onTap: () => _showAgentDetail(r),
                             onViewContext: () => _viewContext(r),
                             isBusy: _busyAgentIds.contains(r.agent.agentId),

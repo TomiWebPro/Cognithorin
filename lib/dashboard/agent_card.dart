@@ -2,8 +2,15 @@ import 'package:flutter/material.dart';
 import '../services/api_service/models.dart';
 
 class AgentCard extends StatelessWidget {
+  /// The backend's status is three-valued (`active`/`paused`/`idle`). Pass the
+  /// exact target status to write, not a boolean: a binary "paused" toggle
+  /// collapses `idle` into the pause/active pair, so an idle agent renders a
+  /// misleading "Pause" action and a single tap destroys its real status with
+  /// no way to get it back from this card.
+  static const _statuses = ['active', 'paused', 'idle'];
+
   final AgentRuntime runtime;
-  final void Function(String agentId, bool paused) onTogglePause;
+  final void Function(String agentId, String newStatus) onStatusChange;
   final VoidCallback onTap;
   final VoidCallback? onViewContext;
   /// Whether this agent's status-change request is still in flight. The card
@@ -15,7 +22,7 @@ class AgentCard extends StatelessWidget {
   const AgentCard({
     super.key,
     required this.runtime,
-    required this.onTogglePause,
+    required this.onStatusChange,
     required this.onTap,
     this.onViewContext,
     this.isBusy = false,
@@ -47,12 +54,24 @@ class AgentCard extends StatelessWidget {
     }
   }
 
+  IconData _statusIcon(String status) {
+    switch (status) {
+      case 'active':
+        return Icons.play_circle_fill;
+      case 'paused':
+        return Icons.pause_circle;
+      case 'idle':
+        return Icons.schedule;
+      default:
+        return Icons.help_outline;
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final a = runtime.agent;
     final theme = Theme.of(context);
     final statusColor = _statusColor(a.status);
-    final isPaused = a.status == 'paused';
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -187,8 +206,8 @@ class AgentCard extends StatelessWidget {
                       tooltip: 'View agent context',
                       onPressed: onViewContext,
                     ),
-                  // While the request is pending, replace the toggle with a
-                  // compact spinner. The status chip already shows the
+                  // While the request is pending, replace the status control
+                  // with a compact spinner. The status chip already shows the
                   // optimistic value, so the spinner is what tells the user
                   // the change is not confirmed yet and another tap is ignored.
                   if (isBusy)
@@ -200,14 +219,47 @@ class AgentCard extends StatelessWidget {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       ),
                     )
+                  // A menu of all three real statuses replaces the old binary
+                  // pause/resume IconButton. That button could only express
+                  // paused/active, so an `idle` agent was told it could be
+                  // paused and one tap silently overwrote idle with `paused` —
+                  // a state the card could never restore. The menu shows the
+                  // current status (checkmark) and lets any status, including
+                  // Idle, be selected directly.
                   else
-                    IconButton(
-                      icon: Icon(
-                        isPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
-                        color: isPaused ? Colors.green : Colors.orange,
-                      ),
-                      tooltip: isPaused ? 'Resume agent' : 'Pause agent',
-                      onPressed: () => onTogglePause(a.agentId, !isPaused),
+                    PopupMenuButton<String>(
+                      tooltip: 'Change status (${_statusLabel(a.status)})',
+                      icon: Icon(_statusIcon(a.status), color: statusColor),
+                      onSelected: (status) => onStatusChange(a.agentId, status),
+                      itemBuilder: (ctx) => [
+                        for (final status in _statuses)
+                          PopupMenuItem<String>(
+                            value: status,
+                            child: Row(
+                              // Menu items are measured with unbounded width
+                              // (IntrinsicWidth), so no Expanded here — keep
+                              // every child intrinsically sized.
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  _statusIcon(status),
+                                  size: 18,
+                                  color: _statusColor(status),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(_statusLabel(status)),
+                                if (a.status == status) ...[
+                                  const SizedBox(width: 8),
+                                  Icon(
+                                    Icons.check,
+                                    size: 18,
+                                    color: theme.colorScheme.primary,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                      ],
                     ),
                 ],
               ),
