@@ -530,9 +530,16 @@ class _ConnectContentState extends State<ConnectContent> {
           widget.apiClient.setToken(widget.backendService.token);
         }
       } else {
-        _error = thrownError != null
-            ? 'Connection failed: $thrownError'
-            : widget.backendService.error ?? 'Connection failed';
+        // `BackendConnectionService.tryConnect` catches network/parse failures
+        // and stores their raw `e.toString()` in `error` (an unreachable host
+        // becomes "SocketException: OS Error: Connection refused ...", a bad
+        // address "FormatException: Invalid port", a stalled call
+        // "TimeoutException after ..."). Rendering that verbatim in the banner
+        // exposes implementation detail and reads like a crash instead of
+        // telling the user what to fix. Translate the exception shapes the
+        // connect flow actually produces into plain guidance; the service's
+        // own short messages (status codes, auth failures) pass through as-is.
+        _error = _friendlyConnectionError(thrownError ?? widget.backendService.error);
         // A reachable backend that rejects the stored/prefilled credentials
         // (e.g. a rotated password) used to drop us into manual entry, which
         // has only host/port fields — a dead-end with no way to correct the
@@ -971,6 +978,54 @@ class _ConnectContentState extends State<ConnectContent> {
         ],
       ],
     );
+  }
+
+  /// Turn a raw connection failure into a short, user-facing message.
+  ///
+  /// [message] is either an exception's `toString()` (from a throwing listener
+  /// caught in `_testConnection`, or `backendService.error` for a failure its
+  /// own `tryConnect` caught) or one of the service's already-friendly strings.
+  /// Only exception text is rewritten; known short messages such as
+  /// "Server returned status 404" / "Authentication failed" / "Connection lost"
+  /// pass through unchanged so no useful detail is lost. An unknown exception
+  /// still gets a generic, actionable message rather than a raw stack-ish
+  /// string, and every recovery path (manual entry, Retry Auto-Detect, camera /
+  /// file QR, passkey) stays reachable from the banner's view.
+  String _friendlyConnectionError(String? message) {
+    if (message == null || message.isEmpty) return 'Connection failed';
+    final lower = message.toLowerCase();
+    if (lower.contains('timeout') || lower.contains('timed out')) {
+      return 'The backend did not respond in time. Check the address and try again.';
+    }
+    if (lower.contains('socketexception') ||
+        lower.contains('connection refused') ||
+        lower.contains('network is unreachable') ||
+        lower.contains('failed host lookup') ||
+        lower.contains('no route to host') ||
+        lower.contains('connection reset') ||
+        lower.contains('httpexception')) {
+      return 'Could not reach the backend. Check the address and that it is running.';
+    }
+    if (lower.contains('format') ||
+        lower.contains('invalid port') ||
+        lower.contains('invalid url')) {
+      return 'The backend address is invalid. Check the host and port.';
+    }
+    if (lower.contains('handshake') ||
+        lower.contains('certificate') ||
+        lower.contains('tls') ||
+        lower.contains('ssl')) {
+      return 'Could not establish a secure connection to the backend.';
+    }
+    // Any other exception text is implementation detail — never surface it
+    // verbatim. Dart network/parse errors all end in "Exception", while the
+    // service's short messages ("Server returned status 404", "API error: 500",
+    // "Authentication failed", "Connection lost") do not, so they fall through
+    // unchanged.
+    if (lower.contains('exception')) {
+      return 'Connection failed. Check the address and try again.';
+    }
+    return message;
   }
 
   Widget _errorBanner() {
