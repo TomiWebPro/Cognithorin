@@ -3,6 +3,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../theme/theme.dart';
 import 'camera_error_message.dart';
+import 'state_view.dart';
 
 class QrScannerScreen extends StatefulWidget {
   const QrScannerScreen({super.key});
@@ -117,69 +118,58 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
           // device) can be taller than the viewport. A bare `Center` would let
           // this column overflow and clip, pushing the "Go Back" action off
           // screen with no way to reach it — the same text-scaling-overflow
-          // class already handled for EmptyState/ErrorWithRetry. Fill at least
-          // the viewport so a short error stays centred while a tall one grows
-          // and scrolls. The labelled live region and the action are unchanged.
-          return LayoutBuilder(
-            builder: (context, constraints) => SingleChildScrollView(
-              child: ConstrainedBox(
-                constraints: BoxConstraints(
-                  minHeight:
-                      constraints.hasBoundedHeight ? constraints.maxHeight : 0,
-                ),
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.all(AppSpacing.xl),
+          // class handled for EmptyState/ErrorWithRetry. Delegate to the shared
+          // viewport-safe scaffold (StateView) so a short error stays centred
+          // while a tall one grows and scrolls; the labelled live region and
+          // the action are unchanged. This was the last hand-rolled copy of the
+          // layout chain StateView was extracted to unify (pass 90).
+          return StateView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // One labelled live region announces the friendly,
+                // actionable error exactly once. The icon and message
+                // are visual-only copies, so exclude them from the
+                // semantics tree to avoid the duplicate "Camera error"
+                // read-out. Mirrors EmptyState.
+                Semantics(
+                  container: true,
+                  liveRegion: true,
+                  label: 'Camera error: $message',
+                  child: ExcludeSemantics(
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        // One labelled live region announces the friendly,
-                        // actionable error exactly once. The icon and message
-                        // are visual-only copies, so exclude them from the
-                        // semantics tree to avoid the duplicate "Camera error"
-                        // read-out. Mirrors EmptyState.
-                        Semantics(
-                          container: true,
-                          liveRegion: true,
-                          label: 'Camera error: $message',
-                          child: ExcludeSemantics(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.error_outline,
-                                  size: 48,
-                                  color: theme.colorScheme.error,
-                                ),
-                                const SizedBox(height: AppSpacing.md),
-                                Text(
-                                  'Camera error: $message',
-                                  textAlign: TextAlign.center,
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: theme.colorScheme.onSurface,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
+                        Icon(
+                          Icons.error_outline,
+                          size: 48,
+                          color: theme.colorScheme.error,
                         ),
-                        // Keep the action outside the live region so it stays
-                        // a real, individually actionable control.
                         const SizedBox(height: AppSpacing.md),
-                        FilledButton(
-                          onPressed: () => Navigator.of(context).pop(),
-                          // Match the AppSpacing.tapTarget minimum of the other
-                          // themed error states' primary actions (M3: 40dp).
-                          style: FilledButton.styleFrom(
-                            minimumSize: const Size(64, AppSpacing.tapTarget),
+                        Text(
+                          'Camera error: $message',
+                          textAlign: TextAlign.center,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: theme.colorScheme.onSurface,
                           ),
-                          child: const Text('Go Back'),
                         ),
                       ],
                     ),
                   ),
                 ),
-              ),
+                // Keep the action outside the live region so it stays
+                // a real, individually actionable control.
+                const SizedBox(height: AppSpacing.md),
+                FilledButton(
+                  onPressed: () => Navigator.of(context).pop(),
+                  // Match the AppSpacing.tapTarget minimum of the other
+                  // themed error states' primary actions (M3: 40dp).
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(64, AppSpacing.tapTarget),
+                  ),
+                  child: const Text('Go Back'),
+                ),
+              ],
             ),
           );
         },
