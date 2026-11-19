@@ -441,7 +441,7 @@ correctly parsed service method:
 | POST | `/settings/users` | `SettingsService.createUser(username, password)` / `SettingsService.createUserTyped(...)` | Password must be ≥8 chars with upper/lower/digit; ack `{username, created}` parsed to `UserCreateResult` by the typed variant |
 | PUT | `/settings/users/me/password` | `SettingsService.changePassword(old, new)` / `SettingsService.changePasswordTyped(...)` | Backend 403 if `old_password` is wrong; ack `{updated}` parsed to `PasswordChangeResult` by the typed variant |
 | GET | `/settings/security` | `SettingsService.getSecuritySettings()` | → TTL/encryption/keyring flags (raw map) |
-| PUT | `/settings/security` | `SettingsService.updateSecuritySettings(values)` | Keys: `access_token_expire_minutes` (0.5–10), `database_encryption_enabled` |
+| PUT | `/settings/security` | `SettingsService.updateSecuritySettings(values)` / `SettingsService.updateSecuritySettingsTyped(values)` | Keys: `access_token_expire_minutes` (0.5–10), `database_encryption_enabled`; ack `{updated}` parsed to `SecuritySettingsUpdateResult` by the typed variant |
 
 `GET /settings/security` also has a typed variant,
 `SettingsService.getSecuritySettingsTyped()`, which parses the mixed-type
@@ -462,10 +462,13 @@ methods remain for callers that read individual keys.
 The remaining raw settings write/refresh responses also have typed variants so
 every settings endpoint has a parsed result: `createUserTyped()` →
 `UserCreateResult` (`username`, `created`), `changePasswordTyped()` →
-`PasswordChangeResult` (`updated`), and `refreshTokenTyped()` →
+`PasswordChangeResult` (`updated`), `updateSecuritySettingsTyped()` →
+`SecuritySettingsUpdateResult` (`updated`), and `refreshTokenTyped()` →
 `TokenRefreshResult` (`accessToken`, `tokenType`, `expiresInMinutes`). Each
 typed method delegates to its raw counterpart, so side effects such as token
-installation on refresh are preserved.
+installation on refresh are preserved. `updateSecuritySettings()` now returns
+the raw `{"updated": true}` acknowledgement instead of discarding it, so the
+typed variant can parse it.
 
 ### Statistics (authenticated, AES-256-GCM)
 

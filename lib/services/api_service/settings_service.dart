@@ -6,7 +6,8 @@ import 'models.dart'
         UserRecord,
         UserCreateResult,
         PasswordChangeResult,
-        TokenRefreshResult;
+        TokenRefreshResult,
+        SecuritySettingsUpdateResult;
 
 class SettingsService {
   final ApiClient _client;
@@ -91,9 +92,19 @@ class SettingsService {
   Future<SecuritySettings> getSecuritySettingsTyped() async =>
       SecuritySettings.fromJson(await getSecuritySettings());
 
-  Future<void> updateSecuritySettings(Map<String, String> values) async {
-    await _client.put('/settings/security', body: values);
-  }
+  /// `PUT /settings/security`. Returns the raw acknowledgement so callers can
+  /// inspect individual keys; use [updateSecuritySettingsTyped] for a parsed
+  /// [SecuritySettingsUpdateResult].
+  Future<Map<String, dynamic>> updateSecuritySettings(
+          Map<String, String> values) async =>
+      _client.put('/settings/security', body: values);
+
+  /// Typed variant of [updateSecuritySettings]: parses the backend's
+  /// `{"updated": bool}` acknowledgement into a [SecuritySettingsUpdateResult].
+  Future<SecuritySettingsUpdateResult> updateSecuritySettingsTyped(
+          Map<String, String> values) async =>
+      SecuritySettingsUpdateResult.fromJson(
+          await updateSecuritySettings(values));
 
   /// `POST /settings/token/refresh`.
   ///

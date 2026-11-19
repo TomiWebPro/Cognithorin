@@ -1114,6 +1114,22 @@ class SecuritySettings {
       };
 }
 
+/// Acknowledgement returned by `PUT /settings/security`.
+///
+/// The backend replies `{"updated": true}` (or 400/409 on validation/in-flight
+/// conflicts). Parsing it gives the settings write the same typed result as the
+/// other write endpoints (`UserCreateResult`, `PasswordChangeResult`, …).
+class SecuritySettingsUpdateResult {
+  final bool updated;
+
+  const SecuritySettingsUpdateResult({this.updated = false});
+
+  factory SecuritySettingsUpdateResult.fromJson(Map<String, dynamic> json) =>
+      SecuritySettingsUpdateResult(
+        updated: json['updated'] as bool? ?? false,
+      );
+}
+
 /// A single open app tab for an agent, as returned by
 /// `GET /agents/{agent_id}/tabs`.
 class TabRecord {
