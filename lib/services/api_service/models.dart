@@ -70,6 +70,28 @@ class UsageInfo {
       );
 }
 
+/// Response of `POST /token` — the login tier of the three-tier security model.
+///
+/// The credentials travel as plain JSON (never the AES envelope) and the backend
+/// answers with the freshly minted JWT plus its (lowercase) token type. Keeping
+/// both in a typed model means the login endpoint has the same correctly parsed
+/// result as every other backend route; [AuthService.login] still consumes it
+/// to install the token on `ApiClient` (which re-derives the AES key).
+class LoginResult {
+  final String accessToken;
+  final String tokenType;
+
+  const LoginResult({
+    this.accessToken = '',
+    this.tokenType = 'bearer',
+  });
+
+  factory LoginResult.fromJson(Map<String, dynamic> json) => LoginResult(
+        accessToken: json['access_token'] as String? ?? '',
+        tokenType: json['token_type'] as String? ?? 'bearer',
+      );
+}
+
 /// Identity of the currently authenticated user, returned by `GET /users/me`.
 class UserInfo {
   final String username;

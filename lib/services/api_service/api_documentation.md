@@ -88,6 +88,12 @@ final auth = AuthService(client);
 bool ok = await auth.login('admin', 'admin');
 // Token stored in ApiClient, encryption key derived automatically
 
+// Typed variant: parse the POST /token response into LoginResult
+// (access_token + token_type) while still installing the token:
+final result = await auth.authenticate('admin', 'admin');
+print(result?.accessToken); // JWT
+print(result?.tokenType);   // 'bearer'
+
 // Public (plain) server info — unauthenticated root probe:
 final serverInfo = await auth.getServerInfo(); // -> BackendInfo
 
@@ -487,7 +493,7 @@ if it were the real key. `secret_key` is never writable through `/settings`.
 |---|---|---|---|---|
 | GET | `/` | public plain | `AuthService.getServerInfo()` / `BackendConnectionService.tryConnect()` | Dedicated typed service method parses the unauthenticated root probe into `BackendInfo` (`message`, `status`, `version`, `timestamp`); the connection layer performs the same raw probe during connect |
 | GET | `/health` | public plain | `BackendConnectionService._checkHealth()` / `AuthService.getPublicHealth()` | Unauthenticated heartbeat (5s) — the connection layer uses only the status code; the typed variant parses `{status, timestamp, version}` into `PublicHealthStatus` (plain JSON, no JWT/AES) |
-| POST | `/token` | **login plain** | `AuthService.login()` / `BackendConnectionService.login()` | Credentials as plain JSON (never the AES envelope); returns `access_token` JWT. See login-tier note above |
+| POST | `/token` | **login plain** | `AuthService.login()` / `AuthService.authenticate()` / `BackendConnectionService.login()` | Credentials as plain JSON (never the AES envelope); returns `{access_token, token_type}` parsed to `LoginResult` by the typed variant, which also installs the JWT. See login-tier note above |
 | GET | `/users/me` | authenticated, AES-256-GCM | `AuthService.getUserInfo()` / `AuthService.getUserInfoTyped()` | → `{username}` parsed to `UserInfo` by the typed variant; also probed raw (Bearer only, status code) by `BackendConnectionService` after login/recovery |
 
 ### Agents (authenticated, AES-256-GCM)
@@ -657,7 +663,7 @@ maps for callers that need the unmodified envelopes (e.g. the dashboard).
 | `lib/services/api_service/api_client.dart` | HTTP client with automatic JWT-derived AES-256-GCM |
 | `lib/services/encryption_service.dart` | AES-256-GCM + SHA-256 key derivation |
 | `lib/services/backend_service.dart` | Connection lifecycle, login, health monitoring, onboarding passkey/QR (`OnboardingService`, `OnboardingPasskeyBundle`) |
-| `lib/services/api_service/auth_service.dart` | Login (`/token`), `/users/me`, authenticated `/health/secured` |
+| `lib/services/api_service/auth_service.dart` | Login (`/token`, raw + typed `LoginResult`), `/users/me`, authenticated `/health/secured` |
 | `lib/services/api_service/agent_service.dart` | Agents CRUD (`/agents`) |
 | `lib/services/api_service/runtime_service.dart` | Batched agent runtime + context (`/agents/*/runtime`, `/context`) |
 | `lib/services/api_service/provider_service.dart` | Providers CRUD + status/model tests (`/providers*`) |
