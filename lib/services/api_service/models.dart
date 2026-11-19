@@ -571,12 +571,19 @@ class AlarmCancelResult {
       );
 }
 
+/// A manifest parameter/output declared by an app.
+///
+/// Backend manifests (`AppParameter` in `apps_service/models.py`) declare
+/// defaults polymorphically: `"poll"` (string), `20` (int) and `False` (bool)
+/// all occur in shipped manifests. Keeping [defaultValue] as [Object?] and
+/// passing the raw JSON value through mirrors [AppConfigField] and avoids a
+/// `TypeError` from a `as String?` cast on numeric/boolean defaults.
 class AppParameter {
   final String name;
   final String type;
   final String description;
   final bool required;
-  final String? defaultValue;
+  final Object? defaultValue;
   final List<String> enumValues;
 
   AppParameter({
@@ -593,12 +600,21 @@ class AppParameter {
         type: json['type'] as String? ?? 'string',
         description: json['description'] as String? ?? '',
         required: json['required'] as bool? ?? false,
-        defaultValue: json['default'] as String?,
+        defaultValue: json['default'],
         enumValues: (json['enum'] as List<dynamic>?)
-                ?.map((e) => e as String)
+                ?.map((e) => e.toString())
                 .toList() ??
-            [],
+            const [],
       );
+
+  Map<String, dynamic> toJson() => {
+        'name': name,
+        'type': type,
+        'description': description,
+        'required': required,
+        if (defaultValue != null) 'default': defaultValue,
+        if (enumValues.isNotEmpty) 'enum': enumValues,
+      };
 }
 
 /// A single configurable field advertised by an app manifest's `config_schema`.

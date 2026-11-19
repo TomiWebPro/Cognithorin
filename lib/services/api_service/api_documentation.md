@@ -317,6 +317,15 @@ advertises `enum` on select/operation fields (e.g. an `op` field restricted to
 `send|inbox|sent`), so preserving it lets callers render a constrained picker
 rather than dropping the allowed values on parsing.
 
+`AppParameter` (the manifest parameter/output model used when building an app
+registration body for `POST /apps`) parses `default` the same way — as a raw
+`Object?` — because shipped backend manifests declare defaults as strings
+(`"poll"`), ints (`20`) and bools (`False`). Casting it to `String?` threw a
+`TypeError` on the numeric/boolean defaults; the raw value is now preserved
+(and `toJson()` re-emits it) so a manifest round-trip does not lose or crash on
+its declared defaults. `enum` values are coerced with `toString()` for the same
+reason.
+
 ### App tabs (authenticated, AES-256-GCM)
 
 | Method | Endpoint | Service method | Notes |
