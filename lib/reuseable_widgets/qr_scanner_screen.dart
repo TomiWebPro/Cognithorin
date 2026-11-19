@@ -64,6 +64,15 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                     : isOn
                     ? 'Turn torch off'
                     : 'Turn torch on',
+                // main.dart does not wire AppTheme's iconButtonTheme, so an M3
+                // IconButton falls back to a 40dp minimum target. Guarantee the
+                // 48dp target locally, like this dept's other icon actions.
+                style: IconButton.styleFrom(
+                  minimumSize: const Size(
+                    AppSpacing.tapTarget,
+                    AppSpacing.tapTarget,
+                  ),
+                ),
                 onPressed: unavailable ? null : () => _controller.toggleTorch(),
               );
             },
@@ -77,6 +86,14 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                   icon: const Icon(Icons.flip_camera_ios),
                   // Tooltip doubles as the Semantics label for this icon-only action.
                   tooltip: 'Switch camera',
+                  // Guarantee the 48dp target locally (main.dart does not wire
+                  // AppTheme's 48dp iconButtonTheme; M3 defaults to 40dp).
+                  style: IconButton.styleFrom(
+                    minimumSize: const Size(
+                      AppSpacing.tapTarget,
+                      AppSpacing.tapTarget,
+                    ),
+                  ),
                   onPressed: () => _controller.switchCamera(),
                 );
               }
