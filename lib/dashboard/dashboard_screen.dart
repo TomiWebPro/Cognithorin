@@ -321,7 +321,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
           children: [
             Icon(Icons.person, color: Theme.of(context).colorScheme.primary),
             const SizedBox(width: 8),
-            Text(a.name),
+            // Agent names come from the backend and are unbounded. A bare
+            // `Text` as a Row child has no width bound, so a long name at
+            // narrow widths or large OS text-scaling overflows the dialog with
+            // a RenderFlex error — the same crash `_detailRow` (and the
+            // connect card's `_infoRow`) guard against below. Let the name
+            // flex and ellipsise so the dialog title can never overflow.
+            Expanded(
+              child: Text(
+                a.name,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
           ],
         ),
         content: SizedBox(
