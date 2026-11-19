@@ -658,6 +658,25 @@ class _SettingsScreenState extends State<SettingsScreen>
                     contextText.isEmpty ? 'No context available' : contextText,
                     style: const TextStyle(fontSize: 13),
                   ),
+                  // The Context dialog is an agent-data view just like the
+                  // Runtime dialog and the Apps/Notes/Diary/Alarms tabs, all of
+                  // which offer AgentSectionNav — it was the only one with no
+                  // way to reach that agent's other sections without bouncing
+                  // back through the Agents tab. Close and hand the agent to
+                  // the destination tab, exactly as the Runtime dialog does.
+                  const SizedBox(height: 12),
+                  const Divider(height: 1),
+                  const SizedBox(height: 4),
+                  const Text('Go to agent data',
+                      style: TextStyle(fontSize: 12, color: Colors.grey)),
+                  AgentSectionNav(
+                    agentId: agent.agentId,
+                    current: 'context',
+                    onOpen: (agentId, section) {
+                      Navigator.pop(ctx);
+                      _openAgentSection(agentId, section);
+                    },
+                  ),
                 ],
               ),
             ),
