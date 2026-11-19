@@ -189,6 +189,28 @@ class _SecurityTabState extends State<SecurityTab> {
                           oldCtrl.text,
                           newCtrl.text,
                         );
+                        // PUT /settings/users/me/password only updates the
+                        // backend hash. The app re-authenticates with the
+                        // stored credentials on JWT expiry (heartbeat) and on
+                        // next launch, so leaving them stale makes the next
+                        // auto-relogin post the OLD password, get a 401 and
+                        // drop the connection. Keep them in sync with the new
+                        // password now that it is known. The username comes
+                        // from /users/me, falling back to the saved one when
+                        // that read-only lookup failed.
+                        try {
+                          final (savedUsername, _) =
+                              await widget.backendService.loadCredentials();
+                          final username = _currentUser ?? savedUsername;
+                          if (username != null) {
+                            await widget.backendService
+                                .saveCredentials(username, newCtrl.text);
+                          }
+                        } catch (_) {
+                          // Best-effort: the password did change on the
+                          // backend. A secure-storage hiccup must not be
+                          // misreported as a failed password change.
+                        }
                         if (ctx.mounted) Navigator.pop(ctx);
                         _showSnack('Password changed', success: true);
                       } catch (e) {
