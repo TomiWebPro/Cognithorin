@@ -244,13 +244,29 @@ class _MyAppState extends State<MyApp> {
     // restore) can be deterministic, so "Retry" can loop forever. Let the user
     // bypass the restore entirely and reach the connect screen: it has its own
     // auto-detect / manual URL / passkey paths and already tolerates the same
-    // storage failures. Keep `_ready` true and just drop the error so `build`
-    // falls through to the connect/dashboard gate. Crucially, also suppress the
+    // storage failures. Keep `_ready` true and drop the error so `build`
+    // falls through to the connect/dashboard gate (after abandoning the failed
+    // session — see below). Crucially, also suppress the
     // connect screen's automatic probe of the saved URL: that is the very
     // restore being escaped, and re-running it here drops the user straight
     // back into the same failure (or 15s stall) with no manual-entry form. The
     // saved URL stays pre-filled, so connecting is still one deliberate tap.
     if (!mounted) return;
+    // A failed restore is not necessarily a *pre-connection* failure.
+    // `tryConnect` flips the service to `connected` and stores a fresh token
+    // before its final `notifyListeners()`, and that notification runs outside
+    // the service's own try/catch. A listener throwing there propagates into
+    // `_init`'s catch, which shows this banner even though the service — and
+    // this host's `_wasConnected`/`_apiClient.token` (set by
+    // `_onConnectionChanged`) — already describe a live session. Merely
+    // clearing `_initError` would then make `build` open the dashboard the user
+    // is explicitly escaping, with the connect screen never shown: a dead-end
+    // with no manual-entry form to correct it. Roll that partial session back
+    // through the same path as an explicit Disconnect (token, base URL, health
+    // monitor, home gate and cache) before falling through to the connect
+    // screen. `disconnect()` keeps the saved URL, so the form stays pre-filled
+    // and connecting is still one deliberate tap.
+    _onDisconnect();
     setState(() {
       _initError = null;
       _skipAutoReconnect = true;
