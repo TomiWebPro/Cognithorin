@@ -39,6 +39,11 @@ Map<String, dynamic> noteJson(String id, String title) => {
       'interaction_count': 0,
     };
 
+Map<String, dynamic> diaryJson(String date, String content) => {
+      'date': date,
+      'content': content,
+    };
+
 void main() {
   late FakeHttp fake;
   late ApiClient apiClient;
@@ -162,6 +167,29 @@ void main() {
       expect(fake.callCount('GET', '/agents/a1/diary'), 1);
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(find.text('No diary entries'), findsOneWidget);
+    });
+
+    // Mirrors the "switching agents after a failed load" case that the
+    // AlarmsTab and NotesTab groups above already lock. DiaryTab swallows its
+    // load error into the empty state, but choosing another agent must still
+    // re-issue the GET for that agent and render its rows — the only discoverable
+    // recovery path when the initial request failed.
+    testWidgets('switching agents after a failed load retries the new agent',
+        (tester) async {
+      fake.jsonGet('/agents/a1/diary', {'detail': 'boom'}, statusCode: 500);
+      fake.jsonGet('/agents/b2/diary', {
+        'entries': [diaryJson('2026-06-09', 'Bravo Diary')],
+      });
+
+      await pumpTab(tester, DiaryTab(apiClient: apiClient, agents: agents));
+      expect(fake.callCount('GET', '/agents/a1/diary'), 1);
+      expect(find.text('No diary entries'), findsOneWidget);
+
+      await switchAgent(tester, 'Bravo (b2)');
+
+      expect(fake.callCount('GET', '/agents/b2/diary'), 1);
+      expect(find.text('Bravo Diary'), findsOneWidget);
+      expect(find.text('No diary entries'), findsNothing);
     });
   });
 }
