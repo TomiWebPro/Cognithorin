@@ -46,23 +46,57 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
   }
 
   Future<void> _save() async {
+    // The backend stores models as a name -> id map, and the per-model routing
+    // flag (`active_models`) is keyed by the same name. Read the controllers
+    // (the live source of truth for the text fields), normalise whitespace and
+    // reject blank / duplicate names before persisting: otherwise a blank name
+    // becomes an unusable `provider::` model ref, and a duplicate name silently
+    // collapses two rows and drops one of their activation flags.
+    final models = <String, String>{};
+    final activeModels = <String, bool>{};
+    for (final entry in _entries) {
+      final name = entry.labelCtrl.text.trim();
+      final id = entry.valueCtrl.text.trim();
+      if (name.isEmpty) {
+        _showError('Every model needs a name');
+        return;
+      }
+      if (id.isEmpty) {
+        _showError('Model "$name" needs a model ID');
+        return;
+      }
+      if (models.containsKey(name)) {
+        _showError('Duplicate model name "$name"');
+        return;
+      }
+      models[name] = id;
+      if (_activeModels[name] == true) activeModels[name] = true;
+    }
+
     setState(() => _saving = true);
-    final models = {for (final e in _entries) e.label: e.value};
     try {
-      await widget.onSave(widget.providerName, models, _activeModels);
+      await widget.onSave(widget.providerName, models, activeModels);
       if (!mounted) return;
       Navigator.pop(context, {
         'models': models,
-        'activeModels': _activeModels,
+        'activeModels': activeModels,
       });
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString())),
-      );
+      _showError(e.toString());
     } finally {
       if (mounted) setState(() => _saving = false);
     }
+  }
+
+  void _showError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: Theme.of(context).colorScheme.error,
+      ),
+    );
   }
 
   void _add() {
