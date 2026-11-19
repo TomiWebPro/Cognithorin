@@ -14,7 +14,9 @@ enum AppFeedback { success, error, info }
 /// and several fail WCAG contrast. [AppSnackBar.show] instead maps every
 /// feedback kind onto matching `ColorScheme` container/foreground pairs, which
 /// are guaranteed to contrast in both light and dark schemes, and prefixes the
-/// message with an icon so the meaning is not colour-only.
+/// message with an icon so the meaning is not colour-only. The feedback kind is
+/// also included in the semantic label, so assistive technology — which cannot
+/// see the icon — still announces whether the action succeeded or failed.
 class AppSnackBar {
   const AppSnackBar._();
 
@@ -54,23 +56,36 @@ class AppSnackBar {
 
     final hasAction = actionLabel != null && onAction != null;
 
+    final kindLabel = switch (kind) {
+      AppFeedback.success => 'Success',
+      AppFeedback.error => 'Error',
+      AppFeedback.info => 'Info',
+    };
+
     final snackBar = SnackBar(
       behavior: SnackBarBehavior.floating,
       backgroundColor: background,
       duration: duration,
-      content: Row(
-        children: [
-          ExcludeSemantics(
-            child: Icon(icon, size: 20, color: foreground),
+      // The leading icon is visual-only. Announce the feedback kind explicitly
+      // so screen readers can distinguish success from failure, and exclude the
+      // duplicated visual text to avoid a double announcement.
+      content: Semantics(
+        container: true,
+        label: '$kindLabel: $message',
+        child: ExcludeSemantics(
+          child: Row(
+            children: [
+              Icon(icon, size: 20, color: foreground),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  message,
+                  style: theme.textTheme.bodyMedium?.copyWith(color: foreground),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              message,
-              style: theme.textTheme.bodyMedium?.copyWith(color: foreground),
-            ),
-          ),
-        ],
+        ),
       ),
       action: hasAction
           ? SnackBarAction(
