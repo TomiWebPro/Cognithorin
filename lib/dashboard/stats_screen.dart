@@ -494,6 +494,20 @@ class _StatsScreenState extends State<StatsScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Token Usage Stats'),
+        // Pull-to-refresh is the only re-fetch path for stats, driven by an
+        // overscroll drag gesture that is unavailable with a mouse on
+        // desktop/web (both are target platforms). A stale snapshot there had
+        // no way to refresh short of backing out and reopening — a dead-end.
+        // Expose the same force-load RefreshIndicator calls in the app bar so
+        // the gesture is not the only entry point. `_load(force: true)` keeps
+        // the current cards mounted and reports failures in a SnackBar.
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            tooltip: 'Refresh',
+            onPressed: () => _load(force: true),
+          ),
+        ],
       ),
       body: _loading
           ? _buildLoading()

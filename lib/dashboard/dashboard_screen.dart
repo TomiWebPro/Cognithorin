@@ -1172,6 +1172,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
       appBar: AppBar(
         title: const Text('Cognithor'),
         actions: [
+          // Pull-to-refresh is the only re-fetch path for a *populated* agent
+          // list, and it is driven by an overscroll drag gesture. That gesture
+          // is unavailable with a mouse on desktop/web (this app targets both),
+          // so a stale list there had no way to re-fetch without reopening the
+          // app — a dead-end. The empty state already exposes an explicit
+          // Refresh button; give the loaded list the same affordance in the app
+          // bar. `_refresh` is the exact callback RefreshIndicator uses, so it
+          // awaits a real fetch, keeps the list mounted, and surfaces failures
+          // in a SnackBar instead of blanking the accessible state.
+          IconButton(
+            icon: const Icon(Icons.refresh),
+            tooltip: 'Refresh',
+            onPressed: _refresh,
+          ),
           IconButton(
             icon: const Icon(Icons.bar_chart),
             tooltip: 'Token Stats',
