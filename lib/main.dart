@@ -87,8 +87,19 @@ class _MyAppState extends State<MyApp> {
     // health monitor, by an explicit Disconnect, and by a failed unauthorized
     // recovery. Those still pop back to the connect/dashboard gate, so leaving
     // `failed` alone here cannot strand anyone on a stale connection.
-    if (_backendService.status == ConnectionStatus.connecting ||
-        _backendService.status == ConnectionStatus.failed) {
+    if (_backendService.status == ConnectionStatus.connecting) return;
+    if (_backendService.status == ConnectionStatus.failed) {
+      // Keep the dashboard mounted (see above), but reconcile a side effect of
+      // the rejected attempt before returning. tryConnect repoints the
+      // service's currentUrl to its candidate *before* authenticating and never
+      // puts it back on failure, while this host deliberately keeps the live
+      // token/ApiClient for the original backend. That leaves the service
+      // pointing at the rejected backend with this session's still-valid token.
+      // The health monitor reads the service's URL, so re-entering Settings
+      // (which restarts monitoring) would probe the wrong backend with this
+      // token: a 401 recovery can then drop an otherwise healthy session, and a
+      // shared password can silently move the app onto the rejected backend.
+      _restoreUrlAfterFailedAttempt();
       return;
     }
     final connected = _backendService.isConnected;
@@ -201,6 +212,42 @@ class _MyAppState extends State<MyApp> {
       if (!mounted) return;
       _navigatorKey.currentState?.popUntil((route) => route.isFirst);
     });
+  }
+
+  /// Repoint the backend service back to the URL the current authenticated
+  /// session actually uses after a rejected (re)connect attempt.
+  ///
+  /// `tryConnect` overwrites `currentUrl` with the candidate URL before it
+  /// probes or authenticates, and on every failure path leaves it there. The
+  /// service and this host are intentionally kept alive on `failed` so a
+  /// rejected Settings → Reconnect does not yank the user out of the form with
+  /// the login error still unread. That combination is unsafe for the live
+  /// session, though: the ApiClient still targets the original backend (its
+  /// base URL is only swapped on a successful hand-off), so the service's
+  /// `currentUrl` no longer agrees with the token it holds. The health monitor
+  /// and any unauthorized recovery read the service's URL, so once the user
+  /// leaves Settings and monitoring restarts they operate against the rejected
+  /// backend — a 401 can destroy a healthy session, or a backend sharing the
+  /// default credentials can silently switch apps mid-session with no login
+  /// form shown for the new backend.
+  ///
+  /// The failed attempt never persisted its URL (only the success hand-off
+  /// calls saveUrl), so the saved URL still holds the genuine session's value.
+  /// Re-saving the ApiClient's authoritative base URL is therefore a no-op for
+  /// the stored preference and restores the in-memory `currentUrl` as well.
+  /// Guard on a live, authenticated session so an onboarding failed probe (no
+  /// token) or an explicit Disconnect is left untouched.
+  void _restoreUrlAfterFailedAttempt() {
+    if (!_wasConnected || _apiClient.token == null) return;
+    final current = _backendService.currentUrl;
+    final liveUrl = _apiClient.baseUrl;
+    if (current == null || current == liveUrl) return;
+    // Fire-and-forget like the other best-effort persistence writes: a prefs
+    // error must not turn a login rejection into an unhandled exception. saveUrl
+    // restores both the saved and in-memory URL once its prefs writes settle,
+    // which is well before the user can navigate back into Settings and restart
+    // monitoring.
+    _backendService.saveUrl(liveUrl).catchError((_) {});
   }
 
   Future<void> _init() async {
