@@ -4,6 +4,7 @@ import 'services/backend_service.dart';
 import 'services/data_preloader.dart';
 import 'onboarding_screens/connect_screen.dart';
 import 'reuseable_widgets/setup_dialog.dart';
+import 'reuseable_widgets/error_with_retry.dart';
 import 'dashboard/dashboard_screen.dart';
 
 void main() {
@@ -23,6 +24,7 @@ class _MyAppState extends State<MyApp> {
   final _navigatorKey = GlobalKey<NavigatorState>();
   bool _wasConnected = false;
   bool _ready = false;
+  String? _initError;
 
   @override
   void initState() {
@@ -51,34 +53,53 @@ class _MyAppState extends State<MyApp> {
   }
 
   Future<void> _init() async {
-    await _backendService.loadSavedUrl();
-    if (_backendService.savedUrl != null) {
-      _apiClient.setBaseUrl(_backendService.savedUrl!);
+    // Loading the saved URL, reading credentials from secure storage and the
+    // restore connection attempt can all fail (platform-channel / secure
+    // storage errors are not rare). Previously an exception here aborted the
+    // future before `_ready` was ever set, leaving the app stranded on the
+    // startup spinner forever with no way to retry. Surface the failure and
+    // always leave init so the error state (or the connect screen) can render.
+    try {
+      await _backendService.loadSavedUrl();
+      if (_backendService.savedUrl != null) {
+        _apiClient.setBaseUrl(_backendService.savedUrl!);
 
-      final creds = await _backendService.loadCredentials();
-      if (creds.$1 != null && creds.$2 != null) {
-        final ok = await _backendService.tryConnect(
-          _backendService.savedUrl!,
-          username: creds.$1,
-          password: creds.$2,
-        );
-        if (ok) {
-          _apiClient.setToken(_backendService.token);
-          _backendService.startMonitoring();
-          if (!mounted) return;
-          setState(() => _ready = true);
-          _prefetchDashboard();
-          return;
-        }
-      } else {
-        final ok = await _backendService.tryConnect(_backendService.savedUrl!);
-        if (ok) {
-          _backendService.startMonitoring();
+        final creds = await _backendService.loadCredentials();
+        if (creds.$1 != null && creds.$2 != null) {
+          final ok = await _backendService.tryConnect(
+            _backendService.savedUrl!,
+            username: creds.$1,
+            password: creds.$2,
+          );
+          if (ok) {
+            _apiClient.setToken(_backendService.token);
+            _backendService.startMonitoring();
+            _prefetchDashboard();
+            return;
+          }
+        } else {
+          final ok = await _backendService.tryConnect(_backendService.savedUrl!);
+          if (ok) {
+            _backendService.startMonitoring();
+          }
         }
       }
+    } catch (e) {
+      if (!mounted) return;
+      _initError = e.toString();
+    } finally {
+      if (mounted) {
+        setState(() => _ready = true);
+      }
     }
-    if (!mounted) return;
-    setState(() => _ready = true);
+  }
+
+  void _retryInit() {
+    setState(() {
+      _ready = false;
+      _initError = null;
+    });
+    _init();
   }
 
   Future<void> _prefetchDashboard() async {
@@ -188,7 +209,21 @@ class _MyAppState extends State<MyApp> {
           ? const Scaffold(
               body: Center(child: CircularProgressIndicator()),
             )
-          : ListenableBuilder(
+          : _initError != null
+              ? Scaffold(
+                  body: Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(24),
+                      child: ErrorWithRetry(
+                        icon: Icons.cloud_off,
+                        message: 'Could not initialize: $_initError',
+                        retryLabel: 'Retry',
+                        onRetry: _retryInit,
+                      ),
+                    ),
+                  ),
+                )
+              : ListenableBuilder(
               // React to connection state instead of relying on one-off
               // setState calls: the health monitor can drop (or restore) the
               // connection on its own, and without listening the app would be
