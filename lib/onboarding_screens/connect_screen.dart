@@ -39,6 +39,16 @@ class _ConnectContentState extends State<ConnectContent> {
   // login so the existing error state always stays reachable.
   static const _authTimeout = Duration(seconds: 15);
 
+  // `loadCredentials` reads FlutterSecureStorage through platform channels with
+  // no timeout of its own. A channel that never replies used to leave
+  // `_reconnect` awaiting forever with `_isDetecting` still true, so `build`
+  // rendered only the spinner — no error banner and no way to reach manual
+  // entry, Retry Auto-Detect, camera/file QR or paste-passkey. Bound the read
+  // the same way main.dart bounds its storage reads: a timeout throws into the
+  // existing catch below and falls through to the unauthenticated probe, which
+  // restores the reachable login/error states instead of a stuck spinner.
+  static const _storageTimeout = Duration(seconds: 10);
+
   final _hostController = TextEditingController();
   final _portController = TextEditingController();
   final _usernameController = TextEditingController();
@@ -110,7 +120,9 @@ class _ConnectContentState extends State<ConnectContent> {
     });
 
     try {
-      final creds = await widget.backendService.loadCredentials();
+      final creds = await widget.backendService
+          .loadCredentials()
+          .timeout(_storageTimeout);
       if (!mounted) return;
       if (creds.$1 != null && creds.$2 != null) {
         _usernameController.text = creds.$1!;
