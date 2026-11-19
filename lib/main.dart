@@ -23,6 +23,7 @@ class _MyAppState extends State<MyApp> {
   final _backendService = BackendConnectionService();
   final _navigatorKey = GlobalKey<NavigatorState>();
   bool _wasConnected = false;
+  bool _justDisconnected = false;
   bool _ready = false;
   String? _initError;
 
@@ -128,6 +129,7 @@ class _MyAppState extends State<MyApp> {
     }
     _backendService.startMonitoring();
     _prefetchDashboard();
+    _justDisconnected = false;
     if (!mounted) return;
     setState(() {});
   }
@@ -136,6 +138,11 @@ class _MyAppState extends State<MyApp> {
     _backendService.disconnect();
     _apiClient.setToken(null);
     _apiClient.setBaseUrl('http://localhost:4464');
+    // `disconnect` keeps the saved URL (used to pre-fill the connect form) and
+    // clears credentials without awaiting. Remember why we are showing the
+    // connect screen so it does not auto-probe that saved URL and immediately
+    // reconnect — often with credentials the async delete has not removed yet.
+    _justDisconnected = true;
     if (!mounted) return;
     setState(() {});
   }
@@ -257,6 +264,7 @@ class _MyAppState extends State<MyApp> {
                         onConnected: _onConnected,
                         apiClient: _apiClient,
                         initialUrl: _backendService.savedUrl,
+                        autoReconnect: !_justDisconnected,
                       ),
                     ),
             ),

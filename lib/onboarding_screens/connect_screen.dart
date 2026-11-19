@@ -10,6 +10,13 @@ class ConnectContent extends StatefulWidget {
   final VoidCallback onConnected;
   final ApiClient apiClient;
   final String? initialUrl;
+  /// Whether [initialUrl] should be probed automatically on entry. Startup
+  /// restore wants this (it completes the saved-session hand-off), but a
+  /// connect screen shown right after an explicit Disconnect does not: the
+  /// service keeps the saved URL and clears credentials fire-and-forget, so an
+  /// automatic probe can read credentials that have not been deleted yet and
+  /// bounce the user straight back to the dashboard against their will.
+  final bool autoReconnect;
 
   const ConnectContent({
     super.key,
@@ -17,6 +24,7 @@ class ConnectContent extends StatefulWidget {
     required this.onConnected,
     required this.apiClient,
     this.initialUrl,
+    this.autoReconnect = true,
   });
 
   @override
@@ -55,8 +63,11 @@ class _ConnectContentState extends State<ConnectContent> {
       _portController.text = uri.hasPort ? uri.port.toString() : '';
       // A known URL means a previous session reached this backend. Reuse that
       // session's stored credentials so the reconnect can finish the
-      // authenticated hand-off and go straight back to the dashboard.
-      _reconnect();
+      // authenticated hand-off and go straight back to the dashboard — unless
+      // this screen was opened by an explicit Disconnect, where probing would
+      // silently undo it. The URL stays pre-filled so "Test Connection" is a
+      // single, deliberate tap away.
+      if (widget.autoReconnect) _reconnect();
     } else {
       _autoDetect();
     }
