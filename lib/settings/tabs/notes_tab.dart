@@ -188,8 +188,12 @@ class _NotesTabState extends State<NotesTab> {
                 });
                 _loadNotes();
               } catch (e) {
-                setState(() => _notes.removeWhere((n) => n['note_id'] == tempNote['note_id']));
+                // The create request is in flight across an await: the user can
+                // leave Settings before it fails, disposing this tab. Fold the
+                // optimistic rollback into the same mounted guard as the
+                // SnackBar so a late failure cannot call setState after dispose.
                 if (mounted) {
+                  setState(() => _notes.removeWhere((n) => n['note_id'] == tempNote['note_id']));
                   ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(content: Text(e.toString())));
                 }
@@ -268,10 +272,10 @@ class _NotesTabState extends State<NotesTab> {
                 );
                 _loadNotes();
               } catch (e) {
-                note['content'] = oldContent;
-                note['title'] = oldTitle;
-                setState(() {});
                 if (mounted) {
+                  note['content'] = oldContent;
+                  note['title'] = oldTitle;
+                  setState(() {});
                   ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(content: Text(e.toString())));
                 }
@@ -347,10 +351,10 @@ class _NotesTabState extends State<NotesTab> {
                   ));
                 }
               } catch (e) {
-                note['max_interactions'] = oldMax;
-                note['interaction_count'] = oldCount;
-                setState(() {});
                 if (mounted) {
+                  note['max_interactions'] = oldMax;
+                  note['interaction_count'] = oldCount;
+                  setState(() {});
                   ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(content: Text(e.toString())));
                 }
@@ -372,9 +376,9 @@ class _NotesTabState extends State<NotesTab> {
       await widget.apiClient.delete('/notes/$noteId?agent_id=$_selectedAgentId');
       _loadNotes();
     } catch (e) {
-      _notes.insert(idx, removed);
-      setState(() {});
       if (mounted) {
+        _notes.insert(idx, removed);
+        setState(() {});
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
       }
     }

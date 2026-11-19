@@ -189,8 +189,11 @@ class _AlarmsTabState extends State<AlarmsTab> {
                 });
                 _loadAlarms();
               } catch (e) {
-                setState(() => _alarms.removeWhere((a) => _alarmId(a) == tempId));
+                // The POST is in flight across an await: leaving Settings first
+                // disposes this tab, so guard the optimistic rollback with the
+                // same mounted check as the SnackBar.
                 if (mounted) {
+                  setState(() => _alarms.removeWhere((a) => _alarmId(a) == tempId));
                   ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(content: Text(e.toString())));
                 }
@@ -216,9 +219,9 @@ class _AlarmsTabState extends State<AlarmsTab> {
       await widget.apiClient.delete('/alarms/$alarmId?agent_id=$ownerId');
       _loadAlarms();
     } catch (e) {
-      _alarms.insert(idx, removed);
-      setState(() {});
       if (mounted) {
+        _alarms.insert(idx, removed);
+        setState(() {});
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
       }
     }
