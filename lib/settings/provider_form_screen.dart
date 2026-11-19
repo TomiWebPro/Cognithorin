@@ -23,6 +23,12 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
   // the field blank preserves the stored key and typing a value rotates it.
   static const _redactedApiKey = '***redacted***';
 
+  // HttpProvider.chat only implements bearer/header auth; everything else
+  // (including the old `basic` option this form used to offer) falls through
+  // to "no Authorization header". Keep the choices in sync with the backend's
+  // auth_type enum so the form cannot create a silently broken provider.
+  static const _supportedAuthTypes = <String>{'bearer', 'header', 'none'};
+
   final _formKey = GlobalKey<FormState>();
 
   late final TextEditingController _nameCtrl;
@@ -92,7 +98,15 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
     _maxConcurrentCtrl = TextEditingController(
       text: (e?.maxConcurrent ?? 5).toString(),
     );
-    _authType = e?.authType ?? 'bearer';
+    final storedAuthType = e?.authType ?? 'bearer';
+    // A provider saved while `basic` was still offered carries an auth_type the
+    // backend never implemented: it sends no Authorization header, i.e. it
+    // behaves exactly like `none`. DropdownButtonFormField asserts when its
+    // initialValue is absent from `items`, so normalise any stale value to
+    // `none` (preserving the real-world behaviour) instead of crashing on edit.
+    _authType = _supportedAuthTypes.contains(storedAuthType)
+        ? storedAuthType
+        : 'none';
     _isStreaming = e?.isStreaming ?? false;
     _isActive = e?.isActive ?? false;
   }
@@ -318,7 +332,6 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
                   DropdownMenuItem(value: 'bearer', child: Text('Bearer Token')),
                   DropdownMenuItem(value: 'header', child: Text('Custom Header')),
                   DropdownMenuItem(value: 'none', child: Text('None')),
-                  DropdownMenuItem(value: 'basic', child: Text('Basic Auth')),
                 ],
                 onChanged: (v) => setState(() => _authType = v ?? 'bearer'),
               ),
