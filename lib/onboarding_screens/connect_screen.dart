@@ -322,13 +322,30 @@ class _ConnectContentState extends State<ConnectContent> {
     final creds = username.isNotEmpty && password.isNotEmpty
         ? (username, password)
         : null;
-    final success = await widget.backendService
-        .tryConnect(
-          targetUrl,
-          username: creds?.$1,
-          password: creds?.$2,
-        )
-        .timeout(_authTimeout, onTimeout: () => false);
+
+    // `tryConnect` catches its own HTTP errors, but its opening
+    // `notifyListeners` runs outside that try/catch — a throwing listener
+    // (the same scenario `_autoDetect` guards) escapes as a thrown error, and
+    // `Future.timeout` rethrows source errors rather than swallowing them.
+    // Without a catch here `_isDetecting` would stay true forever, stranding
+    // the user on the "Connecting..." spinner with no error banner and no way
+    // back to manual entry. Treat a throw like a failed probe so the existing
+    // error state (and its retry/manual-entry paths) stays reachable — mirroring
+    // the guard `_login` already applies to the same call.
+    bool success;
+    String? thrownError;
+    try {
+      success = await widget.backendService
+          .tryConnect(
+            targetUrl,
+            username: creds?.$1,
+            password: creds?.$2,
+          )
+          .timeout(_authTimeout, onTimeout: () => false);
+    } catch (e) {
+      success = false;
+      thrownError = e.toString();
+    }
 
     if (!mounted) return;
 
@@ -352,7 +369,9 @@ class _ConnectContentState extends State<ConnectContent> {
           widget.onConnected();
         }
       } else {
-        _error = widget.backendService.error ?? 'Connection failed';
+        _error = thrownError != null
+            ? 'Connection failed: $thrownError'
+            : widget.backendService.error ?? 'Connection failed';
         // A reachable backend that rejects the stored/prefilled credentials
         // (e.g. a rotated password) used to drop us into manual entry, which
         // has only host/port fields — a dead-end with no way to correct the
