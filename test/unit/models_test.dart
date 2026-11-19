@@ -422,6 +422,15 @@ void main() {
       expect(OnboardingPasskey.isPasskeyFormat('@@@@'), isFalse);
     });
 
+    test('OnboardingPasskey.decode rejects base64 that is not a JSON object', () {
+      // isPasskeyFormat only checks base64 validity, so a payload like this
+      // passes the format check but decode() still returns null — the bridge
+      // _applyPasskey relies on to show "Invalid passkey format".
+      final notJson = base64.encode(utf8.encode('hello'));
+      expect(OnboardingPasskey.isPasskeyFormat(notJson), isTrue);
+      expect(OnboardingPasskey.decode(notJson), isNull);
+    });
+
     test('BackendInfo.fromJson parses and defaults', () {
       final info = BackendInfo.fromJson({
         'message': 'Cognithor',
