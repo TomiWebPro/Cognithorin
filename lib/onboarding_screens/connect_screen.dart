@@ -224,6 +224,11 @@ class _ConnectContentState extends State<ConnectContent> {
   /// this on every explicit switch to a backend those credentials do not belong
   /// to. It does not disturb an in-flight login: [_login] captures its
   /// username/password before the first await.
+  ///
+  /// Programmatic `.text =` writes ([_reconnect], [_processPasskey],
+  /// [_processQrText]) do not fire a field's `onChanged`, so they still prefill
+  /// credentials for their own backend. Only *user* edits of the Host/Port
+  /// fields — which retarget the connection — call this via `onChanged`.
   void _clearCredentials() {
     _usernameController.clear();
     _passwordController.clear();
@@ -825,6 +830,15 @@ class _ConnectContentState extends State<ConnectContent> {
                     vertical: 12,
                   ),
                 ),
+                // Editing the address targets a different backend. The manual
+                // form has no credential fields, so any username/password still
+                // in these controllers came from a passkey or the saved URL and
+                // belongs to the *old* backend. Drop them here — otherwise
+                // "Test Connection" silently sends the old backend's credentials
+                // to the new host: a leak and a confusing "Authentication failed"
+                // the user cannot correct from this form. Programmatic .text
+                // writes (_reconnect/_processPasskey) don't fire onChanged.
+                onChanged: (_) => _clearCredentials(),
                 style: const TextStyle(fontSize: 14),
               ),
             ),
@@ -847,6 +861,11 @@ class _ConnectContentState extends State<ConnectContent> {
                 // Keep the field numeric so a stray letter cannot produce a
                 // malformed `http://host:abc` URL and a raw FormatException.
                 inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                // Retargeting the port is a switch to a different endpoint, so
+                // credentials prefilled for the previous host/port must go with
+                // it (see the Host field's onChanged). A programmatic .text
+                // write does not fire this, so passkey/saved-URL prefill is safe.
+                onChanged: (_) => _clearCredentials(),
                 style: const TextStyle(fontSize: 14),
               ),
             ),
