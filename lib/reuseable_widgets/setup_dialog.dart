@@ -1,33 +1,75 @@
+import 'dart:ui' show SemanticsRole;
+
 import 'package:flutter/material.dart';
 
+import '../theme/theme.dart';
+
+/// A full-screen modal wrapper for the initial backend setup flow.
+///
+/// It is shown as the app's `home` while no backend is connected, so it has to
+/// do more than a regular [Card]:
+///
+///  * announce itself as a labelled dialog to assistive technology,
+///  * derive its scrim and spacing from the ambient [Theme] so it reads
+///    correctly in both light and dark schemes, and
+///  * remain usable on small phones, with the on-screen keyboard open and at
+///    large OS text-scaling — the form scrolls instead of overflowing.
 class SetupDialog extends StatelessWidget {
   final Widget child;
 
-  const SetupDialog({super.key, required this.child});
+  /// The name announced when the dialog appears ("Setup" by default).
+  final String semanticLabel;
+
+  const SetupDialog({
+    super.key,
+    required this.child,
+    this.semanticLabel = 'Setup',
+  });
 
   @override
   Widget build(BuildContext context) {
-    return PopScope(
-      canPop: false,
-      child: Material(
-        color: Colors.black54,
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 440),
-            child: Card(
-              margin: const EdgeInsets.all(24),
-              elevation: 12,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 32,
-                  vertical: 36,
+    final colors = Theme.of(context).colorScheme;
+
+    return Semantics(
+      role: SemanticsRole.dialog,
+      scopesRoute: true,
+      namesRoute: true,
+      label: semanticLabel,
+      child: PopScope(
+        canPop: false,
+        child: Material(
+          // A theme-derived scrim keeps the modal consistent in both schemes
+          // instead of the old hardcoded `Colors.black54`.
+          color: colors.scrim.withValues(alpha: 0.54),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              return SingleChildScrollView(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                child: ConstrainedBox(
+                  // Fill at least the viewport height so a short form stays
+                  // centred, while a tall form is free to grow and scroll.
+                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 440),
+                      child: Card(
+                        // Flat, themed card (border/elevation come from the
+                        // app's CardTheme) so it matches every other surface.
+                        margin: EdgeInsets.zero,
+                        shape: RoundedRectangleBorder(
+                          borderRadius:
+                              BorderRadius.circular(AppSpacing.radiusLg),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(AppSpacing.xl),
+                          child: child,
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-                child: child,
-              ),
-            ),
+              );
+            },
           ),
         ),
       ),
