@@ -6,6 +6,31 @@
 /// services must not send it back as if it were the stored value.
 const String kRedactedSecret = '***redacted***';
 
+/// Server identity returned by the public `GET /` probe (the backend's root
+/// route, which is in `EXACT_EXCLUDED` — plain JSON, no JWT and no AES envelope).
+/// Used by the server-info service method and the connection layer's
+/// connectivity check.
+class BackendInfo {
+  final String message;
+  final String status;
+  final String version;
+  final String timestamp;
+
+  BackendInfo({
+    required this.message,
+    required this.status,
+    required this.version,
+    required this.timestamp,
+  });
+
+  factory BackendInfo.fromJson(Map<String, dynamic> json) => BackendInfo(
+        message: json['message'] as String? ?? '',
+        status: json['status'] as String? ?? '',
+        version: json['version'] as String? ?? '',
+        timestamp: json['timestamp'] as String? ?? '',
+      );
+}
+
 class UsageInfo {
   final int inputTokens;
   final int outputTokens;

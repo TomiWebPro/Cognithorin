@@ -7,27 +7,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import 'api_service/api_client.dart';
+import 'api_service/models.dart' show BackendInfo;
 
-class BackendInfo {
-  final String message;
-  final String status;
-  final String version;
-  final String timestamp;
-
-  BackendInfo({
-    required this.message,
-    required this.status,
-    required this.version,
-    required this.timestamp,
-  });
-
-  factory BackendInfo.fromJson(Map<String, dynamic> json) => BackendInfo(
-        message: json['message'] as String? ?? '',
-        status: json['status'] as String? ?? '',
-        version: json['version'] as String? ?? '',
-        timestamp: json['timestamp'] as String? ?? '',
-      );
-}
+// BackendInfo now lives with the other response models in api_service/models.dart.
+// Re-export it so existing callers importing BackendInfo from this file keep working.
+export 'api_service/models.dart' show BackendInfo;
 
 /// Decodes a base64 string that may use either the standard (`+`, `/`) or the
 /// URL-safe (`-`, `_`) alphabet.

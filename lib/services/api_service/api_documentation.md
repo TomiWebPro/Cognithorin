@@ -88,6 +88,9 @@ final auth = AuthService(client);
 bool ok = await auth.login('admin', 'admin');
 // Token stored in ApiClient, encryption key derived automatically
 
+// Public (plain) server info — unauthenticated root probe:
+final serverInfo = await auth.getServerInfo(); // -> BackendInfo
+
 // Public (plain) heartbeat — server liveness, no JWT/AES:
 final publicHealth = await auth.getPublicHealth(); // -> PublicHealthStatus
 
@@ -482,7 +485,7 @@ if it were the real key. `secret_key` is never writable through `/settings`.
 
 | Method | Endpoint | Tier | Service method | Notes |
 |---|---|---|---|---|
-| GET | `/` | public plain | `BackendConnectionService.tryConnect()` | Raw, unauthenticated probe of the base URL; body parsed to `BackendInfo` (`message`, `status`, `version`, `timestamp`) |
+| GET | `/` | public plain | `AuthService.getServerInfo()` / `BackendConnectionService.tryConnect()` | Dedicated typed service method parses the unauthenticated root probe into `BackendInfo` (`message`, `status`, `version`, `timestamp`); the connection layer performs the same raw probe during connect |
 | GET | `/health` | public plain | `BackendConnectionService._checkHealth()` / `AuthService.getPublicHealth()` | Unauthenticated heartbeat (5s) — the connection layer uses only the status code; the typed variant parses `{status, timestamp, version}` into `PublicHealthStatus` (plain JSON, no JWT/AES) |
 | POST | `/token` | **login plain** | `AuthService.login()` / `BackendConnectionService.login()` | Credentials as plain JSON (never the AES envelope); returns `access_token` JWT. See login-tier note above |
 | GET | `/users/me` | authenticated, AES-256-GCM | `AuthService.getUserInfo()` / `AuthService.getUserInfoTyped()` | → `{username}` parsed to `UserInfo` by the typed variant; also probed raw (Bearer only, status code) by `BackendConnectionService` after login/recovery |

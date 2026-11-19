@@ -59,6 +59,15 @@ class AuthService {
     return data != null ? UserInfo.fromJson(data) : null;
   }
 
+  /// `GET /` — public plain server-info probe.
+  ///
+  /// The backend's root route is in `EXACT_EXCLUDED`, so [ApiClient.get]
+  /// returns the response as plain JSON (no JWT is required and no AES-256-GCM
+  /// envelope is wrapped). This gives the root endpoint a dedicated typed
+  /// service method alongside the connection layer's own liveness probe.
+  Future<BackendInfo> getServerInfo() async =>
+      BackendInfo.fromJson(await _client.get('/'));
+
   /// `GET /health` — public plain heartbeat.
   ///
   /// This is the unauthenticated liveness route the connection layer probes
