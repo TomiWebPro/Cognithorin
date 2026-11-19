@@ -224,3 +224,28 @@ observable behaviour: after a 500, tapping Retry re-renders `ErrorWithRetry`
 and the fake's context-endpoint call count stays at 1 (no new request). Once
 fixed, strengthen that test to assert a second request and a successful load
 after retry.
+
+## 2026-11-19 — Settings list tabs render a load failure as an empty list
+
+**Severity:** low  
+**Location:** `lib/settings/tabs/alarms_tab.dart` `_loadAlarms` (lines 41-65),
+`lib/settings/tabs/notes_tab.dart` `_loadNotes` (lines 41-65) and
+`lib/settings/tabs/diary_tab.dart` `_loadEntries` (lines 43-69).
+
+**Observed:** The `catch (_)` branch in each tab's load method only flips
+`_loading` back to `false`; it never sets an error field and never rebuilds the
+list from a prior snapshot. The build methods then see an empty list and render
+the normal "No alarms" / "No notes" / "No diary entries" state. A 500, a
+cancelled request that was not the active token, and a genuinely empty backend
+are indistinguishable to the user, and there is no in-tab Retry. (Switching
+agents does re-trigger a load, so recovery is possible but not discoverable.)
+
+**Expected:** Surface load failures distinctly — e.g. an `ErrorWithRetry`
+banner in place of the empty state (the pattern already used on the dashboard),
+so a transient backend error is not read as "you have no alarms/notes".
+
+**Test impact:** `test/widget/settings_tabs_load_edges_test.dart` locks the
+current observable contract: a failed initial GET settles to the empty state
+(not a spinner), and a 200 payload with a missing list key falls back to empty.
+Once fixed, strengthen those cases to assert the error/retry affordance instead
+of the plain empty text.
