@@ -1317,6 +1317,32 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
     }
   }
 
+  /// Render a backend context timestamp for the "Last updated" line.
+  ///
+  /// `GET /agents/{id}/context` reports `last_updated` as a UTC ISO-8601
+  /// string, e.g. `2026-11-19T10:30:45.123456+00:00`. The old inline chain
+  /// used `replaceFirst(RegExp(r'\..*'), '')`, which stripped everything from
+  /// the first dot onward — fractional seconds *and the `+00:00` UTC offset*.
+  /// That showed a UTC wall-clock time with no zone marker, so a user outside
+  /// UTC read it as local time and judged "when was this updated" hours off.
+  /// Drop only the fractional seconds and keep (and label) the zone instead.
+  /// Parsing is done on the raw text rather than with `DateTime.parse`, which
+  /// would shift the wall-clock time into the device's local zone and make the
+  /// same backend value read differently on different devices.
+  static String formatContextTime(String? raw) {
+    if (raw == null || raw.isEmpty) return '—';
+    final text = raw.replaceFirst('T', ' ').replaceFirst(RegExp(r'\.\d+'), '');
+    final zone = RegExp(r'(Z|[+-]\d{2}:?\d{2})$').firstMatch(text)?.group(1);
+    if (zone == null) return text;
+    final label = (zone == 'Z' ||
+            zone == '+00:00' ||
+            zone == '+0000' ||
+            zone == '-00:00')
+        ? 'UTC'
+        : zone;
+    return '${text.substring(0, text.length - zone.length).trimRight()} $label';
+  }
+
   @override
   Widget build(BuildContext context) {
     return Dialog(
@@ -1410,7 +1436,7 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                                   Padding(
                                     padding: const EdgeInsets.only(bottom: 8),
                                     child: Text(
-                                      'Last updated: ${_lastUpdated!.replaceFirst('T', ' ').replaceFirst(RegExp(r'\..*'), '')}',
+                                      'Last updated: ${_AgentContextDialogState.formatContextTime(_lastUpdated)}',
                                       style: TextStyle(
                                         fontSize: 11,
                                         color: Theme.of(context).colorScheme.onSurfaceVariant,
