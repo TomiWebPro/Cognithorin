@@ -39,7 +39,7 @@ Flutter App                    Cognithor Backend
 4. All responses: received as `{"iv": "...", "data": "..."}`, decrypted using same key
 5. When JWT expires → re-login → new JWT → new key automatically
 6. **Single-session**: each login increments a `token_version` (embedded as `ver` in JWT). If someone else logs in as the same user, the old JWT gets `401 Token superseded by another login` on next use.
-7. **Refresh**: `POST /settings/token/refresh` issues a new JWT; `SettingsService.refreshToken()` installs it via `setToken`, re-deriving the AES key so the encrypted channel keeps working with the fresh token.
+7. **Refresh**: `POST /settings/token/refresh` issues a new JWT; `SettingsService.refreshToken()` installs it via `setToken`, re-deriving the AES key so the encrypted channel keeps working with the fresh token. `ApiClient.onTokenChanged` notifies `BackendConnectionService` of every such rotation so its cached token (used by the `/users/me` health probes) is updated too. Without this the monitor would keep probing with the stale, near-expiry token, 401 once it expires, and trigger a recovery re-login that bumps `token_version` — superseding the freshly refreshed token.
 8. **Integrity guard**: if a 2xx response *is* an `{"iv","data"}` envelope but cannot be decrypted with the current JWT-derived key (token rotated or superseded mid-flight), `ApiClient` throws an `ApiException` rather than handing the raw envelope to model parsers, which would silently decode it into empty/default fields. Plain `{"detail": ...}` error bodies and encryption-excluded routes still fall back to plain status handling as before.
 
 ## Classes
@@ -59,7 +59,7 @@ final client = ApiClient(baseUrl: 'http://localhost:4464');
 | Method | Description |
 |---|---|
 | `setBaseUrl(url)` | Change backend URL — trims whitespace and strips trailing slashes so `/token`, `/health`, etc. are not addressed as `//token`, `//health` (which the backend 404s) |
-| `setToken(token?)` | Set/clear JWT — derives AES key automatically |
+| `setToken(token?)` | Set/clear JWT — derives AES key automatically and notifies `onTokenChanged` so the connection layer's cached token stays in sync |
 | `get(path)` | GET with encrypted response; for encryption-excluded paths (the exact-excluded set plus `/onboarding/*`) it returns the plain response directly instead of attempting decryption |
 | `post(path, body)` | POST with encrypted body + decrypted response (plain for encryption-excluded paths) |
 | `put(path, body)` | PUT with encrypted body + decrypted response (plain for encryption-excluded paths) |
@@ -79,6 +79,13 @@ is later moved under an excluded prefix (or the login tier is routed through
 `post`), instead of silently emitting an AES envelope the backend would not
 unwrap.
 
+`ApiClient._isEncryptionExcluded` mirrors the backend's `_is_excluded` prefix
+check **exactly**: the excluded prefix matches `/onboarding/...` (and the
+legacy `/onboarding?...` spelling), but not the bare `/onboarding` path. That
+keeps the plain tier limited to the routes the backend actually excludes — if
+an authenticated route were ever mounted at exactly `/onboarding`, the client
+would still send the encrypted envelope the middleware expects.
+
 ### AuthService
 
 **File:** `auth_service.dart`
@@ -87,6 +94,12 @@ unwrap.
 final auth = AuthService(client);
 bool ok = await auth.login('admin', 'admin');
 // Token stored in ApiClient, encryption key derived automatically
+
+// Typed variant: parse the POST /token response into LoginResult
+// (access_token + token_type) while still installing the token:
+final result = await auth.authenticate('admin', 'admin');
+print(result?.accessToken); // JWT
+print(result?.tokenType);   // 'bearer'
 
 // Public (plain) server info — unauthenticated root probe:
 final serverInfo = await auth.getServerInfo(); // -> BackendInfo
@@ -172,9 +185,15 @@ Manages connection lifecycle:
    `_currentUrl`/`_status` — otherwise the last probe to complete would leave
    the connection state pointing at an unreachable address and the next
    `login()` would send `POST /token` to the wrong backend.
-4. `login(username, password)` — plain POST to `/token` → returns JWT
+4. `login(username, password)` — plain POST to `/token` → returns JWT and installs it on `ApiClient` via `setToken`, deriving the AES-256-GCM key so the authenticated tier is ready immediately (idempotent for callers that also call `setToken`)
 5. `startMonitoring()` — heartbeat every 5s via `/health` + `/users/me`
 6. `disconnect()` — clear state, stop monitoring
+
+`ApiClient.onTokenChanged` keeps the cached token in sync with every rotation
+that goes through `ApiClient.setToken` (login, token refresh, session recovery),
+so the 5s `/users/me` health probe never sends an outdated JWT — notably after
+`SettingsService.refreshToken()`, which would otherwise be undone by a recovery
+login that bumps the backend's `token_version`.
 
 On a 401 from any authenticated call, `ApiClient.onUnauthorized` triggers
 `_tryRecover()` (re-login with stored credentials). A re-entrancy guard
@@ -242,6 +261,83 @@ Decoded from base64. Used to auto-fill connection form.
 
 ## Endpoint Coverage
 
+### Complete endpoint → service matrix
+
+The authoritative cross-check against the backend (`api_service/routers/*.py`).
+Every FastAPI route is listed with its HTTP method, path and the service method
+that calls it. Tiers: **P** = public plain, **L** = login plain, **A** =
+authenticated AES-256-GCM, **A-plain** = authenticated but encryption-excluded
+(plain JSON / raw bytes). Keeping this matrix complete makes any future backend
+route addition or removal detectable as a drift in one place.
+
+| Tier | Method | Backend path | Service method |
+|---|---|---|---|
+| P | GET | `/` | `AuthService.getServerInfo()` / `BackendConnectionService.tryConnect()` |
+| P | GET | `/health` | `AuthService.getPublicHealth()` / `BackendConnectionService._checkHealth()` |
+| A | GET | `/health/secured` | `AuthService.getSecuredHealth()` |
+| L | POST | `/token` | `AuthService.login()` / `authenticate()` / `BackendConnectionService.login()` |
+| A | GET | `/users/me` | `AuthService.getUserInfo()` / `getUserInfoTyped()` |
+| A | GET | `/providers` | `ProviderService.getProviders()` |
+| A | GET | `/providers/{name}` | `ProviderService.getProvider(name)` |
+| A | POST | `/providers` | `ProviderService.createProvider(record)` |
+| A | PUT | `/providers/{name}` | `ProviderService.updateProvider(name, record)` |
+| A | DELETE | `/providers/{name}` | `ProviderService.deleteProvider(name)` |
+| A | POST | `/providers/{name}/test` | `ProviderService.testProvider(name, {model})` / `testProviderStatus()` |
+| A | POST | `/providers/{name}/test-model/{model}` | `ProviderService.testModel(provider, model)` / `testModelStatus()` |
+| A | GET | `/apps` | `AppService.getApps()` (`all: false`) |
+| A | GET | `/apps/all` | `AppService.getApps(all: true)` |
+| A | GET | `/apps/{app_id}` | `AppService.getApp(appId)` |
+| A | GET | `/apps/{app_id}/config-schema` | `AppService.getAppConfigSchema(appId)` |
+| A | POST | `/apps` | `AppService.registerApp()` / `registerAppManifest()` |
+| A | PUT | `/apps/{app_id}` | `AppService.updateApp()` / `updateAppTyped()` |
+| A | DELETE | `/apps/{app_id}` | `AppService.unregisterApp(appId)` |
+| A | GET | `/agents/{agent_id}/apps` | `AppService.getAgentApps()` (`enabledOnly: false`) |
+| A | GET | `/agents/{agent_id}/apps/enabled` | `AppService.getAgentApps(enabledOnly: true)` |
+| A | POST | `/agents/{agent_id}/apps` | `AppService.installApp()` |
+| A | GET | `/agents/{agent_id}/apps/{app_id}` | `AppService.getAgentApp()` |
+| A | DELETE | `/agents/{agent_id}/apps/{app_id}` | `AppService.uninstallApp()` |
+| A | PUT | `/agents/{agent_id}/apps/{app_id}/enable` | `AppService.enableApp()` |
+| A | PUT | `/agents/{agent_id}/apps/{app_id}/disable` | `AppService.disableApp()` |
+| A | PUT | `/agents/{agent_id}/apps/{app_id}/config` | `AppService.setAppConfig()` |
+| A | PATCH | `/tabs/{tab_id}/persist` | `AppService.toggleTabPersistence()` |
+| A | GET | `/tabs` | `AppService.getTabsInfo()` / `getTabsInfoTyped()` |
+| A | GET | `/agents/{agent_id}/tabs` | `AppService.getAgentTabs(agentId)` |
+| A | GET | `/agents` | `AgentService.getAgents()` |
+| A | GET | `/agents/runtime` | `RuntimeService.getAllRuntimes()` |
+| A | GET | `/agents/{agent_id}/runtime` | `RuntimeService.getAgentRuntime(agentId)` |
+| A | GET | `/agents/{agent_id}/context` | `RuntimeService.getAgentContext()` / `getAgentContextTyped()` |
+| A | GET | `/agents/{agent_id}` | `AgentService.getAgent(agentId)` |
+| A | POST | `/agents` | `AgentService.createAgent()` / `createAgentTyped()` |
+| A | PUT | `/agents/{agent_id}` | `AgentService.updateAgent()` / `updateAgentTyped()` |
+| A | DELETE | `/agents/{agent_id}` | `AgentService.deleteAgent(agentId)` |
+| A | GET | `/settings` | `SettingsService.getSettings()` / `getSettingsTyped()` |
+| A | PUT | `/settings` | `SettingsService.updateSettings()` / `updateSettingsTyped()` |
+| A | GET | `/settings/users` | `SettingsService.getUsers()` / `getUsersTyped()` |
+| A | POST | `/settings/users` | `SettingsService.createUser()` / `createUserTyped()` |
+| A | PUT | `/settings/users/me/password` | `SettingsService.changePassword()` / `changePasswordTyped()` |
+| A | GET | `/settings/security` | `SettingsService.getSecuritySettings()` / `getSecuritySettingsTyped()` |
+| A | PUT | `/settings/security` | `SettingsService.updateSecuritySettings()` / `updateSecuritySettingsTyped()` |
+| A | POST | `/settings/token/refresh` | `SettingsService.refreshToken()` / `refreshTokenTyped()` |
+| A | GET | `/stats/tokens` | `StatsService.getTokenUsage()` / `getTokenUsageByPeriod()` |
+| A | GET | `/stats/tokens/by-agent` | `StatsService.getTokenUsageByAgent()` / `getTokenUsagePerAgent()` |
+| A | GET | `/stats/timing` | `StatsService.getTiming()` / `getTimingByPeriod()` |
+| A | GET | `/stats/timing/by-agent` | `StatsService.getTimingByAgent()` / `getTimingPerAgent()` |
+| A | GET | `/time/config` | `TimeService.getConfig()` |
+| A | PUT | `/time/config` | `TimeService.updateConfig()` / `setConfig()` |
+| A | GET | `/agents/{agent_id}/notes` | `NotesService.getNotes(agentId)` |
+| A | POST | `/agents/{agent_id}/notes` | `NotesService.createNote()` |
+| A | GET | `/notes/{note_id}` | `NotesService.getNote()` (`agent_id` query param) |
+| A | PUT | `/notes/{note_id}` | `NotesService.updateNote()` (`agent_id` query param) |
+| A | DELETE | `/notes/{note_id}` | `NotesService.deleteNote()` (`agent_id` query param) |
+| A | POST | `/notes/{note_id}/extend` | `NotesService.extendNote()` (`agent_id` query param) |
+| A | GET | `/agents/{agent_id}/diary` | `DiaryService.getDiary()` |
+| A | POST | `/agents/{agent_id}/diary` | `DiaryService.appendDiary()` |
+| A | GET | `/agents/{agent_id}/alarms` | `AlarmService.getAlarms(agentId)` |
+| A | POST | `/agents/{agent_id}/alarms` | `AlarmService.createAlarm()` |
+| A | DELETE | `/alarms/{alarm_id}` | `AlarmService.cancelAlarm()` (`agent_id` query param) |
+| A-plain | GET | `/onboarding/passkey` | `OnboardingService.getPasskey()` (`getPlain`) |
+| A-plain | GET | `/onboarding/passkey.qr` | `OnboardingService.getPasskeyQr()` (`getBytes`) |
+
 ### Authenticated health probe (authenticated, AES-256-GCM)
 
 | Method | Endpoint | Service method | Notes |
@@ -260,7 +356,7 @@ if (health.authenticated) {
 
 | Method | Endpoint | Service method | Notes |
 |---|---|---|---|
-| POST | `/settings/token/refresh` | `SettingsService.refreshToken()` / `SettingsService.refreshTokenTyped()` | Returns `{access_token, token_type, expires_in_minutes}`; the service installs the new `access_token` on `ApiClient`, re-deriving the AES-256-GCM key because it is derived from the JWT. The response is decrypted with the outgoing token's key before the key is rotated. The typed variant parses it to `TokenRefreshResult` (`accessToken`, `tokenType`, `expiresInMinutes`) while still installing the token via the raw method. |
+| POST | `/settings/token/refresh` | `SettingsService.refreshToken()` / `SettingsService.refreshTokenTyped()` | Returns `{access_token, token_type, expires_in_minutes}`; the service installs the new `access_token` on `ApiClient`, re-deriving the AES-256-GCM key because it is derived from the JWT. `ApiClient.onTokenChanged` propagates the new JWT to `BackendConnectionService`'s cached token in the same call, so the health monitor's `/users/me` probes use it instead of the expiring one. The response is decrypted with the outgoing token's key before the key is rotated. The typed variant parses it to `TokenRefreshResult` (`accessToken`, `tokenType`, `expiresInMinutes`) while still installing the token via the raw method. |
 
 ### Notes (authenticated, AES-256-GCM)
 
@@ -487,7 +583,7 @@ if it were the real key. `secret_key` is never writable through `/settings`.
 |---|---|---|---|---|
 | GET | `/` | public plain | `AuthService.getServerInfo()` / `BackendConnectionService.tryConnect()` | Dedicated typed service method parses the unauthenticated root probe into `BackendInfo` (`message`, `status`, `version`, `timestamp`); the connection layer performs the same raw probe during connect |
 | GET | `/health` | public plain | `BackendConnectionService._checkHealth()` / `AuthService.getPublicHealth()` | Unauthenticated heartbeat (5s) — the connection layer uses only the status code; the typed variant parses `{status, timestamp, version}` into `PublicHealthStatus` (plain JSON, no JWT/AES) |
-| POST | `/token` | **login plain** | `AuthService.login()` / `BackendConnectionService.login()` | Credentials as plain JSON (never the AES envelope); returns `access_token` JWT. See login-tier note above |
+| POST | `/token` | **login plain** | `AuthService.login()` / `AuthService.authenticate()` / `BackendConnectionService.login()` | Credentials as plain JSON (never the AES envelope); returns `{access_token, token_type}` parsed to `LoginResult` by the typed variant, which also installs the JWT. See login-tier note above |
 | GET | `/users/me` | authenticated, AES-256-GCM | `AuthService.getUserInfo()` / `AuthService.getUserInfoTyped()` | → `{username}` parsed to `UserInfo` by the typed variant; also probed raw (Bearer only, status code) by `BackendConnectionService` after login/recovery |
 
 ### Agents (authenticated, AES-256-GCM)
@@ -590,13 +686,23 @@ correctly parsed service method:
 
 | Method | Endpoint | Service method | Notes |
 |---|---|---|---|
-| GET | `/settings` | `SettingsService.getSettings()` | → `Map<String, String>` (secrets appear as `***redacted***`) |
-| PUT | `/settings` | `SettingsService.updateSettings(values)` | Strips `secret_key` and redacted echoes before the PUT (#153) |
+| GET | `/settings` | `SettingsService.getSettings()` / `SettingsService.getSettingsTyped()` | → `Map<String, String>` (secrets appear as `***redacted***`); the typed variant wraps it in `AppSettings`, whose getters parse the backend's string-valued keys (`api_host`, `api_port`, `access_token_expire_minutes`, …) and expose redaction flags. Every config key stays available through `AppSettings.values` |
+| PUT | `/settings` | `SettingsService.updateSettings(values)` / `SettingsService.updateSettingsTyped(values)` | Strips `secret_key` and redacted echoes before the PUT (#153); the typed variant parses the returned config into `AppSettings`. `AppSettings.toUpdateBody()` builds a round-trip-safe body from a GET response |
 | GET | `/settings/users` | `SettingsService.getUsers()` / `SettingsService.getUsersTyped()` | → `List<{username, created_at}>`; the typed variant parses each row to `UserRecord` |
 | POST | `/settings/users` | `SettingsService.createUser(username, password)` / `SettingsService.createUserTyped(...)` | Password must be ≥8 chars with upper/lower/digit; ack `{username, created}` parsed to `UserCreateResult` by the typed variant |
 | PUT | `/settings/users/me/password` | `SettingsService.changePassword(old, new)` / `SettingsService.changePasswordTyped(...)` | Backend 403 if `old_password` is wrong; ack `{updated}` parsed to `PasswordChangeResult` by the typed variant |
 | GET | `/settings/security` | `SettingsService.getSecuritySettings()` | → TTL/encryption/keyring flags (raw map) |
 | PUT | `/settings/security` | `SettingsService.updateSecuritySettings(values)` / `SettingsService.updateSecuritySettingsTyped(values)` | Keys: `access_token_expire_minutes` (0.5–10), `database_encryption_enabled`; ack `{updated}` parsed to `SecuritySettingsUpdateResult` by the typed variant |
+
+The flat config endpoints also have typed variants: `getSettingsTyped()` parses
+`GET /settings` into `AppSettings`, whose getters coerce the backend's
+string-valued keys (`apiPort`, `accessTokenExpireMinutes`, …) with the backend's
+own defaults and expose `isSecretKeyRedacted`/`isEncryptionKeyRedacted`/
+`isFrontendPasswordRedacted` for the #153 sentinels. `updateSettingsTyped()`
+parses the PUT response the same way. The full config map stays reachable via
+`AppSettings.values`, and `AppSettings.toUpdateBody()` drops `secret_key` plus
+redacted echoes so a GET → PUT round-trip cannot 400. These complete typed
+coverage for every settings endpoint.
 
 `GET /settings/security` also has a typed variant,
 `SettingsService.getSecuritySettingsTyped()`, which parses the mixed-type
@@ -657,7 +763,7 @@ maps for callers that need the unmodified envelopes (e.g. the dashboard).
 | `lib/services/api_service/api_client.dart` | HTTP client with automatic JWT-derived AES-256-GCM |
 | `lib/services/encryption_service.dart` | AES-256-GCM + SHA-256 key derivation |
 | `lib/services/backend_service.dart` | Connection lifecycle, login, health monitoring, onboarding passkey/QR (`OnboardingService`, `OnboardingPasskeyBundle`) |
-| `lib/services/api_service/auth_service.dart` | Login (`/token`), `/users/me`, authenticated `/health/secured` |
+| `lib/services/api_service/auth_service.dart` | Login (`/token`, raw + typed `LoginResult`), `/users/me`, authenticated `/health/secured` |
 | `lib/services/api_service/agent_service.dart` | Agents CRUD (`/agents`) |
 | `lib/services/api_service/runtime_service.dart` | Batched agent runtime + context (`/agents/*/runtime`, `/context`) |
 | `lib/services/api_service/provider_service.dart` | Providers CRUD + status/model tests (`/providers*`) |

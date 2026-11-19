@@ -193,6 +193,15 @@ class BackendConnectionService extends ChangeNotifier {
 
   void setApiClient(ApiClient client) {
     _apiClient = client;
+    // Every JWT rotation that goes through ApiClient.setToken — login, token
+    // refresh and session recovery — must also update the cached token used by
+    // the health monitor's Bearer probes. In particular, after a refresh the
+    // old token is near expiry; probing /users/me with it would 401 and kick off
+    // a recovery login that bumps token_version, invalidating the fresh token.
+    // setToken is idempotent here, so recovery's own setToken call is harmless.
+    client.onTokenChanged = (token) {
+      _token = token;
+    };
     client.onUnauthorized = () {
       // A recovery already in progress owns the session state. Its own
       // verification probe may 401 and land here; ignore it so we don't spawn a
@@ -495,6 +504,16 @@ class BackendConnectionService extends ChangeNotifier {
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         final token = data['access_token'] as String?;
+        if (token != null) {
+          // Installing the JWT here is what derives the AES-256-GCM key on the
+          // shared ApiClient, so the authenticated tier is ready immediately
+          // after the login-tier POST /token. Every other auth path does this
+          // (AuthService.authenticate, token refresh, session recovery); doing
+          // it here too keeps the three-tier model consistent instead of relying
+          // on each caller to remember a separate setToken() call. The notify is
+          // idempotent, so callers that also call setToken() remain correct.
+          _apiClient?.setToken(token);
+        }
         return token;
       }
       return null;

@@ -18,6 +18,20 @@ class AuthService {
   /// [ApiClient.postRaw], which always sends a plain, unauthenticated JSON
   /// body and parses the plain response.
   Future<bool> login(String username, String password) async {
+    final result = await authenticate(username, password);
+    return result != null;
+  }
+
+  /// Typed variant of [login]: parses the `POST /token` response into a
+  /// [LoginResult] and installs its `access_token` on [ApiClient] (re-deriving
+  /// the AES-256-GCM key). Returns `null` on rejected credentials or transport
+  /// failure — the same conditions for which [login] returns `false`.
+  ///
+  /// The credentials still travel through [ApiClient.postRaw] as plain JSON
+  /// (the **login** tier, never the AES envelope); the only difference from
+  /// [login] is that the typed model is returned to the caller instead of being
+  /// reduced to a success flag.
+  Future<LoginResult?> authenticate(String username, String password) async {
     try {
       final response = await _client.postRaw(
         '/token',
@@ -26,14 +40,12 @@ class AuthService {
           'password': password,
         },
       );
-      final token = response['access_token'] as String?;
-      if (token != null) {
-        _client.setToken(token);
-        return true;
-      }
-      return false;
+      final result = LoginResult.fromJson(response);
+      if (result.accessToken.isEmpty) return null;
+      _client.setToken(result.accessToken);
+      return result;
     } on ApiException {
-      return false;
+      return null;
     }
   }
 

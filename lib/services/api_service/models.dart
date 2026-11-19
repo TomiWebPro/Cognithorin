@@ -31,12 +31,21 @@ class BackendInfo {
       );
 }
 
+/// Usage metadata mirroring the backend's `endpoint.providers.UsageInfo`.
+///
+/// The first five fields are the ones carried by the REST responses the service
+/// layer parses. The remaining three track oversized LLM responses and are part
+/// of the same backend model, so they are parsed with their correct types rather
+/// than being silently dropped if a payload includes them.
 class UsageInfo {
   final int inputTokens;
   final int outputTokens;
   final double cost;
   final double durationMs;
   final String model;
+  final int responseBytes;
+  final bool contentTruncated;
+  final int originalContentChars;
 
   UsageInfo({
     this.inputTokens = 0,
@@ -44,6 +53,9 @@ class UsageInfo {
     this.cost = 0.0,
     this.durationMs = 0.0,
     this.model = '',
+    this.responseBytes = 0,
+    this.contentTruncated = false,
+    this.originalContentChars = 0,
   });
 
   factory UsageInfo.fromJson(Map<String, dynamic> json) => UsageInfo(
@@ -52,6 +64,31 @@ class UsageInfo {
         cost: (json['cost'] as num?)?.toDouble() ?? 0.0,
         durationMs: (json['duration_ms'] as num?)?.toDouble() ?? 0.0,
         model: json['model'] as String? ?? '',
+        responseBytes: json['response_bytes'] as int? ?? 0,
+        contentTruncated: json['content_truncated'] as bool? ?? false,
+        originalContentChars: json['original_content_chars'] as int? ?? 0,
+      );
+}
+
+/// Response of `POST /token` — the login tier of the three-tier security model.
+///
+/// The credentials travel as plain JSON (never the AES envelope) and the backend
+/// answers with the freshly minted JWT plus its (lowercase) token type. Keeping
+/// both in a typed model means the login endpoint has the same correctly parsed
+/// result as every other backend route; [AuthService.login] still consumes it
+/// to install the token on `ApiClient` (which re-derives the AES key).
+class LoginResult {
+  final String accessToken;
+  final String tokenType;
+
+  const LoginResult({
+    this.accessToken = '',
+    this.tokenType = 'bearer',
+  });
+
+  factory LoginResult.fromJson(Map<String, dynamic> json) => LoginResult(
+        accessToken: json['access_token'] as String? ?? '',
+        tokenType: json['token_type'] as String? ?? 'bearer',
       );
 }
 
@@ -127,13 +164,67 @@ class TokenRefreshResult {
     this.expiresInMinutes = 0,
   });
 
-  factory TokenRefreshResult.fromJson(Map<String, dynamic> json) =>
-      TokenRefreshResult(
-        accessToken: json['access_token'] as String? ?? '',
-        tokenType: json['token_type'] as String? ?? 'bearer',
-        expiresInMinutes:
-            (json['expires_in_minutes'] as num?)?.toDouble() ?? 0,
+  factory TokenRefreshResult.fromJson(Map<String, dynamic> json) {
+    // The TTL comes from the same config value that `GET /settings/security`
+    // returns as text (e.g. "10"), so a plain `as num?` cast would throw a
+    // TypeError if this endpoint ever echoes it unparsed. Handle both the
+    // numeric (current float) and string encodings, mirroring
+    // `SecuritySettings.fromJson`.
+    final rawTtl = json['expires_in_minutes'];
+    return TokenRefreshResult(
+      accessToken: json['access_token'] as String? ?? '',
+      tokenType: json['token_type'] as String? ?? 'bearer',
+      expiresInMinutes: rawTtl is num
+          ? rawTtl.toDouble()
+          : double.tryParse(rawTtl as String? ?? '') ?? 0,
+    );
+  }
+}
+
+/// Typed view of the flat key/value config returned by `GET`/`PUT /settings`.
+///
+/// The backend stores every config value as a string and replaces live secrets
+/// with [kRedactedSecret], so the complete map is preserved verbatim in [values]
+/// (new/custom keys survive a round-trip). The typed getters cover the fixed
+/// keys the backend seeds in `DEFAULT_CONFIG`, using the same fallbacks the
+/// backend does, so callers need not re-parse them from a raw map.
+class AppSettings {
+  final Map<String, String> values;
+
+  AppSettings(Map<String, String> values)
+      : values = Map<String, String>.unmodifiable(values);
+
+  /// Build from the raw `GET /settings` response, coercing values to strings
+  /// exactly as `SettingsService.getSettings()` does (all config values are
+  /// strings on the backend).
+  factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
+        json.map((k, v) => MapEntry(k, v?.toString() ?? '')),
       );
+
+  Map<String, String> toJson() => Map<String, String>.from(values);
+
+  String get apiHost => values['api_host'] ?? '0.0.0.0';
+  int get apiPort => int.tryParse(values['api_port'] ?? '') ?? 4464;
+  String get algorithm => values['algorithm'] ?? 'HS256';
+  String get appName => values['app_name'] ?? 'Cognithor';
+  String get appVersion => values['app_version'] ?? '0.1.0';
+  double get accessTokenExpireMinutes =>
+      double.tryParse(values['access_token_expire_minutes'] ?? '') ?? 10.0;
+
+  /// True when the backend hid the given secret behind [kRedactedSecret] —
+  /// i.e. a stored-but-hidden value, never a real credential to send back.
+  bool isRedacted(String key) => values[key] == kRedactedSecret;
+
+  bool get isSecretKeyRedacted => isRedacted('secret_key');
+  bool get isEncryptionKeyRedacted => isRedacted('encryption_key');
+  bool get isFrontendPasswordRedacted => isRedacted('frontend_password');
+
+  /// Body for `PUT /settings` built from a GET response. `secret_key` is never
+  /// writable (the backend 400s) and redacted echoes are ignored, so dropping
+  /// both here keeps a GET → PUT round-trip safe (#153).
+  Map<String, String> toUpdateBody() => Map<String, String>.from(values)
+    ..removeWhere((key, value) =>
+        key == 'secret_key' || value == kRedactedSecret);
 }
 
 class ProviderRecord {

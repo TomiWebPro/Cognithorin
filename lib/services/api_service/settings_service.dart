@@ -2,6 +2,7 @@ import 'api_client.dart';
 import 'models.dart'
     show
         kRedactedSecret,
+        AppSettings,
         SecuritySettings,
         UserRecord,
         UserCreateResult,
@@ -19,6 +20,13 @@ class SettingsService {
     return data.map((k, v) => MapEntry(k, v.toString()));
   }
 
+  /// Typed variant of [getSettings]: wraps the flat config map in an
+  /// [AppSettings], whose getters parse the backend's string-valued keys and
+  /// flag the [kRedactedSecret] sentinels. The raw map stays available through
+  /// [AppSettings.values] for custom keys added by future backend versions.
+  Future<AppSettings> getSettingsTyped() async =>
+      AppSettings.fromJson(await _client.get('/settings'));
+
   /// `PUT /settings`.
   ///
   /// The backend (#153) rejects any write to `secret_key` outright (400) and
@@ -35,6 +43,12 @@ class SettingsService {
     final data = await _client.put('/settings', body: safe);
     return data.map((k, v) => MapEntry(k, v.toString()));
   }
+
+  /// Typed variant of [updateSettings]: parses the returned config map into an
+  /// [AppSettings]. Delegates to [updateSettings] so the secret-key/redacted
+  /// echo stripping (and the PUT side effects) are preserved.
+  Future<AppSettings> updateSettingsTyped(Map<String, String> values) async =>
+      AppSettings(await updateSettings(values));
 
   Future<List<Map<String, dynamic>>> getUsers() async {
     final list = await _client.getList('/settings/users');
