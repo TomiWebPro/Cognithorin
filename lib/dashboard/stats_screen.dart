@@ -375,7 +375,16 @@ class _StatsScreenState extends State<StatsScreen> {
                 timing.harnessPct, Colors.green),
             _timingLegend('Waiting', timing.waitLabel,
                 timing.waitPct, Colors.orange),
-            _timingLegend('Idle', timing.idleLabel,
+            // `TimingBreakdown.idleLabel` reports `total - generating - harness`,
+            // which still contains the requested wait time, while `idlePct`
+            // subtracts wait as well. That made this row read as, e.g.,
+            // "Idle 12s 40%" where the 12s already included the wait shown in the
+            // row above — a self-contradictory breakdown. The backend defines
+            // idle as the inter-run gap *minus* waiting (get_idle_breakdown:
+            // idle_ms = total_gap_ms - waiting_ms), so derive the displayed
+            // duration from the same components `idlePct` uses, keeping the
+            // value and the percentage in agreement.
+            _timingLegend('Idle', _idleLabel(timing),
                 timing.idlePct, Colors.grey),
             const Divider(height: 24),
             _infoRow('Total Duration', timing.totalLabel),
@@ -511,6 +520,18 @@ class _StatsScreenState extends State<StatsScreen> {
     if (n >= 1000000) return '${(n / 1000000).toStringAsFixed(1)}M';
     if (n >= 1000) return '${(n / 1000).toStringAsFixed(1)}K';
     return '$n';
+  }
+
+  /// Idle duration consistent with [TimingBreakdown.idlePct]: the portion of
+  /// total time left after generating, harness and requested wait are removed.
+  /// Mirrors the backend's idle definition (gap minus waiting) and the model's
+  /// own duration formatting so the legend's value and percentage match.
+  String _idleLabel(TimingBreakdown t) {
+    final ms = (t.totalMs - t.generatingMs - t.harnessMs - t.waitRequestedMs)
+        .clamp(0.0, double.infinity);
+    if (ms >= 60000) return '${(ms / 60000).toStringAsFixed(1)}m';
+    if (ms >= 1000) return '${(ms / 1000).toStringAsFixed(1)}s';
+    return '${ms.toStringAsFixed(0)}ms';
   }
 }
 
