@@ -1,15 +1,18 @@
 import 'package:flutter/material.dart';
 import '../../services/api_service/api_client.dart';
 import '../../services/api_service/settings_service.dart';
+import '../../services/backend_service.dart';
 
 class SecurityTab extends StatefulWidget {
   final SettingsService settingsService;
   final ApiClient apiClient;
+  final BackendConnectionService backendService;
 
   const SecurityTab({
     super.key,
     required this.settingsService,
     required this.apiClient,
+    required this.backendService,
   });
 
   @override
@@ -293,7 +296,12 @@ class _SecurityTabState extends State<SecurityTab> {
       final result = await widget.settingsService.refreshToken();
       final newToken = result['access_token'] as String?;
       if (newToken != null) {
+        // Both holders must see the refreshed JWT. The heartbeat in
+        // BackendConnectionService authenticates with its own token; if it
+        // keeps the old one, that token's expiry triggers a re-login which
+        // bumps token_version and invalidates the JWT ApiClient just received.
         widget.apiClient.setToken(newToken);
+        widget.backendService.setToken(newToken);
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(

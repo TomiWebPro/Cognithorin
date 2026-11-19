@@ -903,6 +903,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                           SecurityTab(
                             settingsService: _settingsService,
                             apiClient: widget.apiClient,
+                            backendService: widget.backendService,
                           ),
                         ],
                       ),
