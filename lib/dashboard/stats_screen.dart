@@ -443,8 +443,14 @@ class _StatsScreenState extends State<StatsScreen> {
         ),
       );
     }
-    final maxVal = [usage.inputTokens, usage.outputTokens]
-        .reduce((a, b) => a > b ? a : b);
+    // Scale all three bars against the same total. Using max(input, output)
+    // here made the Total bar (input + output) always >= 100%, so it was clamped
+    // to a completely full track for every non-zero period and carried no
+    // comparative information. Against the total, Input/Output show their share
+    // and Total fills the track as the reference amount. Fall back to 1 when
+    // both counts are zero so [_tokenBar]'s division stays well-defined (pct 0).
+    final totalTokens = usage.inputTokens + usage.outputTokens;
+    final barMax = totalTokens > 0 ? totalTokens : 1;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(20),
@@ -457,14 +463,14 @@ class _StatsScreenState extends State<StatsScreen> {
                     .titleMedium
                     ?.copyWith(fontWeight: FontWeight.w600)),
             const SizedBox(height: 16),
-            _tokenBar('Input', usage.inputTokens, maxVal,
+            _tokenBar('Input', usage.inputTokens, barMax,
                 Theme.of(context).colorScheme.primary),
             const SizedBox(height: 10),
-            _tokenBar('Output', usage.outputTokens, maxVal,
+            _tokenBar('Output', usage.outputTokens, barMax,
                 Theme.of(context).colorScheme.tertiary),
             const SizedBox(height: 10),
-            _tokenBar('Total', usage.inputTokens + usage.outputTokens,
-                maxVal, Theme.of(context).colorScheme.secondary),
+            _tokenBar('Total', totalTokens, barMax,
+                Theme.of(context).colorScheme.secondary),
             const Divider(height: 24),
             _infoRow('Cost', '\$${usage.cost.toStringAsFixed(4)}'),
             _infoRow('Runs', '${usage.runs}'),
