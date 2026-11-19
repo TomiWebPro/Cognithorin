@@ -59,6 +59,16 @@ class AuthService {
     return data != null ? UserInfo.fromJson(data) : null;
   }
 
+  /// `GET /health` — public plain heartbeat.
+  ///
+  /// This is the unauthenticated liveness route the connection layer probes
+  /// (`BackendConnectionService._checkHealth`); it needs no JWT and is in the
+  /// backend's encryption-exclusion set, so [ApiClient.get] returns plain JSON.
+  /// Unlike [getSecuredHealth], this does not verify the JWT/AES channel — it
+  /// only reports the server's own status, timestamp and version.
+  Future<PublicHealthStatus> getPublicHealth() async =>
+      PublicHealthStatus.fromJson(await _client.get('/health'));
+
   /// `GET /health/secured` — authenticated health probe.
   ///
   /// Requires a valid JWT (unlike the public `/health` used during connect)

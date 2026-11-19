@@ -384,6 +384,32 @@ class SecuredHealthStatus {
       );
 }
 
+/// Response of the public plain `GET /health` heartbeat.
+///
+/// Unlike [SecuredHealthStatus], this route needs no JWT and is excluded from
+/// the encryption middleware, so its body arrives as plain JSON. This closes
+/// the coverage gap where `GET /health` was the only backend endpoint whose
+/// response had no typed model (the connection layer previously used only its
+/// status code and discarded the body).
+class PublicHealthStatus {
+  final String status;
+  final String timestamp;
+  final String version;
+
+  const PublicHealthStatus({
+    this.status = '',
+    this.timestamp = '',
+    this.version = '',
+  });
+
+  factory PublicHealthStatus.fromJson(Map<String, dynamic> json) =>
+      PublicHealthStatus(
+        status: json['status'] as String? ?? '',
+        timestamp: json['timestamp'] as String? ?? '',
+        version: json['version'] as String? ?? '',
+      );
+}
+
 class DiaryEntry {
   final String date;
   final String content;
@@ -1457,9 +1483,9 @@ class TabRecord {
 ///
 /// The backend does not return a tab list from this route — it returns a hint
 /// telling callers to supply an `agent_id` and use `/agents/{agent_id}/tabs`.
-/// [message] carries that hint. This is the last backend endpoint whose
-/// response previously had no typed model; [TabsInfo.fromJson] closes that gap
-/// so every endpoint has a correctly parsed service method.
+/// [message] carries that hint. [TabsInfo.fromJson] gives the tab hint a
+/// correctly parsed service method; together with [PublicHealthStatus] (the
+/// public `/health` heartbeat), every backend endpoint now has a typed model.
 class TabsInfo {
   final String message;
 

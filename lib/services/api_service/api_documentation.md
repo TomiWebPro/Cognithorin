@@ -88,6 +88,9 @@ final auth = AuthService(client);
 bool ok = await auth.login('admin', 'admin');
 // Token stored in ApiClient, encryption key derived automatically
 
+// Public (plain) heartbeat — server liveness, no JWT/AES:
+final publicHealth = await auth.getPublicHealth(); // -> PublicHealthStatus
+
 // Authenticated (encrypted) health probe — verifies JWT + AES channel:
 final health = await auth.getSecuredHealth(); // -> SecuredHealthStatus
 ```
@@ -101,8 +104,10 @@ username and rejects with 401. A 401 from `postRaw()` is a rejected credential
 pair, not a lost session, so it does **not** fire `ApiClient.onUnauthorized`
 (the recovery hook for authenticated calls) — doing so would silently re-login
 with the stored credentials behind the login form's back and burn an extra
-attempt against the backend's login rate limiter. `getUserInfo()` and
-`getSecuredHealth()` are authenticated (encrypted) calls.
+attempt against the backend's login rate limiter. `getPublicHealth()` reads the
+plain `GET /health` heartbeat (public tier — no JWT/AES) into a
+`PublicHealthStatus`. `getUserInfo()` and `getSecuredHealth()` are authenticated
+(encrypted) calls.
 
 ### NotesService
 
@@ -399,7 +404,9 @@ while the raw `updateApp()` remains for map-based callers.
 `GET /tabs` also has a typed variant, `AppService.getTabsInfoTyped()`, which
 parses the backend's informational `{"message": ...}` into `TabsInfo`
 (`message`). The raw `getTabsInfo()` map is kept for callers that read
-individual keys; this makes every tab endpoint's response a typed model.
+individual keys; this makes every tab endpoint's response a typed model. With
+`AuthService.getPublicHealth()` parsing `GET /health` into `PublicHealthStatus`,
+every backend endpoint now has a correctly parsed service method.
 
 `TabRecord` parses `tab_id`, `app_id`, nullable `tab_label` and `is_persistent`;
 `id` on the backend `AgentOpenAppRecord` is the tab id and is surfaced as
@@ -476,7 +483,7 @@ if it were the real key. `secret_key` is never writable through `/settings`.
 | Method | Endpoint | Tier | Service method | Notes |
 |---|---|---|---|---|
 | GET | `/` | public plain | `BackendConnectionService.tryConnect()` | Raw, unauthenticated probe of the base URL; body parsed to `BackendInfo` (`message`, `status`, `version`, `timestamp`) |
-| GET | `/health` | public plain | `BackendConnectionService._checkHealth()` | Raw, unauthenticated heartbeat (5s) — status code only, body ignored |
+| GET | `/health` | public plain | `BackendConnectionService._checkHealth()` / `AuthService.getPublicHealth()` | Unauthenticated heartbeat (5s) — the connection layer uses only the status code; the typed variant parses `{status, timestamp, version}` into `PublicHealthStatus` (plain JSON, no JWT/AES) |
 | POST | `/token` | **login plain** | `AuthService.login()` / `BackendConnectionService.login()` | Credentials as plain JSON (never the AES envelope); returns `access_token` JWT. See login-tier note above |
 | GET | `/users/me` | authenticated, AES-256-GCM | `AuthService.getUserInfo()` / `AuthService.getUserInfoTyped()` | → `{username}` parsed to `UserInfo` by the typed variant; also probed raw (Bearer only, status code) by `BackendConnectionService` after login/recovery |
 
