@@ -56,6 +56,24 @@ class _NotesTabState extends State<NotesTab> {
     return id is String && id.isNotEmpty ? id : null;
   }
 
+  /// GET /agents/{agent_id}/notes and GET /notes/{note_id} both return
+  /// `created_at` / `updated_at`, but the note detail dialog used to drop them —
+  /// the only backend fields with no surface anywhere in the Notes tab. Render
+  /// them defensively: a null/absent value (e.g. the optimistic temp note) shows
+  /// a dash, an unparseable timestamp is echoed verbatim rather than blanked.
+  static String _formatTimestamp(dynamic value) {
+    final raw = value?.toString() ?? '';
+    if (raw.isEmpty) return '-';
+    final parsed = DateTime.tryParse(raw);
+    if (parsed == null) return raw;
+    final y = parsed.year.toString().padLeft(4, '0');
+    final mo = parsed.month.toString().padLeft(2, '0');
+    final d = parsed.day.toString().padLeft(2, '0');
+    final h = parsed.hour.toString().padLeft(2, '0');
+    final mi = parsed.minute.toString().padLeft(2, '0');
+    return '$y-$mo-$d  $h:$mi';
+  }
+
   @override
   void initState() {
     super.initState();
@@ -238,6 +256,11 @@ class _NotesTabState extends State<NotesTab> {
               const SizedBox(height: 8),
               Text('Interactions: ${note['interaction_count']}/${note['max_interactions']}',
                   style: const TextStyle(fontSize: 12, color: Colors.grey)),
+              const SizedBox(height: 4),
+              Text('Created: ${_formatTimestamp(note['created_at'])}',
+                  style: const TextStyle(fontSize: 11, color: Colors.grey)),
+              Text('Updated: ${_formatTimestamp(note['updated_at'])}',
+                  style: const TextStyle(fontSize: 11, color: Colors.grey)),
             ],
           ),
         ),
