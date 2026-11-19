@@ -44,6 +44,25 @@ class _AlarmsTabState extends State<AlarmsTab> {
     return id is String && id.isNotEmpty ? id : null;
   }
 
+  /// GET /agents/{agent_id}/alarms returns `created_at` on every alarm (the
+  /// rows are ordered by it), but the Alarms tab used to drop that field — the
+  /// only backend timestamp with no surface here. Render it defensively: a
+  /// null/absent value (e.g. the optimistic temp alarm) shows a dash, and an
+  /// unparseable timestamp is echoed verbatim rather than blanked, matching the
+  /// Notes tab's timestamp handling.
+  static String _formatTimestamp(dynamic value) {
+    final raw = value?.toString() ?? '';
+    if (raw.isEmpty) return '-';
+    final parsed = DateTime.tryParse(raw);
+    if (parsed == null) return raw;
+    final y = parsed.year.toString().padLeft(4, '0');
+    final mo = parsed.month.toString().padLeft(2, '0');
+    final d = parsed.day.toString().padLeft(2, '0');
+    final h = parsed.hour.toString().padLeft(2, '0');
+    final mi = parsed.minute.toString().padLeft(2, '0');
+    return '$y-$mo-$d  $h:$mi';
+  }
+
   @override
   void initState() {
     super.initState();
@@ -179,6 +198,7 @@ class _AlarmsTabState extends State<AlarmsTab> {
                 'alarm_time': timeCtrl.text,
                 'time_type': timeType,
                 'triggered': false,
+                'created_at': DateTime.now().toUtc().toIso8601String(),
               };
               setState(() => _alarms.insert(0, tempAlarm));
               try {
@@ -282,9 +302,19 @@ class _AlarmsTabState extends State<AlarmsTab> {
                                 ),
                                 title: Text(alarm['message'] as String? ?? '',
                                     style: const TextStyle(fontWeight: FontWeight.w600)),
-                                subtitle: Text(
-                                  '${alarm['alarm_time'] ?? alarm['time'] ?? ''}  |  ${alarm['time_type'] ?? 'agent'}',
-                                  style: const TextStyle(fontSize: 12),
+                                subtitle: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '${alarm['alarm_time'] ?? alarm['time'] ?? ''}  |  ${alarm['time_type'] ?? 'agent'}',
+                                      style: const TextStyle(fontSize: 12),
+                                    ),
+                                    Text(
+                                      'Created: ${_formatTimestamp(alarm['created_at'])}',
+                                      style: const TextStyle(
+                                          fontSize: 10, color: Colors.grey),
+                                    ),
+                                  ],
                                 ),
                                 trailing: triggered
                                     ? const Text('Triggered',
