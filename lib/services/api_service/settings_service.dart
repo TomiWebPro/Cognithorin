@@ -1,5 +1,5 @@
 import 'api_client.dart';
-import 'models.dart' show kRedactedSecret;
+import 'models.dart' show kRedactedSecret, SecuritySettings;
 
 class SettingsService {
   final ApiClient _client;
@@ -52,6 +52,16 @@ class SettingsService {
   Future<Map<String, dynamic>> getSecuritySettings() async {
     return _client.get('/settings/security');
   }
+
+  /// Typed variant of [getSecuritySettings].
+  ///
+  /// The backend returns a string-valued token TTL alongside boolean
+  /// capability flags and nullable keyring identifiers; [SecuritySettings]
+  /// parses each field to its correct type. [getSecuritySettings] stays raw
+  /// for callers that read individual keys. Use
+  /// [SecuritySettings.toUpdateBody] to build the string-valued PUT body.
+  Future<SecuritySettings> getSecuritySettingsTyped() async =>
+      SecuritySettings.fromJson(await getSecuritySettings());
 
   Future<void> updateSecuritySettings(Map<String, String> values) async {
     await _client.put('/settings/security', body: values);

@@ -435,6 +435,16 @@ correctly parsed service method:
 | GET | `/settings/security` | `SettingsService.getSecuritySettings()` | → TTL/encryption/keyring flags (raw map) |
 | PUT | `/settings/security` | `SettingsService.updateSecuritySettings(values)` | Keys: `access_token_expire_minutes` (0.5–10), `database_encryption_enabled` |
 
+`GET /settings/security` also has a typed variant,
+`SettingsService.getSecuritySettingsTyped()`, which parses the mixed-type
+response into `SecuritySettings`. The backend sends `access_token_expire_minutes`
+as a string (e.g. `"0.5"`), the three `*_available`/`*_enabled` flags as booleans
+and the two `keyring_*` names as nullable strings; the model exposes each with
+its correct Dart type. `SecuritySettings.toUpdateBody()` builds the string-valued
+body expected by `PUT /settings/security`, where the encryption flag must be the
+literal string `"true"`/`"false"` (a Dart bool would be sent as a JSON boolean
+and rejected by the backend's `.lower()` check).
+
 ### Statistics (authenticated, AES-256-GCM)
 
 | Method | Endpoint | Service method | Notes |

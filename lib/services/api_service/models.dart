@@ -922,6 +922,57 @@ class AgentContext {
       );
 }
 
+/// Typed form of the `GET /settings/security` response.
+///
+/// The backend mixes a string-valued TTL with boolean capability flags and
+/// nullable keyring identifiers in a single object. Parsing each field here
+/// keeps callers from re-deriving its type from a raw map. The TTL arrives as
+/// text (e.g. `"0.5"`, `"10"`) because the backend stores config values as
+/// strings, but it is a numeric minutes value, so it is parsed to [double].
+class SecuritySettings {
+  final double accessTokenExpireMinutes;
+  final bool databaseEncryptionEnabled;
+  final bool databaseEncryptionAvailable;
+  final bool keyringAvailable;
+  final String? keyringServiceName;
+  final String? keyringKeyName;
+
+  const SecuritySettings({
+    this.accessTokenExpireMinutes = 10,
+    this.databaseEncryptionEnabled = false,
+    this.databaseEncryptionAvailable = false,
+    this.keyringAvailable = false,
+    this.keyringServiceName,
+    this.keyringKeyName,
+  });
+
+  factory SecuritySettings.fromJson(Map<String, dynamic> json) {
+    final rawTtl = json['access_token_expire_minutes'];
+    return SecuritySettings(
+      accessTokenExpireMinutes: rawTtl is num
+          ? rawTtl.toDouble()
+          : double.tryParse(rawTtl as String? ?? '') ?? 10,
+      databaseEncryptionEnabled:
+          json['database_encryption_enabled'] as bool? ?? false,
+      databaseEncryptionAvailable:
+          json['database_encryption_available'] as bool? ?? false,
+      keyringAvailable: json['keyring_available'] as bool? ?? false,
+      keyringServiceName: json['keyring_service_name'] as String?,
+      keyringKeyName: json['keyring_key_name'] as String?,
+    );
+  }
+
+  /// Body for `PUT /settings/security`, whose payload is `dict[str, str]`.
+  ///
+  /// Both keys must be strings: the backend parses the TTL with `float()` and
+  /// the encryption flag with `.lower() in ("true", "1", "yes")`. Sending a
+  /// Dart bool directly would send a JSON boolean and fail on the backend.
+  Map<String, String> toUpdateBody() => {
+        'access_token_expire_minutes': accessTokenExpireMinutes.toString(),
+        'database_encryption_enabled': databaseEncryptionEnabled.toString(),
+      };
+}
+
 /// A single open app tab for an agent, as returned by
 /// `GET /agents/{agent_id}/tabs`.
 class TabRecord {
