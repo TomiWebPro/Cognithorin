@@ -130,6 +130,16 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
     super.dispose();
   }
 
+  // Mirrors the backend's positive-int expectations for these routing knobs
+  // (timeout is clamped to >=1s there). Without this, a typo like "abc" or a
+  // negative value silently falls back to the default in _buildRecord(), or is
+  // persisted as an unusable value that breaks request routing.
+  static String? _validatePositiveInt(String? value) {
+    final parsed = int.tryParse(value?.trim() ?? '');
+    if (parsed == null || parsed < 1) return 'Enter a positive whole number';
+    return null;
+  }
+
   Map<String, String> _parseHeaders() {
     final result = <String, String>{};
     for (final line in _headerTemplateCtrl.text.split('\n')) {
@@ -419,6 +429,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
                         labelText: 'Max Retries',
                       ),
                       keyboardType: TextInputType.number,
+                      validator: _validatePositiveInt,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -429,6 +440,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
                         labelText: 'Timeout (sec)',
                       ),
                       keyboardType: TextInputType.number,
+                      validator: _validatePositiveInt,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -439,6 +451,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
                         labelText: 'Max Concurrent',
                       ),
                       keyboardType: TextInputType.number,
+                      validator: _validatePositiveInt,
                     ),
                   ),
                 ],
