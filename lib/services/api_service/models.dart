@@ -31,12 +31,21 @@ class BackendInfo {
       );
 }
 
+/// Usage metadata mirroring the backend's `endpoint.providers.UsageInfo`.
+///
+/// The first five fields are the ones carried by the REST responses the service
+/// layer parses. The remaining three track oversized LLM responses and are part
+/// of the same backend model, so they are parsed with their correct types rather
+/// than being silently dropped if a payload includes them.
 class UsageInfo {
   final int inputTokens;
   final int outputTokens;
   final double cost;
   final double durationMs;
   final String model;
+  final int responseBytes;
+  final bool contentTruncated;
+  final int originalContentChars;
 
   UsageInfo({
     this.inputTokens = 0,
@@ -44,6 +53,9 @@ class UsageInfo {
     this.cost = 0.0,
     this.durationMs = 0.0,
     this.model = '',
+    this.responseBytes = 0,
+    this.contentTruncated = false,
+    this.originalContentChars = 0,
   });
 
   factory UsageInfo.fromJson(Map<String, dynamic> json) => UsageInfo(
@@ -52,6 +64,9 @@ class UsageInfo {
         cost: (json['cost'] as num?)?.toDouble() ?? 0.0,
         durationMs: (json['duration_ms'] as num?)?.toDouble() ?? 0.0,
         model: json['model'] as String? ?? '',
+        responseBytes: json['response_bytes'] as int? ?? 0,
+        contentTruncated: json['content_truncated'] as bool? ?? false,
+        originalContentChars: json['original_content_chars'] as int? ?? 0,
       );
 }
 
