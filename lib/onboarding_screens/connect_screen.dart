@@ -309,7 +309,21 @@ class _ConnectContentState extends State<ConnectContent> {
 
   Future<void> _testConnection({String? url}) async {
     final targetUrl = url ?? _buildUrl();
-    if (targetUrl.isEmpty) return;
+    if (targetUrl.isEmpty) {
+      // An empty address used to be a silent no-op. That is a dead-end on all
+      // three paths that reach here: "Test Connection" with blank host/port, a
+      // scanned QR with no usable host, and a pasted passkey whose decoded JSON
+      // has a missing/empty `host` (OnboardingPasskey defaults it to ''). In
+      // each case `_pendingPasskey`/the form is updated as if the attempt were
+      // accepted, but no probe runs and no feedback is shown — the user is left
+      // staring at an unchanged form with no idea why nothing happened. Surface
+      // it through the existing error banner, keeping manual entry, Retry
+      // Auto-Detect, camera/file QR and paste-passkey all reachable.
+      setState(() {
+        _error = 'Enter a backend address (IP / host) or scan/paste a passkey.';
+      });
+      return;
+    }
 
     setState(() {
       _isDetecting = true;
