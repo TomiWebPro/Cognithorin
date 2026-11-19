@@ -99,7 +99,7 @@ class _NotesTabState extends State<NotesTab> {
             onPressed: () async {
               Navigator.pop(ctx);
               final tempNote = <String, dynamic>{
-                'id': '__temp_${DateTime.now().millisecondsSinceEpoch}',
+                'note_id': '__temp_${DateTime.now().millisecondsSinceEpoch}',
                 'title': titleCtrl.text,
                 'content': contentCtrl.text,
                 'max_interactions': int.tryParse(maxIntCtrl.text) ?? 10,
@@ -114,7 +114,7 @@ class _NotesTabState extends State<NotesTab> {
                 });
                 _loadNotes();
               } catch (e) {
-                setState(() => _notes.removeWhere((n) => n['id'] == tempNote['id']));
+                setState(() => _notes.removeWhere((n) => n['note_id'] == tempNote['note_id']));
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
                       SnackBar(content: Text(e.toString())));
@@ -129,6 +129,10 @@ class _NotesTabState extends State<NotesTab> {
   }
 
   void _viewNote(Map<String, dynamic> note) {
+    // Backend list endpoint returns `note_id` (renamed from `id`). Guard so a
+    // malformed/stale record can never produce a `/notes/null` request.
+    final noteId = note['note_id'] as String?;
+    if (noteId == null) return;
     final contentCtrl = TextEditingController(text: note['content'] as String? ?? '');
     showDialog(
       context: context,
@@ -160,9 +164,12 @@ class _NotesTabState extends State<NotesTab> {
               note['content'] = contentCtrl.text;
               setState(() {});
               try {
-                await widget.apiClient.put('/notes/${note['id']}', body: {
-                  'content': contentCtrl.text,
-                });
+                await widget.apiClient.put(
+                  '/notes/$noteId?agent_id=$_selectedAgentId',
+                  body: {
+                    'content': contentCtrl.text,
+                  },
+                );
                 _loadNotes();
               } catch (e) {
                 note['content'] = oldContent;
@@ -181,12 +188,12 @@ class _NotesTabState extends State<NotesTab> {
   }
 
   Future<void> _deleteNote(String noteId) async {
-    final idx = _notes.indexWhere((n) => n['id'] == noteId);
+    final idx = _notes.indexWhere((n) => n['note_id'] == noteId);
     if (idx < 0) return;
     final removed = _notes.removeAt(idx);
     setState(() {});
     try {
-      await widget.apiClient.delete('/notes/$noteId');
+      await widget.apiClient.delete('/notes/$noteId?agent_id=$_selectedAgentId');
       _loadNotes();
     } catch (e) {
       _notes.insert(idx, removed);
@@ -232,7 +239,7 @@ class _NotesTabState extends State<NotesTab> {
                           itemCount: _notes.length,
                           itemBuilder: (context, index) {
                             final note = _notes[index];
-                            final isTemp = (note['id'] as String?)?.startsWith('__temp') ?? false;
+                            final isTemp = (note['note_id'] as String?)?.startsWith('__temp') ?? false;
                             return Opacity(
                               opacity: isTemp ? 0.6 : 1.0,
                               child: Card(
@@ -251,7 +258,7 @@ class _NotesTabState extends State<NotesTab> {
                                           onPressed: () => _viewNote(note)),
                                       IconButton(
                                           icon: const Icon(Icons.delete, size: 18, color: Colors.red),
-                                          onPressed: () => _deleteNote(note['id'] as String)),
+                                          onPressed: () => _deleteNote(note['note_id'] as String)),
                                     ],
                                   ),
                                 ),
