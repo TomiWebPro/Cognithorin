@@ -662,3 +662,35 @@ class EndpointStatus {
         error: json['error'] as String?,
       );
 }
+
+/// Simulated-clock configuration returned by `GET /time/config`.
+///
+/// The backend maps a real-world [realEpoch] onto an agent-facing [agentEpoch]
+/// and advances agent time at [ratio] times real time. Defaults mirror the
+/// backend's `TimeConfig` defaults so partial responses still parse safely.
+class TimeConfig {
+  final String realEpoch;
+  final String agentEpoch;
+  final double ratio;
+
+  const TimeConfig({
+    this.realEpoch = '1970-01-01T00:00:00+00:00',
+    this.agentEpoch = '1970-01-01T00:00:00+00:00',
+    this.ratio = 1.0,
+  });
+
+  factory TimeConfig.fromJson(Map<String, dynamic> json) => TimeConfig(
+        realEpoch:
+            json['real_epoch'] as String? ?? '1970-01-01T00:00:00+00:00',
+        agentEpoch:
+            json['agent_epoch'] as String? ?? '1970-01-01T00:00:00+00:00',
+        ratio: (json['ratio'] as num?)?.toDouble() ?? 1.0,
+      );
+
+  /// Full body accepted by `PUT /time/config`.
+  Map<String, dynamic> toJson() => {
+        'real_epoch': realEpoch,
+        'agent_epoch': agentEpoch,
+        'ratio': ratio,
+      };
+}

@@ -108,6 +108,19 @@ String plain = EncryptionService.decrypt(enc, key);
 
 Uses AES-256-GCM via PointyCastle. IV is 12 random bytes per call.
 
+### TimeService
+
+**File:** `time_service.dart`
+
+Simulated-clock configuration (`GET`/`PUT /time/config`), authenticated and encrypted. Responses/requests parse to `TimeConfig` (`real_epoch`, `agent_epoch`, `ratio`).
+
+```dart
+final time = TimeService(client);
+final cfg = await time.getConfig();
+final updated = await time.updateConfig(ratio: 2.0);
+await time.setConfig(cfg);
+```
+
 ### BackendConnectionService
 
 **File:** `backend_service.dart`
@@ -215,6 +228,17 @@ rather than relying on the caller.
 `updated_at`). The append route returns a distinct acknowledgement rather than
 an entry, so it is parsed with its own `DiaryAppendResult` model.
 
+### Time (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/time/config` | `TimeService.getConfig()` | Returns `{real_epoch, agent_epoch, ratio}` parsed to `TimeConfig` |
+| PUT | `/time/config` | `TimeService.updateConfig({realEpoch:, agentEpoch:, ratio:})` | Partial update; body sends only supplied fields. Backend returns 422 if none supplied. `setConfig(TimeConfig)` does a full replacement |
+
+`TimeConfig` parses ISO-8601 epoch strings and a numeric `ratio` (num→double),
+defaulting to the backend's `1970-01-01` epochs and `1.0` ratio when fields are
+missing.
+
 ## Key Files
 
 | File | Purpose |
@@ -225,6 +249,7 @@ an entry, so it is parsed with its own `DiaryAppendResult` model.
 | `lib/services/api_service/note_service.dart` | Agent notes CRUD (agent-scoped) |
 | `lib/services/api_service/alarm_service.dart` | Agent alarms CRUD (owner-scoped cancel, #145) |
 | `lib/services/api_service/diary_service.dart` | Agent diary list + append |
+| `lib/services/api_service/time_service.dart` | Simulated-clock config (`/time/config`) |
 | `lib/onboarding_screens/connect_screen.dart` | Connection UI with auto-detect, QR, manual entry |
 | `lib/main.dart` | App entry, wire up services |
 | `lib/settings/settings_screen.dart` | Connection, providers, security management |
