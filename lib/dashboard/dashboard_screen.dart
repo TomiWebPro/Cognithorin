@@ -481,9 +481,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
       body: _loading
           ? const DashboardShimmer()
           : _error != null
-              ? ErrorWithRetry(
-                  message: _error!,
-                  onRetry: _load,
+              // Backend failures are surfaced as `e.toString()`, which can
+              // embed a long body (e.g. a FormatException quoting a malformed
+              // JSON/HTML response, or a verbose backend `detail`). ErrorWithRetry
+              // is a non-scrolling Center → Column, so an unbounded message
+              // overflows the viewport at narrow widths or large OS text scaling
+              // and can push its Retry button off-screen — a dead-end with no
+              // way to retry. main.dart already wraps its init error this way;
+              // do the same here so Retry always stays reachable.
+              ? SingleChildScrollView(
+                  child: ErrorWithRetry(
+                    message: _error!,
+                    onRetry: _load,
+                  ),
                 )
               : _runtimes.isEmpty
                   // The empty state used to be a bare Center with no way to
@@ -651,15 +661,22 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                     ),
                   )
                 : _error != null
-                    ? ErrorWithRetry(
-                        message: _error!,
-                        onRetry: () {
-                          setState(() {
-                            _loading = true;
-                            _error = null;
-                          });
-                          _load();
-                        },
+                    // The context request's error is also `e.toString()` and
+                    // sits inside a height-bounded Flexible, so a long backend
+                    // message overflows the dialog. Let it scroll so Retry is
+                    // never clipped out of reach, matching the dashboard and
+                    // stats error states.
+                    ? SingleChildScrollView(
+                        child: ErrorWithRetry(
+                          message: _error!,
+                          onRetry: () {
+                            setState(() {
+                              _loading = true;
+                              _error = null;
+                            });
+                            _load();
+                          },
+                        ),
                       )
                     : _content!.isEmpty
                         ? const Center(child: Text('Context is empty'))

@@ -292,7 +292,14 @@ class _StatsScreenState extends State<StatsScreen> {
       body: _loading
           ? _buildLoading()
           : _error != null
-              ? ErrorWithRetry(message: _error!, onRetry: _load)
+              // Stats errors are `e.toString()`; a long message (malformed JSON
+              // body, verbose backend detail) overflows the non-scrolling
+              // ErrorWithRetry and can push Retry off-screen. main.dart's init
+              // error is already wrapped this way — do the same so Retry stays
+              // reachable at narrow widths / large text scaling.
+              ? SingleChildScrollView(
+                  child: ErrorWithRetry(message: _error!, onRetry: _load),
+                )
               : RefreshIndicator(
                   onRefresh: () => _load(force: true),
                   child: ListView(
