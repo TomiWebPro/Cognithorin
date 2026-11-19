@@ -711,6 +711,75 @@ class _SettingsScreenState extends State<SettingsScreen>
                           style: const TextStyle(fontSize: 12)),
                     ]),
                   ],
+                  // GET /agents/{id}/runtime also returns the agent's notes and
+                  // alarms as full records, not just the counts shown in
+                  // Overview. AgentRuntime already parses both lists but the
+                  // dialog dropped them, so the only way to see *which* notes or
+                  // alarms an agent has was to leave the dialog and open the
+                  // Notes/Alarms tabs. Surface the records here; the shared
+                  // AgentSectionNav below still jumps to the full editors.
+                  const SizedBox(height: 12),
+                  _runtimeSection('Notes (${runtime.notes.length})', [
+                    if (runtime.notes.isEmpty)
+                      const Text('None',
+                          style: TextStyle(fontSize: 12, color: Colors.grey))
+                    else
+                      ...runtime.notes.map((note) => Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _runtimeField(note, const ['title']).isEmpty
+                                      ? '(untitled)'
+                                      : _runtimeField(note, const ['title']),
+                                  style: const TextStyle(
+                                      fontSize: 12, fontWeight: FontWeight.w600),
+                                ),
+                                if (_runtimeField(note, const ['content'])
+                                    .isNotEmpty)
+                                  Text(
+                                      _runtimeField(note, const ['content']),
+                                      style: const TextStyle(fontSize: 11)),
+                                if (_runtimeField(note, const ['created_at'])
+                                    .isNotEmpty)
+                                  Text(
+                                      _runtimeField(note, const ['created_at']),
+                                      style: const TextStyle(
+                                          fontSize: 10, color: Colors.grey)),
+                              ],
+                            ),
+                          )),
+                  ]),
+                  const SizedBox(height: 12),
+                  _runtimeSection('Alarms (${runtime.alarms.length})', [
+                    if (runtime.alarms.isEmpty)
+                      const Text('None',
+                          style: TextStyle(fontSize: 12, color: Colors.grey))
+                    else
+                      ...runtime.alarms.map((alarm) => Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _runtimeField(alarm, const ['message']).isEmpty
+                                      ? '(no message)'
+                                      : _runtimeField(alarm, const ['message']),
+                                  style: const TextStyle(
+                                      fontSize: 12, fontWeight: FontWeight.w600),
+                                ),
+                                Text(
+                                  '${_runtimeField(alarm, const ['alarm_time', 'time'])}'
+                                  '  ·  ${_runtimeField(alarm, const ['time_type'])}'
+                                  '${alarm['triggered'] == true ? '  · triggered' : ''}',
+                                  style: const TextStyle(
+                                      fontSize: 11, color: Colors.grey),
+                                ),
+                              ],
+                            ),
+                          )),
+                  ]),
                   const SizedBox(height: 12),
                   _runtimeSection(
                       'Recent Actions (${runtime.recentActions.length})', [
@@ -895,6 +964,21 @@ class _SettingsScreenState extends State<SettingsScreen>
         ],
       ),
     );
+  }
+
+  /// Reads the first non-empty field from a runtime record, trying each key in
+  /// order. Runtime notes carry `id`/`title` while the Notes tab's list uses
+  /// `note_id`, and alarms carry `alarm_time` where the create response uses
+  /// `time`; tolerating both shapes keeps an older/cached payload from blanking
+  /// a row (or throwing on a stale cast).
+  static String _runtimeField(Map<String, dynamic> record, List<String> keys) {
+    for (final key in keys) {
+      final value = record[key];
+      if (value != null && value.toString().isNotEmpty) {
+        return value.toString();
+      }
+    }
+    return '';
   }
 
   Future<void> _deleteProvider(String name) async {
