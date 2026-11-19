@@ -90,6 +90,11 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                     const SizedBox(height: 16),
                     FilledButton(
                       onPressed: () => Navigator.of(context).pop(),
+                      // Match the 48dp minimum of the other themed error
+                      // states' primary actions (M3 defaults to 40dp).
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(64, 48),
+                      ),
                       child: const Text('Go Back'),
                     ),
                   ],

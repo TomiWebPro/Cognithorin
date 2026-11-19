@@ -30,49 +30,59 @@ class EmptyState extends StatelessWidget {
     final msg = message;
     final label = msg == null ? title : '$title. $msg';
 
-    return Semantics(
-      container: true,
-      label: label,
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ExcludeSemantics(
-                child: Icon(icon, size: 56, color: colors.outline),
-              ),
-              const SizedBox(height: 16),
-              Text(
-                title,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  color: colors.onSurface,
+    // The icon and texts are visual-only copies of [label]: the whole state is
+    // announced once through that label. Excluding them from the semantics
+    // tree avoids the duplicate "title, message" read-out that would otherwise
+    // follow the container label. The action stays outside the labelled node
+    // so it remains a real, individually actionable button to assistive tech.
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Semantics(
+              container: true,
+              label: label,
+              child: ExcludeSemantics(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(icon, size: 56, color: colors.outline),
+                    const SizedBox(height: 16),
+                    Text(
+                      title,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        color: colors.onSurface,
+                      ),
+                    ),
+                    if (msg != null) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        msg,
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-              if (msg != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  msg,
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    color: colors.onSurfaceVariant,
-                  ),
+            ),
+            if (onAction != null && actionLabel != null) ...[
+              const SizedBox(height: 20),
+              FilledButton(
+                onPressed: onAction,
+                // Keep the action at a 48dp minimum tap target.
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(64, 48),
                 ),
-              ],
-              if (onAction != null && actionLabel != null) ...[
-                const SizedBox(height: 20),
-                FilledButton(
-                  onPressed: onAction,
-                  // Keep the action at a 48dp minimum tap target.
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(64, 48),
-                  ),
-                  child: Text(actionLabel!),
-                ),
-              ],
+                child: Text(actionLabel!),
+              ),
             ],
-          ),
+          ],
         ),
       ),
     );
