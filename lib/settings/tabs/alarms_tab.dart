@@ -65,6 +65,7 @@ class _AlarmsTabState extends State<AlarmsTab> {
   }
 
   void _createAlarm() {
+    final formKey = GlobalKey<FormState>();
     final timeCtrl = TextEditingController();
     final msgCtrl = TextEditingController();
     String timeType = 'agent';
@@ -72,36 +73,52 @@ class _AlarmsTabState extends State<AlarmsTab> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Create Alarm'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-                controller: timeCtrl,
+        content: Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                  controller: timeCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Time', hintText: '2026-06-09T10:00:00+00:00',
+                      border: OutlineInputBorder(), isDense: true),
+                  autofocus: true,
+                  // POST /agents/{id}/alarms requires `time` and the backend
+                  // parses it with datetime.fromisoformat. Reject empty or
+                  // unparseable input here instead of round-tripping a 422/500.
+                  validator: (v) {
+                    final value = v?.trim() ?? '';
+                    if (value.isEmpty) return 'Required';
+                    if (DateTime.tryParse(value) == null) {
+                      return 'Use an ISO date-time';
+                    }
+                    return null;
+                  }),
+              const SizedBox(height: 8),
+              TextField(
+                  controller: msgCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Message', border: OutlineInputBorder(), isDense: true)),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: timeType,
                 decoration: const InputDecoration(
-                    labelText: 'Time', hintText: '2026-06-09T10:00:00+00:00',
-                    border: OutlineInputBorder(), isDense: true)),
-            const SizedBox(height: 8),
-            TextField(
-                controller: msgCtrl,
-                decoration: const InputDecoration(
-                    labelText: 'Message', border: OutlineInputBorder(), isDense: true)),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              initialValue: timeType,
-              decoration: const InputDecoration(
-                  labelText: 'Time Type', border: OutlineInputBorder(), isDense: true),
-              items: const [
-                DropdownMenuItem(value: 'agent', child: Text('Agent Time')),
-                DropdownMenuItem(value: 'real', child: Text('Real Time')),
-              ],
-              onChanged: (v) => timeType = v ?? 'agent',
-            ),
-          ],
+                    labelText: 'Time Type', border: OutlineInputBorder(), isDense: true),
+                items: const [
+                  DropdownMenuItem(value: 'agent', child: Text('Agent Time')),
+                  DropdownMenuItem(value: 'real', child: Text('Real Time')),
+                ],
+                onChanged: (v) => timeType = v ?? 'agent',
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           FilledButton(
             onPressed: () async {
+              if (!formKey.currentState!.validate()) return;
               Navigator.pop(ctx);
               final tempId = '__temp_${DateTime.now().millisecondsSinceEpoch}';
               final tempAlarm = <String, dynamic>{
