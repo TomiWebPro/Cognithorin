@@ -4,6 +4,7 @@ import '../services/api_service/stats_service.dart';
 import '../services/api_service/models.dart';
 import '../services/cache_service.dart';
 import '../reuseable_widgets/error_with_retry.dart';
+import '../reuseable_widgets/shimmer_widget.dart';
 
 class StatsScreen extends StatefulWidget {
   final ApiClient apiClient;
@@ -163,6 +164,43 @@ class _StatsScreenState extends State<StatsScreen> {
     }
   }
 
+  /// A shape-matched placeholder for the initial stats fetch. The dashboard and
+  /// settings screens both show a shimmer while loading, but stats used to drop
+  /// a lone [CircularProgressIndicator] into an otherwise empty body. That made
+  /// the three-second, three-request load feel like the screen had failed to
+  /// render, with no hint of the cards that were on the way. Compose the same
+  /// [ShimmerWidget] the other screens use into a skeleton that mirrors the
+  /// period selector and the three result cards, so the loading state reads as
+  /// "content is coming" instead of a blank screen.
+  Widget _buildLoading() {
+    return SingleChildScrollView(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: List.generate(
+                6,
+                (_) => const Padding(
+                  padding: EdgeInsets.only(right: 8),
+                  child: ShimmerWidget(width: 52, height: 32, borderRadius: 16),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            const ShimmerWidget(height: 210, borderRadius: 12),
+            const SizedBox(height: 16),
+            const ShimmerWidget(height: 200, borderRadius: 12),
+            const SizedBox(height: 16),
+            const ShimmerWidget(height: 180, borderRadius: 12),
+            const SizedBox(height: 32),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -170,7 +208,7 @@ class _StatsScreenState extends State<StatsScreen> {
         title: const Text('Token Usage Stats'),
       ),
       body: _loading
-          ? const Center(child: CircularProgressIndicator())
+          ? _buildLoading()
           : _error != null
               ? ErrorWithRetry(message: _error!, onRetry: _load)
               : RefreshIndicator(
