@@ -686,6 +686,19 @@ correctly parsed service method:
 | POST | `/providers/{name}/test` | `ProviderService.testProviderStatus(name, {model:})` | `EndpointStatus` — model-only fields (`model`, `output_tokens`) are null for the provider-level check |
 | POST | `/providers/{name}/test-model/{model}` | `ProviderService.testModelStatus(provider, model)` | `EndpointStatus` — full shape |
 
+`ProviderService.testModel()` normally calls `POST /providers/{name}/test-model/{model}`,
+but the backend's `{model}` path parameter only matches a single URL segment.
+The shipped OpenRouter defaults include ids such as `openai/gpt-4o-mini` and
+`anthropic/claude-3.5-sonnet`; a `/` in the path (even percent-encoded — the
+ASGI server decodes `%2F` before FastAPI routes) makes that URL 404. For a model
+id containing `/` or `\` (or an empty id), the service instead calls the
+equivalent body-based `POST /providers/{name}/test` with `model` in the JSON
+body. Both backend routes call `endpoint_mgr.test_model(name, model)` and return
+the same `{provider, model, ...result}` shape, so the raw map and the typed
+`testModelStatus()` result are unchanged — only the URL used for such ids
+differs. This keeps the Models/“Test model” UI working for the default
+slash-containing provider models.
+
 ### Settings, users & security (authenticated, AES-256-GCM)
 
 | Method | Endpoint | Service method | Notes |
