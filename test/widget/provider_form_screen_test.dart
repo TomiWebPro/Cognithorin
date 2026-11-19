@@ -421,4 +421,107 @@ void main() {
       expect(saved.id, 12);
     });
   });
+
+  /// Several fields are pre-filled from [ProviderRecord] defaults but have no
+  /// widget in the form (the response-mapping fields and header template), and
+  /// [_ProviderFormScreenState._buildRecord] normalizes trimmed strings and
+  /// numeric input on every save. Lock the exact record a save produces so a
+  /// form refactor cannot silently change these backend-facing values.
+  group('ProviderFormScreen defaults and normalization', () {
+    testWidgets('a new provider save carries the full set of form defaults',
+        (tester) async {
+      await pumpForm(tester);
+      await fill(tester, 'Name *', 'Acme');
+      await fill(tester, 'Base URL *', 'https://api.acme.test');
+
+      await action(tester, 'Add Provider');
+
+      expect(service.created, hasLength(1));
+      final record = service.created.single;
+      expect(record.endpointPath, '/chat/completions');
+      expect(record.authType, 'bearer');
+      expect(record.apiKey, isNull);
+      expect(record.authHeaderName, isNull);
+      expect(
+        record.bodyTemplate,
+        '{"model": "\${model}", "messages": \${messages_json}, '
+        '"temperature": \${temperature}, "max_tokens": \${max_tokens}}',
+      );
+      expect(record.responseContentPath, 'choices.0.message.content');
+      expect(record.responseUsageInputPath, 'usage.prompt_tokens');
+      expect(record.responseUsageOutputPath, 'usage.completion_tokens');
+      expect(record.responseUsageCostPath, isNull);
+      expect(record.headersTemplate, isEmpty);
+      expect(record.models, isEmpty);
+      expect(record.activeModels, isEmpty);
+      expect(record.isStreaming, isFalse);
+      expect(record.isActive, isFalse);
+      expect(record.maxRetries, 3);
+      expect(record.timeoutSeconds, 60);
+      expect(record.maxConcurrent, 5);
+    });
+
+    testWidgets('non-numeric numeric fields fall back to their defaults',
+        (tester) async {
+      await pumpForm(tester);
+      await fill(tester, 'Name *', 'Acme');
+      await fill(tester, 'Base URL *', 'https://api.acme.test');
+      await fill(tester, 'Max Retries', 'not-a-number');
+      await fill(tester, 'Timeout (sec)', '');
+      await fill(tester, 'Max Concurrent', '12abc');
+
+      await action(tester, 'Add Provider');
+
+      expect(service.created, hasLength(1));
+      expect(service.created.single.maxRetries, 3);
+      expect(service.created.single.timeoutSeconds, 60);
+      expect(service.created.single.maxConcurrent, 5);
+    });
+
+    testWidgets('clearing optional strings on edit normalizes them to null',
+        (tester) async {
+      await pumpForm(
+        tester,
+        provider: ProviderRecord(
+          id: 7,
+          name: 'Acme',
+          apiKey: 'sk-old',
+          baseUrl: 'https://api.acme.test',
+          endpointPath: '/v1/chat',
+          authType: 'header',
+          authHeaderName: 'x-api-key',
+        ),
+      );
+      await fill(tester, 'API Key', '');
+      await fill(tester, 'Auth Header Name', '');
+
+      await action(tester, 'Save Changes');
+
+      expect(service.updated, hasLength(1));
+      expect(service.updated.single.value.apiKey, isNull);
+      expect(service.updated.single.value.authHeaderName, isNull);
+    });
+
+    testWidgets('multi-line headers and colons in values round-trip',
+        (tester) async {
+      await pumpForm(
+        tester,
+        provider: existing(headers: const <String, String>{
+          'X-Api-Key': 'abc:def:ghi',
+          'X-Region': '  eu-west  ',
+        }),
+      );
+
+      await action(tester, 'Save Changes');
+
+      expect(service.updated, hasLength(1));
+      // Each entry is rendered as "key: value" on its own line and re-parsed
+      // at the first colon, so embedded colons survive and surrounding
+      // whitespace is trimmed from both halves.
+      expect(service.updated.single.value.headersTemplate, {
+        'X-Api-Key': 'abc:def:ghi',
+        'X-Region': 'eu-west',
+      });
+    });
+  });
 }
