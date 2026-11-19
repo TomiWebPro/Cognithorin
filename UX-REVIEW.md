@@ -171,3 +171,31 @@ after `Future.wait`.
 contract (the first reachable default URL is returned; all six are probed) and
 documents this race in a comment. It deliberately does not assert
 `currentUrl == detected`, so a fix is free to align them.
+
+## 2026-11-19 — Agent context dialog Retry can never recover
+
+**Severity:** medium  
+**Location:** `lib/dashboard/dashboard_screen.dart` — `_viewContext` (lines
+143-153) and `_AgentContextDialogState._load` / retry button (lines 340-356 /
+408-414).
+
+**Observed:** `_viewContext` creates the context Future exactly once, inside
+`showDialog`'s builder (`future: _runtimeService.getAgentContext(a.agentId)`),
+and passes it to `_AgentContextDialog`. When that request fails, the dialog's
+`ErrorWithRetry` "Retry" button resets `_loading`/`_error` and calls `_load()`
+again — but `_load` simply re-awaits the *same, already-failed* Future. No new
+HTTP request is issued, the error is immediately re-shown, and the user is
+stuck in a retry loop that can never succeed. (A related, lower-impact point:
+the same capture means reopening the dialog—if it were reachable—would reuse
+the stale result too.)
+
+**Expected:** Make retry re-create the request rather than re-await it — e.g.
+pass the `agentId` (or a `Future<Map<String,dynamic>> Function()` factory) to
+`_AgentContextDialog` and invoke it inside `_load()`, so each attempt issues a
+fresh `GET /agents/{id}/context`.
+
+**Test impact:** `test/widget/dashboard_dialogs_test.dart` locks the current
+observable behaviour: after a 500, tapping Retry re-renders `ErrorWithRetry`
+and the fake's context-endpoint call count stays at 1 (no new request). Once
+fixed, strengthen that test to assert a second request and a successful load
+after retry.
