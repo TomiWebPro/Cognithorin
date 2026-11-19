@@ -98,6 +98,15 @@ class AgentCard extends StatelessWidget {
                   Expanded(
                     child: Text(
                       a.name,
+                      // Agent names come from the backend and are unbounded.
+                      // `Expanded` constrains the width, but a single
+                      // unbreakable name (no spaces) still overflows its box
+                      // at narrow widths or large OS text-scaling — the same
+                      // RenderFlex crash the ID line below and the detail
+                      // dialog title already guard against. Ellipsise so the
+                      // card can never overflow; the full name stays visible
+                      // in the detail dialog opened by tapping the card.
+                      overflow: TextOverflow.ellipsis,
                       style: theme.textTheme.titleMedium?.copyWith(
                         fontWeight: FontWeight.w600,
                       ),
