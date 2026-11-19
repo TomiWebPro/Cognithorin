@@ -41,6 +41,17 @@ class _StatsScreenState extends State<StatsScreen> {
   String? _dataSessionFingerprint;
   String _sessionFingerprint() =>
       '${widget.backendService.currentUrl}|${widget.backendService.token}';
+  // main.dart invalidates the process-wide DataCache whenever the session
+  // identity changes (explicit Reconnect, or an in-place token swap from an
+  // unauthorized recovery). A fetch started before that moment can still be in
+  // flight when it happens, so its cache write would land *after* the
+  // invalidation and reseed `stats:*` with the previous session's numbers. Gate
+  // the in-memory swap, the cache writes and the fingerprint stamp on the
+  // session that was live when the fetch began, mirroring the dashboard's
+  // `_isSessionCurrent` guard.
+  bool _isSessionCurrent(String fingerprint) =>
+      widget.backendService.isConnected &&
+      fingerprint == _sessionFingerprint();
   final Map<String, PeriodTokenUsage> _allTokenData = {};
   final Map<String, TimingBreakdown> _allTimingData = {};
   final Map<String, List<_AgentStat>> _allAgentData = {};
@@ -156,6 +167,13 @@ class _StatsScreenState extends State<StatsScreen> {
       return;
     }
 
+    // Remember the session this fetch is for. If it changes before the three
+    // requests finish, the result must be discarded rather than written to the
+    // cache — main.dart has already dropped the old session's cache entries, and
+    // re-adding them here would make a reopened Stats screen restore stale data
+    // under the new session's fingerprint.
+    final fingerprint = _sessionFingerprint();
+
     if (!force) {
       setState(() {
         _loading = true;
@@ -184,6 +202,14 @@ class _StatsScreenState extends State<StatsScreen> {
       final agentRes = await _statsService.getTokenUsageByAgent(periods: _allPeriods);
 
       if (!mounted) return;
+      // A Reconnect / token swap may have invalidated the cache while these
+      // requests were in flight. Only commit data that still belongs to the
+      // session that started this fetch: swapping the maps, writing `stats:*`
+      // and stamping `_dataSessionFingerprint` with the *new* fingerprint would
+      // hide the swap from `_onBackendChanged` and serve another backend's
+      // stats. The session-change listener issues its own refetch, so dropping
+      // this result leaves the screen to heal from the current session.
+      if (!_isSessionCurrent(fingerprint)) return;
 
       final tokPeriods = (tokRes['periods'] as Map<String, dynamic>?) ?? {};
       final timPeriods = (timRes['periods'] as Map<String, dynamic>?) ?? {};
@@ -228,10 +254,14 @@ class _StatsScreenState extends State<StatsScreen> {
       _cache.set('stats:agents', _allAgentData, group: 'stats');
 
       _dataFullyLoaded = true;
-      _dataSessionFingerprint = _sessionFingerprint();
+      _dataSessionFingerprint = fingerprint;
       _applyPeriod();
     } catch (e) {
       if (!mounted) return;
+      // The session can also change while a failing fetch is in flight. Leave
+      // the error/fallback handling to the session-change listener's refetch
+      // rather than writing a stale-session error onto the current screen.
+      if (!_isSessionCurrent(fingerprint)) return;
       // A transient backend failure (typical of a pull-to-refresh during a
       // brief outage) must not replace every card with a full-screen error when
       // a good snapshot is still available. The fetch above only swaps data on
