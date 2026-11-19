@@ -4,6 +4,31 @@ Findings observed while writing hermetic tests under `test/`. These are app
 behaviours the test dept cannot fix (lib/** is read-only for this dept).
 Tests lock the current, observable behaviour and reference entries here.
 
+## 2026-11-19 — Picking a TimeTab epoch does not redraw the field until the save completes
+
+**Severity:** low  
+**Location:** `lib/settings/tabs/time_tab.dart` — `_pickEpoch` (lines ~130-147),
+`_buildEpochPicker` (lines ~167-190).
+
+**Observed:** `_pickEpoch` writes the new UTC ISO string into the
+`TextEditingController` but never calls `setState`. The picker's formatted label
+reads `controller.text` only during `build`, so after the user accepts the date
+and time dialogs the field still shows the *old* value. It only refreshes when
+a later rebuild happens — the 3-second debounced `_saveConfig` sets `_saving`
+and then `_silentRefresh` GETs `/time/config` again — so for ~3 seconds the UI
+shows the previous epoch even though a write is pending. The slider's
+`onChanged` path does call `setState`, so this delay is specific to the picker.
+
+**Expected:** Call `setState` after assigning `controller.text` (or drive the
+label from a value notifier) so the picked value is visible immediately.
+
+**Test impact:** `test/widget/time_tab_test.dart` "TimeTab epoch picker" locks
+the real contract — accepting both dialogs feeds the picked ISO into the
+debounced PUT (with the other field and ratio carried) and issues no write
+until the 3-second timer elapses. It deliberately does not assert an immediate
+label change, since none occurs. Once fixed, add an assertion that the picked
+label updates right after the time dialog is accepted.
+
 ## 2026-11-19 — Health monitor overwrites the specific API error message
 
 **Severity:** low  

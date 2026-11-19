@@ -286,4 +286,98 @@ void main() {
       expect(find.textContaining('Failed:'), findsNothing);
     });
   });
+
+  /// The calendar/time picker behind each epoch field had no coverage. It is
+  /// a real CRUD entry point: picking a value rewrites the controller with a
+  /// UTC ISO string and feeds the same 3-second debounced auto-save the slider
+  /// uses. The Material pickers are pure Flutter (no platform channel), so the
+  /// whole flow stays hermetic under [FakeHttp].
+  group('TimeTab epoch picker', () {
+    Future<void> openEpoch(WidgetTester tester, String label) async {
+      await tester.tap(find.widgetWithText(InkWell, label));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('picking a real epoch auto-saves the new ISO after debounce',
+        (tester) async {
+      fake.jsonGet('/time/config', config());
+      fake.jsonPut('/time/config', <String, dynamic>{});
+
+      await withFakeHttp(fake, () async {
+        await pumpTime(tester);
+        expect(find.text('2026-01-02  03:04:05 UTC'), findsOneWidget);
+
+        await openEpoch(tester, 'Real Epoch');
+        // The date dialog opens first; accepting it opens the time dialog.
+        expect(find.text('OK'), findsOneWidget);
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+        expect(find.text('OK'), findsOneWidget);
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+
+        // The picker writes the controller but does not setState, so nothing
+        // is written (and the label does not redraw) until the 3s debounce.
+        expect(fake.callCount('PUT', '/time/config'), 0);
+        await tester.pump(const Duration(seconds: 3));
+        await pumpSettled(tester);
+      });
+
+      expect(fake.callCount('PUT', '/time/config'), 1);
+      final request =
+          fake.requests.firstWhere((r) => r.method == 'PUT') as http.Request;
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      // Accepting the dialogs rebuilds the picked value from hour/minute only
+      // (seconds dropped), so the saved ISO differs from the loaded one.
+      expect(body['real_epoch'], isA<String>());
+      expect(DateTime.tryParse(body['real_epoch'] as String), isNotNull);
+      expect(body['real_epoch'], isNot('2026-01-02T03:04:05Z'));
+      // Only the picked field changed; the other field and ratio are carried.
+      expect(body['agent_epoch'], '2026-07-08T09:10:11Z');
+      expect(body['ratio'], 1.0);
+    });
+
+    testWidgets('cancelling the date picker issues no write', (tester) async {
+      fake.jsonGet('/time/config', config());
+
+      await withFakeHttp(fake, () async {
+        await pumpTime(tester);
+        await openEpoch(tester, 'Real Epoch');
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+      });
+
+      expect(fake.callCount('PUT', '/time/config'), 0);
+      expect(find.text('2026-01-02  03:04:05 UTC'), findsOneWidget);
+    });
+
+    testWidgets('cancelling the time picker after a date issues no write',
+        (tester) async {
+      fake.jsonGet('/time/config', config());
+
+      await withFakeHttp(fake, () async {
+        await pumpTime(tester);
+        await openEpoch(tester, 'Real Epoch');
+        await tester.tap(find.text('OK')); // accept the date
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Cancel')); // abort the time picker
+        await tester.pumpAndSettle();
+      });
+
+      expect(fake.callCount('PUT', '/time/config'), 0);
+      expect(find.text('2026-01-02  03:04:05 UTC'), findsOneWidget);
+    });
+
+    testWidgets('a non-parseable configured epoch is shown verbatim',
+        (tester) async {
+      fake.jsonGet('/time/config', config(real: 'not-a-date'));
+
+      await withFakeHttp(fake, () async {
+        await pumpTime(tester);
+      });
+
+      // _formatEpoch falls back to the raw string when parsing fails.
+      expect(find.text('not-a-date'), findsOneWidget);
+    });
+  });
 }
