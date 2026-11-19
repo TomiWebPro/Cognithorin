@@ -91,4 +91,30 @@ class AppService {
     );
     return AgentAppRecord.fromJson(data);
   }
+
+  /// `GET /tabs` — informational hint. The backend does not return a tab
+  /// list here; callers must use [getAgentTabs] for the actual list.
+  Future<Map<String, dynamic>> getTabsInfo() async {
+    return _client.get('/tabs');
+  }
+
+  /// `GET /agents/{agent_id}/tabs` — list open app tabs for the agent.
+  Future<List<TabRecord>> getAgentTabs(String agentId) async {
+    final list = await _client.getList('/agents/$agentId/tabs');
+    return list
+        .map((e) => TabRecord.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// `PATCH /tabs/{tab_id}/persist` — set (or clear) a tab's persistent flag.
+  Future<TabPersistenceResult> toggleTabPersistence(
+    String tabId, {
+    bool persistent = true,
+  }) async {
+    final data = await _client.patch(
+      '/tabs/$tabId/persist',
+      body: {'persistent': persistent},
+    );
+    return TabPersistenceResult.fromJson(data);
+  }
 }

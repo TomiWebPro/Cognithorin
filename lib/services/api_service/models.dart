@@ -694,3 +694,50 @@ class TimeConfig {
         'ratio': ratio,
       };
 }
+
+/// A single open app tab for an agent, as returned by
+/// `GET /agents/{agent_id}/tabs`.
+class TabRecord {
+  final String tabId;
+  final String appId;
+  final String? tabLabel;
+  final bool isPersistent;
+
+  const TabRecord({
+    required this.tabId,
+    required this.appId,
+    this.tabLabel,
+    this.isPersistent = false,
+  });
+
+  factory TabRecord.fromJson(Map<String, dynamic> json) => TabRecord(
+        tabId: json['tab_id'] as String? ?? '',
+        appId: json['app_id'] as String? ?? '',
+        tabLabel: json['tab_label'] as String?,
+        isPersistent: json['is_persistent'] as bool? ?? false,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'tab_id': tabId,
+        'app_id': appId,
+        if (tabLabel != null) 'tab_label': tabLabel,
+        'is_persistent': isPersistent,
+      };
+}
+
+/// Acknowledgement returned by `PATCH /tabs/{tab_id}/persist`.
+class TabPersistenceResult {
+  final String tabId;
+  final bool isPersistent;
+
+  const TabPersistenceResult({
+    required this.tabId,
+    required this.isPersistent,
+  });
+
+  factory TabPersistenceResult.fromJson(Map<String, dynamic> json) =>
+      TabPersistenceResult(
+        tabId: json['tab_id'] as String? ?? '',
+        isPersistent: json['is_persistent'] as bool? ?? false,
+      );
+}

@@ -182,6 +182,29 @@ class ApiClient {
     return _decryptResponse(response);
   }
 
+  /// PATCH with encrypted body + decrypted response (authenticated tier).
+  Future<Map<String, dynamic>> patch(
+    String path, {
+    Map<String, dynamic>? body,
+    Map<String, String>? queryParams,
+    CancelToken? cancelToken,
+  }) async {
+    final uri =
+        Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
+    final requestBody = body != null ? _encryptBody(body) : null;
+    final response = await _httpWithCancel(
+      () => http
+          .patch(
+            uri,
+            headers: _headers,
+            body: requestBody != null ? jsonEncode(requestBody) : null,
+          )
+          .timeout(_timeout),
+      cancelToken,
+    );
+    return _decryptResponse(response);
+  }
+
   Future<Map<String, dynamic>> delete(
     String path, {
     Map<String, String>? queryParams,

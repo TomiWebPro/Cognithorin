@@ -60,6 +60,7 @@ final client = ApiClient(baseUrl: 'http://localhost:4464');
 | `get(path)` | GET with encrypted response |
 | `post(path, body)` | POST with encrypted body + decrypted response |
 | `put(path, body)` | PUT with encrypted body + decrypted response |
+| `patch(path, body)` | PATCH with encrypted body + decrypted response |
 | `delete(path)` | DELETE with encrypted response |
 | `getList(path)` | GET expecting JSON array response |
 | `postForm(path, fields)` | POST form-urlencoded (not encrypted) |
@@ -239,6 +240,19 @@ an entry, so it is parsed with its own `DiaryAppendResult` model.
 defaulting to the backend's `1970-01-01` epochs and `1.0` ratio when fields are
 missing.
 
+### App tabs (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/tabs` | `AppService.getTabsInfo()` | Informational hint only — backend returns `{"message": "Specify an agent_id query parameter to list tabs"}`; the real list is `getAgentTabs()` |
+| GET | `/agents/{agent_id}/tabs` | `AppService.getAgentTabs(agentId)` | Returns a JSON array of `{tab_id, app_id, tab_label, is_persistent}` parsed to `List<TabRecord>` (`tab_label` may be null) |
+| PATCH | `/tabs/{tab_id}/persist` | `AppService.toggleTabPersistence(tabId, {persistent:})` | Body: `persistent` (bool, default `true`); returns `{tab_id, is_persistent}` parsed to `TabPersistenceResult`. `ApiClient.patch` was added for this verb |
+
+`TabRecord` parses `tab_id`, `app_id`, nullable `tab_label` and `is_persistent`;
+`id` on the backend `AgentOpenAppRecord` is the tab id and is surfaced as
+`tab_id`. Tab mutations are scoped by the backend to the owning `agent_id`
+(Issue #027); the tab id in the path is sufficient for the persistence toggle.
+
 ## Key Files
 
 | File | Purpose |
@@ -250,6 +264,7 @@ missing.
 | `lib/services/api_service/alarm_service.dart` | Agent alarms CRUD (owner-scoped cancel, #145) |
 | `lib/services/api_service/diary_service.dart` | Agent diary list + append |
 | `lib/services/api_service/time_service.dart` | Simulated-clock config (`/time/config`) |
+| `lib/services/api_service/app_service.dart` | App registry, agent apps, open tabs (`/tabs`, `/agents/{id}/tabs`) |
 | `lib/onboarding_screens/connect_screen.dart` | Connection UI with auto-detect, QR, manual entry |
 | `lib/main.dart` | App entry, wire up services |
 | `lib/settings/settings_screen.dart` | Connection, providers, security management |
