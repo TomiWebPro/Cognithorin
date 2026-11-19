@@ -49,18 +49,24 @@ abstract final class AppTheme {
       seedColor: _seedColor,
       brightness: brightness,
     );
-    final isDark = brightness == Brightness.dark;
 
     return ThemeData(
       colorScheme: colorScheme,
       useMaterial3: true,
       cardTheme: CardThemeData(
         elevation: 0,
+        // With elevation removed, a card needs another cue to read as a
+        // distinct surface. The old hardcoded near-transparent brand border
+        // (deepPurple 0.08 light / 0.15 dark) was indistinguishable from the
+        // page background — worst in dark mode — so cards visually melted
+        // together and grouping was lost for low-vision users. Derive a real,
+        // contrast-safe outline from the ambient scheme instead, and give the
+        // elevation-free card a slightly raised fill so it still separates
+        // from the page in both light and dark schemes.
+        color: colorScheme.surfaceContainerLow,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
-          side: BorderSide(
-            color: _seedColor.withValues(alpha: isDark ? 0.15 : 0.08),
-          ),
+          side: BorderSide(color: colorScheme.outlineVariant),
         ),
         clipBehavior: Clip.antiAlias,
       ),
