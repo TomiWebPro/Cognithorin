@@ -326,7 +326,22 @@ class BackendConnectionService extends ChangeNotifier {
       _defaultUrls.map((url) => tryConnect(url)),
     );
     for (int i = 0; i < _defaultUrls.length; i++) {
-      if (results[i]) return _defaultUrls[i];
+      if (results[i]) {
+        // tryConnect() writes _currentUrl/_status both at its start and again
+        // when its probe finishes. With six probes in flight those writes race,
+        // so once Future.wait completes the shared state describes whichever
+        // probe finished last — not the backend we actually detected. The
+        // caller logs in right after this returns, and login()/the /health and
+        // /users/me probes all read _currentUrl. Re-apply the winning URL's
+        // state here so POST /token is sent to the reachable backend instead of
+        // an arbitrary last-probed address (which would 404/refuse the login).
+        final detected = _normalizeBaseUrl(_defaultUrls[i]);
+        _currentUrl = detected;
+        _status = ConnectionStatus.connected;
+        _error = null;
+        notifyListeners();
+        return detected;
+      }
     }
     return null;
   }

@@ -150,7 +150,11 @@ Manages connection lifecycle:
 
 1. `loadSavedUrl()` — load previously saved URL from SharedPreferences
 2. `tryConnect(url)` — ping server root endpoint
-3. `autoDetect()` — try common ports (4464, 8000, 8080)
+3. `autoDetect()` — try common ports (4464, 8000, 8080). The probes run
+   concurrently, so after they all finish it re-applies the winning URL to
+   `_currentUrl`/`_status` — otherwise the last probe to complete would leave
+   the connection state pointing at an unreachable address and the next
+   `login()` would send `POST /token` to the wrong backend.
 4. `login(username, password)` — plain POST to `/token` → returns JWT
 5. `startMonitoring()` — heartbeat every 5s via `/health` + `/users/me`
 6. `disconnect()` — clear state, stop monitoring
