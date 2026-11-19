@@ -276,4 +276,109 @@ void main() {
       expect(find.text('Model failed'), findsNothing);
     });
   });
+
+  /// The real `POST /providers/{name}/test-model/{model}` response carries
+  /// `available`, `latency_ms`, `output_tokens` and (on failure) `error`. The
+  /// tests above use trimmed payloads, so this group locks the full backend
+  /// shape the dialog actually renders — in particular the "Output tokens"
+  /// row, which is conditional on the field being non-null, not on success.
+  group('ModelManagementScreen test result payload', () {
+    testWidgets('a passing probe shows latency and output tokens and activates '
+        'the model', (tester) async {
+      service.testResult = <String, dynamic>{
+        'available': true,
+        'latency_ms': 42.6,
+        'output_tokens': 1,
+      };
+      await pumpScreen(
+        tester,
+        activeModels: const <String, bool>{'gpt-4o': false, 'claude': false},
+      );
+
+      await tapTest(tester, 0); // gpt-4o
+
+      expect(service.testedModels, [('Acme', 'gpt-4o')]);
+      // 42.6 ms is rendered with toStringAsFixed(0), i.e. rounded to 43 ms.
+      expect(find.text('Latency: 43 ms'), findsOneWidget);
+      expect(find.text('Output tokens: 1'), findsOneWidget);
+      expect(find.text('Model failed'), findsNothing);
+      await dismissDialog(tester);
+
+      await tapSave(tester);
+      expect(savedActive['gpt-4o'], isTrue);
+    });
+
+    testWidgets('a failed probe still shows its token count and the backend '
+        'error', (tester) async {
+      service.testResult = <String, dynamic>{
+        'available': false,
+        'latency_ms': 12,
+        'output_tokens': 3,
+        'error': 'Expected 1 token, got 3',
+      };
+      await pumpScreen(
+        tester,
+        activeModels: const <String, bool>{'gpt-4o': true, 'claude': true},
+      );
+
+      await tapTest(tester, 1); // claude
+
+      expect(find.text('Model failed'), findsOneWidget);
+      expect(find.text('Latency: 12 ms'), findsOneWidget);
+      expect(find.text('Output tokens: 3'), findsOneWidget);
+      expect(find.text('Expected 1 token, got 3'), findsOneWidget);
+      await dismissDialog(tester);
+
+      await tapSave(tester);
+      expect(savedActive['claude'], isFalse);
+    });
+
+    testWidgets('an exception payload omits latency but shows a zero token '
+        'count and the error', (tester) async {
+      service.testResult = <String, dynamic>{
+        'available': false,
+        'latency_ms': null,
+        'output_tokens': 0,
+        'error': 'connection refused',
+      };
+      await pumpScreen(
+        tester,
+        activeModels: const <String, bool>{'gpt-4o': true, 'claude': true},
+      );
+
+      await tapTest(tester, 1);
+
+      expect(find.text('Model failed'), findsOneWidget);
+      expect(find.textContaining('Latency:'), findsNothing);
+      // The row is keyed on `!= null`, so a real zero is still displayed.
+      expect(find.text('Output tokens: 0'), findsOneWidget);
+      expect(find.text('connection refused'), findsOneWidget);
+      await dismissDialog(tester);
+
+      await tapSave(tester);
+      expect(savedActive['claude'], isFalse);
+    });
+
+    testWidgets('a payload without "available" is treated as unavailable',
+        (tester) async {
+      service.testResult = <String, dynamic>{
+        'latency_ms': 7,
+        'output_tokens': 1,
+      };
+      await pumpScreen(
+        tester,
+        activeModels: const <String, bool>{'gpt-4o': true, 'claude': true},
+      );
+
+      await tapTest(tester, 0);
+
+      expect(find.text('Model failed'), findsOneWidget);
+      expect(find.text('Latency: 7 ms'), findsOneWidget);
+      expect(find.text('Output tokens: 1'), findsOneWidget);
+      await dismissDialog(tester);
+
+      await tapSave(tester);
+      expect(savedActive['gpt-4o'], isFalse);
+    });
+  });
 }

@@ -106,6 +106,13 @@ void main() {
   /// comparison cannot silently keep stale responses alive (or evict fresh
   /// ones). Times are placed a comfortable second away from "now" to avoid
   /// any scheduling race with the clock read inside `isExpired`.
+  ///
+  /// The sibling branch in `DataCache.get` (evict an expired entry with
+  /// `_cache.remove(key)`) is deliberately not exercised here: `DataCache`
+  /// reads `DateTime.now()` directly and exposes no injectable clock, and
+  /// `fake_async` only overrides `package:clock`, so driving it would need a
+  /// real >=10s wait. That is neither fast nor hermetic; the predicate tests
+  /// above are the deterministic proxy for the eviction decision.
   group('CacheEntry expiry semantics', () {
     test('a future expiry is not expired', () {
       final entry = CacheEntry('fresh', DateTime.now().add(const Duration(seconds: 1)));
