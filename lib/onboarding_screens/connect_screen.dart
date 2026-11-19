@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import '../services/api_service/api_client.dart';
 import '../services/backend_service.dart';
@@ -312,14 +313,49 @@ class _ConnectContentState extends State<ConnectContent> {
   }
 
   String _buildUrl() {
-    final host = _hostController.text.trim();
+    var host = _hostController.text.trim();
     final port = _portController.text.trim();
+    if (host.isEmpty) return '';
+    // A user who pastes a full address ("http://192.168.1.100") into the Host
+    // field used to get `http://http://192.168.1.100`. Uri.parse accepts that
+    // and resolves it to host `http` on port 80 — a silent connection to the
+    // wrong endpoint (or a confusing failure) with the real address still
+    // sitting in the field. Strip any leading scheme so the manual path always
+    // probes the host the user actually entered. The QR/passkey paths pass an
+    // explicit URL to _testConnection and are unaffected by this.
+    final scheme = RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*://').firstMatch(host);
+    if (scheme != null) host = host.substring(scheme.end);
     if (host.isEmpty) return '';
     if (port.isEmpty) return 'http://$host';
     return 'http://$host:$port';
   }
 
+  /// Validate the manual Host/Port fields before probing. Returns a
+  /// user-facing error message, or null when the address is usable. A port
+  /// outside 1–65535 makes Uri.parse either throw ("Invalid port" for text) or
+  /// build an unreachable URL (e.g. :99999); both previously surfaced as a raw
+  /// exception banner with no hint about which field was wrong.
+  String? _validateManualAddress() {
+    final port = _portController.text.trim();
+    if (port.isEmpty) return null;
+    final value = int.tryParse(port);
+    if (value == null || value < 1 || value > 65535) {
+      return 'Port must be a number between 1 and 65535';
+    }
+    return null;
+  }
+
   Future<void> _testConnection({String? url}) async {
+    // Only the manual/passkey path builds its URL from the editable fields;
+    // explicit URLs (auto-detect, saved restore, scanned QR) are already
+    // well-formed and must not be blocked by manual-field validation.
+    if (url == null) {
+      final addressError = _validateManualAddress();
+      if (addressError != null) {
+        setState(() => _error = addressError);
+        return;
+      }
+    }
     final targetUrl = url ?? _buildUrl();
     if (targetUrl.isEmpty) {
       // An empty address used to be a silent no-op. That is a dead-end on all
@@ -710,6 +746,9 @@ class _ConnectContentState extends State<ConnectContent> {
                   ),
                 ),
                 keyboardType: TextInputType.number,
+                // Keep the field numeric so a stray letter cannot produce a
+                // malformed `http://host:abc` URL and a raw FormatException.
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
                 style: const TextStyle(fontSize: 14),
               ),
             ),
