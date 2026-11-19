@@ -27,6 +27,10 @@ class _SecurityTabState extends State<SecurityTab> {
   bool _loading = true;
   bool _loadingUsers = true;
   bool _refreshing = false;
+  /// `expires_in_minutes` from the last successful POST /settings/token/refresh.
+  /// The endpoint returns the active TTL alongside the JWT; surface it here so
+  /// a refresh reports how long the new token is valid for.
+  num? _lastRefreshedTtl;
   bool _saving = false;
   bool _togglingEncryption = false;
   late TextEditingController _tokenExpiryController;
@@ -363,20 +367,34 @@ class _SecurityTabState extends State<SecurityTab> {
     try {
       final result = await widget.settingsService.refreshToken();
       final newToken = result['access_token'] as String?;
-      if (newToken != null) {
-        // Both holders must see the refreshed JWT. The heartbeat in
-        // BackendConnectionService authenticates with its own token; if it
-        // keeps the old one, that token's expiry triggers a re-login which
-        // bumps token_version and invalidates the JWT ApiClient just received.
-        widget.apiClient.setToken(newToken);
-        widget.backendService.setToken(newToken);
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-              content: const Text('Token refreshed successfully'),
-              backgroundColor: Colors.green.shade600),
-        );
+      if (newToken == null) {
+        // A 200 without an access_token is not a success: no token was rotated
+        // and both holders still carry the old one. Treat it as a failure so the
+        // user gets feedback instead of the button spinning to a silent no-op.
+        throw Exception('Refresh response did not contain an access token');
       }
+      // Both holders must see the refreshed JWT. The heartbeat in
+      // BackendConnectionService authenticates with its own token; if it
+      // keeps the old one, that token's expiry triggers a re-login which
+      // bumps token_version and invalidates the JWT ApiClient just received.
+      widget.apiClient.setToken(newToken);
+      widget.backendService.setToken(newToken);
+      // POST /settings/token/refresh also reports the active TTL. Parse it
+      // defensively (a numeric or numeric-string value) and keep the previous
+      // value on a malformed response — the token itself was rotated fine.
+      final rawTtl = result['expires_in_minutes'];
+      final ttl = rawTtl is num
+          ? rawTtl
+          : num.tryParse(rawTtl?.toString() ?? '');
+      if (!mounted) return;
+      setState(() {
+        if (ttl != null) _lastRefreshedTtl = ttl;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+            content: const Text('Token refreshed successfully'),
+            backgroundColor: Colors.green.shade600),
+      );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -554,6 +572,12 @@ class _SecurityTabState extends State<SecurityTab> {
                     label: Text(_refreshing ? 'Refreshing...' : 'Refresh Token Now'),
                   ),
                 ),
+                if (_lastRefreshedTtl != null) ...[
+                  const SizedBox(height: 8),
+                  _statusRow('New token expires in',
+                      '$_lastRefreshedTtl min',
+                      valueColor: Colors.green),
+                ],
               ],
             ),
           ),
