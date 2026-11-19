@@ -17,6 +17,12 @@ class ProviderFormScreen extends StatefulWidget {
 }
 
 class _ProviderFormScreenState extends State<ProviderFormScreen> {
+  // The backend redacts api_key on every GET/PUT response (issue #153) so the
+  // live secret never crosses the wire. That sentinel is not a real key — it
+  // means "a key is already stored". Treat it as unset in the form so leaving
+  // the field blank preserves the stored key and typing a value rotates it.
+  static const _redactedApiKey = '***redacted***';
+
   final _formKey = GlobalKey<FormState>();
 
   late final TextEditingController _nameCtrl;
@@ -39,6 +45,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
   bool _isActive = false;
   bool _saving = false;
   bool _testing = false;
+  late final bool _hasStoredKey;
   bool get _isNew => widget.existing == null;
 
   @override
@@ -46,7 +53,10 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
     super.initState();
     final e = widget.existing;
     _nameCtrl = TextEditingController(text: e?.name ?? '');
-    _apiKeyCtrl = TextEditingController(text: e?.apiKey ?? '');
+    _hasStoredKey = e?.apiKey == _redactedApiKey;
+    _apiKeyCtrl = TextEditingController(
+      text: _hasStoredKey ? '' : (e?.apiKey ?? ''),
+    );
     _baseUrlCtrl = TextEditingController(text: e?.baseUrl ?? '');
     _endpointPathCtrl = TextEditingController(
       text: e?.endpointPath ?? '/chat/completions',
@@ -278,7 +288,14 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
               ),
               TextFormField(
                 controller: _apiKeyCtrl,
-                decoration: const InputDecoration(labelText: 'API Key'),
+                decoration: InputDecoration(
+                  labelText: 'API Key',
+                  helperText: _hasStoredKey
+                      ? 'A key is stored. Leave empty to keep it, '
+                          'or enter a new key to rotate it.'
+                      : null,
+                  helperMaxLines: 2,
+                ),
                 obscureText: true,
               ),
               SwitchListTile(
