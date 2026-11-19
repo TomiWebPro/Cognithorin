@@ -375,8 +375,28 @@ class _MyAppState extends State<MyApp> {
               // on connection alone strands the user on a dashboard whose API
               // calls all fail with 401, with no way back except Settings.
               // Require an authenticated session as well.
+              //
+              // Gate on `_wasConnected` (the last genuine connected/disconnected
+              // flip tracked by `_onConnectionChanged`), not the raw
+              // `isConnected` getter. `tryConnect` emits `connecting` (and
+              // `failed`) around every attempt, during which `isConnected` is
+              // false even though the session is still live. `_onConnectionChanged`
+              // deliberately ignores those transient states so a Settings →
+              // Reconnect attempt does not pop that route — but this builder
+              // listens to the same notifier, so reading the raw getter here
+              // swapped the app's home to a fresh SetupDialog(ConnectContent)
+              // with `autoReconnect: true`. That spawned an unsolicited second
+              // probe against the saved URL that raced the user's explicit
+              // reconnect: whichever finished last won currentUrl/token, so a
+              // backend switch could silently land back on the old backend and
+              // fresh credentials could be clobbered by stale saved ones.
+              // `_wasConnected` only changes on real flips, so the current home
+              // stays put for the duration of an attempt. Startup restore still
+              // opens the gate (its `connected` emit sets `_wasConnected`), and
+              // the no-token restore path still stays on connect via the token
+              // check.
               builder: (context, _) =>
-                  _backendService.isConnected && _apiClient.token != null
+                  _wasConnected && _apiClient.token != null
                   ? DashboardScreen(
                       apiClient: _apiClient,
                       backendService: _backendService,
