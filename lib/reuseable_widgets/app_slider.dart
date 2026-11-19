@@ -1,0 +1,166 @@
+import 'package:flutter/material.dart';
+
+import '../theme/theme.dart';
+
+/// A themed, accessible continuous-value control (a labelled slider).
+///
+/// Screens that let the user pick a numeric value hand-roll a bare [Slider]
+/// alongside a sibling heading and a `Text` showing the current value. Across
+/// the audit that pattern has recurred with the same defects — the Time-tab
+/// ratio slider (finding #68) is the canonical example:
+///
+///  * the control has no accessible *name*, so assistive technology announces a
+///    context-free "slider, 0.5" with no idea what it controls;
+///  * the current value lives only in a sibling `Text`, so it is never announced
+///    as the slider's value and is disconnected from the control that changes it;
+///  * the heading and helper text use raw `fontSize: 13` literals instead of
+///    `textTheme` tokens, ignoring the theme and the OS text-scaling setting;
+///  * the track/thumb colours are left to the framework default or hardcoded,
+///    so they look wrong in dark mode and a disabled control is unclear;
+///  * a disabled slider (`onChanged: null`) gives no hint why it cannot be used.
+///
+/// [AppSlider] fixes all of these in one place:
+///
+///  * one [Semantics] node names the control ([label], e.g. 'Time Ratio'), while
+///    the [Slider] keeps its own value/increment/decrement semantics, so the
+///    announcement is "Time Ratio, slider, 0.5" and stays fully operable;
+///  * [valueLabel] is passed to [Slider.label], so the human-readable value is
+///    both announced and shown in the value indicator while dragging;
+///  * a visible heading ([title], defaulting to [label]) and optional
+///    [helperText] use `textTheme` tokens and [AppSpacing];
+///  * track, thumb, overlay and disabled colours come from the ambient
+///    [ColorScheme] via a local [SliderTheme] — no global theme change needed,
+///    so it reads correctly in both light and dark schemes;
+///  * the visual heading/helper are excluded from the semantics tree so the
+///    phrase is not spoken twice, and a disabled control explains itself.
+///
+/// Per-screen adoption remains with each owning dept.
+class AppSlider extends StatelessWidget {
+  const AppSlider({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+    this.title,
+    this.valueLabel,
+    this.helperText,
+    this.min = 0,
+    this.max = 1,
+    this.divisions,
+    this.activeColor,
+    this.padding = const EdgeInsets.symmetric(vertical: AppSpacing.xs),
+  }) : assert(
+          min < max && value >= min && value <= max,
+          // NaN fails every >= / <= comparison, so a NaN value trips this too.
+          'value must be within the inclusive min..max range',
+        );
+
+  /// The control's accessible name, e.g. 'Time Ratio (real:agent)'. Announced by
+  /// assistive technology so the slider is not a context-free "slider, 0.5".
+  final String label;
+
+  /// The current slider position, within the inclusive [min]..[max] range.
+  final double value;
+
+  /// Called with the new value as the user drags. Pass null for a disabled
+  /// slider; combine with [helperText] to explain why it is unavailable.
+  final ValueChanged<double>? onChanged;
+
+  /// Optional visible heading. Defaults to [label] when omitted. It is excluded
+  /// from the semantics tree because [label] already names the control.
+  final String? title;
+
+  /// Human-readable current value, e.g. '0.5x'. Passed to [Slider.label] so it
+  /// is announced and shown in the value indicator while dragging. When null,
+  /// Flutter announces the raw numeric [value] instead.
+  final String? valueLabel;
+
+  /// Optional secondary line, e.g. 'Higher values speed up the agent clock'.
+  /// Muted and excluded from semantics (it is decorative guidance).
+  final String? helperText;
+
+  /// Lowest allowed value. Defaults to 0.
+  final double min;
+
+  /// Highest allowed value. Defaults to 1.
+  final double max;
+
+  /// Optional number of discrete steps. When null the slider is continuous.
+  final int? divisions;
+
+  /// Overrides the themed active track/thumb colour
+  /// ([ColorScheme.primary] by default).
+  final Color? activeColor;
+
+  /// Padding around the whole control. Defaults to the tight vertical rhythm
+  /// from [AppSpacing].
+  final EdgeInsetsGeometry padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final enabled = onChanged != null;
+    final active = activeColor ?? colors.primary;
+
+    return Padding(
+      padding: padding,
+      child: Semantics(
+        container: true,
+        label: label,
+        enabled: enabled,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ExcludeSemantics(
+              child: Text(
+                title ?? label,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  color: enabled
+                      ? colors.onSurface
+                      : colors.onSurface.withValues(alpha: 0.6),
+                ),
+              ),
+            ),
+            SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                activeTrackColor: active,
+                thumbColor: active,
+                inactiveTrackColor: colors.surfaceContainerHighest,
+                overlayColor: active.withValues(alpha: 0.12),
+                valueIndicatorColor: colors.primaryContainer,
+                valueIndicatorTextStyle: theme.textTheme.labelMedium?.copyWith(
+                  color: colors.onPrimaryContainer,
+                ),
+                disabledThumbColor: colors.onSurface.withValues(alpha: 0.38),
+                disabledActiveTrackColor:
+                    colors.onSurface.withValues(alpha: 0.12),
+                disabledInactiveTrackColor:
+                    colors.onSurface.withValues(alpha: 0.12),
+              ),
+              child: Slider(
+                value: value,
+                onChanged: onChanged,
+                min: min,
+                max: max,
+                divisions: divisions,
+                label: valueLabel,
+              ),
+            ),
+            if (helperText != null) ...[
+              ExcludeSemantics(
+                child: Text(
+                  helperText!,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                  ),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
