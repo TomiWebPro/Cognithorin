@@ -199,6 +199,20 @@ class _ConnectContentState extends State<ConnectContent> {
       final uri = Uri.parse(detected);
       _hostController.text = uri.host;
       _portController.text = uri.hasPort ? uri.port.toString() : '';
+      // Repointing to a detected backend is a switch to a different backend,
+      // exactly like editing the Host/Port fields, scanning a URL-only QR or
+      // tapping "Choose Different" — all of which call _clearCredentials.
+      // These .text writes are programmatic (no onChanged), so credentials
+      // injected earlier by _reconnect (saved-URL restore) or _processPasskey
+      // would otherwise survive into _testConnection below and be sent to this
+      // newly discovered host. Those credentials belong to a *different*
+      // backend: if it rejects them the user gets a confusing "Authentication
+      // failed" with no way to correct it from the manual form, and if the two
+      // backends share a password (default `admin`) the app silently logs into
+      // the wrong backend, mixing a new session with credentials never entered
+      // for it. Drop them so the probe is unauthenticated and the "Backend
+      // Found" login card collects credentials for the detected backend.
+      _clearCredentials();
       setState(() => _detectStatus = 'Connecting...');
       await _testConnection(url: detected);
       return;
