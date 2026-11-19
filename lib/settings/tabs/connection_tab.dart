@@ -3,18 +3,21 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../../services/api_service/api_client.dart';
+import '../../services/api_service/settings_service.dart';
 import '../../services/backend_service.dart';
 import '../../onboarding_screens/connect_screen.dart';
 
 class ConnectionTab extends StatefulWidget {
   final ApiClient apiClient;
   final BackendConnectionService backendService;
+  final SettingsService settingsService;
   final VoidCallback onDisconnect;
 
   const ConnectionTab({
     super.key,
     required this.apiClient,
     required this.backendService,
+    required this.settingsService,
     required this.onDisconnect,
   });
 
@@ -27,13 +30,20 @@ class _ConnectionTabState extends State<ConnectionTab> {
   String? _passkeyString;
   bool _loadingPasskey = false;
 
+  Map<String, String> _settings = {};
+  bool _loadingSettings = false;
+  bool _savingSettings = false;
+  late final TextEditingController _appNameCtrl;
+
   @override
   void initState() {
     super.initState();
+    _appNameCtrl = TextEditingController();
     widget.backendService.addListener(_onServiceChanged);
     widget.backendService.startMonitoring();
     if (widget.backendService.isConnected) {
       _fetchPasskey();
+      _loadSettings();
     }
   }
 
@@ -41,6 +51,7 @@ class _ConnectionTabState extends State<ConnectionTab> {
   void dispose() {
     widget.backendService.removeListener(_onServiceChanged);
     widget.backendService.stopMonitoring();
+    _appNameCtrl.dispose();
     super.dispose();
   }
 
@@ -48,9 +59,11 @@ class _ConnectionTabState extends State<ConnectionTab> {
     if (mounted) setState(() {});
     if (widget.backendService.isConnected) {
       _fetchPasskey();
+      _loadSettings();
     } else {
       _passkeyData = null;
       _passkeyString = null;
+      _settings = {};
     }
   }
 
@@ -81,6 +94,72 @@ class _ConnectionTabState extends State<ConnectionTab> {
         });
       }
     }
+  }
+
+  Future<void> _loadSettings() async {
+    if (!widget.backendService.isConnected) return;
+    if (!mounted) return;
+    setState(() => _loadingSettings = true);
+    try {
+      final settings = await widget.settingsService.getSettings();
+      if (!mounted) return;
+      setState(() {
+        _settings = settings;
+        _appNameCtrl.text = settings['app_name'] ?? '';
+        _loadingSettings = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loadingSettings = false);
+    }
+  }
+
+  Future<void> _saveAppName() async {
+    final name = _appNameCtrl.text.trim();
+    if (name.isEmpty) {
+      _showMessage('App name cannot be empty', isError: true);
+      return;
+    }
+    if (!mounted) return;
+    setState(() => _savingSettings = true);
+    try {
+      // Only send the one editable key. Sending the redacted secrets or the
+      // read-only keys back would either be ignored or rejected by the
+      // backend (e.g. secret_key is explicitly forbidden on PUT /settings).
+      final updated =
+          await widget.settingsService.updateSettings({'app_name': name});
+      if (!mounted) return;
+      setState(() {
+        _settings = updated;
+        _appNameCtrl.text = updated['app_name'] ?? name;
+        _savingSettings = false;
+      });
+      _showMessage('App name saved');
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _savingSettings = false);
+      _showMessage('Failed to save app name: $e', isError: true);
+    }
+  }
+
+  void _showMessage(String message, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: isError
+            ? Theme.of(context).colorScheme.error
+            : Colors.green.shade600,
+      ),
+    );
+  }
+
+  static String _labelFor(String key) {
+    return key
+        .split('_')
+        .map((word) => word.isEmpty
+            ? word
+            : word[0].toUpperCase() + word.substring(1))
+        .join(' ');
   }
 
   Future<void> _doReconnect() async {
@@ -303,6 +382,68 @@ class _ConnectionTabState extends State<ConnectionTab> {
                       padding: EdgeInsets.only(top: 8),
                       child: Text('Could not load passkey', style: TextStyle(fontSize: 13, color: Colors.grey)),
                     ),
+                ],
+              ),
+            ),
+          ),
+        ],
+        if (connected) ...[
+          const SizedBox(height: 12),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.tune,
+                          size: 20, color: Theme.of(context).colorScheme.primary),
+                      const SizedBox(width: 8),
+                      Text('Backend Settings',
+                          style: Theme.of(context).textTheme.titleMedium),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  if (_loadingSettings && _settings.isEmpty)
+                    const LinearProgressIndicator()
+                  else ...[
+                    TextField(
+                      controller: _appNameCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'App Name',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: FilledButton.icon(
+                        onPressed: _savingSettings ? null : _saveAppName,
+                        icon: _savingSettings
+                            ? const SizedBox(
+                                width: 16,
+                                height: 16,
+                                child: CircularProgressIndicator(strokeWidth: 2))
+                            : const Icon(Icons.save, size: 16),
+                        label: const Text('Save'),
+                      ),
+                    ),
+                    if (_settings.isNotEmpty) ...[
+                      const Divider(height: 16),
+                      for (final entry in (_settings.entries.toList()
+                        ..sort((a, b) => a.key.compareTo(b.key))))
+                        if (entry.key != 'app_name')
+                          _infoRow(
+                            _labelFor(entry.key),
+                            entry.key.endsWith('_key') ||
+                                    entry.key == 'frontend_password'
+                                ? '••••••••'
+                                : entry.value,
+                          ),
+                    ],
+                  ],
                 ],
               ),
             ),

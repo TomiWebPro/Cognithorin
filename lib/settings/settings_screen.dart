@@ -587,6 +587,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                           ConnectionTab(
                             apiClient: widget.apiClient,
                             backendService: widget.backendService,
+                            settingsService: _settingsService,
                             onDisconnect: widget.onDisconnect,
                           ),
                           ProvidersTab(
