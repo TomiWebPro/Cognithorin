@@ -170,8 +170,17 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
         ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(available ? 'Model OK' : 'Model failed'),
+            // POST /providers/{name}/test-model/{model} reports when the backend
+            // last probed this model. Surface it alongside the other diagnostics
+            // so a cached health-check value is not read as a fresh measurement,
+            // matching the provider-level test dialogs.
+            if (result['last_checked'] != null &&
+                result['last_checked'].toString().isNotEmpty)
+              Text('Last checked: ${result['last_checked']}',
+                  style: const TextStyle(fontSize: 12, color: Colors.grey)),
             if (result['latency_ms'] != null)
               Text(
                 'Latency: ${(result['latency_ms'] as num).toStringAsFixed(0)} ms',

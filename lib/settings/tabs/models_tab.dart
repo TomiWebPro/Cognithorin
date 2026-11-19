@@ -184,6 +184,11 @@ class _ModelEntryState extends State<_ModelEntry> {
       widget.onReload();
       final latency = result['latency_ms'];
       final error = result['error'];
+      // POST /providers/{name}/test-model/{model} also reports when the backend
+      // last probed this model. Surface it so a result is not read as a
+      // brand-new measurement when it is a cached health-check value — the
+      // provider-level test dialogs already show this field.
+      final lastChecked = result['last_checked']?.toString();
       showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -201,6 +206,9 @@ class _ModelEntryState extends State<_ModelEntry> {
               const SizedBox(height: 8),
               Text('Provider: ${widget.providerName}'),
               Text('Model: ${widget.modelName} (${widget.modelId})'),
+              if (lastChecked != null && lastChecked.isNotEmpty)
+                Text('Last checked: $lastChecked',
+                    style: const TextStyle(fontSize: 12, color: Colors.grey)),
               if (latency != null)
                 Text('Latency: ${(latency as num).toStringAsFixed(0)} ms'),
               if (result['output_tokens'] != null)
