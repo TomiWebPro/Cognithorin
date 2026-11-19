@@ -292,6 +292,125 @@ void main() {
       expect(detected, isNull);
       expect(service.status, ConnectionStatus.failed);
     });
+
+    /// UX-REVIEW.md 2026-11-19 "autoDetect leaves shared connection state
+    /// pointing at the last probe": every concurrent tryConnect mutates the
+    /// same _status/_currentUrl/_backendInfo/_error. Lock the *observable*
+    /// consequence with a deterministic completion order so the bug's symptom
+    /// is exact and a future fix is directly verifiable.
+    test('leaves shared state pointing at the last probe to finish', () async {
+      const defaultUrls = [
+        'http://localhost:4464',
+        'http://localhost:8000',
+        'http://127.0.0.1:4464',
+        'http://127.0.0.1:8000',
+        'http://localhost:8080',
+        'http://127.0.0.1:8080',
+      ];
+
+      // One completer per default URL lets us choose exactly which probe
+      // finishes last. Only the first and last URLs answer successfully.
+      final completers = <String, Completer<http.StreamedResponse>>{};
+      for (final url in defaultUrls) {
+        final uri = Uri.parse(url);
+        completers['${uri.host}:${uri.port}'] =
+            Completer<http.StreamedResponse>();
+      }
+      fake.handle('GET', '', (req) {
+        final key = '${req.url.host}:${req.url.port}';
+        return completers[key]!.future;
+      });
+
+      final pending = withFakeHttp(fake, () => service.autoDetect());
+      // All six probes are dispatched before any of them completes.
+      expect(fake.callCount('GET', ''), defaultUrls.length);
+
+      // Complete every probe except the last in list order, letting each
+      // settle fully, so the last one is unambiguously the final writer.
+      for (final url in defaultUrls.take(defaultUrls.length - 1)) {
+        final uri = Uri.parse(url);
+        final isReachable = url == defaultUrls.first;
+        completers['${uri.host}:${uri.port}']!.complete(
+          FakeHttp.json(
+            isReachable ? 200 : 500,
+            isReachable
+                ? {
+                  'message': 'First backend',
+                  'status': 'ok',
+                  'version': '1',
+                  'timestamp': 't',
+                }
+                : {'detail': 'down'},
+          ),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 1));
+      }
+
+      // The last URL is reachable too, but its info must be the one left in
+      // shared state even though autoDetect returns the first reachable URL.
+      final lastUri = Uri.parse(defaultUrls.last);
+      completers['${lastUri.host}:${lastUri.port}']!.complete(
+        FakeHttp.json(200, {
+          'message': 'Last backend',
+          'status': 'ok',
+          'version': '2',
+          'timestamp': 't',
+        }),
+      );
+
+      final detected = await pending;
+
+      // The reliable return-value contract: first reachable in list order.
+      expect(detected, defaultUrls.first);
+      // The raced shared state: currentUrl/status/backendInfo are overwritten
+      // by the last probe to finish (the successful one here).
+      expect(service.currentUrl, defaultUrls.last);
+      expect(service.status, ConnectionStatus.connected);
+      expect(service.backendInfo!.message, 'Last backend');
+      // A successful probe never clears _error, so the last *failing* probe's
+      // message survives even though the service ends up connected.
+      expect(service.error, 'Server returned status 500');
+    });
+
+    test('probes exactly the six documented default URLs once each', () async {
+      fake.handle(
+        'GET',
+        '',
+        (_) async => FakeHttp.json(500, {'detail': 'down'}),
+      );
+
+      await withFakeHttp(fake, () => service.autoDetect());
+
+      final probed = fake.requests
+          .where((r) => r.method == 'GET' && r.url.path == '')
+          .map((r) => r.url.toString())
+          .toList();
+      expect(probed, [
+        'http://localhost:4464',
+        'http://localhost:8000',
+        'http://127.0.0.1:4464',
+        'http://127.0.0.1:8000',
+        'http://localhost:8080',
+        'http://127.0.0.1:8080',
+      ]);
+    });
+
+    test('no reachable backend leaves status and error from the last probe',
+        () async {
+      fake.handle(
+        'GET',
+        '',
+        (_) async => FakeHttp.json(500, {'detail': 'down'}),
+      );
+
+      final detected = await withFakeHttp(fake, () => service.autoDetect());
+
+      expect(detected, isNull);
+      expect(service.currentUrl, 'http://127.0.0.1:8080');
+      expect(service.status, ConnectionStatus.failed);
+      expect(service.error, 'Server returned status 500');
+      expect(service.backendInfo, isNull);
+    });
   });
 
   group('unauthorized recovery', () {
