@@ -29,7 +29,10 @@ class ApiClient {
   String get baseUrl => _baseUrl;
 
   void setBaseUrl(String url) {
-    _baseUrl = url.endsWith('/') ? url.substring(0, url.length - 1) : url;
+    // Endpoint paths are concatenated as '$_baseUrl$path'; any trailing slash
+    // would turn '/token', '/health', etc. into '//token', '//health', which the
+    // backend 404s on. Strip them all (and stray whitespace) once, here.
+    _baseUrl = url.trim().replaceFirst(RegExp(r'/+$'), '');
   }
 
   void setToken(String? token) {

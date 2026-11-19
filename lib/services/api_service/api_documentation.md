@@ -58,7 +58,7 @@ final client = ApiClient(baseUrl: 'http://localhost:4464');
 
 | Method | Description |
 |---|---|
-| `setBaseUrl(url)` | Change backend URL |
+| `setBaseUrl(url)` | Change backend URL — trims whitespace and strips trailing slashes so `/token`, `/health`, etc. are not addressed as `//token`, `//health` (which the backend 404s) |
 | `setToken(token?)` | Set/clear JWT — derives AES key automatically |
 | `get(path)` | GET with encrypted response |
 | `post(path, body)` | POST with encrypted body + decrypted response |
@@ -150,6 +150,11 @@ Manages connection lifecycle:
 4. `login(username, password)` — plain POST to `/token` → returns JWT
 5. `startMonitoring()` — heartbeat every 5s via `/health` + `/users/me`
 6. `disconnect()` — clear state, stop monitoring
+
+The base URL is normalized (whitespace trimmed, trailing slashes stripped) in
+`tryConnect()`/`saveUrl()` and in `ApiClient.setBaseUrl()` before any endpoint
+path is appended, so a pasted `http://host:8000/` cannot turn the login, health
+and `/users/me` probes into double-slash paths that the backend rejects with 404.
 
 ### OnboardingPasskey
 

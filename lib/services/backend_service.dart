@@ -168,6 +168,18 @@ class BackendConnectionService extends ChangeNotifier {
   String? get error => _error;
   bool get isConnected => _status == ConnectionStatus.connected;
   String? get token => _token;
+
+  /// Normalize a user/QR/saved backend URL before appending endpoint paths.
+  ///
+  /// Endpoint paths are joined as `'$baseUrl$path'`, so a trailing slash in the
+  /// base URL produces `//token`, `//health`, `//users/me`, etc. FastAPI/Starlette
+  /// returns 404 for those double-slash paths (it does not collapse them), which
+  /// makes login and every health probe fail even though the root `/` probe
+  /// succeeded. Strip any trailing slashes once, up front, so each endpoint is
+  /// addressed at its canonical path.
+  static String _normalizeBaseUrl(String url) =>
+      url.trim().replaceFirst(RegExp(r'/+$'), '');
+
   void setApiClient(ApiClient client) {
     _apiClient = client;
     client.onUnauthorized = () {
@@ -216,13 +228,14 @@ class BackendConnectionService extends ChangeNotifier {
   }
 
   Future<bool> tryConnect(String url, {String? username, String? password}) async {
+    final base = _normalizeBaseUrl(url);
     _status = ConnectionStatus.connecting;
-    _currentUrl = url;
+    _currentUrl = base;
     _error = null;
     notifyListeners();
 
     try {
-      final uri = Uri.parse(url);
+      final uri = Uri.parse(base);
       final response = await http.get(uri).timeout(
         const Duration(seconds: 5),
       );
@@ -247,7 +260,7 @@ class BackendConnectionService extends ChangeNotifier {
         }
         _token = token;
 
-        final authUri = Uri.parse('$url/users/me');
+        final authUri = Uri.parse('$base/users/me');
         final authResponse = await http.get(
           authUri,
           headers: {
@@ -287,9 +300,10 @@ class BackendConnectionService extends ChangeNotifier {
 
   Future<void> saveUrl(String url) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keySavedUrl, url);
-    _savedUrl = url;
-    _currentUrl = url;
+    final base = _normalizeBaseUrl(url);
+    await prefs.setString(_keySavedUrl, base);
+    _savedUrl = base;
+    _currentUrl = base;
   }
 
   Future<void> clearSavedUrl() async {
