@@ -393,7 +393,7 @@ the authoritative agent context is read separately via `getAgentContext()`.
 | POST | `/providers` | `ProviderService.createProvider(record)` | Body from `ProviderRecord.toJson()` |
 | PUT | `/providers/{name}` | `ProviderService.updateProvider(name, record)` | Omitting `api_key` keeps the stored key (#153) |
 | DELETE | `/providers/{name}` | `ProviderService.deleteProvider(name)` | — |
-| POST | `/providers/{name}/test` | `ProviderService.testProvider(name)` | Backend accepts an optional `model` body key; without it a provider-level status check runs → `{provider, available, latency_ms, error, last_checked}` |
+| POST | `/providers/{name}/test` | `ProviderService.testProvider(name, {model:})` | Optional `model` body key: without it a provider-level status check runs → `{provider, available, latency_ms, error, last_checked}`; with it the named model is tested → same shape plus `model` and `output_tokens` |
 | POST | `/providers/{name}/test-model/{model}` | `ProviderService.testModel(provider, model)` | → `{provider, model, available, latency_ms, output_tokens, error?, last_checked}`. Both test responses are returned as raw maps; `EndpointStatus.fromJson()` parses the full shape (`provider`, `model`, `available`, `latency_ms`, `output_tokens`, `error`, `last_checked`), with the model-only fields null for the provider-level test |
 
 ### Settings, users & security (authenticated, AES-256-GCM)
