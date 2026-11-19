@@ -52,6 +52,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _load() async {
+    // `_load` is also called by `_openSettings` after its pushed route pops.
+    // Disconnecting from within Settings swaps the app's home away from this
+    // screen (disposing it) and pops that route, so by the time the awaited
+    // push returns this State can be unmounted. Bail out before the first
+    // `setState` to avoid "setState() called after dispose()".
+    if (!mounted) return;
+
     final cached = _cache.get<List<AgentRuntime>>('dashboard:runtimes');
     if (cached != null) {
       setState(() {
