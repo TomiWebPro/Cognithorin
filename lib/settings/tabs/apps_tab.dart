@@ -189,15 +189,37 @@ class _AppsTabState extends State<AppsTab> {
     );
   }
 
-  void _configureApp(AgentRecord agent, AgentAppRecord installed, AppRecord app) {
-    Map<String, dynamic> manifest = {};
-    if (app.manifest != null && app.manifest!.isNotEmpty) {
-      try {
-        manifest = jsonDecode(app.manifest!) as Map<String, dynamic>;
-      } catch (_) {}
+  /// Exposes the backend's GET /apps/{app_id}/config-schema endpoint so the
+  /// Configure dialog reflects the live manifest even when the cached /apps/all
+  /// record is stale. Falls back to the cached manifest's config_schema if the
+  /// endpoint is unavailable or returns nothing.
+  Future<void> _configureApp(
+      AgentRecord agent, AgentAppRecord installed, AppRecord app) async {
+    List<dynamic> configSchema = _manifestConfigSchema(app);
+    try {
+      final data =
+          await widget.apiClient.get('/apps/${app.appId}/config-schema');
+      final fetched = data['config_schema'] as List<dynamic>?;
+      if (fetched != null && fetched.isNotEmpty) configSchema = fetched;
+    } catch (_) {
+      // Keep the manifest-derived schema as fallback.
     }
-    final configSchema = manifest['config_schema'] as List<dynamic>? ?? [];
+    if (!mounted) return;
+    _openConfigDialog(agent, installed, app, configSchema);
+  }
 
+  List<dynamic> _manifestConfigSchema(AppRecord app) {
+    if (app.manifest == null || app.manifest!.isEmpty) return const [];
+    try {
+      final manifest = jsonDecode(app.manifest!) as Map<String, dynamic>;
+      return manifest['config_schema'] as List<dynamic>? ?? const [];
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  void _openConfigDialog(AgentRecord agent, AgentAppRecord installed,
+      AppRecord app, List<dynamic> configSchema) {
     if (configSchema.isEmpty) {
       _showError('This app has no configurable settings');
       return;
@@ -447,7 +469,9 @@ class _AppsTabState extends State<AppsTab> {
                                     ),
                                     IconButton(
                                       icon: const Icon(Icons.settings, size: 18),
-                                      onPressed: () => _configureApp(agent, installed, app),
+                                      onPressed: () {
+                                        _configureApp(agent, installed, app);
+                                      },
                                       visualDensity: VisualDensity.compact,
                                       tooltip: 'Configure',
                                     ),
