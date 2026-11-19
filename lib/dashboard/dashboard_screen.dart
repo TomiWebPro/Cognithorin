@@ -392,11 +392,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // no health checks: a later backend drop is never detected, the
     // connection-change listener never fires, and the user is stranded on a
     // dead dashboard with no pop back to the connect screen. Restart monitoring
-    // on the way out so connection loss stays detectable. Skip it when the
-    // session ended inside Settings (Disconnect): that path already called
+    // on the way out so connection loss stays detectable.
+    //
+    // Gate on an authenticated session (a token), not `isConnected`. A failed
+    // Settings → Reconnect leaves the service in `failed` with the *original*
+    // token still in place (tryConnect never clears it on failure), and main.dart
+    // deliberately ignores the transient `failed` state, so the dashboard gate
+    // stays open — this screen is still showing a live-looking dashboard. Yet
+    // `isConnected` is false there, so the old guard skipped the restart after
+    // ConnectionTab.dispose stopped the monitor, leaving that dashboard with no
+    // health checks: a later backend drop is never detected and the user is
+    // stranded with no pop back to the connect screen. Restart whenever a token
+    // is present so the failed-reconnect path heals via the next health probe
+    // (a healthy backend restores `connected`, a dead one disconnects and pops).
+    // Only a genuine Disconnect clears the token — and that path already called
     // `disconnect()` (which stops monitoring) and swapped the app's home away
-    // from this screen, and `_load` below bails out via its `mounted` guard.
-    if (widget.backendService.isConnected) {
+    // from this screen, with `_load` below bailing out via its `mounted` guard —
+    // so it is excluded without needing an `isConnected` check.
+    if (widget.backendService.token != null) {
       widget.backendService.startMonitoring();
     }
     // Settings can add/remove/edit agents, but it only invalidates its own
