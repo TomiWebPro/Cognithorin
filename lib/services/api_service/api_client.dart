@@ -53,6 +53,32 @@ class ApiClient {
     return headers;
   }
 
+  /// Paths the backend excludes from the AES-256-GCM encryption middleware.
+  ///
+  /// Mirrors `EXACT_EXCLUDED` and `EXCLUDED_PREFIXES` in the backend's
+  /// `api_service/middleware.py`. Responses from these routes stay plain JSON
+  /// even when a JWT (and therefore an AES key) is installed on this client, so
+  /// the generic [get]/[getList] must never try to decrypt them. Deciding this
+  /// up front enforces the three-tier model at the transport layer instead of
+  /// relying on the decrypt-failure fallback (which only happened to work and
+  /// could silently mis-handle a plain body that looked like an envelope).
+  static const Set<String> _encryptionExcludedExact = {
+    '/',
+    '/health',
+    '/token',
+    '/docs',
+    '/docs/oauth2-redirect',
+    '/openapi.json',
+    '/redoc',
+  };
+  static const String _encryptionExcludedPrefix = '/onboarding';
+
+  bool _isEncryptionExcluded(String path) {
+    if (_encryptionExcludedExact.contains(path)) return true;
+    return path == _encryptionExcludedPrefix ||
+        path.startsWith('$_encryptionExcludedPrefix/');
+  }
+
   Map<String, dynamic> _encryptBody(Map<String, dynamic> body) {
     if (_derivedKey == null) return body;
     final jsonStr = jsonEncode(body);
@@ -149,6 +175,11 @@ class ApiClient {
       () => http.get(uri, headers: headers).timeout(_timeout),
       cancelToken,
     );
+    // Encryption-excluded routes (e.g. /onboarding/*) answer in plain JSON
+    // even though this request carries a Bearer token and an AES key. Skip
+    // decryption for them so a caller that reaches this generic method gets
+    // the plain-authenticated tier, not a decrypt attempt plus fallback.
+    if (_isEncryptionExcluded(path)) return _handleResponse(response);
     return _decryptResponse(response);
   }
 
@@ -399,6 +430,9 @@ class ApiClient {
       cancelToken,
     );
 
+    // Same plain-tier rule as [get]: encryption-excluded routes never wrap
+    // their body in an AES envelope, so go straight to status handling.
+    if (_isEncryptionExcluded(path)) return _handleListResponse(response);
     if (_derivedKey == null || response.body.isEmpty) {
       return _handleListResponse(response);
     }

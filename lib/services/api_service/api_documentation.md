@@ -60,12 +60,12 @@ final client = ApiClient(baseUrl: 'http://localhost:4464');
 |---|---|
 | `setBaseUrl(url)` | Change backend URL — trims whitespace and strips trailing slashes so `/token`, `/health`, etc. are not addressed as `//token`, `//health` (which the backend 404s) |
 | `setToken(token?)` | Set/clear JWT — derives AES key automatically |
-| `get(path)` | GET with encrypted response |
+| `get(path)` | GET with encrypted response; for encryption-excluded paths (the exact-excluded set plus `/onboarding/*`) it returns the plain response directly instead of attempting decryption |
 | `post(path, body)` | POST with encrypted body + decrypted response |
 | `put(path, body)` | PUT with encrypted body + decrypted response |
 | `patch(path, body)` | PATCH with encrypted body + decrypted response |
 | `delete(path)` | DELETE with encrypted response |
-| `getList(path)` | GET expecting JSON array response |
+| `getList(path)` | GET expecting JSON array response (plain for encryption-excluded paths) |
 | `getPlain(path)` | Authenticated GET returning plain JSON (no decryption) — used for `/onboarding/passkey`, which requires a JWT but is excluded from the encryption middleware |
 | `getBytes(path)` | Authenticated GET returning raw bytes (no decryption) — used for the onboarding QR PNG |
 | `postForm(path, fields)` | POST form-urlencoded (not encrypted) |
@@ -404,7 +404,11 @@ and `ApiClient.getBytes` exist for exactly this plain-authenticated tier: the
 JSON passkey response is parsed as-is and the QR response is read as raw bytes.
 Neither call attempts AES decryption (previously `getPasskey()` used
 `ApiClient.get()`, which only worked because its decrypt failure fell back to
-plain status handling).
+plain status handling). To make that tier safe even for callers that reach the
+generic methods, `ApiClient.get()`/`getList()` now detect the backend's
+encryption-excluded paths (the exact-excluded set plus the `/onboarding/*`
+prefix) and skip decryption for them instead of relying on the decrypt-failure
+fallback.
 
 `OnboardingService` and `OnboardingPasskeyBundle` live in `backend_service.dart`
 alongside `OnboardingPasskey`.
