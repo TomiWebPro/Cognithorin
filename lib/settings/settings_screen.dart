@@ -14,6 +14,7 @@ import '../reuseable_widgets/error_with_retry.dart';
 import '../reuseable_widgets/shimmer_widget.dart';
 import 'provider_form_screen.dart';
 import 'model_management_screen.dart';
+import 'fleet_stats_dialog.dart';
 import 'tabs/connection_tab.dart';
 import 'tabs/providers_tab.dart';
 import 'tabs/models_tab.dart';
@@ -684,6 +685,20 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
   }
 
+  /// Exposes the backend's global stats capabilities (GET /stats/tokens and
+  /// GET /stats/timing). Unlike the per-agent Fleet Runtime view, these
+  /// aggregate across every agent and accept a period + optional agent_id
+  /// filter, so all six windows and a single-agent drill-down are selectable.
+  void _viewFleetStats() {
+    showDialog(
+      context: context,
+      builder: (_) => FleetStatsDialog(
+        statsService: _statsService,
+        agents: _agents,
+      ),
+    );
+  }
+
   /// Fetches the per-agent timing and token breakdowns for one stats window.
   /// GET /stats/timing/by-agent and GET /stats/tokens/by-agent return
   /// `{"agents": {<id>: {<period>: {...}}}}`. Both are best-effort: a stats
@@ -910,6 +925,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                             onViewContext: _viewContext,
                             onViewRuntime: _viewRuntime,
                             onViewFleetRuntime: _viewFleetRuntime,
+                            onViewFleetStats: _viewFleetStats,
                             onOpenAgentSection: _openAgentSection,
                           ),
                           AppsTab(

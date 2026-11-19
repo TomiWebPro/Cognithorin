@@ -22,6 +22,7 @@ class AgentsTab extends StatelessWidget {
   final Future<void> Function(AgentRecord agent) onViewContext;
   final Future<void> Function(AgentRecord agent) onViewRuntime;
   final VoidCallback onViewFleetRuntime;
+  final VoidCallback onViewFleetStats;
   final AgentSectionOpener onOpenAgentSection;
 
   const AgentsTab({
@@ -36,6 +37,7 @@ class AgentsTab extends StatelessWidget {
     required this.onViewContext,
     required this.onViewRuntime,
     required this.onViewFleetRuntime,
+    required this.onViewFleetStats,
     required this.onOpenAgentSection,
   });
 
@@ -61,7 +63,7 @@ class AgentsTab extends StatelessWidget {
       children: [
         ListView.builder(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
-          itemCount: agents.length + 1,
+          itemCount: agents.length + 2,
           itemBuilder: (context, index) {
             if (index == 0) {
               return Card(
@@ -78,7 +80,22 @@ class AgentsTab extends StatelessWidget {
                 ),
               );
             }
-            final a = agents[index - 1];
+            if (index == 1) {
+              return Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                child: ListTile(
+                  leading: const Icon(Icons.bar_chart),
+                  title: const Text('Backend Statistics',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
+                  subtitle: const Text(
+                      'Global token & timing stats (GET /stats/tokens, /stats/timing)',
+                      style: TextStyle(fontSize: 12)),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: onViewFleetStats,
+                ),
+              );
+            }
+            final a = agents[index - 2];
             final statusColor = _statusColor[a.status] ?? Colors.grey;
             return Card(
               margin: const EdgeInsets.only(bottom: 8),
