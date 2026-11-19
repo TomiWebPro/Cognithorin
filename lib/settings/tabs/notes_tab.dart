@@ -133,6 +133,9 @@ class _NotesTabState extends State<NotesTab> {
     // malformed/stale record can never produce a `/notes/null` request.
     final noteId = note['note_id'] as String?;
     if (noteId == null) return;
+    // Backend PUT /notes/{note_id} accepts both `content` and `title`. Expose
+    // title editing here so every writable field on the note is reachable.
+    final titleCtrl = TextEditingController(text: note['title'] as String? ?? '');
     final contentCtrl = TextEditingController(text: note['content'] as String? ?? '');
     showDialog(
       context: context,
@@ -144,6 +147,11 @@ class _NotesTabState extends State<NotesTab> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              TextField(
+                  controller: titleCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Title', border: OutlineInputBorder(), isDense: true)),
+              const SizedBox(height: 8),
               TextField(
                   controller: contentCtrl,
                   decoration: const InputDecoration(
@@ -168,19 +176,26 @@ class _NotesTabState extends State<NotesTab> {
           FilledButton(
             onPressed: () async {
               Navigator.pop(ctx);
+              final newTitle = titleCtrl.text.trim();
               final oldContent = note['content'];
+              final oldTitle = note['title'];
               note['content'] = contentCtrl.text;
+              if (newTitle.isNotEmpty) note['title'] = newTitle;
               setState(() {});
               try {
                 await widget.apiClient.put(
                   '/notes/$noteId?agent_id=$_selectedAgentId',
                   body: {
                     'content': contentCtrl.text,
+                    // Only send `title` when set — the backend keeps the
+                    // existing title when the field is omitted.
+                    if (newTitle.isNotEmpty) 'title': newTitle,
                   },
                 );
                 _loadNotes();
               } catch (e) {
                 note['content'] = oldContent;
+                note['title'] = oldTitle;
                 setState(() {});
                 if (mounted) {
                   ScaffoldMessenger.of(context).showSnackBar(
