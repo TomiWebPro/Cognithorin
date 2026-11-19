@@ -66,20 +66,28 @@ class _DiaryTabState extends State<DiaryTab> {
     final agentId = _selectedAgentId;
     if (agentId == null) return;
 
+    // POST /agents/{id}/diary rejects empty content with 422. Validate it in
+    // the form so an empty/whitespace entry shows inline feedback and keeps the
+    // dialog open instead of silently closing and doing nothing.
+    final formKey = GlobalKey<FormState>();
     final contentCtrl = TextEditingController();
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Append Diary Entry'),
-        content: TextField(
-          controller: contentCtrl,
-          decoration: const InputDecoration(
-            labelText: 'Content',
-            border: OutlineInputBorder(),
-            isDense: true,
+        content: Form(
+          key: formKey,
+          child: TextFormField(
+            controller: contentCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Content',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+            maxLines: 5,
+            autofocus: true,
+            validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
           ),
-          maxLines: 5,
-          autofocus: true,
         ),
         actions: [
           TextButton(
@@ -87,7 +95,10 @@ class _DiaryTabState extends State<DiaryTab> {
             child: const Text('Cancel'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
+            onPressed: () {
+              if (!formKey.currentState!.validate()) return;
+              Navigator.pop(ctx, true);
+            },
             child: const Text('Append'),
           ),
         ],
@@ -96,7 +107,6 @@ class _DiaryTabState extends State<DiaryTab> {
     if (confirmed != true) return;
 
     final content = contentCtrl.text.trim();
-    if (content.isEmpty) return;
 
     final now = DateTime.now();
     final today =
