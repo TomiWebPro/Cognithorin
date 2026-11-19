@@ -42,12 +42,16 @@ class _ShimmerWidgetState extends State<ShimmerWidget>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final baseColor = theme.brightness == Brightness.light
-        ? Colors.grey.shade200
-        : Colors.grey.shade800;
-    final highlightColor = theme.brightness == Brightness.light
-        ? Colors.grey.shade50
-        : Colors.grey.shade700;
+    final colors = theme.colorScheme;
+    final isLight = theme.brightness == Brightness.light;
+    // Derive both stops from surface-container roles so the shimmer adapts to
+    // light/dark schemes and the highlight always reads brighter than the base.
+    final baseColor = isLight
+        ? colors.surfaceContainerHigh
+        : colors.surfaceContainerLow;
+    final highlightColor = isLight
+        ? colors.surfaceContainerLowest
+        : colors.surfaceContainerHighest;
 
     return AnimatedBuilder(
       animation: _animation,

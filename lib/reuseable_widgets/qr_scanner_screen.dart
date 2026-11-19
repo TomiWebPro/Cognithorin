@@ -57,19 +57,40 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
         controller: _controller,
         onDetect: _onDetect,
         errorBuilder: (context, error, child) {
-          return Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Icon(Icons.error_outline, size: 48, color: Colors.red),
-                const SizedBox(height: 16),
-                Text('Camera error: $error'),
-                const SizedBox(height: 16),
-                FilledButton(
-                  onPressed: () => Navigator.of(context).pop(),
-                  child: const Text('Go Back'),
+          final theme = Theme.of(context);
+          return Semantics(
+            container: true,
+            liveRegion: true,
+            label: 'Camera error',
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ExcludeSemantics(
+                      child: Icon(
+                        Icons.error_outline,
+                        size: 48,
+                        color: theme.colorScheme.error,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Camera error: $error',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: theme.colorScheme.onSurface,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: () => Navigator.of(context).pop(),
+                      child: const Text('Go Back'),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           );
         },
