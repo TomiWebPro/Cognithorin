@@ -79,6 +79,13 @@ is later moved under an excluded prefix (or the login tier is routed through
 `post`), instead of silently emitting an AES envelope the backend would not
 unwrap.
 
+`ApiClient._isEncryptionExcluded` mirrors the backend's `_is_excluded` prefix
+check **exactly**: the excluded prefix matches `/onboarding/...` (and the
+legacy `/onboarding?...` spelling), but not the bare `/onboarding` path. That
+keeps the plain tier limited to the routes the backend actually excludes — if
+an authenticated route were ever mounted at exactly `/onboarding`, the client
+would still send the encrypted envelope the middleware expects.
+
 ### AuthService
 
 **File:** `auth_service.dart`

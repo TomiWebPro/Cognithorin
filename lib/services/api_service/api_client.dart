@@ -87,8 +87,13 @@ class ApiClient {
 
   bool _isEncryptionExcluded(String path) {
     if (_encryptionExcludedExact.contains(path)) return true;
-    return path == _encryptionExcludedPrefix ||
-        path.startsWith('$_encryptionExcludedPrefix/');
+    // Mirror the backend's `_is_excluded` prefix check exactly: it matches
+    // `/onboarding/...` (and the legacy `?` spelling), but NOT the bare
+    // `/onboarding` prefix itself. Treating the bare path as plain here would
+    // send an unencrypted request to a future authenticated route mounted
+    // exactly at `/onboarding`, which the backend would try to decrypt.
+    return path.startsWith('$_encryptionExcludedPrefix/') ||
+        path.startsWith('$_encryptionExcludedPrefix?');
   }
 
   Map<String, dynamic> _encryptBody(Map<String, dynamic> body) {
