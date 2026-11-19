@@ -77,7 +77,8 @@ class LoadingButton extends StatelessWidget {
     // set it explicitly on every variant, so the spinner and label always
     // share one contrast-safe colour regardless of framework defaults. This
     // is the same token AppIconButton/InlineActionButton use for disabled marks.
-    final busyForeground = colors.onSurface.withValues(alpha: 0.38);
+    final busyForeground =
+        colors.onSurface.withValues(alpha: AppTheme.disabledContentAlpha);
 
     // Apply the shared motion-accessibility policy: freeze the indeterminate
     // busy spinner into a static in-progress mark instead of looping forever

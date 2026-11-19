@@ -89,7 +89,7 @@ class AppActionChip extends StatelessWidget {
           : colors.surfaceContainerLowest,
       foregroundColor: enabled
           ? (style?.foreground ?? colors.onSurfaceVariant)
-          : colors.onSurface.withValues(alpha: 0.38),
+          : colors.onSurface.withValues(alpha: AppTheme.disabledContentAlpha),
       side: !enabled
           ? BorderSide(color: colors.outline.withValues(alpha: 0.5))
           : style == null
@@ -167,7 +167,7 @@ class AppFilterChip extends StatelessWidget {
           ? colors.primaryContainer
           : colors.surfaceContainerLowest,
       foregroundColor: !enabled
-          ? colors.onSurface.withValues(alpha: 0.38)
+          ? colors.onSurface.withValues(alpha: AppTheme.disabledContentAlpha)
           : selected
           ? colors.onPrimaryContainer
           : colors.onSurfaceVariant,

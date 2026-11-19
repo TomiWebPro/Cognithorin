@@ -48,6 +48,19 @@ abstract final class AppTheme {
   /// Dark theme — the former inline dark theme, now sourced from tokens.
   static ThemeData get dark => _build(Brightness.dark);
 
+  /// Opacity of disabled *content* (label/icon glyphs) against its surface —
+  /// the Material 3 "disabled content" emphasis (`onSurface` @ 38%).
+  ///
+  /// This was the one repeated visual constant in the design system with no
+  /// token: the theme's disabled switch thumb / checkbox check and every shared
+  /// control with a disabled state (`AppIconButton`, `InlineActionButton`,
+  /// `AppChip`, `AppFilterChip`, `LoadingButton`, `AppSlider`) each hand-rolled
+  /// `withValues(alpha: 0.38)`. Naming it here means a future contrast tune
+  /// (e.g. raising disabled legibility) is made once and reaches every disabled
+  /// control, instead of silently drifting between them. Visually identical to
+  /// the literal it replaces.
+  static const double disabledContentAlpha = 0.38;
+
   static ThemeData _build(Brightness brightness) {
     final colorScheme = ColorScheme.fromSeed(
       seedColor: _seedColor,
@@ -123,7 +136,7 @@ abstract final class AppTheme {
       switchTheme: SwitchThemeData(
         thumbColor: WidgetStateProperty.resolveWith<Color?>((states) {
           if (states.contains(WidgetState.disabled)) {
-            return colorScheme.onSurface.withValues(alpha: 0.38);
+            return colorScheme.onSurface.withValues(alpha: disabledContentAlpha);
           }
           return states.contains(WidgetState.selected)
               ? colorScheme.onPrimary
@@ -155,7 +168,7 @@ abstract final class AppTheme {
         }),
         checkColor: WidgetStateProperty.resolveWith<Color?>((states) =>
             states.contains(WidgetState.disabled)
-                ? colorScheme.onSurface.withValues(alpha: 0.38)
+                ? colorScheme.onSurface.withValues(alpha: disabledContentAlpha)
                 : colorScheme.onPrimary),
         // A visible scheme-derived outline keeps an unchecked box legible on
         // any surface in both schemes (the disabled fill above mutes the box).

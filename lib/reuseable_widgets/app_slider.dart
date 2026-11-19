@@ -138,7 +138,8 @@ class AppSlider extends StatelessWidget {
               valueIndicatorTextStyle: theme.textTheme.labelMedium?.copyWith(
                 color: colors.onPrimaryContainer,
               ),
-              disabledThumbColor: colors.onSurface.withValues(alpha: 0.38),
+              disabledThumbColor:
+                  colors.onSurface.withValues(alpha: AppTheme.disabledContentAlpha),
               disabledActiveTrackColor: colors.onSurface.withValues(alpha: 0.12),
               disabledInactiveTrackColor:
                   colors.onSurface.withValues(alpha: 0.12),

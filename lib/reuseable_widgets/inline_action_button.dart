@@ -100,7 +100,7 @@ class InlineActionButton extends StatelessWidget {
     // foreground rather than a hardcoded grey.
     final Color foreground = enabled
         ? (tone?.style(colors).dot ?? colors.primary)
-        : colors.onSurface.withValues(alpha: 0.38);
+        : colors.onSurface.withValues(alpha: AppTheme.disabledContentAlpha);
 
     final String name = semanticLabel ?? label!;
 

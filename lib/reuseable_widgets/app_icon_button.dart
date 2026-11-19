@@ -121,7 +121,8 @@ class AppIconButton extends StatelessWidget {
       onPressed: enabled ? onPressed : null,
       style: IconButton.styleFrom(
         foregroundColor: foreground,
-        disabledForegroundColor: colors.onSurface.withValues(alpha: 0.38),
+        disabledForegroundColor:
+            colors.onSurface.withValues(alpha: AppTheme.disabledContentAlpha),
         iconSize: iconSize,
         // main.dart does not wire the app-wide iconButtonTheme, so guarantee
         // the target locally as well as documenting the intent.
