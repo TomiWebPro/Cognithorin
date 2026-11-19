@@ -440,7 +440,15 @@ class _ConnectContentState extends State<ConnectContent> {
     });
 
     final username = _usernameController.text.trim();
-    final password = _passwordController.text.trim();
+    // A password is a secret and may legitimately contain leading/trailing
+    // whitespace. Trimming it here silently rewrote the credential before it
+    // reached `tryConnect`, and the trimmed value was also what got persisted
+    // via `saveCredentials` below — so an account whose password had
+    // surrounding spaces could never authenticate again (not on this device,
+    // nor after a saved-session restore), with only a generic "Connection
+    // failed" banner to explain it. Pass the raw value through; reserve
+    // `.trim()` for the username/host/port, where whitespace is insignificant.
+    final password = _passwordController.text;
     final creds = username.isNotEmpty && password.isNotEmpty
         ? (username, password)
         : null;
@@ -551,7 +559,12 @@ class _ConnectContentState extends State<ConnectContent> {
     if (url == null) return;
 
     final username = _usernameController.text.trim();
-    final password = _passwordController.text.trim();
+    // Mirror `_testConnection`: never trim the secret. Trimming here rewrote a
+    // password with leading/trailing spaces before `tryConnect` sent it, and
+    // the same rewritten value was persisted below — leaving a user with such
+    // a password permanently unable to sign in and seeing only the generic
+    // "Login failed" banner. Keep the credential byte-for-byte as entered.
+    final password = _passwordController.text;
     if (username.isEmpty || password.isEmpty) {
       setState(() => _error = 'Username and password are required');
       return;
@@ -774,6 +787,16 @@ class _ConnectContentState extends State<ConnectContent> {
             contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           ),
           obscureText: true,
+          // The keyboard must not rewrite a secret before we send it: the
+          // default `TextCapitalization.sentence` capitalises the first
+          // character of a typed password (`hunter2` -> `Hunter2`) and
+          // autocorrect/suggestions can alter an obscured value, yet the user
+          // only ever sees the generic "Login failed" banner with no hint that
+          // the input was changed. Keep this byte-for-byte as typed so `_login`
+          // authenticates (and persists) the real credential.
+          autocorrect: false,
+          enableSuggestions: false,
+          textCapitalization: TextCapitalization.none,
           style: const TextStyle(fontSize: 14),
         ),
         const SizedBox(height: 16),
@@ -929,6 +952,14 @@ class _ConnectContentState extends State<ConnectContent> {
                   EdgeInsets.symmetric(horizontal: 12, vertical: 12),
             ),
             maxLines: 3,
+            // A base64 passkey is case-sensitive and unbreakable by a human.
+            // The default `TextCapitalization.sentence` would upper-case its
+            // first character and autocorrect/suggestions could rewrite it, so
+            // `_applyPasskey` would only report "Invalid passkey format" with
+            // no hint that the keyboard mangled a correctly typed passkey.
+            autocorrect: false,
+            enableSuggestions: false,
+            textCapitalization: TextCapitalization.none,
             style: const TextStyle(fontSize: 13, fontFamily: 'monospace'),
           ),
           const SizedBox(height: 8),
