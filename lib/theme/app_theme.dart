@@ -70,6 +70,30 @@ abstract final class AppTheme {
         ),
         clipBehavior: Clip.antiAlias,
       ),
+      // Dialogs are the app's most common modal surface: confirmations,
+      // results, async form dialogs and ~20 hand-rolled variants across the
+      // settings/onboarding screens. Left at the Material default they use a
+      // 28dp corner radius and an elevated surface that does not match this
+      // app's elevation-free, outlined cards, and a bare `Text` title/body
+      // falls back to the raw Material type scale instead of the app's tokens.
+      // Anchoring them here gives every dialog the same card-like surface
+      // (surfaceContainerHigh + outlineVariant), a token-backed radius and
+      // textTheme typography in both schemes; a dialog that supplies its own
+      // shape/colour/text style still wins, so this is only the shared default.
+      dialogTheme: DialogThemeData(
+        backgroundColor: colorScheme.surfaceContainerHigh,
+        elevation: 0,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
+          side: BorderSide(color: colorScheme.outlineVariant),
+        ),
+        titleTextStyle: AppTypography.textTheme.titleLarge?.copyWith(
+          color: colorScheme.onSurface,
+        ),
+        contentTextStyle: AppTypography.textTheme.bodyMedium?.copyWith(
+          color: colorScheme.onSurfaceVariant,
+        ),
+      ),
       appBarTheme: const AppBarTheme(
         centerTitle: false,
         elevation: 0,
