@@ -1,0 +1,246 @@
+import 'package:cognithor_frontend/services/api_service/api_client.dart';
+import 'package:cognithor_frontend/services/api_service/settings_service.dart';
+import 'package:cognithor_frontend/settings/tabs/security_tab.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// Hand fake for [SettingsService]. SecurityTab only reads/writes through this
+/// service plus [ApiClient], so no network, secure storage or shared prefs is
+/// ever touched.
+class FakeSettingsService extends SettingsService {
+  FakeSettingsService(this.apiClient) : super(apiClient);
+
+  final ApiClient apiClient;
+
+  Map<String, dynamic> security = <String, dynamic>{
+    'access_token_expire_minutes': 10,
+    'database_encryption_enabled': false,
+    'database_encryption_available': true,
+    'keyring_available': true,
+  };
+
+  bool throwOnLoad = false;
+  bool throwOnUpdate = false;
+  bool throwOnRefresh = false;
+  Map<String, dynamic>? refreshResult;
+
+  int loadCalls = 0;
+  int refreshCalls = 0;
+  final List<Map<String, String>> updateCalls = [];
+
+  @override
+  Future<Map<String, dynamic>> getSecuritySettings() async {
+    loadCalls++;
+    if (throwOnLoad) throw StateError('load failed');
+    return Map<String, dynamic>.from(security);
+  }
+
+  @override
+  Future<void> updateSecuritySettings(Map<String, String> values) async {
+    updateCalls.add(Map<String, String>.from(values));
+    if (throwOnUpdate) throw StateError('update failed');
+    final expiry = values['access_token_expire_minutes'];
+    if (expiry != null) security['access_token_expire_minutes'] = double.parse(expiry);
+    final enc = values['database_encryption_enabled'];
+    if (enc != null) security['database_encryption_enabled'] = enc == 'true';
+  }
+
+  @override
+  Future<Map<String, dynamic>> refreshToken() async {
+    refreshCalls++;
+    if (throwOnRefresh) throw StateError('refresh failed');
+    return refreshResult ?? <String, dynamic>{'access_token': 'fresh-jwt'};
+  }
+}
+
+void main() {
+  late FakeSettingsService settings;
+  late ApiClient apiClient;
+
+  setUp(() {
+    apiClient = ApiClient();
+    apiClient.setToken('old-jwt');
+    settings = FakeSettingsService(apiClient);
+  });
+
+  Finder expiryField() => find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField &&
+            widget.decoration?.labelText == 'Expiry (minutes)',
+      );
+
+  Future<void> pumpFrames(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump();
+  }
+
+  Future<void> pumpSecurity(WidgetTester tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SecurityTab(
+            settingsService: settings,
+            apiClient: apiClient,
+          ),
+        ),
+      ),
+    );
+    await pumpFrames(tester);
+  }
+
+  Future<void> tapSaveExpiry(WidgetTester tester) async {
+    await tester.tap(find.widgetWithText(FilledButton, 'Save'));
+    await pumpFrames(tester);
+  }
+
+  group('SecurityTab loading', () {
+    testWidgets('renders statuses and prefilled expiry from the service',
+        (tester) async {
+      await pumpSecurity(tester);
+
+      expect(settings.loadCalls, 1);
+      expect(find.text('Token Refresh Time'), findsOneWidget);
+      expect(find.text('Force Token Refresh'), findsOneWidget);
+      expect(find.text('Payload Encryption'), findsOneWidget);
+      expect(find.text('Database Encryption'), findsOneWidget);
+
+      expect(
+        tester.widget<TextField>(expiryField()).controller!.text,
+        '10',
+      );
+      expect(find.text('Enabled'), findsOneWidget); // token present
+      expect(find.text('AES-256-GCM'), findsOneWidget);
+      expect(find.text('SHA-256(JWT)'), findsOneWidget);
+
+      // The keyring card is the last (offscreen) ListView child; scroll it in.
+      await tester.scrollUntilVisible(
+        find.text('Keyring Management'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await pumpFrames(tester);
+      expect(find.text('Cognithor'), findsOneWidget); // default service name
+      expect(find.text('db_key'), findsOneWidget); // default key name
+    });
+
+    testWidgets('shows encryption disabled when there is no token',
+        (tester) async {
+      apiClient.setToken(null);
+
+      await pumpSecurity(tester);
+
+      expect(find.text('Disabled (no token)'), findsOneWidget);
+      expect(find.text('Enabled'), findsNothing);
+    });
+  });
+
+  group('SecurityTab token expiry', () {
+    testWidgets('rejects an out-of-range value without calling the service',
+        (tester) async {
+      await pumpSecurity(tester);
+      await tester.enterText(expiryField(), '99');
+
+      await tapSaveExpiry(tester);
+
+      expect(
+        find.text('Token expiry must be between 0.5 and 10 minutes'),
+        findsOneWidget,
+      );
+      expect(settings.updateCalls, isEmpty);
+    });
+
+    testWidgets('saves a valid value and confirms via snackbar',
+        (tester) async {
+      await pumpSecurity(tester);
+      await tester.enterText(expiryField(), '5');
+
+      await tapSaveExpiry(tester);
+
+      expect(settings.updateCalls, [
+        {'access_token_expire_minutes': '5.0'}
+      ]);
+      expect(find.text('Token expiry saved'), findsOneWidget);
+    });
+  });
+
+  group('SecurityTab token refresh', () {
+    testWidgets('a successful refresh installs the new token',
+        (tester) async {
+      settings.refreshResult = {'access_token': 'brand-new-jwt'};
+      await pumpSecurity(tester);
+
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Refresh Token Now'));
+      await pumpFrames(tester);
+
+      expect(settings.refreshCalls, 1);
+      expect(apiClient.token, 'brand-new-jwt');
+      expect(find.text('Token refreshed successfully'), findsOneWidget);
+    });
+
+    testWidgets('a failed refresh surfaces an error and keeps the old token',
+        (tester) async {
+      settings.throwOnRefresh = true;
+      await pumpSecurity(tester);
+
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Refresh Token Now'));
+      await pumpFrames(tester);
+
+      expect(settings.refreshCalls, 1);
+      expect(apiClient.token, 'old-jwt');
+      expect(
+        find.textContaining('Failed to refresh token'),
+        findsOneWidget,
+      );
+    });
+  });
+
+  group('SecurityTab database encryption', () {
+    testWidgets('cancelling the confirmation dialog changes nothing',
+        (tester) async {
+      await pumpSecurity(tester);
+      final toggle = find.byType(Switch);
+      expect(tester.widget<Switch>(toggle).value, isFalse);
+
+      await tester.tap(toggle);
+      await pumpFrames(tester);
+      expect(find.text('Change Database Encryption'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await pumpFrames(tester);
+
+      expect(settings.updateCalls, isEmpty);
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    });
+
+    testWidgets('confirming enables encryption, persists and reloads',
+        (tester) async {
+      await pumpSecurity(tester);
+
+      await tester.tap(find.byType(Switch));
+      await pumpFrames(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
+      await pumpFrames(tester);
+
+      expect(settings.updateCalls, [
+        {'database_encryption_enabled': 'true'}
+      ]);
+      expect(settings.loadCalls, 2); // reloaded after the update
+      expect(find.text('Database encryption enabled'), findsOneWidget);
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+    });
+
+    testWidgets('toggle is disabled when the cipher is unavailable',
+        (tester) async {
+      settings.security['database_encryption_available'] = false;
+      await pumpSecurity(tester);
+
+      expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNull);
+      await tester.tap(find.byType(Switch));
+      await pumpFrames(tester);
+
+      expect(find.text('Change Database Encryption'), findsNothing);
+      expect(settings.updateCalls, isEmpty);
+    });
+  });
+}
