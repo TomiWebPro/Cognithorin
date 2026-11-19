@@ -1,0 +1,548 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:cognithor_frontend/reuseable_widgets/shimmer_widget.dart';
+import 'package:cognithor_frontend/services/api_service/api_client.dart';
+import 'package:cognithor_frontend/services/api_service/app_service.dart';
+import 'package:cognithor_frontend/services/api_service/models.dart';
+import 'package:cognithor_frontend/services/cache_service.dart';
+import 'package:cognithor_frontend/settings/tabs/apps_tab.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../helpers/fake_http.dart';
+
+/// Hand fake for [AppService]. AppsTab talks only to this service plus the
+/// [DataCache] singleton, so no network, secure storage or shared prefs is
+/// touched. Every method the widget calls is overridden with an in-memory
+/// implementation and records its calls for behaviour assertions.
+class FakeAppService extends AppService {
+  FakeAppService() : super(ApiClient());
+
+  List<AppRecord> apps = <AppRecord>[];
+  final Map<String, List<AgentAppRecord>> _installed = {};
+
+  /// When set, `getApps` blocks until the completer is completed. Used to lock
+  /// the cache-first rendering and the shimmer loading state deterministically.
+  Completer<void>? getAppsGate;
+  bool throwOnGetApps = false;
+
+  final Set<String> failInstall = {};
+  final Set<String> failUninstall = {};
+  final Set<String> failEnable = {};
+  final Set<String> failDisable = {};
+  bool throwOnConfig = false;
+
+  int getAppsCalls = 0;
+  final List<String> installCalls = [];
+  final List<String> uninstallCalls = [];
+  final List<String> enableCalls = [];
+  final List<String> disableCalls = [];
+  final List<Map<String, dynamic>> configCalls = [];
+
+  void seedInstalled(String agentId, AgentAppRecord record) =>
+      _installed.putIfAbsent(agentId, () => <AgentAppRecord>[]).add(record);
+
+  @override
+  Future<List<AppRecord>> getApps({bool all = false}) async {
+    getAppsCalls++;
+    if (getAppsGate != null) await getAppsGate!.future;
+    if (throwOnGetApps) throw StateError('load failed');
+    return List<AppRecord>.unmodifiable(apps);
+  }
+
+  @override
+  Future<List<AgentAppRecord>> getAgentApps(
+    String agentId, {
+    bool enabledOnly = false,
+  }) async =>
+      // AppsTab mutates this list in place for optimistic toggles/uninstalls,
+      // so hand back a modifiable copy rather than an unmodifiable view.
+      List<AgentAppRecord>.of(_installed[agentId] ?? const []);
+
+  @override
+  Future<AgentAppRecord> installApp(
+    String agentId,
+    String appId, {
+    String? config,
+  }) async {
+    installCalls.add('$agentId:$appId');
+    if (failInstall.contains('$agentId:$appId')) {
+      throw StateError('install failed');
+    }
+    final record = AgentAppRecord(agentId: agentId, appId: appId);
+    _installed.putIfAbsent(agentId, () => <AgentAppRecord>[]).add(record);
+    return record;
+  }
+
+  @override
+  Future<void> uninstallApp(String agentId, String appId) async {
+    uninstallCalls.add('$agentId:$appId');
+    if (failUninstall.contains('$agentId:$appId')) {
+      throw StateError('uninstall failed');
+    }
+    _installed[agentId]?.removeWhere((a) => a.appId == appId);
+  }
+
+  @override
+  Future<AgentAppRecord> enableApp(String agentId, String appId) async {
+    enableCalls.add('$agentId:$appId');
+    if (failEnable.contains('$agentId:$appId')) {
+      throw StateError('enable failed');
+    }
+    _setEnabled(agentId, appId, true);
+    return AgentAppRecord(agentId: agentId, appId: appId, isEnabled: true);
+  }
+
+  @override
+  Future<AgentAppRecord> disableApp(String agentId, String appId) async {
+    disableCalls.add('$agentId:$appId');
+    if (failDisable.contains('$agentId:$appId')) {
+      throw StateError('disable failed');
+    }
+    _setEnabled(agentId, appId, false);
+    return AgentAppRecord(agentId: agentId, appId: appId, isEnabled: false);
+  }
+
+  @override
+  Future<AgentAppRecord> setAppConfig(
+    String agentId,
+    String appId,
+    Map<String, dynamic> config,
+  ) async {
+    configCalls.add(Map<String, dynamic>.from(config));
+    if (throwOnConfig) throw StateError('config failed');
+    return AgentAppRecord(agentId: agentId, appId: appId);
+  }
+
+  void _setEnabled(String agentId, String appId, bool value) {
+    final list = _installed[agentId];
+    if (list == null) return;
+    final idx = list.indexWhere((a) => a.appId == appId);
+    if (idx < 0) return;
+    final old = list[idx];
+    list[idx] = AgentAppRecord(
+      id: old.id,
+      agentId: old.agentId,
+      appId: old.appId,
+      isEnabled: value,
+      config: old.config,
+      installedAt: old.installedAt,
+      updatedAt: old.updatedAt,
+    );
+  }
+}
+
+AppRecord makeApp(
+  String appId,
+  String name, {
+  String description = '',
+  Map<String, dynamic>? manifest,
+}) =>
+    AppRecord(
+      appId: appId,
+      name: name,
+      description: description,
+      manifest: manifest == null ? null : jsonEncode(manifest),
+    );
+
+AgentAppRecord installed(
+  String agentId,
+  String appId, {
+  bool isEnabled = true,
+  String? config,
+}) =>
+    AgentAppRecord(
+      agentId: agentId,
+      appId: appId,
+      isEnabled: isEnabled,
+      config: config,
+    );
+
+void main() {
+  late FakeAppService apps;
+  late ApiClient apiClient;
+  late List<AgentRecord> agents;
+  final cache = DataCache.instance;
+
+  setUp(() {
+    cache.invalidateAll();
+    apps = FakeAppService();
+    apiClient = ApiClient();
+    agents = [AgentRecord(agentId: 'a1', name: 'Alpha')];
+  });
+
+  tearDown(() => cache.invalidateAll());
+
+  Finder fieldByLabel(String label) => find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField && widget.decoration?.labelText == label,
+      );
+
+  Future<void> pumpApps(
+    WidgetTester tester, {
+    List<AgentRecord>? withAgents,
+  }) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AppsTab(
+            apiClient: apiClient,
+            appService: apps,
+            agents: withAgents ?? agents,
+            onRefresh: () {},
+          ),
+        ),
+      ),
+    );
+    await pumpSettled(tester);
+  }
+
+  /// Scrolls [finder] into view before tapping. The per-agent controls live
+  /// inside an expanded [ExpansionTile] below the fold, so a plain tap would
+  /// land on the viewport instead of the target.
+  Future<void> tapWidget(WidgetTester tester, Finder finder) async {
+    await tester.ensureVisible(finder);
+    await pumpSettled(tester);
+    await tester.tap(finder);
+    await pumpSettled(tester);
+  }
+
+  Future<void> expandFirstApp(WidgetTester tester) async {
+    await tapWidget(tester, find.byType(ExpansionTile).first);
+  }
+
+  group('AppsTab loading and empty states', () {
+    testWidgets('shows the shimmer while the first load is pending',
+        (tester) async {
+      apps.getAppsGate = Completer<void>();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AppsTab(
+              apiClient: apiClient,
+              appService: apps,
+              agents: agents,
+              onRefresh: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      expect(apps.getAppsCalls, 1);
+      expect(find.byType(ShimmerWidget), findsNWidgets(4));
+      expect(find.text('No apps registered'), findsNothing);
+    });
+
+    testWidgets('renders cached apps immediately while reload is pending',
+        (tester) async {
+      cache.set('apps:all', [makeApp('cached', 'Cached App')], group: 'apps');
+      apps.apps = [makeApp('fresh', 'Fresh App')];
+      apps.getAppsGate = Completer<void>();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: AppsTab(
+              apiClient: apiClient,
+              appService: apps,
+              agents: agents,
+              onRefresh: () {},
+            ),
+          ),
+        ),
+      );
+      await pumpSettled(tester);
+
+      // Cache-first render: cached data is visible and the shimmer is gone
+      // even though the full network load has not completed.
+      expect(find.text('Cached App'), findsOneWidget);
+      expect(find.text('Fresh App'), findsNothing);
+      expect(find.byType(ShimmerWidget), findsNothing);
+
+      apps.getAppsGate!.complete();
+      await pumpSettled(tester);
+
+      expect(find.text('Fresh App'), findsOneWidget);
+      expect(find.text('Cached App'), findsNothing);
+    });
+
+    testWidgets('shows the empty state and reloads from the refresh button',
+        (tester) async {
+      await pumpApps(tester);
+
+      expect(find.text('No apps registered'), findsOneWidget);
+      expect(find.text('Apps are auto-discovered from server'), findsOneWidget);
+      expect(find.byType(ExpansionTile), findsNothing);
+
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Refresh'));
+      await pumpSettled(tester);
+
+      expect(apps.getAppsCalls, 2);
+    });
+
+    testWidgets('renders each app with id/version and expands its details',
+        (tester) async {
+      apps.apps = [
+        makeApp('weather', 'Weather', description: 'A weather app'),
+      ];
+
+      await pumpApps(tester);
+
+      expect(find.text('Weather'), findsOneWidget);
+      expect(find.text('weather v1.0.0'), findsOneWidget);
+      expect(find.text('A weather app'), findsNothing);
+
+      await expandFirstApp(tester);
+
+      expect(find.text('A weather app'), findsOneWidget);
+      expect(find.textContaining('Author: system'), findsOneWidget);
+      expect(find.textContaining('Available: Yes'), findsOneWidget);
+    });
+
+    testWidgets('shows a message when there are no agents to install on',
+        (tester) async {
+      apps.apps = [makeApp('weather', 'Weather')];
+
+      await pumpApps(tester, withAgents: <AgentRecord>[]);
+      await expandFirstApp(tester);
+
+      expect(find.text('No agents to install on'), findsOneWidget);
+      expect(find.byIcon(Icons.download), findsNothing);
+    });
+  });
+
+  group('AppsTab install and uninstall', () {
+    setUp(() {
+      apps.apps = [makeApp('weather', 'Weather')];
+    });
+
+    testWidgets('installs for an agent and shows the installed controls',
+        (tester) async {
+      await pumpApps(tester);
+      await expandFirstApp(tester);
+
+      expect(find.byIcon(Icons.download), findsOneWidget);
+      await tapWidget(tester, find.byIcon(Icons.download));
+      await pumpSettled(tester);
+
+      expect(apps.installCalls, ['a1:weather']);
+      expect(find.text('App installed'), findsOneWidget);
+      expect(find.byIcon(Icons.download), findsNothing);
+      expect(find.byIcon(Icons.check_circle), findsOneWidget);
+    });
+
+    testWidgets('a failed install leaves the app uninstalled and shows error',
+        (tester) async {
+      apps.failInstall.add('a1:weather');
+
+      await pumpApps(tester);
+      await expandFirstApp(tester);
+      await tapWidget(tester, find.byIcon(Icons.download));
+      await pumpSettled(tester);
+
+      expect(apps.installCalls, ['a1:weather']);
+      expect(find.textContaining('install failed'), findsOneWidget);
+      expect(find.byIcon(Icons.download), findsOneWidget);
+      expect(find.byIcon(Icons.check_circle), findsNothing);
+    });
+
+    testWidgets('uninstalls optimistically and confirms via the service',
+        (tester) async {
+      apps.seedInstalled('a1', installed('a1', 'weather'));
+
+      await pumpApps(tester);
+      await expandFirstApp(tester);
+
+      expect(find.byIcon(Icons.delete_outline), findsOneWidget);
+      await tapWidget(tester, find.byIcon(Icons.delete_outline));
+      await pumpSettled(tester);
+
+      expect(apps.uninstallCalls, ['a1:weather']);
+      expect(find.text('App uninstalled'), findsOneWidget);
+      expect(find.byIcon(Icons.download), findsOneWidget);
+    });
+
+    testWidgets('restores the app when uninstall fails', (tester) async {
+      apps.seedInstalled('a1', installed('a1', 'weather'));
+      apps.failUninstall.add('a1:weather');
+
+      await pumpApps(tester);
+      await expandFirstApp(tester);
+      await tapWidget(tester, find.byIcon(Icons.delete_outline));
+      await pumpSettled(tester);
+
+      expect(apps.uninstallCalls, ['a1:weather']);
+      expect(find.textContaining('uninstall failed'), findsOneWidget);
+      expect(find.byIcon(Icons.delete_outline), findsOneWidget);
+      expect(find.byIcon(Icons.download), findsNothing);
+    });
+  });
+
+  group('AppsTab enable and disable', () {
+    setUp(() {
+      apps.apps = [makeApp('weather', 'Weather')];
+    });
+
+    testWidgets('disabling a running app calls disableApp', (tester) async {
+      apps.seedInstalled('a1', installed('a1', 'weather', isEnabled: true));
+
+      await pumpApps(tester);
+      await expandFirstApp(tester);
+
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+      await tapWidget(tester, find.byType(Switch));
+      await pumpSettled(tester);
+
+      expect(apps.disableCalls, ['a1:weather']);
+      expect(apps.enableCalls, isEmpty);
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    });
+
+    testWidgets('enabling a stopped app calls enableApp', (tester) async {
+      apps.seedInstalled('a1', installed('a1', 'weather', isEnabled: false));
+
+      await pumpApps(tester);
+      await expandFirstApp(tester);
+
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      await tapWidget(tester, find.byType(Switch));
+      await pumpSettled(tester);
+
+      expect(apps.enableCalls, ['a1:weather']);
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+    });
+
+    testWidgets('a failed disable rolls the switch back and shows an error',
+        (tester) async {
+      apps.seedInstalled('a1', installed('a1', 'weather', isEnabled: true));
+      apps.failDisable.add('a1:weather');
+
+      await pumpApps(tester);
+      await expandFirstApp(tester);
+      await tapWidget(tester, find.byType(Switch));
+      await pumpSettled(tester);
+
+      expect(apps.disableCalls, ['a1:weather']);
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+      expect(find.textContaining('disable failed'), findsOneWidget);
+    });
+  });
+
+  group('AppsTab config and details', () {
+    setUp(() {
+      apps.seedInstalled('a1', installed('a1', 'weather'));
+    });
+
+    testWidgets('config dialog parses typed values and saves them',
+        (tester) async {
+      apps.apps = [
+        makeApp('weather', 'Weather', manifest: {
+          'config_schema': [
+            {
+              'name': 'api_key',
+              'type': 'string',
+              'label': 'API Key',
+              'description': 'Key',
+              'required': true,
+            },
+            {'name': 'retries', 'type': 'integer', 'label': 'Retries', 'default': 3},
+            {'name': 'verbose', 'type': 'boolean', 'label': 'Verbose', 'default': false},
+          ],
+        }),
+      ];
+
+      await pumpApps(tester);
+      await expandFirstApp(tester);
+      await tapWidget(tester, find.byIcon(Icons.settings));
+      await pumpSettled(tester);
+
+      expect(find.text('Configure Weather for Alpha'), findsOneWidget);
+      await tester.enterText(fieldByLabel('API Key *'), 'secret');
+      await tester.enterText(fieldByLabel('Retries'), '5');
+      await tapWidget(tester, find.widgetWithText(CheckboxListTile, 'Verbose'));
+      await pumpSettled(tester);
+      await tapWidget(tester, find.widgetWithText(FilledButton, 'Save'));
+      await pumpSettled(tester);
+
+      expect(apps.configCalls, [
+        {'api_key': 'secret', 'retries': 5, 'verbose': true},
+      ]);
+      expect(find.text('Configuration saved'), findsOneWidget);
+    });
+
+    testWidgets('an app with no config schema shows an error instead',
+        (tester) async {
+      apps.apps = [makeApp('weather', 'Weather')];
+
+      await pumpApps(tester);
+      await expandFirstApp(tester);
+      await tapWidget(tester, find.byIcon(Icons.settings));
+      await pumpSettled(tester);
+
+      expect(find.text('This app has no configurable settings'), findsOneWidget);
+      expect(apps.configCalls, isEmpty);
+    });
+
+    testWidgets('a failed config save surfaces the error', (tester) async {
+      apps.throwOnConfig = true;
+      apps.apps = [
+        makeApp('weather', 'Weather', manifest: {
+          'config_schema': [
+            {'name': 'key', 'type': 'string', 'label': 'Key'},
+          ],
+        }),
+      ];
+
+      await pumpApps(tester);
+      await expandFirstApp(tester);
+      await tapWidget(tester, find.byIcon(Icons.settings));
+      await pumpSettled(tester);
+      await tapWidget(tester, find.widgetWithText(FilledButton, 'Save'));
+      await pumpSettled(tester);
+
+      expect(apps.configCalls, [
+        {'key': ''},
+      ]);
+      expect(find.textContaining('config failed'), findsOneWidget);
+    });
+
+    testWidgets('details dialog lists manifest parameters and outputs',
+        (tester) async {
+      apps.apps = [
+        makeApp('weather', 'Weather', manifest: {
+          'parameters': [
+            {
+              'name': 'city',
+              'type': 'string',
+              'required': true,
+              'description': 'City name',
+            },
+          ],
+          'outputs': [
+            {'name': 'temp', 'type': 'number', 'description': 'Temperature'},
+          ],
+        }),
+      ];
+
+      await pumpApps(tester);
+      await expandFirstApp(tester);
+      await tapWidget(tester, find.widgetWithText(TextButton, 'Details'));
+      await pumpSettled(tester);
+
+      expect(find.text('App ID'), findsOneWidget);
+      expect(find.text('Parameters (1)'), findsOneWidget);
+      expect(
+        find.textContaining('city (string) * — City name'),
+        findsOneWidget,
+      );
+      expect(find.text('Outputs (1)'), findsOneWidget);
+      expect(
+        find.textContaining('temp (number) — Temperature'),
+        findsOneWidget,
+      );
+    });
+  });
+}
