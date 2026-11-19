@@ -7,6 +7,7 @@ import 'onboarding_screens/connect_screen.dart';
 import 'reuseable_widgets/setup_dialog.dart';
 import 'reuseable_widgets/error_with_retry.dart';
 import 'dashboard/dashboard_screen.dart';
+import 'dashboard/friendly_error.dart';
 
 void main() {
   runApp(const MyApp());
@@ -453,9 +454,20 @@ class _MyAppState extends State<MyApp> {
                         mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
+                          // `_initError` is a raw platform/storage/network
+                          // exception string (`TimeoutException after ...`,
+                          // `MissingPluginException(...)`, a socket error).
+                          // Rendering it verbatim here reads like a crash and
+                          // points at implementation detail instead of the two
+                          // real escapes on this screen (Retry / Connect
+                          // manually). Translate it with the same helper the
+                          // dashboard and stats error states use, so a stalled
+                          // or wedged startup restore stays actionable and
+                          // consistent with the rest of the app.
                           ErrorWithRetry(
                             icon: Icons.cloud_off,
-                            message: 'Could not initialize: $_initError',
+                            message:
+                                'Could not initialize: ${friendlyFetchError(_initError!)}',
                             retryLabel: 'Retry',
                             onRetry: _retryInit,
                           ),

@@ -42,6 +42,20 @@ String friendlyFetchError(Object error) {
       lower.contains('ssl')) {
     return 'Could not establish a secure connection to the backend.';
   }
+  // Startup restore reads the saved URL (SharedPreferences) and credentials
+  // (flutter_secure_storage) through platform channels before it ever reaches
+  // the backend. Those failures carry raw `MissingPluginException` /
+  // `PlatformException` text. The startup error banner also offers a "Connect
+  // manually instead" escape, so point there rather than blaming the backend
+  // (which the generic "exception" branch below would do) or dumping the
+  // platform message. This helper is shared with the data screens, where such
+  // failures are not expected, so the extra case is harmless there.
+  if (lower.contains('missingpluginexception') ||
+      lower.contains('platformexception') ||
+      lower.contains('sharedpreferences') ||
+      lower.contains('fluttersecurestorage')) {
+    return 'Could not read the saved connection settings on this device. Try connecting manually.';
+  }
   // Any other exception text is implementation detail — never surface it
   // verbatim. Dart's network/parse errors all end in "Exception", while the
   // backend's short messages do not, so they fall through unchanged.
