@@ -358,7 +358,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Future<void> _refreshInBackground() async {
     final fingerprint = _sessionFingerprint();
     try {
-      final runtimes = await _runtimeService.getAllRuntimes();
+      // Bound this refresh the same way `_load` bounds the initial fetch. This
+      // runs on the cached fast-path, so a backend that answers the probe but
+      // stalls on /agents/runtime otherwise leaves a stale — or wrongly empty —
+      // list on screen for ApiClient's full 60s before the catch's SnackBar
+      // appears. A 30s timeout surfaces it promptly so the user can pull-to-
+      // refresh / tap Refresh instead of trusting a misleading view. The catch
+      // keeps the current content mounted and needs no new widget.
+      final runtimes = await _runtimeService
+          .getAllRuntimes()
+          .timeout(_loadTimeout);
       // A session swap while this background refresh is in flight must discard
       // the whole result — cache write *and* the visible list — or the previous
       // backend's agents take over the new session's dashboard (see
@@ -407,7 +416,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Future<void> _refresh() async {
     final fingerprint = _sessionFingerprint();
     try {
-      final runtimes = await _runtimeService.getAllRuntimes();
+      // `_load` bounds the initial fetch at [_loadTimeout] so a stalled
+      // /agents/runtime resolves into a retryable error instead of an
+      // unrecoverable minute-long wait. The two refresh paths hit the exact
+      // same endpoint, but were left at ApiClient's 60s default: a stall here
+      // kept the RefreshIndicator spinner up (and, on the empty state, showed
+      // "No agents configured") for a full minute with no in-place feedback.
+      // Bound it the same way; the catch already keeps content mounted and
+      // surfaces a SnackBar, so Retry stays reachable throughout.
+      final runtimes = await _runtimeService
+          .getAllRuntimes()
+          .timeout(_loadTimeout);
       // A session swap during a pull-to-refresh must discard the result in full
       // (see [_dropStaleFetch]) rather than swap another backend's agents into
       // the visible list. Refreshing keeps content mounted, so no error is
