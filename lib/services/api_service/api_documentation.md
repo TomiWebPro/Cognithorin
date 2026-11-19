@@ -190,6 +190,20 @@ Decoded from base64. Used to auto-fill connection form.
 the API does not return). `ApiClient.post/put/delete` now accept an optional
 `queryParams` map, matching `get`/`getList`.
 
+### Alarms (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/agents/{agent_id}/alarms` | `AlarmService.getAlarms(agentId)` | Returns `{agent_id, alarms:[…]}` parsed to `List<AlarmRecord>` |
+| POST | `/agents/{agent_id}/alarms` | `AlarmService.createAlarm(agentId, time:, …)` | Body: `time` (required), optional `message`, `time_type` (`agent`/`real`). Returns `AlarmCreateResult` (`alarm_id`) |
+| DELETE | `/alarms/{alarm_id}` | `AlarmService.cancelAlarm(alarmId, agentId:)` | **Requires `agent_id` query param** (backend Issue #145 owner-scoping). Returns `AlarmCancelResult` |
+
+`AlarmRecord` parses the list-row shape (`id`, `alarm_time`, `triggered`),
+tolerating the create-ack aliases (`alarm_id`, `time`). Callers must pass the
+trusted owning `agentId` to `cancelAlarm`; omitting it makes the backend reject
+the request (422), which is why the service makes it a required named argument
+rather than relying on the caller.
+
 ## Key Files
 
 | File | Purpose |
@@ -198,6 +212,7 @@ the API does not return). `ApiClient.post/put/delete` now accept an optional
 | `lib/services/encryption_service.dart` | AES-256-GCM + SHA-256 key derivation |
 | `lib/services/backend_service.dart` | Connection lifecycle, login, health monitoring |
 | `lib/services/api_service/note_service.dart` | Agent notes CRUD (agent-scoped) |
+| `lib/services/api_service/alarm_service.dart` | Agent alarms CRUD (owner-scoped cancel, #145) |
 | `lib/onboarding_screens/connect_screen.dart` | Connection UI with auto-detect, QR, manual entry |
 | `lib/main.dart` | App entry, wire up services |
 | `lib/settings/settings_screen.dart` | Connection, providers, security management |

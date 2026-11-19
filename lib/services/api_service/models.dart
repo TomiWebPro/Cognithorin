@@ -253,6 +253,78 @@ class NoteRecord {
       );
 }
 
+/// An alarm belonging to an agent, as returned by
+/// `GET /agents/{agent_id}/alarms`.
+///
+/// List rows use `id` and `alarm_time`; the create acknowledgement uses
+/// `alarm_id` and `time`. Both spellings are accepted so parsing is robust.
+class AlarmRecord {
+  final String id;
+  final String agentId;
+  final String alarmTime;
+  final String timeType;
+  final String message;
+  final bool triggered;
+  final String? createdAt;
+
+  AlarmRecord({
+    required this.id,
+    required this.agentId,
+    required this.alarmTime,
+    this.timeType = 'agent',
+    this.message = '',
+    this.triggered = false,
+    this.createdAt,
+  });
+
+  factory AlarmRecord.fromJson(Map<String, dynamic> json) => AlarmRecord(
+        id: (json['id'] ?? json['alarm_id']) as String? ?? '',
+        agentId: json['agent_id'] as String? ?? '',
+        alarmTime: (json['alarm_time'] ?? json['time']) as String? ?? '',
+        timeType: json['time_type'] as String? ?? 'agent',
+        message: json['message'] as String? ?? '',
+        triggered: json['triggered'] as bool? ?? false,
+        createdAt: json['created_at'] as String?,
+      );
+}
+
+/// Acknowledgement returned by `POST /agents/{agent_id}/alarms`.
+class AlarmCreateResult {
+  final String alarmId;
+  final String agentId;
+  final String time;
+  final String message;
+
+  AlarmCreateResult({
+    required this.alarmId,
+    required this.agentId,
+    required this.time,
+    required this.message,
+  });
+
+  factory AlarmCreateResult.fromJson(Map<String, dynamic> json) =>
+      AlarmCreateResult(
+        alarmId: (json['alarm_id'] ?? json['id']) as String? ?? '',
+        agentId: json['agent_id'] as String? ?? '',
+        time: (json['time'] ?? json['alarm_time']) as String? ?? '',
+        message: json['message'] as String? ?? '',
+      );
+}
+
+/// Acknowledgement returned by `DELETE /alarms/{alarm_id}`.
+class AlarmCancelResult {
+  final String alarmId;
+  final String status;
+
+  AlarmCancelResult({required this.alarmId, required this.status});
+
+  factory AlarmCancelResult.fromJson(Map<String, dynamic> json) =>
+      AlarmCancelResult(
+        alarmId: (json['alarm_id'] ?? json['id']) as String? ?? '',
+        status: json['status'] as String? ?? '',
+      );
+}
+
 class AppParameter {
   final String name;
   final String type;
