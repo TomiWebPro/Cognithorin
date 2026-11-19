@@ -126,7 +126,24 @@ class _ConnectContentState extends State<ConnectContent> {
       _detectStatus = 'Scanning common ports...';
     });
 
-    final detected = await widget.backendService.autoDetect();
+    String? detected;
+    try {
+      detected = await widget.backendService.autoDetect();
+    } catch (e) {
+      // `autoDetect` runs connection probes in parallel and notifies listeners
+      // on every state change. An error before a probe reaches its own try/catch
+      // (platform/network failure, or a throwing listener) can escape here.
+      // Without handling it `_isDetecting` stays true forever, stranding the
+      // user on the scanning spinner with no error and no way to reach manual
+      // entry or Retry. Surface it through the existing error state instead.
+      if (!mounted) return;
+      setState(() {
+        _isDetecting = false;
+        _detectStatus = '';
+        _error = 'Auto-detection failed: $e';
+      });
+      return;
+    }
 
     if (!mounted) return;
 
