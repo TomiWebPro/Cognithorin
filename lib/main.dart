@@ -194,7 +194,14 @@ class _MyAppState extends State<MyApp> {
               // connection on its own, and without listening the app would be
               // stranded on the dashboard with no way back to reconnect.
               listenable: _backendService,
-              builder: (context, _) => _backendService.isConnected
+              // A reachable backend is not enough to show the dashboard: the
+              // health probes used by onboarding (and the no-credentials
+              // restore path) flip `isConnected` before a token exists. Routing
+              // on connection alone strands the user on a dashboard whose API
+              // calls all fail with 401, with no way back except Settings.
+              // Require an authenticated session as well.
+              builder: (context, _) =>
+                  _backendService.isConnected && _apiClient.token != null
                   ? DashboardScreen(
                       apiClient: _apiClient,
                       backendService: _backendService,

@@ -74,16 +74,25 @@ class _ConnectContentState extends State<ConnectContent> {
 
     if (!mounted) return;
 
+    if (detected != null) {
+      // `autoDetect` probes every candidate URL in parallel and leaves the
+      // service pointing at whichever probe finished last, which need not be
+      // the URL it returns. Re-run a single, deterministic connect against that
+      // exact URL so the backend info shown below — and the login that follows
+      // — talk to the same backend instead of a stale probe result.
+      final uri = Uri.parse(detected);
+      _hostController.text = uri.host;
+      _portController.text = uri.hasPort ? uri.port.toString() : '';
+      setState(() => _detectStatus = 'Connecting...');
+      await _testConnection(url: detected);
+      return;
+    }
+
     setState(() {
       _isDetecting = false;
-      if (detected != null) {
-        _detectedUrl = detected;
-        _detectStatus = '';
-      } else {
-        _detectStatus = '';
-        _error =
-            'No backend found on common ports. Enter address manually or scan/paste a passkey.';
-      }
+      _detectStatus = '';
+      _error =
+          'No backend found on common ports. Enter address manually or scan/paste a passkey.';
     });
   }
 
@@ -172,9 +181,9 @@ class _ConnectContentState extends State<ConnectContent> {
     return 'http://$host:$port';
   }
 
-  Future<void> _testConnection() async {
-    final url = _buildUrl();
-    if (url.isEmpty) return;
+  Future<void> _testConnection({String? url}) async {
+    final targetUrl = url ?? _buildUrl();
+    if (targetUrl.isEmpty) return;
 
     setState(() {
       _isDetecting = true;
@@ -188,7 +197,7 @@ class _ConnectContentState extends State<ConnectContent> {
         ? (username, password)
         : null;
     final success = await widget.backendService.tryConnect(
-      url,
+      targetUrl,
       username: creds?.$1,
       password: creds?.$2,
     );
@@ -199,11 +208,11 @@ class _ConnectContentState extends State<ConnectContent> {
       _isDetecting = false;
       _detectStatus = '';
       if (success) {
-        _detectedUrl = url;
+        _detectedUrl = targetUrl;
         if (creds != null) {
-          widget.backendService.saveUrl(url);
+          widget.backendService.saveUrl(targetUrl);
           widget.backendService.saveCredentials(creds.$1, creds.$2);
-          widget.apiClient.setBaseUrl(url);
+          widget.apiClient.setBaseUrl(targetUrl);
           widget.apiClient.setToken(widget.backendService.token);
           widget.onConnected();
         }
