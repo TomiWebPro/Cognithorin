@@ -162,6 +162,23 @@ void main() {
       ]);
       expect(find.text('Token expiry saved'), findsOneWidget);
     });
+
+    testWidgets('a failed save surfaces an error, not a success snackbar',
+        (tester) async {
+      settings.throwOnUpdate = true;
+      await pumpSecurity(tester);
+      await tester.enterText(expiryField(), '5');
+
+      await tapSaveExpiry(tester);
+
+      // The write is attempted exactly once and the failure is surfaced; the
+      // "saved" confirmation must not appear for a rejected update.
+      expect(settings.updateCalls, [
+        {'access_token_expire_minutes': '5.0'}
+      ]);
+      expect(find.text('Token expiry saved'), findsNothing);
+      expect(find.textContaining('Failed to save'), findsOneWidget);
+    });
   });
 
   group('SecurityTab token refresh', () {
@@ -228,6 +245,27 @@ void main() {
       expect(settings.loadCalls, 2); // reloaded after the update
       expect(find.text('Database encryption enabled'), findsOneWidget);
       expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+    });
+
+    testWidgets('a failed toggle rolls back to off and surfaces an error',
+        (tester) async {
+      settings.throwOnUpdate = true;
+      await pumpSecurity(tester);
+
+      await tester.tap(find.byType(Switch));
+      await pumpFrames(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
+      await pumpFrames(tester);
+
+      // The update is attempted once but the in-memory flag is only advanced
+      // after a successful write, so the switch stays off and no reload occurs.
+      expect(settings.updateCalls, [
+        {'database_encryption_enabled': 'true'}
+      ]);
+      expect(settings.loadCalls, 1); // no reload after a failed write
+      expect(find.textContaining('Failed to change encryption'), findsOneWidget);
+      expect(find.text('Database encryption enabled'), findsNothing);
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
     });
 
     testWidgets('toggle is disabled when the cipher is unavailable',

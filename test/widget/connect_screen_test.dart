@@ -184,6 +184,49 @@ void main() {
       );
       expect(find.text('Backend Found'), findsNothing);
     });
+
+    testWidgets('Retry Auto-Detect re-probes and reaches the connected card',
+        (tester) async {
+      // First probe fails; the user retries after the backend comes online.
+      await pumpConnect(tester);
+      expect(find.text('Manual Entry'), findsOneWidget);
+      expect(backend.autoDetectCalls, 1);
+
+      backend.autoDetectUrl = 'http://localhost:4464';
+      await tester.tap(find.widgetWithText(TextButton, 'Retry Auto-Detect'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(backend.autoDetectCalls, 2);
+      expect(find.text('Backend Found'), findsOneWidget);
+      expect(find.text('http://localhost:4464'), findsOneWidget);
+      expect(
+        find.textContaining('No backend found on common ports'),
+        findsNothing,
+      );
+      expect(connectedCalls, 0);
+    });
+  });
+
+  group('connected card recovery', () {
+    testWidgets('Choose Different returns to manual entry without connecting',
+        (tester) async {
+      backend.autoDetectUrl = 'http://localhost:4464';
+      await pumpConnect(tester);
+      expect(find.text('Backend Found'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(TextButton, 'Choose Different'));
+      await tester.pump();
+
+      // The detected URL/passkey/error are cleared and manual entry returns;
+      // no login or connection side-effects occur.
+      expect(find.text('Backend Found'), findsNothing);
+      expect(find.text('Manual Entry'), findsOneWidget);
+      expect(connectedCalls, 0);
+      expect(backend.tryConnectCalls, 0);
+      expect(backend.loginCalls, 0);
+      expect(backend.savedUrls, isEmpty);
+    });
   });
 
   group('initial URL', () {
