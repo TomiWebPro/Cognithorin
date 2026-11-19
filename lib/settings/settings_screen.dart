@@ -193,10 +193,25 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
-  /// Navigates from the Agents tab to an agent-scoped section in a sibling tab.
-  /// The destination tab receives [agentId] so it opens on that agent's data
-  /// instead of whichever agent it happened to remember (usually the first).
+  /// Navigates to an agent-scoped section. Data sections are sibling tabs that
+  /// receive [agentId] so they open on that agent's data instead of whichever
+  /// agent they happened to remember (usually the first). Context and Runtime
+  /// are dialogs rather than tabs, but [AgentSectionNav] now links them too, so
+  /// open them here from any of the other views. Callers that are themselves a
+  /// dialog pop it before calling this; the shared nav bar does that for us.
   void _openAgentSection(String agentId, String section) {
+    if (section == 'context' || section == 'runtime') {
+      for (final agent in _agents) {
+        if (agent.agentId != agentId) continue;
+        if (section == 'context') {
+          _viewContext(agent);
+        } else {
+          _viewRuntime(agent);
+        }
+        return;
+      }
+      return;
+    }
     final index = switch (section) {
       'apps' => 4,
       'notes' => 5,
