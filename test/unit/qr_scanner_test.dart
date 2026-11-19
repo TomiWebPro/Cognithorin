@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:cognithor_frontend/services/qr_scanner.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
+import '../helpers/qr_fixture.dart' as qr_fixture;
+
 
 /// decodeQrFromFile is the "Load QR from File" onboarding helper. Its real
 /// contract is that it never throws: every failure (missing file, corrupt or
@@ -41,5 +43,14 @@ void main() {
     final file = await writeBytes('plain.png', png);
 
     expect(await decodeQrFromFile(file.path), isNull);
+  });
+
+  test('returns the exact payload encoded in a QR image', () async {
+    const payload = 'http://192.168.1.20:4464';
+    final file = await qr_fixture.writeQrPng(dir, 'url.png', payload);
+
+    // The happy path is the mirror of the failure cases above: a scannable
+    // image resolves to its text so the caller can feed it to _processQrText.
+    expect(await decodeQrFromFile(file.path), payload);
   });
 }
