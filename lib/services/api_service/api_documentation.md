@@ -88,8 +88,12 @@ final health = await auth.getSecuredHealth(); // -> SecuredHealthStatus
 not part of the encryption middleware; sending the body through `post()` would
 wrap it in the AES envelope whenever a JWT is already installed on the client
 (re-auth with a stale/expired token), which the backend parses as an empty
-username and rejects with 401. `getUserInfo()` and `getSecuredHealth()` are
-authenticated (encrypted) calls.
+username and rejects with 401. A 401 from `postRaw()` is a rejected credential
+pair, not a lost session, so it does **not** fire `ApiClient.onUnauthorized`
+(the recovery hook for authenticated calls) — doing so would silently re-login
+with the stored credentials behind the login form's back and burn an extra
+attempt against the backend's login rate limiter. `getUserInfo()` and
+`getSecuredHealth()` are authenticated (encrypted) calls.
 
 ### NotesService
 

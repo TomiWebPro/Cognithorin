@@ -123,7 +123,13 @@ class ApiClient {
           .timeout(_timeout),
       cancelToken,
     );
-    return _handleResponse(response);
+    // `postRaw` is the plain **login** tier (`POST /token`). A 401 here means
+    // "bad credentials", not an expired/superseded session — firing
+    // `onUnauthorized` would kick off BackendConnectionService's recovery flow,
+    // which silently re-logs-in with the *stored* credentials and can flip the
+    // connection state back to connected while the login form reports failure.
+    // It also burns an extra attempt against the backend's login rate limiter.
+    return _handleResponse(response, notifyUnauthorized: false);
   }
 
   Future<Map<String, dynamic>> get(
@@ -356,13 +362,19 @@ class ApiClient {
     return response.reasonPhrase ?? 'Unknown error';
   }
 
-  Map<String, dynamic> _handleResponse(http.Response response) {
+  Map<String, dynamic> _handleResponse(
+    http.Response response, {
+    bool notifyUnauthorized = true,
+  }) {
     if (response.statusCode >= 200 && response.statusCode < 300) {
       if (response.body.isEmpty) return {};
       return jsonDecode(response.body) as Map<String, dynamic>;
     }
 
-    if (response.statusCode == 401) {
+    // Only the authenticated tier means "session lost". The login tier
+    // (`postRaw`) calls this with [notifyUnauthorized] = false so a rejected
+    // credential pair does not trigger session recovery (see postRaw).
+    if (response.statusCode == 401 && notifyUnauthorized) {
       onUnauthorized?.call();
     }
 
