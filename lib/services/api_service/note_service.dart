@@ -59,7 +59,13 @@ class NotesService {
     return NoteRecord.fromJson(data);
   }
 
-  Future<NoteRecord> updateNote(
+  /// `PUT /notes/{note_id}` → `{note_id, content, title}`.
+  ///
+  /// The backend returns a write acknowledgement, not a full [NoteRecord]:
+  /// there is no `agent_id` in the payload, so it is parsed into
+  /// [NoteUpdateResult] rather than a note with an empty owner id.
+  /// [agentId] is mandatory for Issue #144 owner scoping.
+  Future<NoteUpdateResult> updateNote(
     String noteId, {
     required String agentId,
     required String content,
@@ -74,7 +80,7 @@ class NotesService {
       body: body,
       cancelToken: cancelToken,
     );
-    return NoteRecord.fromJson(data);
+    return NoteUpdateResult.fromJson(data);
   }
 
   Future<void> deleteNote(

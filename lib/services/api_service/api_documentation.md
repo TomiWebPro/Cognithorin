@@ -237,7 +237,7 @@ if (health.authenticated) {
 | GET | `/agents/{agent_id}/notes` | `NotesService.getNotes(agentId)` | Returns `{agent_id, notes:[…]}` parsed to `List<NoteRecord>` |
 | POST | `/agents/{agent_id}/notes` | `NotesService.createNote(agentId, …)` | Body: `title`, `content`, `max_interactions` |
 | GET | `/notes/{note_id}` | `NotesService.getNote(noteId, agentId:)` | **Requires `agent_id` query param** |
-| PUT | `/notes/{note_id}` | `NotesService.updateNote(noteId, agentId:, …)` | **Requires `agent_id` query param**; body: `content`, optional `title` |
+| PUT | `/notes/{note_id}` | `NotesService.updateNote(noteId, agentId:, …)` | **Requires `agent_id` query param**; body: `content`, optional `title`; returns the `{note_id, content, title}` write acknowledgement parsed to `NoteUpdateResult` (no `agent_id` in the payload) |
 | DELETE | `/notes/{note_id}` | `NotesService.deleteNote(noteId, agentId:)` | **Requires `agent_id` query param** |
 | POST | `/notes/{note_id}/extend` | `NotesService.extendNote(noteId, agentId:, …)` | **Requires `agent_id` query param**; body: `max_interactions`; returns `NoteExtendResult` (`note_id`, `max_interactions`, `status`) |
 
@@ -246,7 +246,13 @@ the API does not return). The extend route returns a write acknowledgement
 (`{note_id, max_interactions, status}`) rather than a full note, so it is parsed
 with its own `NoteExtendResult` model — consistent with the other acknowledgement
 models (`DiaryAppendResult`, `AlarmCreateResult`, `AlarmCancelResult`).
-`ApiClient.post/put/delete` now accept an optional `queryParams` map, matching
+
+The update route likewise returns only a partial acknowledgement
+(`{note_id, content, title}`), with no `agent_id`, `max_interactions` or
+timestamps. It is parsed with `NoteUpdateResult` (`noteId`, `content`, nullable
+`title`) instead of `NoteRecord`, which would otherwise leave `agentId` empty.
+`title` stays nullable because the backend echoes `null` when the update omits
+it. `ApiClient.post/put/delete` now accept an optional `queryParams` map, matching
 `get`/`getList`.
 
 ### Alarms (authenticated, AES-256-GCM)

@@ -432,6 +432,33 @@ class NoteExtendResult {
       );
 }
 
+/// Acknowledgement returned by `PUT /notes/{note_id}`.
+///
+/// The update route confirms the write with only `{note_id, content, title}` —
+/// it does not echo the full note row, so it carries no `agent_id`,
+/// `max_interactions` or timestamps. Parsing it as a [NoteRecord] would leave
+/// [NoteRecord.agentId] empty; this model mirrors the other write-acknowledgement
+/// endpoints ([NoteExtendResult], `DiaryAppendResult`, `AlarmCreateResult`).
+/// [title] is nullable because the backend sends `null` when the update omits it.
+class NoteUpdateResult {
+  final String noteId;
+  final String content;
+  final String? title;
+
+  const NoteUpdateResult({
+    this.noteId = '',
+    this.content = '',
+    this.title,
+  });
+
+  factory NoteUpdateResult.fromJson(Map<String, dynamic> json) =>
+      NoteUpdateResult(
+        noteId: (json['note_id'] ?? json['id']) as String? ?? '',
+        content: json['content'] as String? ?? '',
+        title: json['title'] as String?,
+      );
+}
+
 /// An alarm belonging to an agent, as returned by
 /// `GET /agents/{agent_id}/alarms`.
 ///
