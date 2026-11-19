@@ -53,4 +53,26 @@ class ProviderService {
   Future<Map<String, dynamic>> testModel(String provider, String model) async {
     return _client.post('/providers/$provider/test-model/$model');
   }
+
+  /// Typed variant of [testProvider]: parses the status payload into an
+  /// [EndpointStatus].
+  ///
+  /// [testProvider] stays raw for UI callers that read individual keys. This
+  /// method gives the provider-level test a correctly parsed model too; the
+  /// backend omits `model`/`output_tokens` on that route, which
+  /// [EndpointStatus.fromJson] leaves null.
+  Future<EndpointStatus> testProviderStatus(
+    String name, {
+    String? model,
+  }) async =>
+      EndpointStatus.fromJson(await testProvider(name, model: model));
+
+  /// Typed variant of [testModel]: parses the model-test payload into an
+  /// [EndpointStatus].
+  ///
+  /// The backend returns `provider`, `model`, `available`, `latency_ms`,
+  /// `output_tokens`, `error` and `last_checked`; [EndpointStatus.fromJson]
+  /// parses the full shape. [testModel] remains available for raw-map callers.
+  Future<EndpointStatus> testModelStatus(String provider, String model) async =>
+      EndpointStatus.fromJson(await testModel(provider, model));
 }

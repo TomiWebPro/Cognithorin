@@ -409,7 +409,17 @@ the authoritative agent context is read separately via `getAgentContext()`.
 | PUT | `/providers/{name}` | `ProviderService.updateProvider(name, record)` | Omitting `api_key` keeps the stored key (#153) |
 | DELETE | `/providers/{name}` | `ProviderService.deleteProvider(name)` | — |
 | POST | `/providers/{name}/test` | `ProviderService.testProvider(name, {model:})` | Optional `model` body key: without it a provider-level status check runs → `{provider, available, latency_ms, error, last_checked}`; with it the named model is tested → same shape plus `model` and `output_tokens` |
-| POST | `/providers/{name}/test-model/{model}` | `ProviderService.testModel(provider, model)` | → `{provider, model, available, latency_ms, output_tokens, error?, last_checked}`. Both test responses are returned as raw maps; `EndpointStatus.fromJson()` parses the full shape (`provider`, `model`, `available`, `latency_ms`, `output_tokens`, `error`, `last_checked`), with the model-only fields null for the provider-level test |
+| POST | `/providers/{name}/test-model/{model}` | `ProviderService.testModel(provider, model)` | → `{provider, model, available, latency_ms, output_tokens, error?, last_checked}`. Both methods return raw maps for callers that read individual keys |
+
+Both test routes also have typed variants that parse the response into
+`EndpointStatus` (`provider`, `model`, `available`, `latency_ms`,
+`output_tokens`, `error`, `last_checked`), so every provider-test response has a
+correctly parsed service method:
+
+| Method | Endpoint | Typed service method | Parsed result |
+|---|---|---|---|
+| POST | `/providers/{name}/test` | `ProviderService.testProviderStatus(name, {model:})` | `EndpointStatus` — model-only fields (`model`, `output_tokens`) are null for the provider-level check |
+| POST | `/providers/{name}/test-model/{model}` | `ProviderService.testModelStatus(provider, model)` | `EndpointStatus` — full shape |
 
 ### Settings, users & security (authenticated, AES-256-GCM)
 
