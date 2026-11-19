@@ -181,6 +181,52 @@ class TokenRefreshResult {
   }
 }
 
+/// Typed view of the flat key/value config returned by `GET`/`PUT /settings`.
+///
+/// The backend stores every config value as a string and replaces live secrets
+/// with [kRedactedSecret], so the complete map is preserved verbatim in [values]
+/// (new/custom keys survive a round-trip). The typed getters cover the fixed
+/// keys the backend seeds in `DEFAULT_CONFIG`, using the same fallbacks the
+/// backend does, so callers need not re-parse them from a raw map.
+class AppSettings {
+  final Map<String, String> values;
+
+  AppSettings(Map<String, String> values)
+      : values = Map<String, String>.unmodifiable(values);
+
+  /// Build from the raw `GET /settings` response, coercing values to strings
+  /// exactly as `SettingsService.getSettings()` does (all config values are
+  /// strings on the backend).
+  factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
+        json.map((k, v) => MapEntry(k, v?.toString() ?? '')),
+      );
+
+  Map<String, String> toJson() => Map<String, String>.from(values);
+
+  String get apiHost => values['api_host'] ?? '0.0.0.0';
+  int get apiPort => int.tryParse(values['api_port'] ?? '') ?? 4464;
+  String get algorithm => values['algorithm'] ?? 'HS256';
+  String get appName => values['app_name'] ?? 'Cognithor';
+  String get appVersion => values['app_version'] ?? '0.1.0';
+  double get accessTokenExpireMinutes =>
+      double.tryParse(values['access_token_expire_minutes'] ?? '') ?? 10.0;
+
+  /// True when the backend hid the given secret behind [kRedactedSecret] —
+  /// i.e. a stored-but-hidden value, never a real credential to send back.
+  bool isRedacted(String key) => values[key] == kRedactedSecret;
+
+  bool get isSecretKeyRedacted => isRedacted('secret_key');
+  bool get isEncryptionKeyRedacted => isRedacted('encryption_key');
+  bool get isFrontendPasswordRedacted => isRedacted('frontend_password');
+
+  /// Body for `PUT /settings` built from a GET response. `secret_key` is never
+  /// writable (the backend 400s) and redacted echoes are ignored, so dropping
+  /// both here keeps a GET → PUT round-trip safe (#153).
+  Map<String, String> toUpdateBody() => Map<String, String>.from(values)
+    ..removeWhere((key, value) =>
+        key == 'secret_key' || value == kRedactedSecret);
+}
+
 class ProviderRecord {
   final int? id;
   final String name;

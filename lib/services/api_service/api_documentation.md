@@ -602,13 +602,23 @@ correctly parsed service method:
 
 | Method | Endpoint | Service method | Notes |
 |---|---|---|---|
-| GET | `/settings` | `SettingsService.getSettings()` | → `Map<String, String>` (secrets appear as `***redacted***`) |
-| PUT | `/settings` | `SettingsService.updateSettings(values)` | Strips `secret_key` and redacted echoes before the PUT (#153) |
+| GET | `/settings` | `SettingsService.getSettings()` / `SettingsService.getSettingsTyped()` | → `Map<String, String>` (secrets appear as `***redacted***`); the typed variant wraps it in `AppSettings`, whose getters parse the backend's string-valued keys (`api_host`, `api_port`, `access_token_expire_minutes`, …) and expose redaction flags. Every config key stays available through `AppSettings.values` |
+| PUT | `/settings` | `SettingsService.updateSettings(values)` / `SettingsService.updateSettingsTyped(values)` | Strips `secret_key` and redacted echoes before the PUT (#153); the typed variant parses the returned config into `AppSettings`. `AppSettings.toUpdateBody()` builds a round-trip-safe body from a GET response |
 | GET | `/settings/users` | `SettingsService.getUsers()` / `SettingsService.getUsersTyped()` | → `List<{username, created_at}>`; the typed variant parses each row to `UserRecord` |
 | POST | `/settings/users` | `SettingsService.createUser(username, password)` / `SettingsService.createUserTyped(...)` | Password must be ≥8 chars with upper/lower/digit; ack `{username, created}` parsed to `UserCreateResult` by the typed variant |
 | PUT | `/settings/users/me/password` | `SettingsService.changePassword(old, new)` / `SettingsService.changePasswordTyped(...)` | Backend 403 if `old_password` is wrong; ack `{updated}` parsed to `PasswordChangeResult` by the typed variant |
 | GET | `/settings/security` | `SettingsService.getSecuritySettings()` | → TTL/encryption/keyring flags (raw map) |
 | PUT | `/settings/security` | `SettingsService.updateSecuritySettings(values)` / `SettingsService.updateSecuritySettingsTyped(values)` | Keys: `access_token_expire_minutes` (0.5–10), `database_encryption_enabled`; ack `{updated}` parsed to `SecuritySettingsUpdateResult` by the typed variant |
+
+The flat config endpoints also have typed variants: `getSettingsTyped()` parses
+`GET /settings` into `AppSettings`, whose getters coerce the backend's
+string-valued keys (`apiPort`, `accessTokenExpireMinutes`, …) with the backend's
+own defaults and expose `isSecretKeyRedacted`/`isEncryptionKeyRedacted`/
+`isFrontendPasswordRedacted` for the #153 sentinels. `updateSettingsTyped()`
+parses the PUT response the same way. The full config map stays reachable via
+`AppSettings.values`, and `AppSettings.toUpdateBody()` drops `secret_key` plus
+redacted echoes so a GET → PUT round-trip cannot 400. These complete typed
+coverage for every settings endpoint.
 
 `GET /settings/security` also has a typed variant,
 `SettingsService.getSecuritySettingsTyped()`, which parses the mixed-type
