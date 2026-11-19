@@ -40,6 +40,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // concurrent toggles on *different* cards independent while making repeat
   // taps on the same card no-ops until the first request settles.
   final Set<String> _busyAgentIds = {};
+  // Target status of each in-flight change, so a refresh that started before
+  // the change can re-apply the optimistic value instead of clobbering the
+  // card (and the cache) with the pre-change server value. See
+  // [_applyPendingStatuses].
+  final Map<String, String> _pendingStatuses = {};
 
   /// Identity (URL + authenticated token) of the session a fetch is for.
   ///
@@ -59,6 +64,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _isSessionCurrent(String fingerprint) =>
       widget.backendService.isConnected &&
       fingerprint == _sessionFingerprint();
+
+  /// Re-apply in-flight optimistic status changes to a freshly fetched list.
+  /// A refresh started before a status PUT can finish while the PUT is still in
+  /// flight (and carry the *old* server value). Writing that list straight to
+  /// the cache and [_runtimes] visibly reverted the card to the old status and
+  /// reseeded the cache with it — even though the PUT later succeeded and the
+  /// user was told the change worked. Apply the pending status to every fetched
+  /// list *before* it is cached or shown so the optimistic value survives until
+  /// the request settles; [_setAgentStatus] then keeps it on success and
+  /// reverts it on failure.
+  void _applyPendingStatuses(List<AgentRuntime> runtimes) {
+    if (_pendingStatuses.isEmpty) return;
+    for (final r in runtimes) {
+      final pending = _pendingStatuses[r.agent.agentId];
+      if (pending != null) r.agent.status = pending;
+    }
+  }
 
   @override
   void initState() {
@@ -133,6 +155,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final fingerprint = _sessionFingerprint();
     try {
       final runtimes = await _runtimeService.getAllRuntimes();
+      // Keep any status change still in flight from being reverted by this
+      // freshly fetched (pre-change) snapshot.
+      _applyPendingStatuses(runtimes);
       // A Reconnect / token swap may have invalidated the cache while this
       // request was in flight. Only write if it still belongs to the session
       // that is live now, so a late response cannot reseed another session's
@@ -158,6 +183,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final fingerprint = _sessionFingerprint();
     try {
       final runtimes = await _runtimeService.getAllRuntimes();
+      // This refresh is fired from the cached fast-path in `_load`, so it can
+      // easily still be in flight when the user changes an agent's status.
+      // Re-apply that optimistic status before caching/showing the list — a
+      // plain overwrite here used to flip the card back to the old status (and
+      // poison the cache with it) while the PUT was still running.
+      _applyPendingStatuses(runtimes);
       // See `_load`: a background refresh that outlives a session change must
       // not write the old session's snapshot back into the freshly cleared
       // cache (or into the new session's cache).
@@ -199,6 +230,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final fingerprint = _sessionFingerprint();
     try {
       final runtimes = await _runtimeService.getAllRuntimes();
+      // A status PUT can be in flight while the user pulls to refresh. Keep the
+      // optimistic status on the refreshed list instead of reverting the card
+      // to the pre-change value the backend returns for that request.
+      _applyPendingStatuses(runtimes);
       // See `_load`: guard the cache write against a session change that
       // happened while the pull-to-refresh request was in flight.
       if (_isSessionCurrent(fingerprint)) {
@@ -238,12 +273,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
     setState(() {
       target.agent.status = newStatus;
       _busyAgentIds.add(agentId);
+      // Keep the target status so a refresh that lands during the request can
+      // re-apply it (see [_applyPendingStatuses]) instead of clobbering the
+      // optimistic card with the pre-change server value.
+      _pendingStatuses[agentId] = newStatus;
     });
 
     try {
       await _agentService.updateAgent(agentId, {'status': newStatus});
       _cache.invalidate('dashboard:runtimes');
       if (!mounted) return;
+      // A refresh that ran during the PUT may have swapped in a fresh list
+      // carrying the old value by the time the backend confirms the change.
+      // Re-resolve by id (the captured [idx] may be stale) and force the
+      // confirmed status so the card agrees with the success message — the
+      // mirror of the failure rollback below.
+      final confirmedIdx =
+          _runtimes.indexWhere((r) => r.agent.agentId == agentId);
+      if (confirmedIdx >= 0) {
+        setState(() => _runtimes[confirmedIdx].agent.status = newStatus);
+      }
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(_statusMessage(newStatus)),
@@ -292,6 +341,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // disconnect that disposed this screen mid-request — so the card can
       // never keep a stuck spinner and a later retry stays possible. Guard
       // setState because the early `!mounted` returns above still run this.
+      // Drop the optimistic override too: the request has settled (confirmed
+      // value kept above on success, rolled back in the catch on failure).
+      _pendingStatuses.remove(agentId);
       if (mounted) {
         setState(() => _busyAgentIds.remove(agentId));
       }
