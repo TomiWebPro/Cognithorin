@@ -198,6 +198,65 @@ void main() {
       expect(find.byIcon(Icons.cancel), findsOneWidget);
     });
 
+    testWidgets('the Time Type dropdown maps to time_type in the payload',
+        (tester) async {
+      final postGate = Completer<http.StreamedResponse>();
+      fake.handle('POST', '/agents/a1/alarms', (_) => postGate.future);
+
+      await pumpAlarms(tester);
+      await openCreateDialog(tester);
+      await withFakeHttp(fake, () async {
+        await tester.enterText(fieldByLabel('Time'), '2026-06-09T12:00:00Z');
+        await tester.enterText(fieldByLabel('Message'), 'Meeting');
+
+        // The screen has an agent picker too, so scope the dropdown lookup to
+        // the dialog and select "Real Time" rather than accepting the default.
+        final timeTypeDropdown = find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.byType(DropdownButtonFormField<String>),
+        );
+        expect(timeTypeDropdown, findsOneWidget);
+        await tester.tap(timeTypeDropdown);
+        await pumpSettled(tester);
+        await tester.tap(find.text('Real Time').last);
+        await pumpSettled(tester);
+      });
+      await submitCreateDialog(tester);
+
+      expect(fake.callCount('POST', '/agents/a1/alarms'), 1);
+      expect(jsonDecode(requestBody(fake)), {
+        'time': '2026-06-09T12:00:00Z',
+        'message': 'Meeting',
+        'time_type': 'real',
+      });
+      // The optimistic row reflects the chosen type while the POST is pending.
+      expect(
+        find.textContaining('2026-06-09T12:00:00Z  |  real'),
+        findsOneWidget,
+      );
+
+      // Server confirms; the reloaded row keeps the selected time type.
+      alarms = [
+        alarmJson(
+          id: 'real-2',
+          message: 'Meeting',
+          alarmTime: '2026-06-09T12:00:00Z',
+          timeType: 'real',
+        ),
+      ];
+      await withFakeHttp(fake, () async {
+        postGate.complete(FakeHttp.json(200, {'id': 'real-2'}));
+        await pumpSettled(tester);
+      });
+
+      expect(fake.callCount('GET', '/agents/a1/alarms'), 2);
+      expect(alarmRow('Meeting'), findsOneWidget);
+      expect(
+        find.textContaining('2026-06-09T12:00:00Z  |  real'),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('rolls back the temp alarm and shows an error when POST fails',
         (tester) async {
       fake.jsonPost('/agents/a1/alarms', {'detail': 'boom'}, statusCode: 500);

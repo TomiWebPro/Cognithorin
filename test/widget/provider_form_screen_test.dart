@@ -329,4 +329,96 @@ void main() {
       expect(find.text('Exception: network down'), findsOneWidget);
     });
   });
+
+  /// These fields change what the saved [ProviderRecord] carries, but only the
+  /// Streaming switch is visible in the form. Lock both the user-driven toggle
+  /// and the fact that a save must not clobber backend-configured response
+  /// mapping it has no widget for.
+  group('ProviderFormScreen field mappings', () {
+    Future<void> toggleStreaming(WidgetTester tester) async {
+      final sw = find.widgetWithText(SwitchListTile, 'Streaming');
+      await tester.ensureVisible(sw);
+      await tester.pump();
+      await tester.tap(sw);
+      await tester.pump();
+    }
+
+    testWidgets('toggling Streaming on is saved for a new provider',
+        (tester) async {
+      await pumpForm(tester);
+      await fill(tester, 'Name *', 'Streamy');
+      await fill(tester, 'Base URL *', 'https://stream.acme.test');
+
+      expect(
+        tester.widget<SwitchListTile>(
+          find.widgetWithText(SwitchListTile, 'Streaming'),
+        ).value,
+        isFalse,
+      );
+      await toggleStreaming(tester);
+
+      await action(tester, 'Add Provider');
+
+      expect(service.created, hasLength(1));
+      expect(service.created.single.isStreaming, isTrue);
+    });
+
+    testWidgets('toggling Streaming off is saved for an existing provider',
+        (tester) async {
+      await pumpForm(tester, provider: existing()); // isStreaming: true
+
+      expect(
+        tester.widget<SwitchListTile>(
+          find.widgetWithText(SwitchListTile, 'Streaming'),
+        ).value,
+        isTrue,
+      );
+      await toggleStreaming(tester);
+
+      await action(tester, 'Save Changes');
+
+      expect(service.updated, hasLength(1));
+      expect(service.updated.single.value.isStreaming, isFalse);
+    });
+
+    testWidgets('a save preserves advanced response-mapping fields',
+        (tester) async {
+      await pumpForm(
+        tester,
+        provider: ProviderRecord(
+          id: 12,
+          name: 'Acme',
+          baseUrl: 'https://api.acme.test',
+          endpointPath: '/v1/chat',
+          apiKey: 'sk-old',
+          headersTemplate: const {'x-key': 'abc'},
+          models: const {'m1': 'Model One'},
+          activeModels: const {'m1': true},
+          authType: 'header',
+          authHeaderName: 'x-api-key',
+          bodyTemplate: '{"prompt": "\${prompt}"}',
+          responseContentPath: 'data.answer',
+          responseUsageInputPath: 'meta.in',
+          responseUsageOutputPath: 'meta.out',
+          responseUsageCostPath: 'meta.cost',
+          isActive: true,
+        ),
+      );
+
+      await action(tester, 'Save Changes');
+
+      expect(service.updated, hasLength(1));
+      final saved = service.updated.single.value;
+      // These have no widget in the form: saving must round-trip them unchanged.
+      expect(saved.bodyTemplate, '{"prompt": "\${prompt}"}');
+      expect(saved.responseContentPath, 'data.answer');
+      expect(saved.responseUsageInputPath, 'meta.in');
+      expect(saved.responseUsageOutputPath, 'meta.out');
+      expect(saved.responseUsageCostPath, 'meta.cost');
+      // The visible fields still round-trip alongside them.
+      expect(saved.headersTemplate, {'x-key': 'abc'});
+      expect(saved.authHeaderName, 'x-api-key');
+      expect(saved.id, 12);
+    });
+  });
 }
