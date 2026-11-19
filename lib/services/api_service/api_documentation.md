@@ -178,7 +178,7 @@ Manages connection lifecycle:
    `_currentUrl`/`_status` — otherwise the last probe to complete would leave
    the connection state pointing at an unreachable address and the next
    `login()` would send `POST /token` to the wrong backend.
-4. `login(username, password)` — plain POST to `/token` → returns JWT
+4. `login(username, password)` — plain POST to `/token` → returns JWT and installs it on `ApiClient` via `setToken`, deriving the AES-256-GCM key so the authenticated tier is ready immediately (idempotent for callers that also call `setToken`)
 5. `startMonitoring()` — heartbeat every 5s via `/health` + `/users/me`
 6. `disconnect()` — clear state, stop monitoring
 

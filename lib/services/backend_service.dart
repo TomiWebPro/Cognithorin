@@ -504,6 +504,16 @@ class BackendConnectionService extends ChangeNotifier {
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         final token = data['access_token'] as String?;
+        if (token != null) {
+          // Installing the JWT here is what derives the AES-256-GCM key on the
+          // shared ApiClient, so the authenticated tier is ready immediately
+          // after the login-tier POST /token. Every other auth path does this
+          // (AuthService.authenticate, token refresh, session recovery); doing
+          // it here too keeps the three-tier model consistent instead of relying
+          // on each caller to remember a separate setToken() call. The notify is
+          // idempotent, so callers that also call setToken() remain correct.
+          _apiClient?.setToken(token);
+        }
         return token;
       }
       return null;
