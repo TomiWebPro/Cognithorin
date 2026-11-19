@@ -178,6 +178,17 @@ class BackendConnectionService extends ChangeNotifier {
   ApiClient? _apiClient;
   void Function()? onReconnected;
 
+  /// Guards against re-entrant session recovery.
+  ///
+  /// `onUnauthorized` fires on *any* authenticated 401 — including the
+  /// `/users/me` probe that [_tryRecover] itself makes to verify a freshly
+  /// re-issued JWT. Without this guard a 401 on that probe would call
+  /// `onUnauthorized` again and kick off a second recovery (and a second login)
+  /// while the first is still running — a recursive loop that burns attempts
+  /// against the backend's login rate limiter and can flip the connection state
+  /// back and forth. The callback and [_tryRecover] both check this flag.
+  bool _isRecovering = false;
+
   String? get savedUrl => _savedUrl;
   String? get currentUrl => _currentUrl;
   ConnectionStatus get status => _status;
@@ -200,6 +211,11 @@ class BackendConnectionService extends ChangeNotifier {
   void setApiClient(ApiClient client) {
     _apiClient = client;
     client.onUnauthorized = () {
+      // A recovery already in progress owns the session state. Its own
+      // verification probe may 401 and land here; ignore it so we don't spawn a
+      // nested recovery (or let its `then` clobber the in-flight recovery's
+      // result). See [_isRecovering].
+      if (_isRecovering) return;
       _tryRecover().then((recovered) {
         if (!recovered) {
           _status = ConnectionStatus.disconnected;
@@ -415,6 +431,20 @@ class BackendConnectionService extends ChangeNotifier {
   }
 
   Future<bool> _tryRecover() async {
+    // Never run two recoveries at once. The callback above already skips while
+    // this flag is set; this check also covers a direct call from the health
+    // monitor overlapping an in-flight recovery.
+    if (_isRecovering) return false;
+    _isRecovering = true;
+    try {
+      return await _recoverSession();
+    } finally {
+      _isRecovering = false;
+    }
+  }
+
+  /// Actual recovery work, run under the [_isRecovering] guard by [_tryRecover].
+  Future<bool> _recoverSession() async {
     final creds = await loadCredentials();
     final username = creds.$1;
     final password = creds.$2;

@@ -155,6 +155,13 @@ Manages connection lifecycle:
 5. `startMonitoring()` — heartbeat every 5s via `/health` + `/users/me`
 6. `disconnect()` — clear state, stop monitoring
 
+On a 401 from any authenticated call, `ApiClient.onUnauthorized` triggers
+`_tryRecover()` (re-login with stored credentials). A re-entrancy guard
+(`_isRecovering`) prevents the recovery's own `/users/me` verification probe —
+which also travels through `ApiClient` — from firing `onUnauthorized` again and
+spawning a nested recovery/login loop (and clobbering the in-flight recovery's
+connection state). While a recovery is running, further 401 callbacks are ignored.
+
 The base URL is normalized (whitespace trimmed, trailing slashes stripped) in
 `tryConnect()`/`saveUrl()` and in `ApiClient.setBaseUrl()` before any endpoint
 path is appended, so a pasted `http://host:8000/` cannot turn the login, health
