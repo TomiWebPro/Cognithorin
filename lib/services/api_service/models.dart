@@ -308,14 +308,22 @@ class ProviderRecord {
         apiKey: (rawKey == null || rawKey == kRedactedSecret) ? null : rawKey,
         baseUrl: json['base_url'] as String? ?? '',
         endpointPath: json['endpoint_path'] as String? ?? '/chat/completions',
+        // The backend's provider store coerces `models` values to str and
+        // `active_models` values to bool on read, but `headers_template` is a
+        // raw JSON map: the create/update routers accept it verbatim, so a
+        // header value may be a number/bool (e.g. {"X-Retry": 3}). A strict
+        // `v as String` cast throws a TypeError on such rows and takes down
+        // GET /providers (and every provider form) parsing. Coerce through
+        // toString() like AppParameter.default/enum, preserving the string
+        // values the backend normally sends while tolerating JSON scalars.
         models: (json['models'] as Map<String, dynamic>?)
-                ?.map((k, v) => MapEntry(k, v as String)) ??
+                ?.map((k, v) => MapEntry(k, v.toString())) ??
             {},
         activeModels: (json['active_models'] as Map<String, dynamic>?)
                 ?.map((k, v) => MapEntry(k, v == true)) ??
             {},
         headersTemplate: (json['headers_template'] as Map<String, dynamic>?)
-                ?.map((k, v) => MapEntry(k, v as String)) ??
+                ?.map((k, v) => MapEntry(k, v.toString())) ??
             {},
         authType: json['auth_type'] as String? ?? 'bearer',
         authHeaderName: json['auth_header_name'] as String?,

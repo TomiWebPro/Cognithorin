@@ -678,6 +678,18 @@ be removed.
 | POST | `/providers/{name}/test` | `ProviderService.testProvider(name, {model:})` | Optional `model` body key: without it a provider-level status check runs → `{provider, available, latency_ms, error, last_checked}`; with it the named model is tested → same shape plus `model` and `output_tokens` |
 | POST | `/providers/{name}/test-model/{model}` | `ProviderService.testModel(provider, model)` | → `{provider, model, available, latency_ms, output_tokens, error?, last_checked}`. Both methods return raw maps for callers that read individual keys |
 
+`ProviderRecord.fromJson()` coerces the values of the `models` and
+`headers_template` maps with `toString()` rather than a strict `as String`
+cast. The backend's provider store stringifies `models` values on read, but
+`headers_template` is returned as a raw JSON map — the create/update routers
+accept it verbatim, so a header value may be a JSON number or bool (e.g.
+`{"X-Retry": 3}`). A strict cast would throw a `TypeError` while parsing such a
+row and take down `GET /providers` (and the provider form). Coercion keeps the
+string values the backend normally sends while tolerating scalar headers,
+matching the polymorphic-value handling in `AppParameter.default`/`enum`.
+`active_models` is compared with `== true` (the backend coerces those values to
+bool on read).
+
 Both test routes also have typed variants that parse the response into
 `EndpointStatus` (`provider`, `model`, `available`, `latency_ms`,
 `output_tokens`, `error`, `last_checked`), so every provider-test response has a
