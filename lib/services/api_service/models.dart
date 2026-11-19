@@ -308,14 +308,22 @@ class ProviderRecord {
         apiKey: (rawKey == null || rawKey == kRedactedSecret) ? null : rawKey,
         baseUrl: json['base_url'] as String? ?? '',
         endpointPath: json['endpoint_path'] as String? ?? '/chat/completions',
+        // The backend's provider store coerces `models` values to str and
+        // `active_models` values to bool on read, but `headers_template` is a
+        // raw JSON map: the create/update routers accept it verbatim, so a
+        // header value may be a number/bool (e.g. {"X-Retry": 3}). A strict
+        // `v as String` cast throws a TypeError on such rows and takes down
+        // GET /providers (and every provider form) parsing. Coerce through
+        // toString() like AppParameter.default/enum, preserving the string
+        // values the backend normally sends while tolerating JSON scalars.
         models: (json['models'] as Map<String, dynamic>?)
-                ?.map((k, v) => MapEntry(k, v as String)) ??
+                ?.map((k, v) => MapEntry(k, v.toString())) ??
             {},
         activeModels: (json['active_models'] as Map<String, dynamic>?)
                 ?.map((k, v) => MapEntry(k, v == true)) ??
             {},
         headersTemplate: (json['headers_template'] as Map<String, dynamic>?)
-                ?.map((k, v) => MapEntry(k, v as String)) ??
+                ?.map((k, v) => MapEntry(k, v.toString())) ??
             {},
         authType: json['auth_type'] as String? ?? 'bearer',
         authHeaderName: json['auth_header_name'] as String?,
@@ -329,11 +337,28 @@ class ProviderRecord {
         responseUsageCostPath: json['response_usage_cost_path'] as String?,
         isStreaming: json['is_streaming'] as bool? ?? false,
         isActive: json['is_active'] as bool? ?? false,
-        maxRetries: json['max_retries'] as int? ?? 3,
-        timeoutSeconds: json['timeout_seconds'] as int? ?? 60,
-        maxConcurrent: json['max_concurrent'] as int? ?? 5,
+        // The create/update provider routers read these straight from the
+        // request dict with no validation (`payload.get("max_retries", 3)`),
+        // and SQLite's INTEGER affinity stores a fractional JSON number (e.g.
+        // 3.0 / 2.5) as REAL rather than coercing it. Such a row comes back
+        // from GET /providers as a num that a strict `as int?` cast rejects,
+        // taking down the whole provider list. Coerce through num/int.tryParse
+        // like the other numeric fields so any JSON encoding parses safely.
+        maxRetries: _coerceInt(json['max_retries'], 3),
+        timeoutSeconds: _coerceInt(json['timeout_seconds'], 60),
+        maxConcurrent: _coerceInt(json['max_concurrent'], 5),
       );
   }
+}
+
+/// Parse an integer-valued backend field that may arrive as an int, a
+/// fractional num (SQLite REAL), or a numeric string. Returns [fallback] for
+/// null/unparseable values so a malformed row never takes down list parsing.
+int _coerceInt(Object? value, int fallback) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value) ?? fallback;
+  return fallback;
 }
 
 /// Typed request payload for `POST /agents` and `PUT /agents/{agent_id}`.
@@ -618,9 +643,17 @@ class NoteRecord {
         agentId: json['agent_id'] as String? ?? agentId ?? '',
         title: json['title'] as String? ?? '',
         content: json['content'] as String? ?? '',
-        maxInteractions:
-            json['max_interactions'] as int? ?? maxInteractions ?? 10,
-        interactionCount: json['interaction_count'] as int? ?? 0,
+        // The create router takes `max_interactions` straight from the request
+        // payload with no validation and the DB column is INTEGER-affinity, so
+        // a fractional JSON number is stored as REAL and read back as a `num`.
+        // Coerce through num (as for the provider numeric fields) so a single
+        // such row cannot throw a TypeError and take down the whole notes list.
+        // A value present in the JSON still wins over the request-context
+        // override.
+        maxInteractions: json['max_interactions'] != null
+            ? _coerceInt(json['max_interactions'], maxInteractions ?? 10)
+            : (maxInteractions ?? 10),
+        interactionCount: _coerceInt(json['interaction_count'], 0),
         createdAt: json['created_at'] as String?,
         updatedAt: json['updated_at'] as String?,
       );
@@ -645,7 +678,9 @@ class NoteExtendResult {
   factory NoteExtendResult.fromJson(Map<String, dynamic> json) =>
       NoteExtendResult(
         noteId: (json['note_id'] ?? json['id']) as String? ?? '',
-        maxInteractions: json['max_interactions'] as int? ?? 10,
+        // The extend router echoes `max_interactions` verbatim from the payload
+        // (no validation), so a fractional JSON number comes back as a `num`.
+        maxInteractions: _coerceInt(json['max_interactions'], 10),
         status: json['status'] as String? ?? '',
       );
 }
@@ -1054,7 +1089,15 @@ class AppRecord {
         directory: json['directory'] as String?,
         isAvailable: json['is_available'] as bool? ?? true,
         requiresConfirmation: json['requires_confirmation'] as bool? ?? false,
-        timeoutSeconds: json['timeout_seconds'] as int? ?? 30,
+        // The register/update app routers take `timeout_seconds` straight from
+        // the request dict with no validation (`payload.get("timeout_seconds",
+        // 30)`) and the column has INTEGER affinity. A fractional JSON number is
+        // therefore stored as REAL and read back as a `num`, which a strict
+        // `as int?` cast rejects with a TypeError — taking down GET /apps and
+        // /apps/all list parsing. Coerce through num/int.tryParse like the
+        // provider numeric fields and note interaction counts so any JSON
+        // encoding parses safely.
+        timeoutSeconds: _coerceInt(json['timeout_seconds'], 30),
         createdAt: json['created_at'] as String?,
         updatedAt: json['updated_at'] as String?,
       );
@@ -1432,7 +1475,14 @@ class EndpointStatus {
         model: json['model'] as String?,
         available: json['available'] as bool? ?? false,
         latencyMs: (json['latency_ms'] as num?)?.toDouble(),
-        outputTokens: json['output_tokens'] as int?,
+        // The backend reflects `usage.output_tokens` verbatim from the
+        // provider's configurable `response_usage_output_path` (see
+        // `endpoint/manager.py:test_model`). The built-in HTTP provider coerces
+        // it to int, but a custom provider's response path can yield any JSON
+        // number (e.g. 1.0), which a strict `as int?` cast rejects with a
+        // TypeError. Coerce through num like the other numeric fields above so
+        // a fractional encoding cannot crash the provider-test result parsing.
+        outputTokens: (json['output_tokens'] as num?)?.toInt(),
         error: json['error'] as String?,
         lastChecked: json['last_checked'] as String?,
       );

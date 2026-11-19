@@ -16,6 +16,22 @@ class ApiException implements Exception {
   String toString() => 'ApiException($statusCode): $message';
 }
 
+/// A response *was* an AES-256-GCM `{"iv","data"}` envelope but could not be
+/// decrypted with the current JWT-derived key (token rotated or superseded
+/// mid-flight).
+///
+/// This is deliberately a distinct subtype of [ApiException]: it is **not** an
+/// auth rejection (the HTTP status of the response is 2xx), it is a client-side
+/// integrity failure. Callers that legitimately collapse auth rejections to
+/// `null` — e.g. `AuthService.getUserInfo()` — can rethrow this type instead of
+/// swallowing the integrity guard and reporting "no user" for a key mismatch.
+class ApiIntegrityException extends ApiException {
+  ApiIntegrityException(super.statusCode, super.message);
+
+  @override
+  String toString() => 'ApiIntegrityException($statusCode): $message';
+}
+
 class ApiClient {
   String _baseUrl;
   String? _token;
@@ -137,9 +153,10 @@ class ApiClient {
       // key no longer matches the one the server used (token rotated or
       // superseded mid-flight). Returning that raw envelope here would let
       // every model parser read it as a valid payload and silently produce
-      // empty/default fields. Fail loudly instead.
+      // empty/default fields. Fail loudly: the typed exception cannot be
+      // mistaken for an auth rejection by callers that handle 401s.
       if (_isEnvelope(response.body)) {
-        throw ApiException(
+        throw ApiIntegrityException(
           response.statusCode,
           'Failed to decrypt encrypted response — token/key mismatch',
         );
@@ -490,20 +507,19 @@ class ApiClient {
     // get()/_decryptResponse: fall back to status handling so the real
     // ApiException is thrown and onUnauthorized fires on 401. Without this the
     // decrypt throws a type error and token recovery for list endpoints breaks.
-    final List<dynamic> decrypted;
+    Object? decrypted;
     try {
       final encPayload = jsonDecode(response.body) as Map<String, dynamic>;
       final plaintext = EncryptionService.decrypt(encPayload, _derivedKey!);
-      final data = jsonDecode(plaintext);
-      decrypted = data is List ? data : [data];
+      decrypted = jsonDecode(plaintext);
     } catch (_) {
       // Plain error/excluded bodies fall through to status handling as above.
       // An undecryptable envelope, however, must never reach
       // _handleListResponse: it would try to cast the {"iv","data"} map to a
       // List and throw an opaque TypeError (or, for a 2xx, leak the envelope
-      // to model parsers). Surface a clear key/token-mismatch error instead.
+      // to model parsers). Surface the typed key/token-mismatch error instead.
       if (_isEnvelope(response.body)) {
-        throw ApiException(
+        throw ApiIntegrityException(
           response.statusCode,
           'Failed to decrypt encrypted response — token/key mismatch',
         );
@@ -517,13 +533,37 @@ class ApiClient {
     if (response.statusCode < 200 || response.statusCode >= 300) {
       return _handleListResponse(response);
     }
+    // Every list endpoint returns a JSON array. If a backend change (or an
+    // error/ack envelope arriving under a 2xx) decrypts to an object, wrapping
+    // it in a one-element list would hand a foreign map to every model parser
+    // and silently yield empty/default records — the exact silent-decode failure
+    // this client guards against elsewhere. Fail loudly instead.
+    if (decrypted is! List) {
+      throw ApiException(
+        response.statusCode,
+        'Expected a JSON array from $path but got ${decrypted.runtimeType}',
+      );
+    }
     return decrypted;
   }
 
   List<dynamic> _handleListResponse(http.Response response) {
     if (response.statusCode >= 200 && response.statusCode < 300) {
       if (response.body.isEmpty) return [];
-      return jsonDecode(response.body) as List<dynamic>;
+      final decoded = jsonDecode(response.body);
+      // Every list endpoint returns a JSON array. getList() has the same guard
+      // on the decrypted path, but plain/excluded routes and the no-key path
+      // also land here — an `as List<dynamic>` cast on an object body would
+      // throw an opaque TypeError (or leak the object to model parsers). Keep
+      // the shape check at this single choke point so every list response is
+      // validated consistently, regardless of which tier it came through.
+      if (decoded is! List) {
+        throw ApiException(
+          response.statusCode,
+          'Expected a JSON array but got ${decoded.runtimeType}',
+        );
+      }
+      return decoded;
     }
 
     if (response.statusCode == 401) {

@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:http/http.dart' as http;
+
 import 'api_client.dart';
 import 'models.dart';
 
@@ -45,6 +49,18 @@ class AuthService {
       _client.setToken(result.accessToken);
       return result;
     } on ApiException {
+      // HTTP-level rejection (401 bad credentials, 429 rate limit, …).
+      return null;
+    } on TimeoutException {
+      // Transport failure: the http package's `.timeout(_timeout)` throws a
+      // dart:async TimeoutException, not an ApiException. Without this branch
+      // a slow/unreachable backend would propagate out of authenticate()/login()
+      // despite their documented "null / false on transport failure" contract.
+      return null;
+    } on http.ClientException {
+      // Transport failure: socket/DNS/connection errors from http.post are
+      // wrapped in ClientException. Handle it alongside the timeout so every
+      // network failure is reported the same way as a rejected credential.
       return null;
     }
   }
@@ -55,10 +71,31 @@ class AuthService {
 
   bool get isLoggedIn => _client.token != null;
 
+  /// `GET /users/me` — the authenticated identity probe.
+  ///
+  /// Returns `null` on an auth rejection ([ApiException], which also fires
+  /// `ApiClient.onUnauthorized` for a 401) and on transport failures. The
+  /// latter matter here just as they do in [authenticate]: [ApiClient.get]
+  /// lets the http package's [TimeoutException] and [http.ClientException]
+  /// propagate, so without these branches a slow/unreachable backend would
+  /// throw out of `getUserInfo()`/`getUserInfoTyped()` instead of honouring
+  /// their documented "null on auth/transport failure" contract.
+  ///
+  /// An [ApiIntegrityException] is **not** an auth rejection — it is the
+  /// AES-256-GCM integrity guard firing on a 2xx envelope that failed to
+  /// decrypt with the current JWT-derived key. Catching it with the generic
+  /// [ApiException] branch would turn a token/key mismatch into "no user",
+  /// silently defeating that guard, so it is rethrown to the caller.
   Future<Map<String, dynamic>?> getUserInfo() async {
     try {
       return await _client.get('/users/me');
+    } on ApiIntegrityException {
+      rethrow;
     } on ApiException {
+      return null;
+    } on TimeoutException {
+      return null;
+    } on http.ClientException {
       return null;
     }
   }

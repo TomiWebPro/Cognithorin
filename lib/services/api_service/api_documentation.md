@@ -40,8 +40,9 @@ Flutter App                    Cognithor Backend
 5. When JWT expires → re-login → new JWT → new key automatically
 6. **Single-session**: each login increments a `token_version` (embedded as `ver` in JWT). If someone else logs in as the same user, the old JWT gets `401 Token superseded by another login` on next use.
 7. **Refresh**: `POST /settings/token/refresh` issues a new JWT; `SettingsService.refreshToken()` installs it via `setToken`, re-deriving the AES key so the encrypted channel keeps working with the fresh token. `ApiClient.onTokenChanged` notifies `BackendConnectionService` of every such rotation so its cached token (used by the `/users/me` health probes) is updated too. Without this the monitor would keep probing with the stale, near-expiry token, 401 once it expires, and trigger a recovery re-login that bumps `token_version` — superseding the freshly refreshed token.
-8. **Integrity guard**: if a 2xx response *is* an `{"iv","data"}` envelope but cannot be decrypted with the current JWT-derived key (token rotated or superseded mid-flight), `ApiClient` throws an `ApiException` rather than handing the raw envelope to model parsers, which would silently decode it into empty/default fields. Plain `{"detail": ...}` error bodies and encryption-excluded routes still fall back to plain status handling as before.
-9. **Status gate after decryption**: decrypting a body successfully does not by itself make the response a success. The backend encrypts every 2xx **and 3xx** body, so `ApiClient` runs both the single-object (`get`/`post`/`put`/`patch`/`delete`) and list (`getList`) paths through the same HTTP status check *after* decryption. Without this, an encrypted redirect/error payload would be handed to a model parser as if it were a valid entity and an encrypted 401 would never fire `onUnauthorized` to trigger session recovery. The status check lives after decryption so it cannot swallow the dedicated "token/key mismatch" `ApiException` raised when an envelope fails to decrypt.
+8. **Integrity guard**: if a 2xx response *is* an `{"iv","data"}` envelope but cannot be decrypted with the current JWT-derived key (token rotated or superseded mid-flight), `ApiClient` throws an `ApiIntegrityException` (a dedicated `ApiException` subtype) rather than handing the raw envelope to model parsers, which would silently decode it into empty/default fields. The distinct type marks it as a client-side integrity failure, not an auth rejection — so `AuthService.getUserInfo()`, which deliberately collapses real auth rejections to `null`, rethrows it instead of reporting "no user" for a key mismatch. Plain `{"detail": ...}` error bodies and encryption-excluded routes still fall back to plain status handling as before.
+9. **Status gate after decryption**: decrypting a body successfully does not by itself make the response a success. The backend encrypts every 2xx **and 3xx** body, so `ApiClient` runs both the single-object (`get`/`post`/`put`/`patch`/`delete`) and list (`getList`) paths through the same HTTP status check *after* decryption. Without this, an encrypted redirect/error payload would be handed to a model parser as if it were a valid entity and an encrypted 401 would never fire `onUnauthorized` to trigger session recovery. The status check lives after decryption so it cannot swallow the dedicated "token/key mismatch" `ApiIntegrityException` raised when an envelope fails to decrypt.
+10. **List-shape guard**: every backend list endpoint returns a JSON array, so `ApiClient` throws an `ApiException` if a 2xx body is not a `List`. Previously a non-array payload was silently wrapped as `[payload]`, which would hand a foreign object to each list model parser and quietly produce empty/default records — the same silent-decode failure the integrity and status guards prevent for single-object responses. `getList()` checks the decrypted body, and `_handleListResponse()` applies the same check to plain/encryption-excluded and no-key responses, so all list tiers are validated at a single choke point. This keeps a backend shape change detectable instead of corrupting every list in the UI.
 
 ## Classes
 
@@ -392,6 +393,17 @@ fields from the request context rather than letting the model default them:
 value actually present in the JSON wins, so the full row from
 `GET /notes/{note_id}` parses unchanged.
 
+Both `max_interactions` and `interaction_count` (and the extend acknowledgement's
+`max_interactions`) are parsed through the shared `_coerceInt()` helper rather
+than a strict `as int?` cast. The backend's notes routers take `max_interactions`
+straight from the request payload with no validation
+(`payload.get("max_interactions", 10)`), and the underlying SQLite column has
+INTEGER affinity — a fractional JSON number is stored as REAL and read back as a
+`num`. A strict cast would throw a `TypeError` and take down the whole notes
+list (`GET /agents/{id}/notes`, `GET /notes/{id}`) or the extend result. Coercion
+keeps every row parseable for any JSON encoding, matching the provider numeric
+fields (`max_retries`, `timeout_seconds`, `max_concurrent`).
+
 The update route likewise returns only a partial acknowledgement
 (`{note_id, content, title}`), with no `agent_id`, `max_interactions` or
 timestamps. It is parsed with `NoteUpdateResult` (`noteId`, `content`, nullable
@@ -497,6 +509,16 @@ meaningful value (e.g. clearing `description`) and is emitted as-is; only `null`
 means "leave unchanged". `AppService.updateAppTyped()` sends that payload,
 while the raw `updateApp()` remains for map-based callers.
 
+`AppRecord.timeoutSeconds` is parsed through the shared `_coerceInt()` helper
+(int / fractional num / numeric string). The register and update app routers
+take `timeout_seconds` straight from the request payload with no validation
+(`payload.get("timeout_seconds", 30)`) and the column has INTEGER affinity, so
+a fractional JSON number is stored as REAL and read back as a `num`. A strict
+`as int?` cast would throw a `TypeError` and take down `GET /apps` and
+`GET /apps/all` list parsing; coercion keeps every app row parseable for any
+JSON encoding, matching the provider numeric fields and note interaction
+counts.
+
 ### App tabs (authenticated, AES-256-GCM)
 
 | Method | Endpoint | Service method | Notes |
@@ -589,7 +611,7 @@ if it were the real key. `secret_key` is never writable through `/settings`.
 | GET | `/` | public plain | `AuthService.getServerInfo()` / `BackendConnectionService.tryConnect()` | Dedicated typed service method parses the unauthenticated root probe into `BackendInfo` (`message`, `status`, `version`, `timestamp`); the connection layer performs the same raw probe during connect |
 | GET | `/health` | public plain | `BackendConnectionService._checkHealth()` / `AuthService.getPublicHealth()` | Unauthenticated heartbeat (5s) — the connection layer uses only the status code; the typed variant parses `{status, timestamp, version}` into `PublicHealthStatus` (plain JSON, no JWT/AES) |
 | POST | `/token` | **login plain** | `AuthService.login()` / `AuthService.authenticate()` / `BackendConnectionService.login()` | Credentials as plain JSON (never the AES envelope); returns `{access_token, token_type}` parsed to `LoginResult` by the typed variant, which also installs the JWT. See login-tier note above |
-| GET | `/users/me` | authenticated, AES-256-GCM | `AuthService.getUserInfo()` / `AuthService.getUserInfoTyped()` | → `{username}` parsed to `UserInfo` by the typed variant; also probed raw (Bearer only, status code) by `BackendConnectionService` after login/recovery |
+| GET | `/users/me` | authenticated, AES-256-GCM | `AuthService.getUserInfo()` / `AuthService.getUserInfoTyped()` | → `{username}` parsed to `UserInfo` by the typed variant; also probed raw (Bearer only, status code) by `BackendConnectionService` after login/recovery. Returns `null` on an auth rejection (`ApiException`) **and** on transport failures (timeout / client socket error), matching `authenticate()` — `ApiClient.get` lets the http package's `TimeoutException`/`ClientException` propagate, so both are caught here instead of escaping the documented null-on-failure contract. An `ApiIntegrityException` (undecryptable envelope / token-key mismatch) is rethrown, not collapsed to `null`, so the integrity guard stays loud |
 
 ### Agents (authenticated, AES-256-GCM)
 
@@ -676,6 +698,27 @@ be removed.
 | DELETE | `/providers/{name}` | `ProviderService.deleteProvider(name)` | Returns `DeleteResult` (`deleted`) |
 | POST | `/providers/{name}/test` | `ProviderService.testProvider(name, {model:})` | Optional `model` body key: without it a provider-level status check runs → `{provider, available, latency_ms, error, last_checked}`; with it the named model is tested → same shape plus `model` and `output_tokens` |
 | POST | `/providers/{name}/test-model/{model}` | `ProviderService.testModel(provider, model)` | → `{provider, model, available, latency_ms, output_tokens, error?, last_checked}`. Both methods return raw maps for callers that read individual keys |
+
+`ProviderRecord.fromJson()` coerces the values of the `models` and
+`headers_template` maps with `toString()` rather than a strict `as String`
+cast. The backend's provider store stringifies `models` values on read, but
+`headers_template` is returned as a raw JSON map — the create/update routers
+accept it verbatim, so a header value may be a JSON number or bool (e.g.
+`{"X-Retry": 3}`). A strict cast would throw a `TypeError` while parsing such a
+row and take down `GET /providers` (and the provider form). Coercion keeps the
+string values the backend normally sends while tolerating scalar headers,
+matching the polymorphic-value handling in `AppParameter.default`/`enum`.
+`active_models` is compared with `== true` (the backend coerces those values to
+bool on read).
+
+The `max_retries`, `timeout_seconds` and `max_concurrent` fields are parsed
+through `_coerceInt()` (int / fractional num / numeric string) for the same
+reason: the create/update routers take these straight from the request dict
+with no validation (`payload.get("max_retries", 3)`), and SQLite's INTEGER
+affinity leaves a fractional JSON number stored as REAL. A row written that way
+comes back from `GET /providers` as a `num`, which a strict `as int?` cast would
+reject with a `TypeError` while parsing the whole list. Coercing through
+`num.toInt()`/`int.tryParse()` keeps the list parseable for any JSON encoding.
 
 Both test routes also have typed variants that parse the response into
 `EndpointStatus` (`provider`, `model`, `available`, `latency_ms`,
