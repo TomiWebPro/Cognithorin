@@ -41,3 +41,60 @@ formulas but disagree with each other.
 
 **Test impact:** `test/unit/models_test.dart` locks the current values and
 documents the distinction in a comment.
+
+## 2026-11-19 — Authenticated `getList` drops errors and disables 401 recovery
+
+**Severity:** high  
+**Location:** `lib/services/api_service/api_client.dart` — `getList` (lines
+220-228), contrast `get`/`_decryptResponse` (lines 61-74) and
+`_handleListResponse` (lines 269-289).
+
+**Observed:** Once a token is set, `_derivedKey` is non-null. `getList` then
+calls `EncryptionService.decrypt` on the response body *before* checking the
+status code. Error responses are plaintext `{'detail': ...}` with no `iv`/
+`data`, so `decrypt` throws a type-cast/`FormatException`. Callers get that
+opaque exception instead of an `ApiException` with the server's message, and
+`onUnauthorized` is never fired. Because `BackendConnectionService.setApiClient`
+hooks 401 recovery to that callback, automatic token recovery is dead for every
+list endpoint (`/agents`, `/providers`, `/apps/all`, `/agents/runtime`,
+`/settings/users`, `/agents/{id}/apps`, …) precisely when the token expires.
+The equivalent map path (`get`) is safe because `_decryptResponse` wraps
+decryption in `try/catch` and falls back to `_handleResponse`.
+
+**Expected:** Check `statusCode` first (or wrap the decrypt in `try/catch` like
+`_decryptResponse`), so error list responses produce `ApiException` and fire
+`onUnauthorized` on 401 regardless of whether a token is set.
+
+**Test impact:** The existing 401 test in `test/unit/api_client_wire_test.dart`
+runs with no token, so it exercises the plaintext branch and passes. No test
+locks the broken token-set path; the new `test/unit/backend_service_test.dart`
+covers the *service-side* recovery state machine in isolation (recovery is
+invoked directly via `onUnauthorized`), not the ApiClient trigger. Once fixed,
+add a token-set 4xx/5xx `getList` test asserting `ApiException` and the
+`onUnauthorized` call.
+
+## 2026-11-19 — `autoDetect` leaves shared connection state pointing at the last probe
+
+**Severity:** medium  
+**Location:** `lib/services/backend_service.dart` — `autoDetect` (lines
+216-224) and `tryConnect` (lines 156-214).
+
+**Observed:** `autoDetect` runs all six default-URL probes concurrently via
+`Future.wait`, and every `tryConnect` call mutates the *same* `_status`,
+`_currentUrl`, `_error` and `_backendInfo` and calls `notifyListeners()`.
+`autoDetect` returns the first successful URL in list order, but after
+`Future.wait` the shared fields reflect whichever probe finished last — often
+a failing one. The connected card can therefore show a different URL than
+`backendService.currentUrl`, while `ConnectContent._login` posts to
+`_currentUrl/token` and separately saves `_detectedUrl` to preferences — a
+"logged in but saved URL does not work on restart" failure. Deterministically
+reproducible with staggered fake responses.
+
+**Expected:** Keep per-probe results local (parse each `BackendInfo` into the
+result list) and apply the winning URL/status to shared state exactly once,
+after `Future.wait`.
+
+**Test impact:** `test/unit/backend_service_test.dart` locks the reliable
+contract (the first reachable default URL is returned; all six are probed) and
+documents this race in a comment. It deliberately does not assert
+`currentUrl == detected`, so a fix is free to align them.
