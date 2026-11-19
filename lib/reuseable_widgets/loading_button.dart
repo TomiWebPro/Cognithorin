@@ -5,11 +5,6 @@ import '../theme/theme.dart';
 /// Visual variant of a [LoadingButton].
 enum LoadingButtonVariant { filled, outlined, text }
 
-/// Static in-progress arc used for the busy spinner when the OS "reduce motion"
-/// setting is on. Deliberately not a percentage: no false progress is claimed,
-/// the button keeps its (unchanged) accessible name via its [LoadingButton.label].
-const double _staticProgress = 0.35;
-
 /// A button that keeps its accessible name while an action is in flight.
 ///
 /// Several screens hand-roll their Save/Add buttons by *replacing* the label
@@ -69,12 +64,11 @@ class LoadingButton extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final resolvedLabel = busy ? (busyLabel ?? '$label…') : label;
 
-    // Honour the OS "reduce motion" setting: freeze the indeterminate busy
-    // spinner into a static in-progress mark instead of looping forever (the
-    // same behaviour as LoadingIndicator and the shimmer widgets). The label
-    // never changes, so no false progress is announced. `maybe…` keeps this
-    // usable in isolation when there is no MediaQuery ancestor.
-    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    // Apply the shared motion-accessibility policy: freeze the indeterminate
+    // busy spinner into a static in-progress mark instead of looping forever
+    // (the same policy as LoadingIndicator and the shimmer widgets). The label
+    // never changes, so no false progress is announced. AppMotion's `maybe…`
+    // lookup keeps this usable when there is no MediaQuery ancestor.
 
     // The button's accessible name comes from the always-present Text below.
     // The spinner is decorative, so keep it out of the semantics tree; giving
@@ -86,7 +80,9 @@ class LoadingButton extends StatelessWidget {
         width: 16,
         height: 16,
         child: CircularProgressIndicator(
-          value: reduceMotion ? _staticProgress : null,
+          // Indeterminate (value == null) -> AppMotion returns the frozen mark
+          // only under reduce-motion, otherwise null (animates normally).
+          value: AppMotion.resolvedProgress(context, null),
           strokeWidth: 2,
           color: _foreground(colors),
         ),

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../theme/theme.dart';
+
 class ShimmerWidget extends StatefulWidget {
   final double width;
   final double height;
@@ -46,11 +48,11 @@ class _ShimmerWidgetState extends State<ShimmerWidget>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    // Honour the OS "reduce motion" setting. This also re-runs when the
-    // MediaQuery aspect changes, so toggling the setting is picked up live.
-    // Use the `maybe…` form (with a safe fallback) so a standalone shimmer does
-    // not assert when it has no MediaQuery ancestor, matching LoadingIndicator.
-    if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+    // Apply the shared motion-accessibility policy. didChangeDependencies
+    // re-runs when the MediaQuery aspect changes, so toggling the setting is
+    // picked up live; AppMotion's `maybe…` lookup keeps a standalone shimmer
+    // safe when it has no MediaQuery ancestor.
+    if (AppMotion.reduceMotion(context)) {
       if (_controller.isAnimating) _controller.stop();
     } else if (!_controller.isAnimating) {
       _controller.repeat();
@@ -80,7 +82,7 @@ class _ShimmerWidgetState extends State<ShimmerWidget>
     // With "reduce motion" enabled, render a calm, static placeholder instead
     // of the sweeping gradient (the ticker is paused in didChangeDependencies).
     final Widget placeholder =
-        (MediaQuery.maybeDisableAnimationsOf(context) ?? false)
+        AppMotion.reduceMotion(context)
         ? Container(
             width: widget.width,
             height: widget.height,

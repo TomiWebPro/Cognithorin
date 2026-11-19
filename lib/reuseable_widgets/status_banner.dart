@@ -3,11 +3,6 @@ import 'package:flutter/material.dart';
 import '../theme/theme.dart';
 import 'status_indicator.dart';
 
-/// Static in-progress arc used for the busy spinner when the OS "reduce motion"
-/// setting is on (mirroring `LoadingIndicator`). No false progress is spoken:
-/// the banner's [StatusBanner.message] remains the single announcement.
-const double _staticProgress = 0.35;
-
 /// An inline, persistent status/error/progress banner that announces itself.
 ///
 /// Screens repeatedly hand-roll a tinted `Container` + `Icon` + `Text` for
@@ -111,13 +106,10 @@ class StatusBanner extends StatelessWidget {
                   width: 16,
                   height: 16,
                   child: CircularProgressIndicator(
-                    // Freeze the indeterminate spinner into a static mark under
-                    // the OS "reduce motion" setting, like LoadingIndicator.
-                    // `maybe…` keeps this usable without a MediaQuery ancestor.
-                    value:
-                        (MediaQuery.maybeDisableAnimationsOf(context) ?? false)
-                        ? _staticProgress
-                        : null,
+                    // Apply the shared motion-accessibility policy: freeze the
+                    // indeterminate spinner into a static mark under
+                    // reduce-motion, like every other shared progress control.
+                    value: AppMotion.resolvedProgress(context, null),
                     strokeWidth: 2,
                     color: style.foreground,
                     backgroundColor: style.foreground.withValues(alpha: 0.25),

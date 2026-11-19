@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../theme/theme.dart';
+
 /// Whether [LoadingIndicator] renders a spinner or a bar.
 enum LoadingIndicatorType { circular, linear }
 
@@ -87,12 +89,6 @@ class LoadingIndicator extends StatelessWidget {
 
   final EdgeInsetsGeometry padding;
 
-  /// A static "in progress" arc for indeterminate indicators when the user has
-  /// requested reduced motion. Deliberately not a percentage: the semantic
-  /// announcement stays 'Loading…' with no value, so no false progress is
-  /// claimed — it is simply a non-animated glyph.
-  static const double _staticProgress = 0.35;
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -100,14 +96,11 @@ class LoadingIndicator extends StatelessWidget {
     final indicatorColor = color ?? colors.primary;
     final trackColor = backgroundColor ?? colors.surfaceContainerHighest;
 
-    // Honour the OS "reduce motion" setting. `maybeDisableAnimationsOf` keeps
-    // the widget usable in isolation (e.g. a bare widget test with no
-    // MediaQuery ancestor), defaulting to animating when there is no setting.
-    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    // Determinate progress is always exact; only an indeterminate indicator is
-    // frozen into a static mark when motion is reduced.
-    final resolvedValue =
-        reduceMotion && value == null ? _staticProgress : value;
+    // Apply the shared motion-accessibility policy: determinate progress is
+    // always exact, while an indeterminate indicator freezes to a static mark
+    // under reduce-motion. AppMotion's `maybe…` lookup keeps this usable in
+    // isolation (e.g. a bare widget test with no MediaQuery ancestor).
+    final resolvedValue = AppMotion.resolvedProgress(context, value);
 
     final Widget indicator = switch (type) {
       LoadingIndicatorType.circular => SizedBox(
