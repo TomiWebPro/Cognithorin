@@ -75,6 +75,9 @@ final client = ApiClient(baseUrl: 'http://localhost:4464');
 final auth = AuthService(client);
 bool ok = await auth.login('admin', 'admin');
 // Token stored in ApiClient, encryption key derived automatically
+
+// Authenticated (encrypted) health probe — verifies JWT + AES channel:
+final health = await auth.getSecuredHealth(); // -> SecuredHealthStatus
 ```
 
 ### NotesService
@@ -190,6 +193,20 @@ Decoded from base64. Used to auto-fill connection form.
 ```
 
 ## Endpoint Coverage
+
+### Authenticated health probe (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| GET | `/health/secured` | `AuthService.getSecuredHealth()` | Requires a JWT Bearer token; returns `{status, timestamp, version, authenticated}` parsed to `SecuredHealthStatus`. Unlike the public `/health` (used raw by `BackendConnectionService.tryConnect`/`_checkHealth`), this route is **not** in the backend's encryption-exclusion list, so the response is an AES-256-GCM envelope decrypted by `ApiClient.get`. |
+
+```dart
+final auth = AuthService(client);
+final health = await auth.getSecuredHealth();
+if (health.authenticated) {
+  // JWT + encryption channel verified end-to-end.
+}
+```
 
 ### Notes (authenticated, AES-256-GCM)
 

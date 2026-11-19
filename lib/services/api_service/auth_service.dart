@@ -1,4 +1,5 @@
 import 'api_client.dart';
+import 'models.dart';
 
 class AuthService {
   final ApiClient _client;
@@ -38,4 +39,15 @@ class AuthService {
       return null;
     }
   }
+
+  /// `GET /health/secured` — authenticated health probe.
+  ///
+  /// Requires a valid JWT (unlike the public `/health` used during connect)
+  /// and is not in the backend's encryption-exclusion list, so the response
+  /// is an AES-256-GCM envelope. [ApiClient.get] sends the Bearer token and
+  /// decrypts the body before it reaches [SecuredHealthStatus.fromJson].
+  Future<SecuredHealthStatus> getSecuredHealth() async =>
+      SecuredHealthStatus.fromJson(
+        await _client.get('/health/secured'),
+      );
 }

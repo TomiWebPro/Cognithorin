@@ -194,6 +194,33 @@ class AgentRecord {
       );
 }
 
+/// Response of the authenticated health probe `GET /health/secured`.
+///
+/// Unlike the public `/health` route, this endpoint requires a JWT Bearer
+/// token and is not in the backend's encryption-exclusion list, so its body
+/// arrives as an AES-256-GCM envelope that `ApiClient` decrypts before parsing.
+class SecuredHealthStatus {
+  final String status;
+  final String timestamp;
+  final String version;
+  final bool authenticated;
+
+  const SecuredHealthStatus({
+    this.status = '',
+    this.timestamp = '',
+    this.version = '',
+    this.authenticated = false,
+  });
+
+  factory SecuredHealthStatus.fromJson(Map<String, dynamic> json) =>
+      SecuredHealthStatus(
+        status: json['status'] as String? ?? '',
+        timestamp: json['timestamp'] as String? ?? '',
+        version: json['version'] as String? ?? '',
+        authenticated: json['authenticated'] as bool? ?? false,
+      );
+}
+
 class DiaryEntry {
   final String date;
   final String content;
