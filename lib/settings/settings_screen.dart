@@ -366,24 +366,40 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   void _editContextWindow(AgentRecord agent) {
+    final formKey = GlobalKey<FormState>();
     final cwCtrl = TextEditingController(text: agent.contextWindow.toString());
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Edit Context Window — ${agent.agentId}'),
-        content: TextField(
-          controller: cwCtrl,
-          decoration: const InputDecoration(
-              labelText: 'Context Window', border: OutlineInputBorder(), isDense: true),
-          keyboardType: TextInputType.number,
-          autofocus: true,
+        // Hold this edit to the same rule as the Add Agent form: a positive
+        // whole number. The backend only coerces context_window to int (no
+        // lower bound), so a typo or 0 would otherwise be persisted and leave
+        // the agent with a broken context window. A bare TextField also gave
+        // no feedback on bad input — it just closed nothing and did nothing.
+        content: Form(
+          key: formKey,
+          child: TextFormField(
+            controller: cwCtrl,
+            decoration: const InputDecoration(
+                labelText: 'Context Window', border: OutlineInputBorder(), isDense: true),
+            keyboardType: TextInputType.number,
+            autofocus: true,
+            validator: (v) {
+              final value = int.tryParse(v?.trim() ?? '');
+              if (value == null || value < 1) {
+                return 'Enter a positive whole number';
+              }
+              return null;
+            },
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           FilledButton(
             onPressed: () async {
-              final cw = int.tryParse(cwCtrl.text);
-              if (cw == null) return;
+              if (!formKey.currentState!.validate()) return;
+              final cw = int.parse(cwCtrl.text.trim());
               Navigator.pop(ctx);
               await _updateAgentField(agent.agentId, {'context_window': cw});
               _showSuccess('Context window updated');
@@ -396,24 +412,37 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   void _editPastActions(AgentRecord agent) {
+    final formKey = GlobalKey<FormState>();
     final paCtrl = TextEditingController(text: agent.maxPastActions.toString());
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('Edit Past Actions Limit — ${agent.agentId}'),
-        content: TextField(
-          controller: paCtrl,
-          decoration: const InputDecoration(
-              labelText: 'Past Actions (min 3)', border: OutlineInputBorder(), isDense: true),
-          keyboardType: TextInputType.number,
-          autofocus: true,
+        // PUT /agents/{id} rejects max_past_actions below 3 (same as POST),
+        // so mirror that bound inline instead of silently ignoring bad input.
+        content: Form(
+          key: formKey,
+          child: TextFormField(
+            controller: paCtrl,
+            decoration: const InputDecoration(
+                labelText: 'Past Actions (min 3)', border: OutlineInputBorder(), isDense: true),
+            keyboardType: TextInputType.number,
+            autofocus: true,
+            validator: (v) {
+              final value = int.tryParse(v?.trim() ?? '');
+              if (value == null || value < 3) {
+                return 'Must be at least 3';
+              }
+              return null;
+            },
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           FilledButton(
             onPressed: () async {
-              final pa = int.tryParse(paCtrl.text);
-              if (pa == null || pa < 3) return;
+              if (!formKey.currentState!.validate()) return;
+              final pa = int.parse(paCtrl.text.trim());
               Navigator.pop(ctx);
               await _updateAgentField(agent.agentId, {'max_past_actions': pa});
               _showSuccess('Past actions limit updated');
