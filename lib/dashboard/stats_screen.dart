@@ -32,6 +32,15 @@ class _StatsScreenState extends State<StatsScreen> {
   bool _loading = true;
   String? _error;
   bool _dataFullyLoaded = false;
+  // Identity (URL + authenticated token) of the session the in-memory maps
+  // below describe. main.dart invalidates the process-wide DataCache when the
+  // session changes, but a background token recovery swaps the token in place
+  // without flipping `isConnected`, so it does not pop this pushed route. Track
+  // the session ourselves so an open Stats screen cannot keep rendering another
+  // session's snapshot with no indication it is stale.
+  String? _dataSessionFingerprint;
+  String _sessionFingerprint() =>
+      '${widget.backendService.currentUrl}|${widget.backendService.token}';
   final Map<String, PeriodTokenUsage> _allTokenData = {};
   final Map<String, TimingBreakdown> _allTimingData = {};
   final Map<String, List<_AgentStat>> _allAgentData = {};
@@ -79,6 +88,7 @@ class _StatsScreenState extends State<StatsScreen> {
     _allTimingData.addAll(cachedTiming);
     _allAgentData.addAll(cachedAgents);
     _dataFullyLoaded = true;
+    _dataSessionFingerprint = _sessionFingerprint();
     _applyPeriod();
     return true;
   }
@@ -94,18 +104,39 @@ class _StatsScreenState extends State<StatsScreen> {
     // A 401 from a stats request fires BackendConnectionService.onUnauthorized,
     // which swaps in a fresh token via a background recovery. That recovery
     // never leaves `connected`, so main.dart's home gate does not swap this
-    // pushed route away — without a listener the screen keeps showing the auth
-    // error from the failed request even though the session is healthy again,
-    // a dead-end the user can only escape by manually tapping Retry. Mirror the
-    // dashboard's self-heal: once a live connection is reported, clear the
-    // stale error and refetch (main.dart invalidated the cache on the new
-    // session fingerprint, so this reads from the backend rather than a stale
-    // snapshot).
-    if (widget.backendService.isConnected && _error != null) {
-      _error = null;
-      _dataFullyLoaded = false;
-      _load();
+    // pushed route away. Two stale states can result, both dead-ends the user
+    // could otherwise only escape by manually pulling to refresh:
+    //   1. a failed request leaves its auth error on screen even though the
+    //      session is healthy again;
+    //   2. even when no error was visible, the in-memory maps still describe
+    //      the previous session (main.dart invalidated the process-wide cache,
+    //      but not this screen's copies), so the screen keeps rendering another
+    //      backend's stats with no indication they are stale.
+    // On a live connection, refetch whenever the session identity changed or a
+    // stale error is showing. Drop the old maps first so a failed refetch
+    // surfaces ErrorWithRetry instead of silently keeping the stale snapshot.
+    if (!widget.backendService.isConnected || _dataSessionFingerprint == null) {
+      return;
     }
+    final fingerprint = _sessionFingerprint();
+    final sessionChanged = fingerprint != _dataSessionFingerprint;
+    if (!sessionChanged && _error == null) return;
+    _error = null;
+    _dataFullyLoaded = false;
+    if (sessionChanged) {
+      // A different session owns none of the current maps. Drop them so a
+      // failed refetch shows ErrorWithRetry rather than silently keeping the
+      // previous backend's snapshot. For a same-session error heal, leave them
+      // in place so a transient failure degrades to the last good data.
+      _allTokenData.clear();
+      _allTimingData.clear();
+      _allAgentData.clear();
+      _tokenUsage = null;
+      _timing = null;
+      _agents = [];
+      _dataSessionFingerprint = fingerprint;
+    }
+    _load();
   }
 
   Future<void> _load({bool force = false}) async {
@@ -186,6 +217,7 @@ class _StatsScreenState extends State<StatsScreen> {
       _cache.set('stats:agents', _allAgentData, group: 'stats');
 
       _dataFullyLoaded = true;
+      _dataSessionFingerprint = _sessionFingerprint();
       _applyPeriod();
     } catch (e) {
       if (!mounted) return;
