@@ -108,17 +108,20 @@ class AgentsTab extends StatelessWidget {
                         _agentField('Primary Model', a.modelRef ?? '(none)'),
                         _agentField('Backup Model', a.backupModelRef ?? '(none)'),
                         const Divider(height: 16),
-                        _buildToggle(context, 'CW Tab', a.showContextWindow, (v) {
-                          onToggleField(a.agentId, {'show_context_window': v});
-                        }),
+                        // PUT /agents/{agent_id} only forwards
+                        // `agent_can_change_max_past_actions` and `show_time`
+                        // of the agent's toggle flags. `show_context_window`,
+                        // `show_notes` and `show_diary` are returned by GET but
+                        // silently ignored on update — rendering them as
+                        // switches would flip the optimistic UI and then snap
+                        // back on reload. Surface them as read-only values so
+                        // the state stays visible without pretending to be
+                        // editable.
+                        _agentField('Context Window Tab', a.showContextWindow ? 'On' : 'Off'),
+                        _agentField('Notes Tab', a.showNotes ? 'On' : 'Off'),
+                        _agentField('Diary Tab', a.showDiary ? 'On' : 'Off'),
                         _buildToggle(context, 'Agent Edit PA', a.agentCanChangeMaxPastActions, (v) {
                           onToggleField(a.agentId, {'agent_can_change_max_past_actions': v});
-                        }),
-                        _buildToggle(context, 'Notes Tab', a.showNotes, (v) {
-                          onToggleField(a.agentId, {'show_notes': v});
-                        }),
-                        _buildToggle(context, 'Diary Tab', a.showDiary, (v) {
-                          onToggleField(a.agentId, {'show_diary': v});
                         }),
                         _buildToggle(context, 'Time Tab', a.showTime, (v) {
                           onToggleField(a.agentId, {'show_time': v});
