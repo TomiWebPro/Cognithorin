@@ -64,6 +64,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
       setState(() {
         _runtimes = cached;
         _loading = false;
+        // A foreground fetch can fail (setting `_error`) while the fire-and-
+        // forget preloader populates this cache entry moments later. When Retry
+        // then lands here with usable cached data, leaving `_error` set keeps
+        // the error widget on screen even though there is data to show — a
+        // dead-end, since the background refresh swallows its own failures and
+        // never clears it. Applying the snapshot means the error is resolved.
+        _error = null;
       });
       _refreshInBackground();
       return;
