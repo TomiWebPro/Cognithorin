@@ -17,6 +17,7 @@ class AgentsTab extends StatelessWidget {
   final void Function(AgentRecord agent, {required bool backup}) onLinkModel;
   final Future<void> Function(AgentRecord agent) onViewDiary;
   final Future<void> Function(AgentRecord agent) onViewContext;
+  final Future<void> Function(AgentRecord agent) onViewRuntime;
 
   const AgentsTab({
     super.key,
@@ -29,6 +30,7 @@ class AgentsTab extends StatelessWidget {
     required this.onLinkModel,
     required this.onViewDiary,
     required this.onViewContext,
+    required this.onViewRuntime,
   });
 
   @override
@@ -131,6 +133,10 @@ class AgentsTab extends StatelessWidget {
                                 avatar: const Icon(Icons.visibility, size: 14),
                                 label: const Text('Context', style: TextStyle(fontSize: 12)),
                                 onPressed: () => onViewContext(a)),
+                            ActionChip(
+                                avatar: const Icon(Icons.monitor, size: 14),
+                                label: const Text('Runtime', style: TextStyle(fontSize: 12)),
+                                onPressed: () => onViewRuntime(a)),
                             ActionChip(
                                 label: const Text('Diary', style: TextStyle(fontSize: 12)),
                                 onPressed: () => onViewDiary(a)),

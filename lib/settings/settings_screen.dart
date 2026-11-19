@@ -507,6 +507,130 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
   }
 
+  /// Exposes the backend's agent-runtime capability (GET /agents/{id}/runtime).
+  /// The runtime record aggregates recent actions, memory counts, alarms, open
+  /// tabs and installed-app counts that are otherwise scattered across tabs or
+  /// not visible at all in the settings UI.
+  Future<void> _viewRuntime(AgentRecord agent) async {
+    try {
+      final runtime = await _runtimeService.getAgentRuntime(agent.agentId);
+      if (!mounted) return;
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Runtime — ${agent.name}'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _runtimeSection('Overview', [
+                    _runtimeRow('Context Window', runtime.contextWindow.toString()),
+                    _runtimeRow('Notes', runtime.notesCount.toString()),
+                    _runtimeRow('Diary Entries', runtime.diaryCount.toString()),
+                    _runtimeRow('Alarms', runtime.alarmsCount.toString()),
+                    _runtimeRow('Apps Installed',
+                        '${runtime.installedAppsCount} (${runtime.enabledAppsCount} enabled)'),
+                    _runtimeRow('Open Tabs', runtime.openTabs.length.toString()),
+                  ]),
+                  if (runtime.latestDiary != null &&
+                      runtime.latestDiary!.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    _runtimeSection('Latest Diary', [
+                      Text(runtime.latestDiary!,
+                          style: const TextStyle(fontSize: 12)),
+                    ]),
+                  ],
+                  const SizedBox(height: 12),
+                  _runtimeSection(
+                      'Recent Actions (${runtime.recentActions.length})', [
+                    if (runtime.recentActions.isEmpty)
+                      const Text('None',
+                          style: TextStyle(fontSize: 12, color: Colors.grey))
+                    else
+                      ...runtime.recentActions.map((a) => Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${a['role'] ?? '?'}  ${a['created_at'] ?? ''}',
+                                  style: const TextStyle(
+                                      fontSize: 11, color: Colors.grey),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  a['summary'] as String? ??
+                                      (a['content'] as String? ?? ''),
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              ],
+                            ),
+                          )),
+                  ]),
+                  const SizedBox(height: 12),
+                  _runtimeSection('Open Tabs (${runtime.openTabs.length})', [
+                    if (runtime.openTabs.isEmpty)
+                      const Text('None',
+                          style: TextStyle(fontSize: 12, color: Colors.grey))
+                    else
+                      ...runtime.openTabs.map((t) => Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Text(
+                              '${t['label'] ?? t['app_id'] ?? t['tab_id'] ?? ''}'
+                              '  ·  ${t['app_id'] ?? ''}'
+                              '${t['persistent'] == true ? '  · persistent' : ''}',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          )),
+                  ]),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      _showError(e.toString());
+    }
+  }
+
+  Widget _runtimeSection(String title, List<Widget> children) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title,
+            style: const TextStyle(
+                fontWeight: FontWeight.bold, fontSize: 13)),
+        const SizedBox(height: 6),
+        ...children,
+      ],
+    );
+  }
+
+  Widget _runtimeRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label,
+              style: const TextStyle(
+                  fontWeight: FontWeight.w600, fontSize: 12)),
+          Text(value, style: const TextStyle(fontSize: 12)),
+        ],
+      ),
+    );
+  }
+
   Future<void> _deleteProvider(String name) async {
     final idx = _providers.indexWhere((p) => p.name == name);
     if (idx < 0) return;
@@ -650,6 +774,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                             onLinkModel: _linkModel,
                             onViewDiary: _viewDiary,
                             onViewContext: _viewContext,
+                            onViewRuntime: _viewRuntime,
                           ),
                           AppsTab(
                             apiClient: widget.apiClient,
