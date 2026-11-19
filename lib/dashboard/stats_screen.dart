@@ -42,23 +42,28 @@ class _StatsScreenState extends State<StatsScreen> {
       return;
     }
 
-    if (force) {
-      // Pull-to-refresh must actually re-fetch. Drop the cached snapshot so a
-      // period the backend no longer reports doesn't keep showing stale data.
-      // Keep the existing content mounted (no `_loading = true`) while the
-      // refresh future is pending: swapping the body for a spinner here would
-      // dispose the RefreshIndicator before `onRefresh` completes.
-      _error = null;
-      _allTokenData.clear();
-      _allTimingData.clear();
-      _allAgentData.clear();
-      _dataFullyLoaded = false;
-    } else {
+    if (!force) {
       setState(() {
         _loading = true;
         _error = null;
       });
+    } else {
+      // Pull-to-refresh must actually re-fetch. Keep the existing content
+      // mounted (no `_loading = true`) while the future is pending: swapping
+      // the body for a spinner here would dispose the RefreshIndicator before
+      // `onRefresh` completes. Crucially, do NOT clear the in-memory maps here.
+      // The cache stores those same map objects by reference, so clearing them
+      // in place would also destroy the snapshot we fall back to on failure.
+      // Fetch into fresh locals and swap them in only once the whole request
+      // succeeds, so a failed refresh can never discard the last good data (or
+      // keep showing a period the backend no longer reports).
+      _error = null;
     }
+
+    final tokenData = <String, PeriodTokenUsage>{};
+    final timingData = <String, TimingBreakdown>{};
+    final agentData = <String, List<_AgentStat>>{};
+
     try {
       final tokRes = await _statsService.getTokenUsage(periods: _allPeriods);
       final timRes = await _statsService.getTiming(periods: _allPeriods);
@@ -72,14 +77,14 @@ class _StatsScreenState extends State<StatsScreen> {
 
       for (final period in _allPeriods) {
         if (tokPeriods[period] != null) {
-          _allTokenData[period] = PeriodTokenUsage.fromJson(
+          tokenData[period] = PeriodTokenUsage.fromJson(
               tokPeriods[period] as Map<String, dynamic>);
         }
         if (timPeriods[period] != null) {
-          _allTimingData[period] = TimingBreakdown.fromJson(
+          timingData[period] = TimingBreakdown.fromJson(
               timPeriods[period] as Map<String, dynamic>);
         }
-        _allAgentData[period] = agentMap.entries.map((e) {
+        agentData[period] = agentMap.entries.map((e) {
           final v = e.value as Map<String, dynamic>;
           return _AgentStat(
             name: v['_name'] as String? ?? e.key,
@@ -94,6 +99,16 @@ class _StatsScreenState extends State<StatsScreen> {
                   .compareTo(a.tokenUsage.inputTokens + a.tokenUsage.outputTokens));
       }
 
+      _allTokenData
+        ..clear()
+        ..addAll(tokenData);
+      _allTimingData
+        ..clear()
+        ..addAll(timingData);
+      _allAgentData
+        ..clear()
+        ..addAll(agentData);
+
       _cache.set('stats:all', _allTokenData, group: 'stats');
       _cache.set('stats:timing', _allTimingData, group: 'stats');
       _cache.set('stats:agents', _allAgentData, group: 'stats');
@@ -102,10 +117,31 @@ class _StatsScreenState extends State<StatsScreen> {
       _applyPeriod();
     } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = e.toString();
-      });
+      // A transient backend failure (typical of a pull-to-refresh during a
+      // brief outage) must not replace every card with a full-screen error when
+      // a good snapshot is still available. The fetch above only swaps data on
+      // success, so the in-memory maps still hold the last good values here —
+      // including on the force path, where the cache shares those map objects
+      // by reference. Keep showing that data and reserve ErrorWithRetry for the
+      // no-data case, mirroring the dashboard's graceful degradation. For a
+      // refresh, surface the failure in a SnackBar so the user knows the data
+      // is stale rather than silently unchanged.
+      if (_allTokenData.isNotEmpty ||
+          _allTimingData.isNotEmpty ||
+          _allAgentData.isNotEmpty) {
+        _error = null;
+        if (force) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Could not refresh stats: $e')),
+          );
+        }
+        _applyPeriod();
+      } else {
+        setState(() {
+          _loading = false;
+          _error = e.toString();
+        });
+      }
     }
   }
 
