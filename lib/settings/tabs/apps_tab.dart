@@ -6,6 +6,7 @@ import '../../services/api_service/app_service.dart';
 import '../../services/api_service/models.dart';
 import '../../services/cache_service.dart';
 import '../../reuseable_widgets/shimmer_widget.dart';
+import '../app_form_screen.dart';
 
 class AppsTab extends StatefulWidget {
   final ApiClient apiClient;
@@ -323,7 +324,7 @@ class _AppsTabState extends State<AppsTab> {
             const SizedBox(height: 12),
             const Text('No apps registered'),
             const SizedBox(height: 4),
-            const Text('Apps are auto-discovered from server', style: TextStyle(fontSize: 13, color: Colors.grey)),
+            const Text('Built-in apps are auto-discovered; use + to register a custom app', style: TextStyle(fontSize: 13, color: Colors.grey)),
             const SizedBox(height: 16),
             OutlinedButton.icon(
               onPressed: _fullLoad,
@@ -376,6 +377,19 @@ class _AppsTabState extends State<AppsTab> {
                                 minimumSize: Size.zero,
                                 tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                               ),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.edit, size: 16),
+                              tooltip: 'Edit app',
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => _openAppForm(app),
+                            ),
+                            IconButton(
+                              icon: const Icon(Icons.delete_outline, size: 16),
+                              tooltip: 'Unregister app',
+                              color: Colors.red,
+                              visualDensity: VisualDensity.compact,
+                              onPressed: () => _unregisterApp(app),
                             ),
                           ],
                         ),
@@ -456,10 +470,26 @@ class _AppsTabState extends State<AppsTab> {
         Positioned(
           right: 16,
           bottom: 16,
-          child: FloatingActionButton(
-            heroTag: 'refresh_apps',
-            onPressed: _fullLoad,
-            child: const Icon(Icons.refresh),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              FloatingActionButton(
+                heroTag: 'add_app',
+                mini: true,
+                tooltip: 'Register app',
+                onPressed: () => _openAppForm(null),
+                child: const Icon(Icons.add),
+              ),
+              const SizedBox(height: 12),
+              FloatingActionButton(
+                heroTag: 'refresh_apps',
+                mini: true,
+                tooltip: 'Refresh apps',
+                onPressed: _fullLoad,
+                child: const Icon(Icons.refresh),
+              ),
+            ],
           ),
         ),
       ],
@@ -515,6 +545,60 @@ class _AppsTabState extends State<AppsTab> {
       if (mounted) _showError(e.toString());
     } finally {
       _togglingApps.remove(key);
+    }
+  }
+
+  Future<void> _openAppForm(AppRecord? existing) async {
+    final changed = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AppFormScreen(
+          existing: existing,
+          appService: widget.appService,
+        ),
+      ),
+    );
+    if (changed != true) return;
+    await _fullLoad();
+    widget.onRefresh();
+  }
+
+  Future<void> _unregisterApp(AppRecord app) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Unregister App'),
+        content: Text(
+          'Remove "${app.name}" (${app.appId}) from the registry? '
+          'Installations on agents will remain but may stop working.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Unregister'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    final idx = _apps.indexWhere((a) => a.appId == app.appId);
+    if (idx < 0) return;
+    _apps.removeAt(idx);
+    if (mounted) setState(() {});
+    try {
+      await widget.appService.unregisterApp(app.appId);
+      _showSuccess('App unregistered');
+      await _fullLoad();
+      widget.onRefresh();
+    } catch (e) {
+      _apps.insert(idx, app);
+      if (mounted) setState(() {});
+      _showError(e.toString());
     }
   }
 

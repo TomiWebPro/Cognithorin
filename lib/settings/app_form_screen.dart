@@ -1,0 +1,369 @@
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import '../services/api_service/app_service.dart';
+import '../services/api_service/models.dart';
+
+/// Create or edit an app in the backend registry.
+///
+/// Mirrors POST /apps and PUT /apps/{app_id}: the backend builds an AppManifest
+/// from these fields (name is required, icon is 1-2 code points, parameters and
+/// outputs are AppParameter lists). Kept local to the settings feature so no
+/// shared model/service changes are needed.
+class AppFormScreen extends StatefulWidget {
+  final AppRecord? existing;
+  final AppService appService;
+
+  const AppFormScreen({
+    super.key,
+    this.existing,
+    required this.appService,
+  });
+
+  @override
+  State<AppFormScreen> createState() => _AppFormScreenState();
+}
+
+class _AppFormScreenState extends State<AppFormScreen> {
+  final _formKey = GlobalKey<FormState>();
+
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _appIdCtrl;
+  late final TextEditingController _descriptionCtrl;
+  late final TextEditingController _versionCtrl;
+  late final TextEditingController _authorCtrl;
+  late final TextEditingController _iconCtrl;
+  late final TextEditingController _timeoutCtrl;
+  late final TextEditingController _directoryCtrl;
+  late final TextEditingController _parametersCtrl;
+  late final TextEditingController _outputsCtrl;
+
+  bool _requiresConfirmation = false;
+  bool _isAvailable = true;
+  bool _saving = false;
+
+  bool get _isNew => widget.existing == null;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    _nameCtrl = TextEditingController(text: e?.name ?? '');
+    _appIdCtrl = TextEditingController(text: e?.appId ?? '');
+    _descriptionCtrl = TextEditingController(text: e?.description ?? '');
+    _versionCtrl = TextEditingController(
+      text: (e != null && e.version.isNotEmpty) ? e.version : '1.0.0',
+    );
+    _authorCtrl = TextEditingController(
+      text: (e != null && e.author.isNotEmpty) ? e.author : 'custom',
+    );
+    _iconCtrl = TextEditingController(text: e?.icon ?? '◆');
+    _timeoutCtrl = TextEditingController(
+      text: (e?.timeoutSeconds ?? 30).toString(),
+    );
+    _directoryCtrl = TextEditingController(text: e?.directory ?? '');
+    _parametersCtrl = TextEditingController(text: _initialParams(e));
+    _outputsCtrl = TextEditingController(text: _initialParams(e, outputs: true));
+    _requiresConfirmation = e?.requiresConfirmation ?? false;
+    _isAvailable = e?.isAvailable ?? true;
+  }
+
+  String _initialParams(AppRecord? e, {bool outputs = false}) {
+    if (e?.manifest == null || e!.manifest!.isEmpty) return '';
+    try {
+      final manifest = jsonDecode(e.manifest!) as Map<String, dynamic>;
+      final key = outputs ? 'outputs' : 'parameters';
+      final list = manifest[key] as List<dynamic>?;
+      if (list == null || list.isEmpty) return '';
+      return const JsonEncoder.withIndent('  ').convert(list);
+    } catch (_) {
+      return '';
+    }
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _appIdCtrl.dispose();
+    _descriptionCtrl.dispose();
+    _versionCtrl.dispose();
+    _authorCtrl.dispose();
+    _iconCtrl.dispose();
+    _timeoutCtrl.dispose();
+    _directoryCtrl.dispose();
+    _parametersCtrl.dispose();
+    _outputsCtrl.dispose();
+    super.dispose();
+  }
+
+  static const _paramKeys = {
+    'name',
+    'type',
+    'description',
+    'required',
+    'default',
+    'enum',
+  };
+
+  String? _validateParamList(String? text, String label) {
+    final trimmed = text?.trim() ?? '';
+    if (trimmed.isEmpty) return null;
+    try {
+      final decoded = jsonDecode(trimmed);
+      if (decoded is! List) return '$label must be a JSON list';
+      for (final item in decoded) {
+        if (item is! Map) return 'Every $label entry must be a JSON object';
+        final keys = item.keys.map((k) => k.toString()).toSet();
+        final unknown = keys.difference(_paramKeys);
+        if (unknown.isNotEmpty) {
+          return 'Unknown $label field: ${unknown.first}';
+        }
+        final enumValue = item['enum'];
+        if (enumValue != null && enumValue is! List) {
+          return '$label "enum" must be a list';
+        }
+        final required = item['required'];
+        if (required != null && required is! bool) {
+          return '$label "required" must be true or false';
+        }
+      }
+      return null;
+    } catch (_) {
+      return '$label must be valid JSON';
+    }
+  }
+
+  List<Map<String, dynamic>> _parseParamList(String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return [];
+    final decoded = jsonDecode(trimmed) as List<dynamic>;
+    return decoded
+        .map((e) => Map<String, dynamic>.from(e as Map<dynamic, dynamic>))
+        .toList();
+  }
+
+  Map<String, dynamic> _buildBody() {
+    final body = <String, dynamic>{
+      'name': _nameCtrl.text.trim(),
+      'description': _descriptionCtrl.text.trim(),
+      'version': _versionCtrl.text.trim(),
+      'author': _authorCtrl.text.trim(),
+      'icon': _iconCtrl.text,
+      'requires_confirmation': _requiresConfirmation,
+      'timeout_seconds': int.tryParse(_timeoutCtrl.text.trim()) ?? 30,
+    };
+    if (_isNew) {
+      body['app_id'] = _appIdCtrl.text.trim();
+      body['directory'] = _directoryCtrl.text.trim().isEmpty
+          ? null
+          : _directoryCtrl.text.trim();
+      body['parameters'] = _parseParamList(_parametersCtrl.text);
+      body['outputs'] = _parseParamList(_outputsCtrl.text);
+    } else {
+      body['is_available'] = _isAvailable;
+    }
+    return body;
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _saving = true);
+    try {
+      if (_isNew) {
+        await widget.appService.registerApp(_buildBody());
+      } else {
+        await widget.appService.updateApp(widget.existing!.appId, _buildBody());
+      }
+      if (!mounted) return;
+      Navigator.pop(context, true);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.toString()),
+          backgroundColor: Theme.of(context).colorScheme.error,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_isNew ? 'Register App' : 'Edit App'),
+      ),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            _section('General', [
+              TextFormField(
+                controller: _nameCtrl,
+                decoration: const InputDecoration(labelText: 'Name *'),
+                validator: (v) => v == null || v.trim().isEmpty
+                    ? 'Required'
+                    : null,
+              ),
+              if (_isNew)
+                TextFormField(
+                  controller: _appIdCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'App ID',
+                    helperText: 'Optional — derived from the name if left empty',
+                  ),
+                ),
+              TextFormField(
+                controller: _descriptionCtrl,
+                decoration: const InputDecoration(labelText: 'Description'),
+                maxLines: 2,
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _versionCtrl,
+                      decoration: const InputDecoration(labelText: 'Version'),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: TextFormField(
+                      controller: _authorCtrl,
+                      decoration: const InputDecoration(labelText: 'Author'),
+                    ),
+                  ),
+                ],
+              ),
+              TextFormField(
+                controller: _iconCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Icon',
+                  helperText: 'A single character or emoji',
+                ),
+                validator: (v) {
+                  final icon = v ?? '';
+                  if (icon.isEmpty) return 'Required';
+                  if (icon.trim() != icon) return 'No leading/trailing spaces';
+                  if (icon.length > 2) return 'One character or emoji only';
+                  return null;
+                },
+              ),
+            ]),
+            _section('Behavior', [
+              Row(
+                children: [
+                  Expanded(
+                    child: TextFormField(
+                      controller: _timeoutCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Timeout (sec)',
+                      ),
+                      keyboardType: TextInputType.number,
+                      validator: (v) {
+                        final value = int.tryParse(v?.trim() ?? '');
+                        if (value == null || value <= 0) {
+                          return 'Enter a positive number';
+                        }
+                        return null;
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              SwitchListTile(
+                title: const Text('Requires confirmation'),
+                value: _requiresConfirmation,
+                onChanged: (v) => setState(() => _requiresConfirmation = v),
+                contentPadding: EdgeInsets.zero,
+              ),
+              if (!_isNew)
+                SwitchListTile(
+                  title: const Text('Available'),
+                  value: _isAvailable,
+                  onChanged: (v) => setState(() => _isAvailable = v),
+                  contentPadding: EdgeInsets.zero,
+                ),
+            ]),
+            if (_isNew)
+              _section('Manifest (optional)', [
+                TextFormField(
+                  controller: _directoryCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Directory',
+                    helperText: 'On-disk app directory, if any',
+                  ),
+                ),
+                TextFormField(
+                  controller: _parametersCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Parameters (JSON list)',
+                    helperText: 'e.g. [{"name":"goal","type":"string"}]',
+                    helperMaxLines: 2,
+                  ),
+                  maxLines: 4,
+                  keyboardType: TextInputType.multiline,
+                  validator: (v) => _validateParamList(v, 'Parameters'),
+                ),
+                TextFormField(
+                  controller: _outputsCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Outputs (JSON list)',
+                    helperText: 'e.g. [{"name":"result","type":"string"}]',
+                    helperMaxLines: 2,
+                  ),
+                  maxLines: 4,
+                  keyboardType: TextInputType.multiline,
+                  validator: (v) => _validateParamList(v, 'Outputs'),
+                ),
+              ]),
+            const SizedBox(height: 8),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: _saving ? null : _save,
+                child: _saving
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Text(_isNew ? 'Register App' : 'Save Changes'),
+              ),
+            ),
+            const SizedBox(height: 32),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _section(String title, List<Widget> children) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              title,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w700,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+            ),
+          ),
+          ...children.map((w) => Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: w,
+              )),
+        ],
+      ),
+    );
+  }
+}
