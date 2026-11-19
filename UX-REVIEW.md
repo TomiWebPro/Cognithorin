@@ -4,6 +4,40 @@ Findings observed while writing hermetic tests under `test/`. These are app
 behaviours the test dept cannot fix (lib/** is read-only for this dept).
 Tests lock the current, observable behaviour and reference entries here.
 
+## 2026-11-20 — Switching a provider off "Custom Header" leaves a stale auth header name
+
+**Severity:** low  
+**Location:** `lib/settings/provider_form_screen.dart` — `_buildRecord`
+(lines 134-136) and the `_authType == 'header'` field guard (lines 291-298).
+
+**Observed:** The "Auth Header Name" field is only rendered while
+`_authType == 'header'`. Selecting `none`, `basic` or `bearer` hides the field,
+but `_authHeaderNameCtrl` is never cleared, and `_buildRecord` reads its text
+unconditionally:
+
+```dart
+authHeaderName: _authHeaderNameCtrl.text.trim().isEmpty
+    ? null
+    : _authHeaderNameCtrl.text.trim(),
+```
+
+So a name typed under Custom Header is still sent on a save whose auth type is
+no longer `header`. On edit, switching away from `header` cannot clear an
+already-stored `authHeaderName` at all (the field disappears), so the PUT echoes
+the stale value back and the backend keeps a header name that is never used.
+The only in-UI workaround is to switch back to Custom Header and empty the
+field before saving.
+
+**Expected:** Clear `_authHeaderNameCtrl` when leaving the `header` option (or
+gate the `authHeaderName` value in `_buildRecord` on `_authType == 'header'`),
+so a non-header provider is saved without a header name.
+
+**Test impact:** `test/widget/provider_form_auth_type_test.dart` "switching away
+from Custom Header hides its field but keeps the typed header name on the saved
+record" locks the current contract: `auth_type` saves as `none` while
+`authHeaderName == 'x-api-key'`. Once fixed, change that assertion to `isNull`
+and keep the field-visibility transition test alongside it.
+
 ## 2026-11-20 — AuthService transport failures escape login and the identity probe
 
 **Severity:** medium  
