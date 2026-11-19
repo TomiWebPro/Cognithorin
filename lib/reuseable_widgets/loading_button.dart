@@ -5,6 +5,11 @@ import '../theme/theme.dart';
 /// Visual variant of a [LoadingButton].
 enum LoadingButtonVariant { filled, outlined, text }
 
+/// Static in-progress arc used for the busy spinner when the OS "reduce motion"
+/// setting is on. Deliberately not a percentage: no false progress is claimed,
+/// the button keeps its (unchanged) accessible name via its [LoadingButton.label].
+const double _staticProgress = 0.35;
+
 /// A button that keeps its accessible name while an action is in flight.
 ///
 /// Several screens hand-roll their Save/Add buttons by *replacing* the label
@@ -64,6 +69,13 @@ class LoadingButton extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final resolvedLabel = busy ? (busyLabel ?? '$label…') : label;
 
+    // Honour the OS "reduce motion" setting: freeze the indeterminate busy
+    // spinner into a static in-progress mark instead of looping forever (the
+    // same behaviour as LoadingIndicator and the shimmer widgets). The label
+    // never changes, so no false progress is announced. `maybe…` keeps this
+    // usable in isolation when there is no MediaQuery ancestor.
+    final reduceMotion = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
     // The button's accessible name comes from the always-present Text below.
     // The spinner is decorative, so keep it out of the semantics tree; giving
     // it the button's foreground colour makes it visible on every variant and
@@ -74,6 +86,7 @@ class LoadingButton extends StatelessWidget {
         width: 16,
         height: 16,
         child: CircularProgressIndicator(
+          value: reduceMotion ? _staticProgress : null,
           strokeWidth: 2,
           color: _foreground(colors),
         ),
@@ -92,26 +105,26 @@ class LoadingButton extends StatelessWidget {
 
     final Widget button = switch (variant) {
       LoadingButtonVariant.filled => FilledButton(
-          onPressed: busy ? null : onPressed,
-          style: FilledButton.styleFrom(
-            minimumSize: const Size(64, AppSpacing.tapTarget),
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: children),
+        onPressed: busy ? null : onPressed,
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(64, AppSpacing.tapTarget),
         ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: children),
+      ),
       LoadingButtonVariant.outlined => OutlinedButton(
-          onPressed: busy ? null : onPressed,
-          style: OutlinedButton.styleFrom(
-            minimumSize: const Size(64, AppSpacing.tapTarget),
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: children),
+        onPressed: busy ? null : onPressed,
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(64, AppSpacing.tapTarget),
         ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: children),
+      ),
       LoadingButtonVariant.text => TextButton(
-          onPressed: busy ? null : onPressed,
-          style: TextButton.styleFrom(
-            minimumSize: const Size(64, AppSpacing.tapTarget),
-          ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: children),
+        onPressed: busy ? null : onPressed,
+        style: TextButton.styleFrom(
+          minimumSize: const Size(64, AppSpacing.tapTarget),
         ),
+        child: Row(mainAxisSize: MainAxisSize.min, children: children),
+      ),
     };
 
     return width == null ? button : SizedBox(width: width, child: button);
@@ -119,8 +132,8 @@ class LoadingButton extends StatelessWidget {
 
   /// The colour the spinner must use to contrast with this variant's surface.
   Color _foreground(ColorScheme colors) => switch (variant) {
-        LoadingButtonVariant.filled => colors.onPrimary,
-        LoadingButtonVariant.outlined || LoadingButtonVariant.text =>
-          colors.primary,
-      };
+    LoadingButtonVariant.filled => colors.onPrimary,
+    LoadingButtonVariant.outlined ||
+    LoadingButtonVariant.text => colors.primary,
+  };
 }
