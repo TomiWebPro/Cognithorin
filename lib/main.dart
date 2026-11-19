@@ -222,11 +222,25 @@ class _MyAppState extends State<MyApp> {
     // current session fetches its own data instead of inheriting stale entries.
     final fingerprint =
         '${_backendService.currentUrl}|${_backendService.token}';
-    final preloader = DataPreloader(_apiClient);
-    await preloader.preloadDashboardData();
-    await preloader.preloadSettingsData();
-    if (_sessionFingerprint != fingerprint || !_backendService.isConnected) {
-      DataCache.instance.invalidateAll();
+    // This runs fire-and-forget from both `_init` and `_onConnected`, so there
+    // is no caller awaiting it to catch a thrown error. DataPreloader already
+    // swallows its own request failures, but the cache writes and the
+    // invalidation below can still throw (platform/cache error, or any future
+    // change to the preloader). Without a guard here that error escapes as an
+    // unhandled async exception — a red overlay on top of a fully booted,
+    // working app — for an optimisation the user never asked for. Preloading is
+    // best-effort: a missing/stale cache simply makes the next screen do a real
+    // fetch (which has its own error state), so swallow any failure and never
+    // let it break the connect → dashboard hand-off it is meant to speed up.
+    try {
+      final preloader = DataPreloader(_apiClient);
+      await preloader.preloadDashboardData();
+      await preloader.preloadSettingsData();
+      if (_sessionFingerprint != fingerprint || !_backendService.isConnected) {
+        DataCache.instance.invalidateAll();
+      }
+    } catch (_) {
+      // No user-facing error: the screens fetch their own data on failure.
     }
   }
 
