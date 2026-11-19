@@ -398,8 +398,26 @@ class _ConnectContentState extends State<ConnectContent> {
     final scheme = RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*://').firstMatch(host);
     if (scheme != null) host = host.substring(scheme.end);
     if (host.isEmpty) return '';
-    if (port.isEmpty) return 'http://$host';
-    return 'http://$host:$port';
+
+    // Build the URL exactly as before first. This deliberately preserves the
+    // common cases verbatim (a hostname/port pair, and a full "host:port"
+    // pasted into the Host field with the Port field left blank), both of
+    // which Uri.parse accepts without change.
+    final built = port.isEmpty ? 'http://$host' : 'http://$host:$port';
+    if (Uri.tryParse(built) != null) return built;
+
+    // The only case that fails to parse is a bracketless IPv6 literal.
+    // `Uri.parse('http://[::1]:4464').host` strips the brackets to `::1`, and
+    // initState writes that bracketless value into the Host field (as does a
+    // QR-scanned or saved IPv6 URL when the user falls back to manual entry).
+    // Concatenating it back produced `http://::1:4464`, which Uri.parse rejects
+    // with "Invalid port" — so every "Test Connection" tap rebuilt the same
+    // unusable URL and an IPv6 backend could never be reached from manual
+    // entry, with only a generic invalid-address banner to explain it.
+    // Re-bracket the literal (Uri.parse accepts an already-bracketed host too,
+    // so that case is untouched) and use it only when it actually parses.
+    final bracketed = port.isEmpty ? 'http://[$host]' : 'http://[$host]:$port';
+    return Uri.tryParse(bracketed) != null ? bracketed : built;
   }
 
   /// Validate the manual Host/Port fields before probing. Returns a
