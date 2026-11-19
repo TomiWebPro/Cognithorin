@@ -925,18 +925,21 @@ class _SettingsScreenState extends State<SettingsScreen>
                             agents: _agents,
                             initialAgentId: _focusedAgentId,
                             focusToken: _focusToken,
+                            onOpenAgentSection: _openAgentSection,
                           ),
                           DiaryTab(
                             apiClient: widget.apiClient,
                             agents: _agents,
                             initialAgentId: _focusedAgentId,
                             focusToken: _focusToken,
+                            onOpenAgentSection: _openAgentSection,
                           ),
                           AlarmsTab(
                             apiClient: widget.apiClient,
                             agents: _agents,
                             initialAgentId: _focusedAgentId,
                             focusToken: _focusToken,
+                            onOpenAgentSection: _openAgentSection,
                           ),
                           TimeTab(
                             apiClient: widget.apiClient,

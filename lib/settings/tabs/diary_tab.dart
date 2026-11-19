@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../agent_section_nav.dart';
 import '../../services/api_service/api_client.dart';
 import '../../services/api_service/models.dart';
 import '../../services/cancel_token.dart';
@@ -10,6 +11,8 @@ class DiaryTab extends StatefulWidget {
   final String? initialAgentId;
   /// Changes on every hand-off so a repeat selection re-focuses this tab.
   final int focusToken;
+  /// Reused by [AgentSectionNav] to jump to a sibling agent-data tab.
+  final void Function(String agentId, String section)? onOpenAgentSection;
 
   const DiaryTab({
     super.key,
@@ -17,6 +20,7 @@ class DiaryTab extends StatefulWidget {
     required this.agents,
     this.initialAgentId,
     this.focusToken = 0,
+    this.onOpenAgentSection,
   });
 
   @override
@@ -199,6 +203,12 @@ class _DiaryTabState extends State<DiaryTab> {
                 ],
               ),
             ),
+            if (widget.onOpenAgentSection != null && _selectedAgentId != null)
+              AgentSectionNav(
+                agentId: _selectedAgentId!,
+                current: 'diary',
+                onOpen: widget.onOpenAgentSection!,
+              ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
               child: Row(
