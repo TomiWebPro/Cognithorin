@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
 import 'package:cognithor_frontend/services/api_service/settings_service.dart';
 import 'package:cognithor_frontend/settings/tabs/security_tab.dart';
@@ -24,6 +26,10 @@ class FakeSettingsService extends SettingsService {
   bool throwOnRefresh = false;
   Map<String, dynamic>? refreshResult;
 
+  /// When set, [updateSecuritySettings] waits on this future before applying
+  /// the write, letting tests hold the tab in its in-flight toggle state.
+  Future<void>? updateGate;
+
   int loadCalls = 0;
   int refreshCalls = 0;
   final List<Map<String, String>> updateCalls = [];
@@ -38,6 +44,7 @@ class FakeSettingsService extends SettingsService {
   @override
   Future<void> updateSecuritySettings(Map<String, String> values) async {
     updateCalls.add(Map<String, String>.from(values));
+    if (updateGate != null) await updateGate!;
     if (throwOnUpdate) throw StateError('update failed');
     final expiry = values['access_token_expire_minutes'];
     if (expiry != null) security['access_token_expire_minutes'] = double.parse(expiry);
@@ -279,6 +286,69 @@ void main() {
 
       expect(find.text('Change Database Encryption'), findsNothing);
       expect(settings.updateCalls, isEmpty);
+    });
+
+    // The toggle's in-flight state was previously unreachable: every other
+    // test resolves the fake write immediately, so the progress indicator and
+    // the `!_togglingEncryption` switch guard were never observed. Holding the
+    // write open with a Completer locks that real UX state.
+    testWidgets('a pending toggle shows a spinner, blocks re-toggling, then '
+        'settles on success', (tester) async {
+      final gate = Completer<void>();
+      settings.updateGate = gate.future;
+      await pumpSecurity(tester);
+
+      await tester.tap(find.byType(Switch));
+      await pumpFrames(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
+      await pumpFrames(tester);
+
+      // Write dispatched, but not yet acknowledged: no reload, spinner shown
+      // and the switch cannot be tapped again while the toggle is in flight.
+      expect(settings.updateCalls, [
+        {'database_encryption_enabled': 'true'}
+      ]);
+      expect(settings.loadCalls, 1);
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+      expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNull);
+      expect(find.text('Database encryption enabled'), findsNothing);
+
+      gate.complete();
+      await pumpFrames(tester);
+
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(settings.loadCalls, 2); // reloaded once the write landed
+      expect(find.text('Database encryption enabled'), findsOneWidget);
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+      expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNotNull);
+    });
+
+    testWidgets('a failed pending toggle clears the spinner and rolls back',
+        (tester) async {
+      final gate = Completer<void>();
+      settings.updateGate = gate.future;
+      settings.throwOnUpdate = true;
+      await pumpSecurity(tester);
+
+      await tester.tap(find.byType(Switch));
+      await pumpFrames(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
+      await pumpFrames(tester);
+
+      expect(find.byType(LinearProgressIndicator), findsOneWidget);
+
+      gate.complete();
+      await pumpFrames(tester);
+
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(settings.updateCalls, [
+        {'database_encryption_enabled': 'true'}
+      ]);
+      expect(settings.loadCalls, 1); // no reload after a failed write
+      expect(find.textContaining('Failed to change encryption'), findsOneWidget);
+      expect(find.text('Database encryption enabled'), findsNothing);
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+      expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNotNull);
     });
   });
 }

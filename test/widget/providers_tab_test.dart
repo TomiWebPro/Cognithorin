@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
 import 'package:cognithor_frontend/services/api_service/models.dart';
 import 'package:cognithor_frontend/services/api_service/provider_service.dart';
@@ -17,9 +19,14 @@ class FakeProviderService extends ProviderService {
   Object? errorToThrow;
   final List<String> tested = <String>[];
 
+  /// When set, [testProvider] waits on this future before returning so tests
+  /// can hold the tab in its "Testing Provider..." in-flight state.
+  Future<void>? resultGate;
+
   @override
   Future<Map<String, dynamic>> testProvider(String name) async {
     tested.add(name);
+    if (resultGate != null) await resultGate!;
     if (errorToThrow != null) throw errorToThrow!;
     return Map<String, dynamic>.from(result);
   }
@@ -197,6 +204,68 @@ void main() {
       await chooseMenuAction(tester, 'Test');
 
       expect(find.text('Testing Provider...'), findsNothing);
+      expect(find.textContaining('Test failed:'), findsOneWidget);
+      expect(find.textContaining('service exploded'), findsOneWidget);
+    });
+
+    // Every other test above resolves testProvider immediately, so the
+    // "Testing Provider..." dialog was never observed. Hold the fake open to
+    // lock the real in-flight state and its dismissal on both outcomes.
+    Future<void> startPendingTest(WidgetTester tester) async {
+      await tester.tap(find.byType(PopupMenuButton<String>).first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(PopupMenuItem<String>, 'Test'));
+      // Do not pumpAndSettle here: the pending dialog's CircularProgressIndicator
+      // animates forever, so settling would time out.
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+    }
+
+    Future<void> settleAfterGate(WidgetTester tester) async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pump();
+    }
+
+    testWidgets('shows the Testing Provider dialog while the check is in '
+        'flight, then the result', (tester) async {
+      final gate = Completer<void>();
+      service.resultGate = gate.future;
+      await pumpProviders(tester, [provider()], providerService: service);
+
+      await startPendingTest(tester);
+
+      expect(service.tested, ['OpenAI']);
+      expect(find.text('Testing Provider...'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('Provider OK'), findsNothing);
+
+      gate.complete();
+      await settleAfterGate(tester);
+
+      expect(find.text('Testing Provider...'), findsNothing);
+      expect(find.text('Provider OK'), findsOneWidget);
+      expect(find.text('Provider: OpenAI'), findsOneWidget);
+      expect(find.text('Latency: 42 ms'), findsOneWidget);
+    });
+
+    testWidgets('a failing pending test dismisses the dialog and shows a '
+        'snackbar', (tester) async {
+      final gate = Completer<void>();
+      service.resultGate = gate.future;
+      service.errorToThrow = StateError('service exploded');
+      await pumpProviders(tester, [provider()], providerService: service);
+
+      await startPendingTest(tester);
+
+      expect(find.text('Testing Provider...'), findsOneWidget);
+
+      gate.complete();
+      await settleAfterGate(tester);
+
+      expect(find.text('Testing Provider...'), findsNothing);
+      expect(find.text('Provider OK'), findsNothing);
       expect(find.textContaining('Test failed:'), findsOneWidget);
       expect(find.textContaining('service exploded'), findsOneWidget);
     });
