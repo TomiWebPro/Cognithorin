@@ -20,11 +20,13 @@ enum LoadingButtonVariant { filled, outlined, text }
 ///  * the label never disappears — while [busy] it switches to [busyLabel]
 ///    (default `'<label>…'`), so the button always carries its own accessible
 ///    name via a real `Text` child;
-///  * the inline spinner is themed to the button's *foreground* (so it is
-///    visible on every variant, in light and dark schemes) and excluded from
+///  * the button is disabled while busy to prevent double submission, and the
+///    inline spinner is painted in that same *disabled* foreground (a
+///    theme-derived, contrast-safe token) so it stays visible on every
+///    variant in light and dark schemes — an enabled-foreground spinner would
+///    vanish on a disabled, recoloured filled button — and is excluded from
 ///    the semantics tree to avoid a duplicate/unnamed node;
-///  * the button is disabled while busy to prevent double submission, and
-///    every variant keeps a 48dp minimum tap target.
+///  * every variant keeps a 48dp minimum tap target.
 class LoadingButton extends StatelessWidget {
   const LoadingButton({
     super.key,
@@ -64,6 +66,19 @@ class LoadingButton extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final resolvedLabel = busy ? (busyLabel ?? '$label…') : label;
 
+    // While busy the button is disabled (onPressed == null), so Material
+    // recolours the *whole* control with its disabled palette: the filled
+    // variant's surface becomes onSurface@0.12 (light grey / dark grey) and its
+    // foreground onSurface@0.38. Painting the spinner in the variant's *enabled*
+    // foreground (onPrimary for filled, primary for the others) made it
+    // white-on-light-grey in the light scheme and dark-purple-on-dark-grey in
+    // the dark scheme — invisible in both, despite this widget's contrast
+    // claim. Use the same disabled-foreground token the label renders in and
+    // set it explicitly on every variant, so the spinner and label always
+    // share one contrast-safe colour regardless of framework defaults. This
+    // is the same token AppIconButton/InlineActionButton use for disabled marks.
+    final busyForeground = colors.onSurface.withValues(alpha: 0.38);
+
     // Apply the shared motion-accessibility policy: freeze the indeterminate
     // busy spinner into a static in-progress mark instead of looping forever
     // (the same policy as LoadingIndicator and the shimmer widgets). The label
@@ -71,10 +86,9 @@ class LoadingButton extends StatelessWidget {
     // lookup keeps this usable when there is no MediaQuery ancestor.
 
     // The button's accessible name comes from the always-present Text below.
-    // The spinner is decorative, so keep it out of the semantics tree; giving
-    // it the button's foreground colour makes it visible on every variant and
-    // in both themes (a default `primary` spinner would vanish on a filled
-    // `primary` button).
+    // The spinner is decorative, so keep it out of the semantics tree; it uses
+    // the disabled foreground above so it stays visible on every variant and
+    // in both themes.
     final spinner = ExcludeSemantics(
       child: SizedBox(
         width: 16,
@@ -84,7 +98,7 @@ class LoadingButton extends StatelessWidget {
           // only under reduce-motion, otherwise null (animates normally).
           value: AppMotion.resolvedProgress(context, null),
           strokeWidth: 2,
-          color: _foreground(colors),
+          color: busyForeground,
         ),
       ),
     );
@@ -104,6 +118,7 @@ class LoadingButton extends StatelessWidget {
         onPressed: busy ? null : onPressed,
         style: FilledButton.styleFrom(
           minimumSize: const Size(64, AppSpacing.tapTarget),
+          disabledForegroundColor: busyForeground,
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: children),
       ),
@@ -111,6 +126,7 @@ class LoadingButton extends StatelessWidget {
         onPressed: busy ? null : onPressed,
         style: OutlinedButton.styleFrom(
           minimumSize: const Size(64, AppSpacing.tapTarget),
+          disabledForegroundColor: busyForeground,
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: children),
       ),
@@ -118,6 +134,7 @@ class LoadingButton extends StatelessWidget {
         onPressed: busy ? null : onPressed,
         style: TextButton.styleFrom(
           minimumSize: const Size(64, AppSpacing.tapTarget),
+          disabledForegroundColor: busyForeground,
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: children),
       ),
@@ -125,11 +142,4 @@ class LoadingButton extends StatelessWidget {
 
     return width == null ? button : SizedBox(width: width, child: button);
   }
-
-  /// The colour the spinner must use to contrast with this variant's surface.
-  Color _foreground(ColorScheme colors) => switch (variant) {
-    LoadingButtonVariant.filled => colors.onPrimary,
-    LoadingButtonVariant.outlined ||
-    LoadingButtonVariant.text => colors.primary,
-  };
 }
