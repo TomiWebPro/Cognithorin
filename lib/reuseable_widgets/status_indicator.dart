@@ -10,7 +10,12 @@ import '../theme/theme.dart';
 /// same theme-aware colours and the same screen-reader announcement.
 enum StatusTone { success, warning, danger, info, neutral }
 
-extension _StatusToneStyle on StatusTone {
+/// Theme-aware colours and announcement wording for each [StatusTone].
+///
+/// Public so other shared widgets (e.g. `ResultDialog`) can derive the same
+/// guaranteed-contrast colours and the same non-colour announcement from a
+/// tone, keeping one source of truth across the design system.
+extension StatusToneStyle on StatusTone {
   /// A short word prefixed to the announcement so assistive technology can
   /// tell a success from an error without relying on colour.
   String get announcedTone => switch (this) {
