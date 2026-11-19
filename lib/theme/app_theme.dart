@@ -107,6 +107,59 @@ abstract final class AppTheme {
       outlinedButtonTheme: OutlinedButtonThemeData(style: _kButtonTapTarget),
       elevatedButtonTheme: ElevatedButtonThemeData(style: _kButtonTapTarget),
       iconButtonTheme: IconButtonThemeData(style: _kIconButtonTapTarget),
+      // Selection controls (Switch/Checkbox) were the last common interactive
+      // family with no themed default. Bare toggles in the settings tabs fall
+      // back to the framework's accent palette, whose on/off and enabled/
+      // disabled states are not anchored to this app's guaranteed-contrast
+      // container/foreground pairs and can read inconsistently in dark mode.
+      // Resolve every state from the ambient ColorScheme so an on thumb/check
+      // contrasts with its track/fill, an off control stays visible, and a
+      // disabled one is unmistakably muted in both schemes. A widget that sets
+      // its own colours (the shared SettingsSwitch/SettingsCheckbox, or a
+      // bespoke screen) still wins — this is only the shared default.
+      switchTheme: SwitchThemeData(
+        thumbColor: WidgetStateProperty.resolveWith<Color?>((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return colorScheme.onSurface.withValues(alpha: 0.38);
+          }
+          return states.contains(WidgetState.selected)
+              ? colorScheme.onPrimary
+              : colorScheme.outline;
+        }),
+        trackColor: WidgetStateProperty.resolveWith<Color?>((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return colorScheme.onSurface.withValues(alpha: 0.12);
+          }
+          return states.contains(WidgetState.selected)
+              ? colorScheme.primary
+              : colorScheme.surfaceContainerHighest;
+        }),
+        // A selected track's outline matches its fill so no stray ring appears;
+        // an unselected one takes a visible scheme outline in both schemes.
+        trackOutlineColor: WidgetStateProperty.resolveWith<Color?>((states) =>
+            states.contains(WidgetState.selected)
+                ? colorScheme.primary
+                : colorScheme.outline),
+        overlayColor:
+            WidgetStatePropertyAll(colorScheme.primary.withValues(alpha: 0.12)),
+      ),
+      checkboxTheme: CheckboxThemeData(
+        fillColor: WidgetStateProperty.resolveWith<Color?>((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return colorScheme.onSurface.withValues(alpha: 0.12);
+          }
+          return states.contains(WidgetState.selected) ? colorScheme.primary : null;
+        }),
+        checkColor: WidgetStateProperty.resolveWith<Color?>((states) =>
+            states.contains(WidgetState.disabled)
+                ? colorScheme.onSurface.withValues(alpha: 0.38)
+                : colorScheme.onPrimary),
+        // A visible scheme-derived outline keeps an unchecked box legible on
+        // any surface in both schemes (the disabled fill above mutes the box).
+        side: BorderSide(color: colorScheme.outline),
+        overlayColor:
+            WidgetStatePropertyAll(colorScheme.primary.withValues(alpha: 0.12)),
+      ),
       textTheme: AppTypography.textTheme,
       // Progress indicators inherit themed colours instead of falling back to
       // the default accent, and get a visible track in both themes.
