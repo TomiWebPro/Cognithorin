@@ -734,24 +734,40 @@ class TimingBreakdown {
   }
 }
 
+/// Status returned by the provider endpoint tests.
+///
+/// The two backend routes share this shape but fill different subsets:
+/// `POST /providers/{name}/test` (no model) returns
+/// `{provider, available, latency_ms, error?, last_checked}`, while
+/// `POST /providers/{name}/test-model/{model}` also returns `model` and
+/// `output_tokens`. All fields are therefore optional except [provider].
 class EndpointStatus {
   final String provider;
+  final String? model;
   final bool available;
   final double? latencyMs;
+  final int? outputTokens;
   final String? error;
+  final String? lastChecked;
 
   EndpointStatus({
     required this.provider,
+    this.model,
     this.available = false,
     this.latencyMs,
+    this.outputTokens,
     this.error,
+    this.lastChecked,
   });
 
   factory EndpointStatus.fromJson(Map<String, dynamic> json) => EndpointStatus(
         provider: json['provider'] as String? ?? '',
+        model: json['model'] as String?,
         available: json['available'] as bool? ?? false,
         latencyMs: (json['latency_ms'] as num?)?.toDouble(),
+        outputTokens: json['output_tokens'] as int?,
         error: json['error'] as String?,
+        lastChecked: json['last_checked'] as String?,
       );
 }
 
