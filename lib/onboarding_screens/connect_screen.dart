@@ -99,6 +99,17 @@ class _ConnectContentState extends State<ConnectContent> {
   OnboardingPasskey? _pendingPasskey;
   bool _showPasskeyInput = false;
   String _detectStatus = '';
+  // The exact saved URL this screen was opened with. initState pre-fills only
+  // its host/port into the editable fields (there is no scheme/path field on
+  // the manual form), so a manual "Test Connection" that rebuilt the URL from
+  // those fields forced `http://` and dropped any path. That made a backend
+  // saved from an https QR — or hosted under a path — impossible to reconnect
+  // to manually after an explicit Disconnect, because that path deliberately
+  // disables the auto-probe which does use the exact URL. Remember the exact
+  // URL and reuse it while the fields still hold what initState pre-filled;
+  // as soon as the address is retargeted (user edit, QR/passkey, auto-detect)
+  // the fields no longer match and the normal build path takes over.
+  String? _savedExactUrl;
 
   @override
   void initState() {
@@ -142,6 +153,10 @@ class _ConnectContentState extends State<ConnectContent> {
 
     _hostController.text = uri.host;
     _portController.text = uri.hasPort ? uri.port.toString() : '';
+    // Keep the exact URL so a manual "Test Connection" can preserve its scheme
+    // and path while the fields still hold these pre-filled values (see
+    // [_manualUrl]). The auto-probe below also uses it verbatim.
+    _savedExactUrl = widget.initialUrl;
     // A known URL means a previous session reached this backend. Reuse that
     // session's stored credentials so the reconnect can finish the
     // authenticated hand-off and go straight back to the dashboard — unless
@@ -481,6 +496,31 @@ class _ConnectContentState extends State<ConnectContent> {
     }
   }
 
+  /// URL used by the manual "Test Connection" path.
+  ///
+  /// When this screen was opened with a saved URL, initState pre-filled only
+  /// its host/port — there is no field for the scheme or path — so rebuilding
+  /// from those fields ([_buildUrl]) would force `http://` and drop any path.
+  /// Reuse the exact saved URL while the fields still hold the pre-filled
+  /// values, so a backend reached previously via https (or under a path) can
+  /// still be reconnected manually after an explicit Disconnect. Any retarget
+  /// — a user edit of Host/Port (which also fires _clearCredentials), a QR
+  /// scan, a passkey or auto-detect — changes those fields and falls through
+  /// to [_buildUrl], which handles the freshly entered address.
+  String _manualUrl() {
+    final saved = _savedExactUrl;
+    if (saved != null) {
+      final uri = Uri.tryParse(saved);
+      if (uri != null &&
+          _hostController.text.trim() == uri.host &&
+          _portController.text.trim() ==
+              (uri.hasPort ? uri.port.toString() : '')) {
+        return saved;
+      }
+    }
+    return _buildUrl();
+  }
+
   String _buildUrl() {
     var host = _hostController.text.trim();
     final port = _portController.text.trim();
@@ -489,18 +529,26 @@ class _ConnectContentState extends State<ConnectContent> {
     // field used to get `http://http://192.168.1.100`. Uri.parse accepts that
     // and resolves it to host `http` on port 80 — a silent connection to the
     // wrong endpoint (or a confusing failure) with the real address still
-    // sitting in the field. Strip any leading scheme so the manual path always
-    // probes the host the user actually entered. The QR/passkey paths pass an
-    // explicit URL to _testConnection and are unaffected by this.
-    final scheme = RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*://').firstMatch(host);
-    if (scheme != null) host = host.substring(scheme.end);
+    // sitting in the field. Strip the leading scheme so the manual path always
+    // probes the host the user actually entered. Preserve an explicit `https`
+    // scheme though: forcing `http` here made a TLS backend that was entered
+    // as a full "https://host" URL (or pre-filled from a saved https URL whose
+    // fields no longer match [_savedExactUrl]) unreachable from manual entry,
+    // with only a generic "Could not reach the backend" banner to explain it.
+    var scheme = 'http';
+    final schemeMatch =
+        RegExp(r'^([a-zA-Z][a-zA-Z0-9+.-]*)://').firstMatch(host);
+    if (schemeMatch != null) {
+      if (schemeMatch.group(1)!.toLowerCase() == 'https') scheme = 'https';
+      host = host.substring(schemeMatch.end);
+    }
     if (host.isEmpty) return '';
 
     // Build the URL exactly as before first. This deliberately preserves the
     // common cases verbatim (a hostname/port pair, and a full "host:port"
     // pasted into the Host field with the Port field left blank), both of
     // which Uri.parse accepts without change.
-    final built = port.isEmpty ? 'http://$host' : 'http://$host:$port';
+    final built = port.isEmpty ? '$scheme://$host' : '$scheme://$host:$port';
     if (Uri.tryParse(built) != null) return built;
 
     // The only case that fails to parse is a bracketless IPv6 literal.
@@ -513,7 +561,8 @@ class _ConnectContentState extends State<ConnectContent> {
     // entry, with only a generic invalid-address banner to explain it.
     // Re-bracket the literal (Uri.parse accepts an already-bracketed host too,
     // so that case is untouched) and use it only when it actually parses.
-    final bracketed = port.isEmpty ? 'http://[$host]' : 'http://[$host]:$port';
+    final bracketed =
+        port.isEmpty ? '$scheme://[$host]' : '$scheme://[$host]:$port';
     return Uri.tryParse(bracketed) != null ? bracketed : built;
   }
 
@@ -543,7 +592,7 @@ class _ConnectContentState extends State<ConnectContent> {
         return;
       }
     }
-    final targetUrl = url ?? _buildUrl();
+    final targetUrl = url ?? _manualUrl();
     if (targetUrl.isEmpty) {
       // An empty address used to be a silent no-op. That is a dead-end on all
       // three paths that reach here: "Test Connection" with blank host/port, a
