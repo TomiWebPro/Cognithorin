@@ -20,16 +20,34 @@ class MyApp extends StatefulWidget {
 class _MyAppState extends State<MyApp> {
   final _apiClient = ApiClient(baseUrl: 'http://localhost:4464');
   final _backendService = BackendConnectionService();
+  final _navigatorKey = GlobalKey<NavigatorState>();
+  bool _wasConnected = false;
   bool _ready = false;
 
   @override
   void initState() {
     super.initState();
     _backendService.setApiClient(_apiClient);
+    _backendService.addListener(_onConnectionChanged);
     _backendService.onReconnected = () {
       if (mounted) setState(() {});
     };
     _init();
+  }
+
+  void _onConnectionChanged() {
+    final connected = _backendService.isConnected;
+    if (connected == _wasConnected) return;
+    _wasConnected = connected;
+    if (!mounted) return;
+    // The connect/dashboard gate lives in `home`, but routes pushed on top of
+    // it (Settings, Stats) survive a change to `home`. When the connection is
+    // lost or restored, pop back to the root so the user is never stranded on
+    // a screen that belongs to the previous connection state.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _navigatorKey.currentState?.popUntil((route) => route.isFirst);
+    });
   }
 
   Future<void> _init() async {
@@ -94,6 +112,7 @@ class _MyAppState extends State<MyApp> {
 
   @override
   void dispose() {
+    _backendService.removeListener(_onConnectionChanged);
     _backendService.disconnect();
     super.dispose();
   }
@@ -102,6 +121,7 @@ class _MyAppState extends State<MyApp> {
   Widget build(BuildContext context) {
     return MaterialApp(
       title: 'Cognithor',
+      navigatorKey: _navigatorKey,
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
