@@ -45,6 +45,11 @@ class ErrorWithRetry extends StatelessWidget {
                   icon: const Icon(Icons.refresh),
                   label: Text(retryLabel),
                   onPressed: onRetry,
+                  // Material 3 buttons default to 40dp; keep a 48dp minimum
+                  // tap target so the primary recovery action is reachable.
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(64, 48),
+                  ),
                 ),
               ],
             ],

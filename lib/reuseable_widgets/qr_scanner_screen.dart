@@ -36,6 +36,8 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.flash_on),
+            // Tooltip doubles as the Semantics label for this icon-only action.
+            tooltip: 'Toggle torch',
             onPressed: () => _controller.toggleTorch(),
           ),
           ValueListenableBuilder<MobileScannerState>(
@@ -45,6 +47,8 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
               if (hasMultipleCameras) {
                 return IconButton(
                   icon: const Icon(Icons.flip_camera_ios),
+                  // Tooltip doubles as the Semantics label for this icon-only action.
+                  tooltip: 'Switch camera',
                   onPressed: () => _controller.switchCamera(),
                 );
               }

@@ -27,10 +27,22 @@ class _ShimmerWidgetState extends State<ShimmerWidget>
     _controller = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1500),
-    )..repeat();
+    );
     _animation = Tween<double>(begin: -1.0, end: 2.0).animate(
       CurvedAnimation(parent: _controller, curve: Curves.easeInOutSine),
     );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Honour the OS "reduce motion" setting. This also re-runs when the
+    // MediaQuery aspect changes, so toggling the setting is picked up live.
+    if (MediaQuery.disableAnimationsOf(context)) {
+      if (_controller.isAnimating) _controller.stop();
+    } else if (!_controller.isAnimating) {
+      _controller.repeat();
+    }
   }
 
   @override
@@ -52,6 +64,19 @@ class _ShimmerWidgetState extends State<ShimmerWidget>
     final highlightColor = isLight
         ? colors.surfaceContainerLowest
         : colors.surfaceContainerHighest;
+
+    // With "reduce motion" enabled, render a calm, static placeholder instead
+    // of the sweeping gradient (the ticker is paused in didChangeDependencies).
+    if (MediaQuery.disableAnimationsOf(context)) {
+      return Container(
+        width: widget.width,
+        height: widget.height,
+        decoration: BoxDecoration(
+          color: baseColor,
+          borderRadius: BorderRadius.circular(widget.borderRadius),
+        ),
+      );
+    }
 
     return AnimatedBuilder(
       animation: _animation,
