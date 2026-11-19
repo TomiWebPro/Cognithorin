@@ -439,54 +439,6 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
-  Future<void> _viewDiary(AgentRecord agent) async {
-    try {
-      final data = await widget.apiClient.get('/agents/${agent.agentId}/diary');
-      final entries = (data['entries'] as List<dynamic>?)
-              ?.map((e) => DiaryEntry.fromJson(e as Map<String, dynamic>))
-              .toList() ??
-          [];
-      if (!mounted) return;
-      showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text('Diary — ${agent.name}'),
-          content: SizedBox(
-            width: double.maxFinite,
-            child: entries.isEmpty
-                ? const Text('No diary entries')
-                : ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: entries.length,
-                    itemBuilder: (ctx, i) {
-                      final e = entries[i];
-                      return Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(8),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(e.date,
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                              const SizedBox(height: 4),
-                              Text(e.content, style: const TextStyle(fontSize: 13)),
-                            ],
-                          ),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-          actions: [
-            FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
-          ],
-        ),
-      );
-    } catch (e) {
-      _showError(e.toString());
-    }
-  }
-
   Future<void> _viewContext(AgentRecord agent) async {
     try {
       final data = await _runtimeService.getAgentContext(agent.agentId);
@@ -865,7 +817,6 @@ class _SettingsScreenState extends State<SettingsScreen>
                             onEditPastActions: _editPastActions,
                             onToggleField: _updateAgentField,
                             onLinkModel: _linkModel,
-                            onViewDiary: _viewDiary,
                             onViewContext: _viewContext,
                             onViewRuntime: _viewRuntime,
                             onViewFleetRuntime: _viewFleetRuntime,

@@ -19,7 +19,6 @@ class AgentsTab extends StatelessWidget {
   final void Function(AgentRecord agent) onEditPastActions;
   final Future<void> Function(String agentId, Map<String, dynamic> fields) onToggleField;
   final void Function(AgentRecord agent, {required bool backup}) onLinkModel;
-  final Future<void> Function(AgentRecord agent) onViewDiary;
   final Future<void> Function(AgentRecord agent) onViewContext;
   final Future<void> Function(AgentRecord agent) onViewRuntime;
   final VoidCallback onViewFleetRuntime;
@@ -34,7 +33,6 @@ class AgentsTab extends StatelessWidget {
     required this.onEditPastActions,
     required this.onToggleField,
     required this.onLinkModel,
-    required this.onViewDiary,
     required this.onViewContext,
     required this.onViewRuntime,
     required this.onViewFleetRuntime,
@@ -180,8 +178,9 @@ class AgentsTab extends StatelessWidget {
                                 label: const Text('Runtime', style: TextStyle(fontSize: 12)),
                                 onPressed: () => onViewRuntime(a)),
                             ActionChip(
+                                avatar: const Icon(Icons.book, size: 14),
                                 label: const Text('Diary', style: TextStyle(fontSize: 12)),
-                                onPressed: () => onViewDiary(a)),
+                                onPressed: () => onOpenAgentSection(a.agentId, 'diary')),
                             ActionChip(
                                 label: const Text('Delete', style: TextStyle(fontSize: 12)),
                                 onPressed: () => _confirmDelete(context, a)),
