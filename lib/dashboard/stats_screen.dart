@@ -250,12 +250,23 @@ class _StatsScreenState extends State<StatsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // Six fixed-width (52 + 8) chips total 360px. The real period
+            // selector is a horizontal scroll view, so it never overflows, but
+            // this skeleton Row has no such scroll: on 360-393dp devices the
+            // available width (screen - 32px padding) is narrower than 360px,
+            // so the Row overflowed with a RenderFlex error while the initial
+            // stats load was showing. Let each placeholder flex and shrink to
+            // fit (width defaults to infinity inside the Expanded) so the
+            // shimmer mirrors the six period chips without ever overflowing —
+            // the same Expanded/flex guard used by DashboardShimmer's rows.
             Row(
               children: List.generate(
                 6,
-                (_) => const Padding(
-                  padding: EdgeInsets.only(right: 8),
-                  child: ShimmerWidget(width: 52, height: 32, borderRadius: 16),
+                (_) => const Expanded(
+                  child: Padding(
+                    padding: EdgeInsets.only(right: 8),
+                    child: ShimmerWidget(height: 32, borderRadius: 16),
+                  ),
                 ),
               ),
             ),
