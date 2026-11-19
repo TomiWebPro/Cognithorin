@@ -239,6 +239,40 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  void _confirmDisconnect() {
+    // The dashboard is the app's home, but the only way to end a session was
+    // buried in Settings → Connection. That is an indirect, non-obvious path
+    // for a destructive action users expect to reach directly from the connected
+    // screen (the retired onboarding HomeContent had exactly such an action).
+    // Expose `onDisconnect` here — the same callback main.dart already threads
+    // into SettingsScreen — behind a confirmation so a stray tap cannot drop
+    // the session. On confirm, disconnect() swaps the app's home back to the
+    // connect screen and notifies listeners, which pops any routes pushed on
+    // top of this one, so no further navigation is needed here.
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.link_off),
+        title: const Text('Disconnect'),
+        content: const Text(
+            'Are you sure you want to disconnect from the backend?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              widget.onDisconnect();
+            },
+            child: const Text('Disconnect'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _openSettings() async {
     await Navigator.push(
       context,
@@ -360,6 +394,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
             icon: const Icon(Icons.settings),
             tooltip: 'Settings',
             onPressed: _openSettings,
+          ),
+          IconButton(
+            icon: const Icon(Icons.link_off),
+            tooltip: 'Disconnect',
+            onPressed: _confirmDisconnect,
           ),
         ],
       ),
