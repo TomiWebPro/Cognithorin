@@ -157,7 +157,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       barrierDismissible: false,
       builder: (ctx) => _AgentContextDialog(
         agentName: a.name,
-        future: _runtimeService.getAgentContext(a.agentId),
+        // Pass a provider, not a one-shot Future: the dialog's retry button
+        // must issue a fresh request. A pre-built future re-awaits the same
+        // completed (failed) result, so retry can never recover.
+        load: () => _runtimeService.getAgentContext(a.agentId),
       ),
     ).then((_) {
       if (mounted) _contextDialogOpen = false;
@@ -326,11 +329,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
 class _AgentContextDialog extends StatefulWidget {
   final String agentName;
-  final Future<Map<String, dynamic>> future;
+  final Future<Map<String, dynamic>> Function() load;
 
   const _AgentContextDialog({
     required this.agentName,
-    required this.future,
+    required this.load,
   });
 
   @override
@@ -351,7 +354,9 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
 
   Future<void> _load() async {
     try {
-      final data = await widget.future;
+      // Each call starts a new request, so the error-state Retry actually
+      // re-fetches instead of re-reading an already-failed future.
+      final data = await widget.load();
       if (!mounted) return;
       setState(() {
         _content = data['context'] as String? ?? '';
