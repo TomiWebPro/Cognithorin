@@ -42,8 +42,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
     super.initState();
     _runtimeService = RuntimeService(widget.apiClient);
     _agentService = AgentService(widget.apiClient);
+    widget.backendService.addListener(_onBackendChanged);
     _load();
     _prefetchSettings();
+  }
+
+  @override
+  void dispose() {
+    widget.backendService.removeListener(_onBackendChanged);
+    super.dispose();
+  }
+
+  void _onBackendChanged() {
+    if (!mounted) return;
+    // A 401 from any API call sets `_error` and shows the full-screen error
+    // state. In response, BackendConnectionService.onUnauthorized runs
+    // `_tryRecover`, which swaps in a fresh token but never leaves
+    // `connected` — so main.dart's home gate never swaps this screen away and
+    // nothing here clears the error. Without this listener the dashboard stays
+    // on an authentication error even though the session is healthy again, a
+    // dead-end the user can only escape by manually tapping Retry. When a
+    // notification arrives with a live connection, clear the stale error and
+    // refetch so the dashboard self-heals. main.dart's connection listener is
+    // registered first and invalidates the cache on a changed session
+    // fingerprint, so `_load` does a real fetch instead of reusing a snapshot
+    // from the failed (pre-recovery) session.
+    if (widget.backendService.isConnected && _error != null) {
+      _error = null;
+      _load();
+    }
   }
 
   Future<void> _prefetchSettings() async {
