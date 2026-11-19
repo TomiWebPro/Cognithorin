@@ -135,12 +135,16 @@ class _AlarmsTabState extends State<AlarmsTab> {
   }
 
   Future<void> _cancelAlarm(String alarmId) async {
+    // Issue #145: the cancel route is owner-scoped and requires the owning
+    // agent id as a query param (foreign/missing owner -> 404/422).
+    final ownerId = _selectedAgentId;
+    if (ownerId == null) return;
     final idx = _alarms.indexWhere((a) => a['id'] == alarmId);
     if (idx < 0) return;
     final removed = _alarms.removeAt(idx);
     setState(() {});
     try {
-      await widget.apiClient.delete('/alarms/$alarmId');
+      await widget.apiClient.delete('/alarms/$alarmId?agent_id=$ownerId');
       _loadAlarms();
     } catch (e) {
       _alarms.insert(idx, removed);
