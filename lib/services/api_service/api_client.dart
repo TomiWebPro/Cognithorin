@@ -125,10 +125,11 @@ class ApiClient {
     if (_derivedKey == null || response.body.isEmpty) {
       return _handleResponse(response);
     }
+    final Map<String, dynamic> decrypted;
     try {
       final encPayload = jsonDecode(response.body) as Map<String, dynamic>;
       final plaintext = EncryptionService.decrypt(encPayload, _derivedKey!);
-      return jsonDecode(plaintext) as Map<String, dynamic>;
+      decrypted = jsonDecode(plaintext) as Map<String, dynamic>;
     } catch (_) {
       // A plain (non-envelope) body is an expected fallback: error responses
       // and encryption-excluded endpoints are never wrapped by the backend.
@@ -145,6 +146,16 @@ class ApiClient {
       }
       return _handleResponse(response);
     }
+    // Decrypting successfully does not make the response a success. The backend
+    // wraps every 2xx **and 3xx** body in the AES envelope, so a redirect (or
+    // any other non-2xx body that happened to be encrypted) must still go
+    // through status handling — otherwise a model parser would consume an
+    // error/redirect payload as if it were a valid entity, and a 401 would
+    // never fire onUnauthorized to trigger session recovery.
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      return _handleResponse(response);
+    }
+    return decrypted;
   }
 
   Future<Map<String, dynamic>> postRaw(
@@ -479,12 +490,12 @@ class ApiClient {
     // get()/_decryptResponse: fall back to status handling so the real
     // ApiException is thrown and onUnauthorized fires on 401. Without this the
     // decrypt throws a type error and token recovery for list endpoints breaks.
+    final List<dynamic> decrypted;
     try {
       final encPayload = jsonDecode(response.body) as Map<String, dynamic>;
       final plaintext = EncryptionService.decrypt(encPayload, _derivedKey!);
       final data = jsonDecode(plaintext);
-      if (data is List) return data;
-      return [data];
+      decrypted = data is List ? data : [data];
     } catch (_) {
       // Plain error/excluded bodies fall through to status handling as above.
       // An undecryptable envelope, however, must never reach
@@ -499,6 +510,14 @@ class ApiClient {
       }
       return _handleListResponse(response);
     }
+    // A body that decrypts is not automatically a success: the backend also
+    // encrypts 3xx responses, and handing such a payload to model parsers would
+    // silently substitute an error/redirect for the expected list. Keep the
+    // same status gate as the single-object path (including 401 recovery).
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      return _handleListResponse(response);
+    }
+    return decrypted;
   }
 
   List<dynamic> _handleListResponse(http.Response response) {

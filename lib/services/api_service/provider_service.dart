@@ -50,7 +50,21 @@ class ProviderService {
     return _client.post('/providers/$name/test', body: body);
   }
 
+  /// `POST /providers/{name}/test-model/{model}`.
+  ///
+  /// FastAPI's `{model}` path parameter matches a single URL segment, so a
+  /// model id containing `/` cannot reach this route: the shipped OpenRouter
+  /// defaults use ids like `openai/gpt-4o-mini` and
+  /// `anthropic/claude-3.5-sonnet`, and even a percent-encoded `%2F` is decoded
+  /// back to `/` by the ASGI server before routing, yielding a 404. For those
+  /// ids, route through the equivalent body-based `POST /providers/{name}/test`
+  /// endpoint instead — the backend calls the same `endpoint_mgr.test_model`
+  /// there and returns the same `{provider, model, ...result}` shape, so the
+  /// raw map (and [testModelStatus]) are identical while every model id works.
   Future<Map<String, dynamic>> testModel(String provider, String model) async {
+    if (model.isEmpty || model.contains('/') || model.contains('\\')) {
+      return testProvider(provider, model: model);
+    }
     return _client.post('/providers/$provider/test-model/$model');
   }
 

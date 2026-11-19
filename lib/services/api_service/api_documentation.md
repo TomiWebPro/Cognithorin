@@ -41,6 +41,7 @@ Flutter App                    Cognithor Backend
 6. **Single-session**: each login increments a `token_version` (embedded as `ver` in JWT). If someone else logs in as the same user, the old JWT gets `401 Token superseded by another login` on next use.
 7. **Refresh**: `POST /settings/token/refresh` issues a new JWT; `SettingsService.refreshToken()` installs it via `setToken`, re-deriving the AES key so the encrypted channel keeps working with the fresh token. `ApiClient.onTokenChanged` notifies `BackendConnectionService` of every such rotation so its cached token (used by the `/users/me` health probes) is updated too. Without this the monitor would keep probing with the stale, near-expiry token, 401 once it expires, and trigger a recovery re-login that bumps `token_version` — superseding the freshly refreshed token.
 8. **Integrity guard**: if a 2xx response *is* an `{"iv","data"}` envelope but cannot be decrypted with the current JWT-derived key (token rotated or superseded mid-flight), `ApiClient` throws an `ApiException` rather than handing the raw envelope to model parsers, which would silently decode it into empty/default fields. Plain `{"detail": ...}` error bodies and encryption-excluded routes still fall back to plain status handling as before.
+9. **Status gate after decryption**: decrypting a body successfully does not by itself make the response a success. The backend encrypts every 2xx **and 3xx** body, so `ApiClient` runs both the single-object (`get`/`post`/`put`/`patch`/`delete`) and list (`getList`) paths through the same HTTP status check *after* decryption. Without this, an encrypted redirect/error payload would be handed to a model parser as if it were a valid entity and an encrypted 401 would never fire `onUnauthorized` to trigger session recovery. The status check lives after decryption so it cannot swallow the dedicated "token/key mismatch" `ApiException` raised when an envelope fails to decrypt.
 
 ## Classes
 
@@ -456,10 +457,14 @@ missing.
 `AppConfigSchema` holds `appId` plus a `List<AppConfigField>`. Each field
 parses `name`, `type`, `label`, `description`, `required`, the raw `default`
 value (which may be a string, int or bool depending on the app manifest) and
-the optional `enum` list into `enumValues` (`List<String>`). The backend
-advertises `enum` on select/operation fields (e.g. an `op` field restricted to
-`send|inbox|sent`), so preserving it lets callers render a constrained picker
-rather than dropping the allowed values on parsing.
+the optional `enum` list into `enumValues` (`List<String>`). In the shipped
+manifests `enum` is declared on `parameters`/`outputs` entries — e.g. the
+`agent_mail` `op` field restricted to `send|inbox|sent|…` — which are parsed by
+`AppParameter` (below), not returned by `GET /apps/{app_id}/config-schema` (the
+backend passes the manifest's `config_schema` array through verbatim, and none
+of those entries declare `enum`). `AppConfigField` still preserves `enum`
+defensively, so if a config field ever declares one a caller can render a
+constrained picker rather than silently losing the allowed values.
 
 `AppParameter` (the manifest parameter/output model used when building an app
 registration body for `POST /apps`) parses `default` the same way — as a raw
@@ -681,6 +686,19 @@ correctly parsed service method:
 |---|---|---|---|
 | POST | `/providers/{name}/test` | `ProviderService.testProviderStatus(name, {model:})` | `EndpointStatus` — model-only fields (`model`, `output_tokens`) are null for the provider-level check |
 | POST | `/providers/{name}/test-model/{model}` | `ProviderService.testModelStatus(provider, model)` | `EndpointStatus` — full shape |
+
+`ProviderService.testModel()` normally calls `POST /providers/{name}/test-model/{model}`,
+but the backend's `{model}` path parameter only matches a single URL segment.
+The shipped OpenRouter defaults include ids such as `openai/gpt-4o-mini` and
+`anthropic/claude-3.5-sonnet`; a `/` in the path (even percent-encoded — the
+ASGI server decodes `%2F` before FastAPI routes) makes that URL 404. For a model
+id containing `/` or `\` (or an empty id), the service instead calls the
+equivalent body-based `POST /providers/{name}/test` with `model` in the JSON
+body. Both backend routes call `endpoint_mgr.test_model(name, model)` and return
+the same `{provider, model, ...result}` shape, so the raw map and the typed
+`testModelStatus()` result are unchanged — only the URL used for such ids
+differs. This keeps the Models/“Test model” UI working for the default
+slash-containing provider models.
 
 ### Settings, users & security (authenticated, AES-256-GCM)
 
