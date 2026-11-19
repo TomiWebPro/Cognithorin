@@ -71,10 +71,23 @@ class AuthService {
 
   bool get isLoggedIn => _client.token != null;
 
+  /// `GET /users/me` — the authenticated identity probe.
+  ///
+  /// Returns `null` on an auth rejection ([ApiException], which also fires
+  /// `ApiClient.onUnauthorized` for a 401) and on transport failures. The
+  /// latter matter here just as they do in [authenticate]: [ApiClient.get]
+  /// lets the http package's [TimeoutException] and [http.ClientException]
+  /// propagate, so without these branches a slow/unreachable backend would
+  /// throw out of `getUserInfo()`/`getUserInfoTyped()` instead of honouring
+  /// their documented "null on auth/transport failure" contract.
   Future<Map<String, dynamic>?> getUserInfo() async {
     try {
       return await _client.get('/users/me');
     } on ApiException {
+      return null;
+    } on TimeoutException {
+      return null;
+    } on http.ClientException {
       return null;
     }
   }
