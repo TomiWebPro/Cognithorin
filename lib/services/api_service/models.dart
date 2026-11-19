@@ -304,7 +304,17 @@ class ProviderRecord {
     final rawKey = json['api_key'] as String?;
     return ProviderRecord(
         id: json['id'] as int?,
-        name: json['name'] as String,
+        // The provider create/update routers echo the submitted record verbatim
+        // (`_redact_provider(record)` -> `dict(vars(record))`) instead of
+        // re-reading it from the store the way the app/agent routers do. Their
+        // only check on `name` is truthiness (`if not name: 422`), so any truthy
+        // JSON scalar is accepted and echoed unchanged — the stored row is
+        // stringified later by SQLite's TEXT affinity on GET, but the immediate
+        // POST/PUT response is not. A strict `as String` cast here would throw a
+        // TypeError and take down provider create/update parsing for such a
+        // payload. Coerce through toString() like the other polymorphic fields
+        // (models/headers_template/default) so every provider response parses.
+        name: json['name']?.toString() ?? '',
         apiKey: (rawKey == null || rawKey == kRedactedSecret) ? null : rawKey,
         baseUrl: json['base_url'] as String? ?? '',
         endpointPath: json['endpoint_path'] as String? ?? '/chat/completions',

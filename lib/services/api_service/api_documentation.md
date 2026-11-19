@@ -720,6 +720,17 @@ comes back from `GET /providers` as a `num`, which a strict `as int?` cast would
 reject with a `TypeError` while parsing the whole list. Coercing through
 `num.toInt()`/`int.tryParse()` keeps the list parseable for any JSON encoding.
 
+`ProviderRecord.name` is likewise parsed with `toString()` rather than a strict
+`as String` cast. Unlike the app/agent write routers, `POST /providers` and
+`PUT /providers/{name}` echo the submitted record verbatim
+(`_redact_provider(record)` → `dict(vars(record))`) instead of re-reading it
+from the store, and the only check they apply to `name` is truthiness
+(`if not name: 422`). A truthy non-string JSON value is therefore accepted and
+returned unchanged in the immediate write response (only GET sees it
+stringified by SQLite's TEXT affinity). Coercing keeps provider create/update
+response parsing robust for any such payload, matching the polymorphic
+`models`/`headers_template`/`default` handling.
+
 Both test routes also have typed variants that parse the response into
 `EndpointStatus` (`provider`, `model`, `available`, `latency_ms`,
 `output_tokens`, `error`, `last_checked`), so every provider-test response has a
