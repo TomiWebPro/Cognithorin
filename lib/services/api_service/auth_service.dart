@@ -80,9 +80,17 @@ class AuthService {
   /// propagate, so without these branches a slow/unreachable backend would
   /// throw out of `getUserInfo()`/`getUserInfoTyped()` instead of honouring
   /// their documented "null on auth/transport failure" contract.
+  ///
+  /// An [ApiIntegrityException] is **not** an auth rejection — it is the
+  /// AES-256-GCM integrity guard firing on a 2xx envelope that failed to
+  /// decrypt with the current JWT-derived key. Catching it with the generic
+  /// [ApiException] branch would turn a token/key mismatch into "no user",
+  /// silently defeating that guard, so it is rethrown to the caller.
   Future<Map<String, dynamic>?> getUserInfo() async {
     try {
       return await _client.get('/users/me');
+    } on ApiIntegrityException {
+      rethrow;
     } on ApiException {
       return null;
     } on TimeoutException {

@@ -16,6 +16,22 @@ class ApiException implements Exception {
   String toString() => 'ApiException($statusCode): $message';
 }
 
+/// A response *was* an AES-256-GCM `{"iv","data"}` envelope but could not be
+/// decrypted with the current JWT-derived key (token rotated or superseded
+/// mid-flight).
+///
+/// This is deliberately a distinct subtype of [ApiException]: it is **not** an
+/// auth rejection (the HTTP status of the response is 2xx), it is a client-side
+/// integrity failure. Callers that legitimately collapse auth rejections to
+/// `null` — e.g. `AuthService.getUserInfo()` — can rethrow this type instead of
+/// swallowing the integrity guard and reporting "no user" for a key mismatch.
+class ApiIntegrityException extends ApiException {
+  ApiIntegrityException(super.statusCode, super.message);
+
+  @override
+  String toString() => 'ApiIntegrityException($statusCode): $message';
+}
+
 class ApiClient {
   String _baseUrl;
   String? _token;
@@ -137,9 +153,10 @@ class ApiClient {
       // key no longer matches the one the server used (token rotated or
       // superseded mid-flight). Returning that raw envelope here would let
       // every model parser read it as a valid payload and silently produce
-      // empty/default fields. Fail loudly instead.
+      // empty/default fields. Fail loudly: the typed exception cannot be
+      // mistaken for an auth rejection by callers that handle 401s.
       if (_isEnvelope(response.body)) {
-        throw ApiException(
+        throw ApiIntegrityException(
           response.statusCode,
           'Failed to decrypt encrypted response — token/key mismatch',
         );
@@ -500,9 +517,9 @@ class ApiClient {
       // An undecryptable envelope, however, must never reach
       // _handleListResponse: it would try to cast the {"iv","data"} map to a
       // List and throw an opaque TypeError (or, for a 2xx, leak the envelope
-      // to model parsers). Surface a clear key/token-mismatch error instead.
+      // to model parsers). Surface the typed key/token-mismatch error instead.
       if (_isEnvelope(response.body)) {
-        throw ApiException(
+        throw ApiIntegrityException(
           response.statusCode,
           'Failed to decrypt encrypted response — token/key mismatch',
         );
