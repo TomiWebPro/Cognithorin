@@ -349,3 +349,57 @@ save is observable.
 current observable behaviour: a non-numeric context window and a past-actions
 value below 3 issue no PUT, leave the dialog open, and show no success message.
 Once fixed, strengthen those cases to assert the visible validation feedback.
+
+## 2026-11-19 — `testModel` mangles slash-containing model ids into extra URL segments
+
+**Severity:** medium  
+**Location:** `lib/services/api_service/provider_service.dart` — `testModel`
+(line 41-43).
+
+**Observed:** `testModel` interpolates the model id raw into
+`POST /providers/{name}/test-model/{model}`. FastAPI's `{model}` path parameter
+matches a single URL segment, and the shipped OpenRouter defaults use ids like
+`openai/gpt-4o-mini` and `anthropic/claude-3.5-sonnet`. Percent-encoding does
+not help: the ASGI server decodes `%2F` back to `/` before routing. A "Test
+Model" tap on any of those providers therefore hits a 404 and the user only
+sees an opaque error, even though the backend supports the model. An empty id
+similarly produces a trailing-slash path instead of a useful error.
+
+**Expected:** For ids containing `/` (or `\`), or empty ids, call the equivalent
+body-based `POST /providers/{name}/test` with `{'model': ...}`; the backend
+`providers_router.py` routes that to the same `endpoint_mgr.test_model` and
+returns the same `{provider, model, ...result}` shape. A fix already exists on
+the sibling `build/fe-api` branch (commit `171ed62`) and is awaiting merge into
+this branch.
+
+**Test impact:** `test/unit/service_response_edges_test.dart` locks the current
+contract as a tripwire: a `openai/gpt-4o-mini` id produces the path
+`/providers/openai/test-model/openai/gpt-4o-mini` (and no call to
+`/providers/openai/test`), and an empty id yields a trailing-slash path. Once
+the fix is merged, change both to assert `POST /providers/openai/test` with the
+model in the JSON body. The single-segment-with-colon case is unaffected by
+the fix.
+
+## 2026-11-19 — Null settings config values become the literal string "null"
+
+**Severity:** low  
+**Location:** `lib/services/api_service/settings_service.dart` — `getSettings`
+(line 8-11) and `updateSettings` (line 13-16).
+
+**Observed:** Both methods map every value with `v.toString()`. The backend
+declares config values as `str`, but `_public_config` passes unset keys through
+as JSON `null`. A null therefore becomes the four-character string `"null"` in
+the returned map: the Settings UI displays `null` as if it were a configured
+value and a later `PUT /settings` echoes that string back, persisting a bogus
+setting. Non-string scalars are also stringified with Dart's `toString`
+(e.g. a nested map becomes `{a: 1}`), which is not valid JSON for round-trip.
+
+**Expected:** Coerce null to the empty string (consistent with
+`AppSettings.fromJson`), e.g. `v?.toString() ?? ''`. A fix already exists on
+the sibling `build/fe-api` branch (commit `5f0406d`) and is awaiting merge into
+this branch.
+
+**Test impact:** `test/unit/service_response_edges_test.dart` locks the current
+stringification: a null response value maps to `'null'` for both GET and PUT,
+and a nested value maps to Dart's `{a: 1}` form. Once the fix is merged, change
+the two null expectations to `''`. The non-string-scalar case is unaffected.
