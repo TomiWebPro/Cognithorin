@@ -337,11 +337,28 @@ class ProviderRecord {
         responseUsageCostPath: json['response_usage_cost_path'] as String?,
         isStreaming: json['is_streaming'] as bool? ?? false,
         isActive: json['is_active'] as bool? ?? false,
-        maxRetries: json['max_retries'] as int? ?? 3,
-        timeoutSeconds: json['timeout_seconds'] as int? ?? 60,
-        maxConcurrent: json['max_concurrent'] as int? ?? 5,
+        // The create/update provider routers read these straight from the
+        // request dict with no validation (`payload.get("max_retries", 3)`),
+        // and SQLite's INTEGER affinity stores a fractional JSON number (e.g.
+        // 3.0 / 2.5) as REAL rather than coercing it. Such a row comes back
+        // from GET /providers as a num that a strict `as int?` cast rejects,
+        // taking down the whole provider list. Coerce through num/int.tryParse
+        // like the other numeric fields so any JSON encoding parses safely.
+        maxRetries: _coerceInt(json['max_retries'], 3),
+        timeoutSeconds: _coerceInt(json['timeout_seconds'], 60),
+        maxConcurrent: _coerceInt(json['max_concurrent'], 5),
       );
   }
+}
+
+/// Parse an integer-valued backend field that may arrive as an int, a
+/// fractional num (SQLite REAL), or a numeric string. Returns [fallback] for
+/// null/unparseable values so a malformed row never takes down list parsing.
+int _coerceInt(Object? value, int fallback) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value) ?? fallback;
+  return fallback;
 }
 
 /// Typed request payload for `POST /agents` and `PUT /agents/{agent_id}`.

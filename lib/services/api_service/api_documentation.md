@@ -690,6 +690,15 @@ matching the polymorphic-value handling in `AppParameter.default`/`enum`.
 `active_models` is compared with `== true` (the backend coerces those values to
 bool on read).
 
+The `max_retries`, `timeout_seconds` and `max_concurrent` fields are parsed
+through `_coerceInt()` (int / fractional num / numeric string) for the same
+reason: the create/update routers take these straight from the request dict
+with no validation (`payload.get("max_retries", 3)`), and SQLite's INTEGER
+affinity leaves a fractional JSON number stored as REAL. A row written that way
+comes back from `GET /providers` as a `num`, which a strict `as int?` cast would
+reject with a `TypeError` while parsing the whole list. Coercing through
+`num.toInt()`/`int.tryParse()` keeps the list parseable for any JSON encoding.
+
 Both test routes also have typed variants that parse the response into
 `EndpointStatus` (`provider`, `model`, `available`, `latency_ms`,
 `output_tokens`, `error`, `last_checked`), so every provider-test response has a
