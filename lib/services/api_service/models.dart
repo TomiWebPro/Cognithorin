@@ -321,6 +321,30 @@ class NoteRecord {
       );
 }
 
+/// Acknowledgement returned by `POST /notes/{note_id}/extend`.
+///
+/// The extend route confirms the new interaction budget rather than returning a
+/// full [NoteRecord], so it is parsed with its own model like the other
+/// write-acknowledgement endpoints (diary append, alarm create/cancel).
+class NoteExtendResult {
+  final String noteId;
+  final int maxInteractions;
+  final String status;
+
+  const NoteExtendResult({
+    this.noteId = '',
+    this.maxInteractions = 10,
+    this.status = '',
+  });
+
+  factory NoteExtendResult.fromJson(Map<String, dynamic> json) =>
+      NoteExtendResult(
+        noteId: (json['note_id'] ?? json['id']) as String? ?? '',
+        maxInteractions: json['max_interactions'] as int? ?? 10,
+        status: json['status'] as String? ?? '',
+      );
+}
+
 /// An alarm belonging to an agent, as returned by
 /// `GET /agents/{agent_id}/alarms`.
 ///

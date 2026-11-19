@@ -89,17 +89,22 @@ class NotesService {
     );
   }
 
-  Future<Map<String, dynamic>> extendNote(
+  /// `POST /notes/{note_id}/extend` → `{note_id, max_interactions, status}`.
+  ///
+  /// The backend returns an acknowledgement (not a full [NoteRecord]), parsed
+  /// to [NoteExtendResult]. [agentId] is mandatory for Issue #144 owner scoping.
+  Future<NoteExtendResult> extendNote(
     String noteId, {
     required String agentId,
     int maxInteractions = 10,
     CancelToken? cancelToken,
   }) async {
-    return _client.post(
+    final data = await _client.post(
       '/notes/$noteId/extend',
       queryParams: {'agent_id': agentId},
       body: {'max_interactions': maxInteractions},
       cancelToken: cancelToken,
     );
+    return NoteExtendResult.fromJson(data);
   }
 }

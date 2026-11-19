@@ -239,11 +239,15 @@ if (health.authenticated) {
 | GET | `/notes/{note_id}` | `NotesService.getNote(noteId, agentId:)` | **Requires `agent_id` query param** |
 | PUT | `/notes/{note_id}` | `NotesService.updateNote(noteId, agentId:, …)` | **Requires `agent_id` query param**; body: `content`, optional `title` |
 | DELETE | `/notes/{note_id}` | `NotesService.deleteNote(noteId, agentId:)` | **Requires `agent_id` query param** |
-| POST | `/notes/{note_id}/extend` | `NotesService.extendNote(noteId, agentId:, …)` | **Requires `agent_id` query param**; body: `max_interactions` |
+| POST | `/notes/{note_id}/extend` | `NotesService.extendNote(noteId, agentId:, …)` | **Requires `agent_id` query param**; body: `max_interactions`; returns `NoteExtendResult` (`note_id`, `max_interactions`, `status`) |
 
 `NoteRecord` parses the backend `note_id` field (the legacy UI used `id`, which
-the API does not return). `ApiClient.post/put/delete` now accept an optional
-`queryParams` map, matching `get`/`getList`.
+the API does not return). The extend route returns a write acknowledgement
+(`{note_id, max_interactions, status}`) rather than a full note, so it is parsed
+with its own `NoteExtendResult` model — consistent with the other acknowledgement
+models (`DiaryAppendResult`, `AlarmCreateResult`, `AlarmCancelResult`).
+`ApiClient.post/put/delete` now accept an optional `queryParams` map, matching
+`get`/`getList`.
 
 ### Alarms (authenticated, AES-256-GCM)
 
