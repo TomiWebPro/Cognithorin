@@ -53,18 +53,48 @@ class _ConnectContentState extends State<ConnectContent> {
       final uri = Uri.parse(widget.initialUrl!);
       _hostController.text = uri.host;
       _portController.text = uri.hasPort ? uri.port.toString() : '';
-      // A saved URL means a previous session reached this backend. `_init` may
-      // already have confirmed it is reachable but had no usable credentials,
-      // which routes here. Claiming "Could not reach" and sitting idle is a
-      // dead-end that contradicts what we just observed. Probe the exact saved
-      // URL instead: a reachable-but-unauthenticated backend goes straight to
-      // the login form, and a genuinely unreachable one surfaces the real
-      // failure with a retry. Probing the exact URL (rather than rebuilding it
-      // from host/port) also preserves https and any non-default port/path.
-      _testConnection(url: widget.initialUrl);
+      // A known URL means a previous session reached this backend. Reuse that
+      // session's stored credentials so the reconnect can finish the
+      // authenticated hand-off and go straight back to the dashboard.
+      _reconnect();
     } else {
       _autoDetect();
     }
+  }
+
+  /// Reconnect to a URL we already know (startup restore or Settings →
+  /// Reconnect). The credentials were saved to secure storage on the original
+  /// login, so prefill and probe with them: a reachable backend then completes
+  /// login via [tryConnect] and calls [onConnected]. Probing with empty fields
+  /// stopped at the "Backend Found" login form and forced the user to retype a
+  /// password the app already had — a dead-end when the only reason we landed
+  /// here was a startup restore that failed because the backend was briefly
+  /// unreachable. If no credentials are stored (or storage fails), fall back
+  /// to an unauthenticated probe so the manual login form still appears.
+  ///
+  /// Probe the exact saved URL (rather than rebuilding it from host/port) so
+  /// https and any non-default port/path are preserved.
+  Future<void> _reconnect() async {
+    setState(() {
+      _isDetecting = true;
+      _detectStatus = 'Connecting...';
+    });
+
+    try {
+      final creds = await widget.backendService.loadCredentials();
+      if (!mounted) return;
+      if (creds.$1 != null && creds.$2 != null) {
+        _usernameController.text = creds.$1!;
+        _passwordController.text = creds.$2!;
+      }
+    } catch (_) {
+      // Secure storage can fail; continue with an unauthenticated probe so the
+      // login form remains reachable and the user can enter credentials.
+      if (!mounted) return;
+    }
+
+    if (!mounted) return;
+    await _testConnection(url: widget.initialUrl);
   }
 
   @override
@@ -236,8 +266,15 @@ class _ConnectContentState extends State<ConnectContent> {
       if (success) {
         _detectedUrl = targetUrl;
         if (creds != null) {
-          widget.backendService.saveUrl(targetUrl);
-          widget.backendService.saveCredentials(creds.$1, creds.$2);
+          // Best-effort persistence: the authenticated session is already live
+          // once tryConnect returned a token, so a secure-storage / prefs
+          // failure here must not keep onConnected from finishing the hand-off.
+          // Handle the futures' errors so they can't surface as unhandled async
+          // exceptions; the writes only affect automatic restore next launch.
+          widget.backendService
+              .saveCredentials(creds.$1, creds.$2)
+              .catchError((_) {});
+          widget.backendService.saveUrl(targetUrl).catchError((_) {});
           widget.apiClient.setBaseUrl(targetUrl);
           widget.apiClient.setToken(widget.backendService.token);
           widget.onConnected();
