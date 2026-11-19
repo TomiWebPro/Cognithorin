@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import '../services/api_service/models.dart';
 import '../services/api_service/provider_service.dart';
@@ -137,6 +139,54 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
   static String? _validatePositiveInt(String? value) {
     final parsed = int.tryParse(value?.trim() ?? '');
     if (parsed == null || parsed < 1) return 'Enter a positive whole number';
+    return null;
+  }
+
+  // HttpProvider.chat() builds the request body with Python's
+  // string.Template.substitute() over a fixed substitution map, then parses the
+  // result as JSON on *every* chat call. An unknown placeholder raises KeyError
+  // and a malformed template raises JSONDecodeError there — both happen long
+  // after this form reported a successful save, leaving a provider that looks
+  // configured but fails every request. Mirror the backend's substitution keys
+  // (including `system_prompt`, which is easy to miss) and validate inline.
+  static const _bodyPlaceholders = <String>{
+    'model',
+    'messages_json',
+    'temperature',
+    'max_tokens',
+    'system_prompt',
+  };
+  static final _placeholderPattern =
+      RegExp(r'\$\{([A-Za-z_][A-Za-z0-9_]*)\}');
+
+  static String? _validateBodyTemplate(String? value) {
+    final template = value?.trim() ?? '';
+    if (template.isEmpty) return 'Required';
+
+    for (final match in _placeholderPattern.allMatches(template)) {
+      final name = match.group(1)!;
+      if (!_bodyPlaceholders.contains(name)) {
+        return 'Unknown placeholder \${$name}. Allowed: '
+            '${_bodyPlaceholders.join(', ')}';
+      }
+    }
+
+    // Substitute representative values the way the backend does, then require
+    // the result to be valid JSON. `messages_json` is injected unquoted, so use
+    // a JSON list here; the others are scalar strings/values.
+    final sample = template.replaceAllMapped(_placeholderPattern, (match) {
+      return switch (match.group(1)) {
+        'messages_json' => '[]',
+        'temperature' => '0.7',
+        'max_tokens' => '4096',
+        _ => 'model',
+      };
+    });
+    try {
+      jsonDecode(sample);
+    } catch (_) {
+      return 'Template must produce valid JSON after substitution';
+    }
     return null;
   }
 
@@ -375,11 +425,13 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
                   labelText: 'Request Body Template',
                   helperText:
                       'Placeholders: \${model}, \${messages_json}, '
-                      '\${temperature}, \${max_tokens}',
-                  helperMaxLines: 2,
+                      '\${temperature}, \${max_tokens}, \${system_prompt} '
+                      '(optional — extracts system messages when present)',
+                  helperMaxLines: 3,
                 ),
                 maxLines: 4,
                 keyboardType: TextInputType.multiline,
+                validator: _validateBodyTemplate,
               ),
               TextFormField(
                 controller: _headerTemplateCtrl,
