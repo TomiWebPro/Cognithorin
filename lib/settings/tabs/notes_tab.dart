@@ -29,6 +29,19 @@ class _NotesTabState extends State<NotesTab> {
   bool _loading = false;
   CancelToken? _cancelToken;
 
+  // POST /agents/{id}/notes and POST /notes/{id}/extend both store
+  // max_interactions verbatim. A value below 1 makes the note already expired
+  // (interaction_count 0 >= max), so both the Create and Extend forms validate
+  // it here instead of silently ignoring bad input or round-tripping a write
+  // that produces a permanently-dead note.
+  static String? _validateMaxInteractions(String? value) {
+    final parsed = int.tryParse(value?.trim() ?? '');
+    if (parsed == null || parsed < 1) {
+      return 'Enter a whole number of at least 1';
+    }
+    return null;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -120,15 +133,7 @@ class _NotesTabState extends State<NotesTab> {
                   decoration: const InputDecoration(
                       labelText: 'Max Interactions', border: OutlineInputBorder(), isDense: true),
                   keyboardType: TextInputType.number,
-                  // Mirrors the extend dialog: the limit must be a whole
-                  // number of interactions, not just a non-empty string.
-                  validator: (v) {
-                    final value = int.tryParse(v?.trim() ?? '');
-                    if (value == null || value < 1) {
-                      return 'Enter a whole number of at least 1';
-                    }
-                    return null;
-                  }),
+                  validator: _validateMaxInteractions),
             ],
           ),
         ),
@@ -253,40 +258,48 @@ class _NotesTabState extends State<NotesTab> {
 
   void _showExtendDialog(String noteId, Map<String, dynamic> note) {
     // The backend extend route sets a new absolute max_interactions and resets
-    // interaction_count to 0 — i.e. it renews the note's lifetime.
+    // interaction_count to 0 — i.e. it renews the note's lifetime. It stores the
+    // value verbatim, so validate it in the form: the old `tryParse` check
+    // silently did nothing on bad input and a value < 1 created a note that is
+    // expired the moment it is renewed.
     final currentMax = note['max_interactions'] as int? ?? 0;
     final maxCtrl = TextEditingController(text: (currentMax + 10).toString());
+    final formKey = GlobalKey<FormState>();
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Extend Note'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Renews the note: the interaction counter resets to 0.',
-              style: TextStyle(fontSize: 12, color: Colors.grey),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: maxCtrl,
-              decoration: const InputDecoration(
-                labelText: 'New Max Interactions',
-                border: OutlineInputBorder(),
-                isDense: true,
+        content: Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Renews the note: the interaction counter resets to 0.',
+                style: TextStyle(fontSize: 12, color: Colors.grey),
               ),
-              keyboardType: TextInputType.number,
-              autofocus: true,
-            ),
-          ],
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: maxCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'New Max Interactions',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                keyboardType: TextInputType.number,
+                autofocus: true,
+                validator: _validateMaxInteractions,
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           FilledButton(
             onPressed: () async {
-              final newMax = int.tryParse(maxCtrl.text.trim());
-              if (newMax == null || newMax < 1) return;
+              if (!formKey.currentState!.validate()) return;
+              final newMax = int.parse(maxCtrl.text.trim());
               Navigator.pop(ctx);
               final oldMax = note['max_interactions'];
               final oldCount = note['interaction_count'];
