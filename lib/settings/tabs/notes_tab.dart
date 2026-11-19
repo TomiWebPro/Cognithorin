@@ -46,6 +46,16 @@ class _NotesTabState extends State<NotesTab> {
     return null;
   }
 
+  /// The backend renamed a note's id from `id` to `note_id` (issue #144).
+  /// Every note action must read whichever key the record carries: a stale or
+  /// cached record with only `id` used to crash the delete button's
+  /// `as String` cast, and could produce a `/notes/null` request elsewhere.
+  /// Returning null lets callers skip the action instead of sending a bad id.
+  static String? _noteId(Map<String, dynamic> note) {
+    final id = note['note_id'] ?? note['id'];
+    return id is String && id.isNotEmpty ? id : null;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -179,9 +189,9 @@ class _NotesTabState extends State<NotesTab> {
   }
 
   void _viewNote(Map<String, dynamic> note) {
-    // Backend list endpoint returns `note_id` (renamed from `id`). Guard so a
-    // malformed/stale record can never produce a `/notes/null` request.
-    final noteId = note['note_id'] as String?;
+    // Accept either the current `note_id` or a stale `id` so a malformed/stale
+    // record can never produce a `/notes/null` request.
+    final noteId = _noteId(note);
     if (noteId == null) return;
     // Backend PUT /notes/{note_id} accepts both `content` and `title`. Expose
     // title editing here so every writable field on the note is reachable.
@@ -340,7 +350,7 @@ class _NotesTabState extends State<NotesTab> {
   }
 
   Future<void> _deleteNote(String noteId) async {
-    final idx = _notes.indexWhere((n) => n['note_id'] == noteId);
+    final idx = _notes.indexWhere((n) => _noteId(n) == noteId);
     if (idx < 0) return;
     final removed = _notes.removeAt(idx);
     setState(() {});
@@ -397,7 +407,8 @@ class _NotesTabState extends State<NotesTab> {
                           itemCount: _notes.length,
                           itemBuilder: (context, index) {
                             final note = _notes[index];
-                            final isTemp = (note['note_id'] as String?)?.startsWith('__temp') ?? false;
+                            final noteId = _noteId(note);
+                            final isTemp = noteId?.startsWith('__temp') ?? false;
                             return Opacity(
                               opacity: isTemp ? 0.6 : 1.0,
                               child: Card(
@@ -416,7 +427,10 @@ class _NotesTabState extends State<NotesTab> {
                                           onPressed: () => _viewNote(note)),
                                       IconButton(
                                           icon: const Icon(Icons.delete, size: 18, color: Colors.red),
-                                          onPressed: () => _deleteNote(note['note_id'] as String)),
+                                          onPressed: () {
+                                            final id = _noteId(note);
+                                            if (id != null) _deleteNote(id);
+                                          }),
                                     ],
                                   ),
                                 ),
