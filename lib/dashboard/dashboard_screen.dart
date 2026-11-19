@@ -718,6 +718,29 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   )
                 else
                   ...runtime.recentActions.map(_activityRow),
+                // The backend also includes each agent's notes in every
+                // runtime snapshot (`notes`, already parsed into
+                // `AgentRuntime.notes` with id/title/content/created_at). The
+                // dialog used to reduce them to a bare "Notes" count, so there
+                // was no way to see *what* an agent had written down without
+                // leaving this screen. Surface the list here alongside the
+                // other per-agent details, with an in-place empty state for
+                // agents with no notes. Reuse the same overflow-safe row
+                // pattern as Recent Activity/Open Tabs so unbounded backend
+                // titles/content cannot blow up the layout at narrow widths or
+                // large OS text scaling.
+                const Divider(),
+                Text('Notes', style: Theme.of(context).textTheme.labelLarge),
+                const SizedBox(height: 4),
+                if (runtime.notes.isEmpty)
+                  Text(
+                    'No notes',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                  )
+                else
+                  ...runtime.notes.map(_noteRow),
                 // The backend includes each agent's live app tabs in every
                 // runtime snapshot (`open_tabs`, already parsed into
                 // `AgentRuntime.openTabs`). The detail dialog used to reduce
@@ -852,6 +875,70 @@ class _DashboardScreenState extends State<DashboardScreen> {
               children: [
                 Text(
                   title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodyMedium
+                      ?.copyWith(fontWeight: FontWeight.w600),
+                ),
+                if (showContent) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    content,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.bodySmall,
+                  ),
+                ],
+                if (createdAt != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    createdAt.replaceFirst('T', ' ').replaceFirst(RegExp(r'\..*'), ''),
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Render one `notes` entry from the backend runtime snapshot. Each map
+  /// carries `id`, `title`, `content` (pre-truncated to ~200 chars) and
+  /// `created_at` (see the runtime enrichment in agents_router). Both `title`
+  /// and `content` are unbounded backend strings, so keep them in an Expanded
+  /// column and ellipsise instead of letting a long value widen the row and
+  /// overflow the dialog — the same guard [_activityRow]/[_tabRow] apply.
+  Widget _noteRow(Map<String, dynamic> note) {
+    final theme = Theme.of(context);
+    final title = (note['title'] as String? ?? '').trim();
+    final content = (note['content'] as String? ?? '').trim();
+    final createdAt = note['created_at'] as String?;
+    // Prefer the title as the headline; fall back to the content, then a
+    // generic label when the backend sends neither. Show the body only when it
+    // actually adds information over the headline.
+    final headline = title.isNotEmpty
+        ? title
+        : (content.isNotEmpty ? content : 'Note');
+    final showContent = content.isNotEmpty && content != headline;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.sticky_note_2_outlined,
+              size: 16, color: theme.colorScheme.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  headline,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodyMedium
