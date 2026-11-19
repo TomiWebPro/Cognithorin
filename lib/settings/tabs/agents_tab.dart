@@ -112,6 +112,10 @@ class AgentsTab extends StatelessWidget {
                           runSpacing: 4,
                           children: [
                             ActionChip(
+                                avatar: const Icon(Icons.edit, size: 14),
+                                label: const Text('Rename', style: TextStyle(fontSize: 12)),
+                                onPressed: () => _renameAgent(context, a)),
+                            ActionChip(
                                 label: const Text('CW', style: TextStyle(fontSize: 12)),
                                 onPressed: () => onEditContextWindow(a)),
                             ActionChip(
@@ -154,6 +158,47 @@ class AgentsTab extends StatelessWidget {
         ),
       ],
     );
+  }
+
+  Future<void> _renameAgent(BuildContext context, AgentRecord agent) async {
+    final nameCtrl = TextEditingController(text: agent.name);
+    final formKey = GlobalKey<FormState>();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Rename Agent'),
+        content: Form(
+          key: formKey,
+          child: TextFormField(
+            controller: nameCtrl,
+            autofocus: true,
+            decoration: const InputDecoration(
+                labelText: 'Name', border: OutlineInputBorder(), isDense: true),
+            validator: (v) =>
+                v == null || v.trim().isEmpty ? 'Required' : null,
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel')),
+          FilledButton(
+            onPressed: () {
+              if (!formKey.currentState!.validate()) return;
+              Navigator.pop(ctx, true);
+            },
+            child: const Text('Rename'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    final newName = nameCtrl.text.trim();
+    if (newName.isEmpty || newName == agent.name) return;
+    // The backend accepts `name` on PUT /agents/{agent_id}; route it through
+    // the shared field updater so the optimistic state and cache behave like
+    // every other agent edit.
+    await onToggleField(agent.agentId, {'name': newName});
   }
 
   Widget _agentField(String label, String value) {

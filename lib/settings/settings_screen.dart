@@ -291,7 +291,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     final updated = AgentRecord(
       id: oldAgent.id,
       agentId: oldAgent.agentId,
-      name: oldAgent.name,
+      name: fields['name'] as String? ?? oldAgent.name,
       status: fields['status'] as String? ?? oldAgent.status,
       contextWindow: fields['context_window'] as int? ?? oldAgent.contextWindow,
       maxPastActions: fields['max_past_actions'] as int? ?? oldAgent.maxPastActions,
