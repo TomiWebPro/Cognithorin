@@ -172,10 +172,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _loading = false;
-        _error = e.toString();
-      });
+      // A no-cache refetch — e.g. returning from Settings after a status change
+      // invalidated the cache — can fail transiently while a perfectly usable
+      // agent list is still in memory. Writing `_error` here made `build` swap
+      // that list (and its status/detail/context actions) for a full-screen
+      // ErrorWithRetry, leaving Retry as the only way back even though the data
+      // on hand is still valid. Mirror `_refresh`/`_refreshInBackground`: keep
+      // the list visible and surface a non-blocking SnackBar so the user knows
+      // it may be stale and can pull-to-refresh or tap Refresh to try again.
+      // Reserve the full-screen error for the genuine no-data case (initial
+      // load and Retry from that error, where `_runtimes` is empty).
+      if (_runtimes.isNotEmpty) {
+        setState(() => _loading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not refresh agents: $e')),
+        );
+      } else {
+        setState(() {
+          _loading = false;
+          _error = e.toString();
+        });
+      }
     }
   }
 
