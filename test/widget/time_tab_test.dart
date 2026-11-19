@@ -97,6 +97,36 @@ void main() {
       expect(find.text('Simulated Clock'), findsOneWidget);
       expect(find.text('Not set'), findsNWidgets(2));
     });
+
+    /// `_saveConfig` omits empty epoch fields from the PUT body and always
+    /// sends `ratio`. Every other save test loads both epochs, so this branch
+    /// (a backend returning no epochs) was never observed. Lock it so a future
+    /// refactor cannot start PUTting empty strings the backend may reject.
+    testWidgets('a save with unset epochs sends only the ratio', (tester) async {
+      fake.jsonGet('/time/config', <String, dynamic>{});
+      fake.jsonPut('/time/config', <String, dynamic>{});
+
+      await withFakeHttp(fake, () async {
+        await pumpTime(tester);
+        expect(find.text('Not set'), findsNWidgets(2));
+
+        // 0.75 maps to 10^(3-2) = 10.0. No epoch text exists to be carried.
+        tester.widget<Slider>(find.byType(Slider)).onChanged!(0.75);
+        await pumpSettled(tester);
+        expect(fake.callCount('PUT', '/time/config'), 0);
+
+        await tester.pump(const Duration(seconds: 3));
+        await pumpSettled(tester);
+      });
+
+      expect(fake.callCount('PUT', '/time/config'), 1);
+      final request =
+          fake.requests.firstWhere((r) => r.method == 'PUT') as http.Request;
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      expect(body, {'ratio': 10.0});
+      expect(body.containsKey('real_epoch'), isFalse);
+      expect(body.containsKey('agent_epoch'), isFalse);
+    });
   });
 
   group('TimeTab reset to defaults', () {

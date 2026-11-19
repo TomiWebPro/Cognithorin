@@ -156,6 +156,57 @@ void main() {
       expect(fake.callCount('GET', '/agents/b2/alarms'), 1);
       expect(find.text('Bravo Alarm'), findsOneWidget);
     });
+
+    /// Mirrors the DiaryTab cancellation contract: switching agents cancels
+    /// the in-flight first GET, so a late response for the old agent must not
+    /// replace the rows just loaded for the new one.
+    testWidgets('a stale first-agent response cannot overwrite the switched-to agent',
+        (tester) async {
+      final firstGate = Completer<http.StreamedResponse>();
+      fake.handle('GET', '/agents/a1/alarms', (_) => firstGate.future);
+      alarms = [alarmJson(id: 'a1', message: 'Alpha Alarm')];
+      fake.jsonGet('/agents/b2/alarms', {
+        'alarms': [alarmJson(id: 'b9', message: 'Bravo Alarm')],
+      });
+
+      await withFakeHttp(fake, () async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: AlarmsTab(apiClient: apiClient, agents: agents),
+            ),
+          ),
+        );
+        await tester.pump();
+      });
+
+      // The first agent's request is still in flight: the spinner is shown.
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+      await withFakeHttp(fake, () async {
+        await tester.tap(find.byType(DropdownButtonFormField<String>));
+        await pumpSettled(tester);
+        await tester.tap(find.text('Bravo (b2)').last);
+        await pumpSettled(tester);
+      });
+
+      expect(fake.callCount('GET', '/agents/b2/alarms'), 1);
+      expect(alarmRow('Bravo Alarm'), findsOneWidget);
+      expect(alarmRow('Alpha Alarm'), findsNothing);
+
+      // The stale response lands late; the cancelled completer has already
+      // discarded it, so Bravo's rows stay on screen.
+      await withFakeHttp(fake, () async {
+        firstGate.complete(FakeHttp.json(200, {
+          'alarms': [alarmJson(id: 'stale', message: 'STALE Alarm')],
+        }));
+        await pumpSettled(tester);
+      });
+
+      expect(alarmRow('STALE Alarm'), findsNothing);
+      expect(alarmRow('Bravo Alarm'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('AlarmsTab create', () {

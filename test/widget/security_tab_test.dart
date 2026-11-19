@@ -76,6 +76,22 @@ void main() {
             widget.decoration?.labelText == 'Expiry (minutes)',
       );
 
+  /// Reads the value Text of a `_statusRow` (a label/value pair inside a
+  /// spaceBetween Row). The caller must first scroll the row into view — the
+  /// tab's ListView builds children lazily.
+  String statusValue(WidgetTester tester, String label) {
+    final row = find.ancestor(
+      of: find.text(label),
+      matching: find.byWidgetPredicate(
+        (w) => w is Row && w.mainAxisAlignment == MainAxisAlignment.spaceBetween,
+      ),
+    );
+    return tester
+        .widgetList<Text>(find.descendant(of: row, matching: find.byType(Text)))
+        .last
+        .data!;
+  }
+
   Future<void> pumpFrames(WidgetTester tester) async {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
@@ -139,6 +155,51 @@ void main() {
 
       expect(find.text('Disabled (no token)'), findsOneWidget);
       expect(find.text('Enabled'), findsNothing);
+    });
+
+    /// `_loadSecuritySettings` rethrows on failure but `initState` absorbs it
+    /// with `.catchError`, leaving `_securityData == {}` and the expiry
+    /// controller untouched. The tab must still settle out of the spinner and
+    /// render its fallback statuses instead of hanging forever. No test set
+    /// `throwOnLoad` before, so this branch had zero assertions.
+    testWidgets('a failed settings load still renders the form with fallback statuses',
+        (tester) async {
+      settings.throwOnLoad = true;
+
+      await pumpSecurity(tester);
+
+      expect(settings.loadCalls, 1);
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text('Token Refresh Time'), findsOneWidget);
+      expect(find.text('Force Token Refresh'), findsOneWidget);
+      // The expiry controller is only populated on a successful load, so it
+      // stays empty rather than showing the '10' fallback used by that path.
+      expect(tester.widget<TextField>(expiryField()).controller!.text, '');
+      expect(find.text('Enabled'), findsOneWidget); // setUp's token is still set
+
+      await tester.scrollUntilVisible(
+        find.text('Keyring Management'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await pumpFrames(tester);
+      expect(find.text('Keyring Available'), findsOneWidget);
+      expect(statusValue(tester, 'Keyring Available'), 'No');
+      expect(statusValue(tester, 'Service Name'), 'Cognithor');
+      expect(statusValue(tester, 'Key Name'), 'db_key');
+
+      await tester.scrollUntilVisible(
+        find.text('Cipher Available'),
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await pumpFrames(tester);
+      expect(find.text('Cipher Available'), findsOneWidget);
+      expect(statusValue(tester, 'Cipher Available'), 'No');
+
+      // The rethrow is swallowed by initState's catchError, not surfaced as
+      // an unhandled test exception.
+      expect(tester.takeException(), isNull);
     });
   });
 

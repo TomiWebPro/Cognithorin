@@ -160,6 +160,55 @@ void main() {
       expect(fake.callCount('GET', '/agents/b2/notes'), 1);
       expect(noteRow('Bravo Note'), findsOneWidget);
     });
+
+    /// Mirrors the DiaryTab cancellation contract: switching agents cancels
+    /// the first GET through its CancelToken, so a late response for the old
+    /// agent must never replace the rows just loaded for the new one. Without
+    /// the cancelToken wired into the GET the stale row would win here.
+    testWidgets('a stale first-agent response cannot overwrite the switched-to agent',
+        (tester) async {
+      final firstGate = Completer<http.StreamedResponse>();
+      fake.handle('GET', '/agents/a1/notes', (_) => firstGate.future);
+      notes = [noteJson(id: 'a1', title: 'Alpha Note', content: 'From Alpha')];
+
+      await withFakeHttp(fake, () async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: NotesTab(apiClient: apiClient, agents: agents),
+            ),
+          ),
+        );
+        await tester.pump();
+      });
+
+      // The first agent's request is still in flight: the spinner is shown.
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+
+      await withFakeHttp(fake, () async {
+        await tester.tap(find.byType(DropdownButtonFormField<String>));
+        await pumpSettled(tester);
+        await tester.tap(find.text('Bravo (b2)').last);
+        await pumpSettled(tester);
+      });
+
+      expect(fake.callCount('GET', '/agents/b2/notes'), 1);
+      expect(noteRow('Bravo Note'), findsOneWidget);
+      expect(noteRow('Alpha Note'), findsNothing);
+
+      // The stale response lands late; the cancelled completer has already
+      // discarded it, so Bravo's rows stay on screen.
+      await withFakeHttp(fake, () async {
+        firstGate.complete(FakeHttp.json(200, {
+          'notes': [noteJson(id: 'stale', title: 'STALE Note', content: 'Stale')],
+        }));
+        await pumpSettled(tester);
+      });
+
+      expect(noteRow('STALE Note'), findsNothing);
+      expect(noteRow('Bravo Note'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   group('NotesTab create', () {
