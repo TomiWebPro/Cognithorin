@@ -6,6 +6,7 @@ import '../services/backend_service.dart';
 import '../services/cache_service.dart';
 import '../reuseable_widgets/error_with_retry.dart';
 import '../reuseable_widgets/shimmer_widget.dart';
+import 'friendly_error.dart';
 
 class StatsScreen extends StatefulWidget {
   final ApiClient apiClient;
@@ -389,14 +390,19 @@ class _StatsScreenState extends State<StatsScreen> {
         _error = null;
         if (force) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Could not refresh stats: $e')),
+            SnackBar(
+              content: Text('Could not refresh stats — ${friendlyFetchError(e)}'),
+            ),
           );
         }
         _applyPeriod();
       } else {
         setState(() {
           _loading = false;
-          _error = e.toString();
+          // A stalled/failed fetch must not dump a raw `TimeoutException ...`
+          // or socket error into the full-screen ErrorWithRetry. Show short,
+          // actionable guidance instead; Retry remains the recovery path.
+          _error = friendlyFetchError(e);
         });
       }
     }
@@ -512,9 +518,10 @@ class _StatsScreenState extends State<StatsScreen> {
       body: _loading
           ? _buildLoading()
           : _error != null
-              // Stats errors are `e.toString()`; a long message (malformed JSON
-              // body, verbose backend detail) overflows the non-scrolling
-              // ErrorWithRetry and can push Retry off-screen. main.dart's init
+              // Stats errors are translated to friendly text, but an
+              // ApiException's verbose backend detail still passes through and
+              // can overflow the non-scrolling ErrorWithRetry, pushing Retry
+              // off-screen. main.dart's init
               // error is already wrapped this way — do the same so Retry stays
               // reachable at narrow widths / large text scaling.
               ? SingleChildScrollView(

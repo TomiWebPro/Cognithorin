@@ -10,6 +10,7 @@ import '../reuseable_widgets/error_with_retry.dart';
 import '../reuseable_widgets/shimmer_widget.dart';
 import '../settings/settings_screen.dart';
 import 'agent_card.dart';
+import 'friendly_error.dart';
 import 'stats_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -357,12 +358,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
           _error = null;
         });
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Could not refresh agents: $e')),
+          SnackBar(
+            content: Text('Could not refresh agents — ${friendlyFetchError(e)}'),
+          ),
         );
       } else {
         setState(() {
           _loading = false;
-          _error = e.toString();
+          // Surface a short, actionable message instead of the raw exception
+          // (`TimeoutException after ...`, a socket error, etc.), which reads
+          // like a crash in the full-screen ErrorWithRetry. The Retry button
+          // there stays the single recovery path. See friendlyFetchError.
+          _error = friendlyFetchError(e);
         });
       }
     }
@@ -459,7 +466,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not refresh agents: $e')),
+        SnackBar(
+          content: Text('Could not refresh agents — ${friendlyFetchError(e)}'),
+        ),
       );
     }
   }
@@ -565,7 +574,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           icon: const Icon(Icons.warning_amber_rounded, color: Colors.amber, size: 36),
           title: const Text('Operation Failed'),
-          content: Text('$e'),
+          content: Text(friendlyFetchError(e)),
           actions: [
             FilledButton(
               onPressed: () => Navigator.pop(ctx),
@@ -1255,9 +1264,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       body: _loading
           ? const DashboardShimmer()
           : _error != null
-              // Backend failures are surfaced as `e.toString()`, which can
-              // embed a long body (e.g. a FormatException quoting a malformed
-              // JSON/HTML response, or a verbose backend `detail`). ErrorWithRetry
+              // Backend failures are surfaced through friendlyFetchError, but
+              // an ApiException's backend `detail` passes through and can still
+              // embed a long body (e.g. a verbose validation message). ErrorWithRetry
               // is a non-scrolling Center → Column, so an unbounded message
               // overflows the viewport at narrow widths or large OS text scaling
               // and can push its Retry button off-screen — a dead-end with no
@@ -1421,7 +1430,7 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = friendlyFetchError(e);
         _loading = false;
       });
     }
@@ -1501,9 +1510,10 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                     ),
                   )
                 : _error != null
-                    // The context request's error is also `e.toString()` and
-                    // sits inside a height-bounded Flexible, so a long backend
-                    // message overflows the dialog. Let it scroll so Retry is
+                    // The context request's error can still carry a long
+                    // backend message (ApiException detail passes through the
+                    // friendly translation) inside a height-bounded Flexible,
+                    // so a long message overflows the dialog. Let it scroll so Retry is
                     // never clipped out of reach, matching the dashboard and
                     // stats error states.
                     ? SingleChildScrollView(
