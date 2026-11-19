@@ -225,6 +225,15 @@ class _AppsTabState extends State<AppsTab> {
     }
   }
 
+  /// Backend config-schema fields can carry an `enum` of allowed values (e.g.
+  /// an app's `op` or `mode`). Expose those choices as a dropdown instead of a
+  /// free-text box so the UI cannot offer values the backend will reject.
+  static List<String> _enumValues(dynamic field) {
+    final raw = (field is Map ? field['enum'] : null) as List<dynamic>?;
+    if (raw == null) return const <String>[];
+    return raw.map((e) => e.toString()).toList();
+  }
+
   void _openConfigDialog(AgentRecord agent, AgentAppRecord installed,
       AppRecord app, List<dynamic> configSchema) {
     if (configSchema.isEmpty) {
@@ -246,10 +255,24 @@ class _AppsTabState extends State<AppsTab> {
     final obscured = <String, bool>{};
     for (final field in configSchema) {
       final fname = field['name'] as String? ?? '';
+      final ftype = field['type'] as String? ?? 'string';
       final fdefault = field['default'];
       final current = currentConfig[fname] ?? fdefault;
-      controllers[fname] = TextEditingController(text: current?.toString() ?? '');
-      obscured[fname] = field['type'] == 'password';
+      var initial = current?.toString() ?? '';
+      final enumValues = _enumValues(field);
+      // DropdownButtonFormField asserts when its value is not among its items.
+      // A stored value outside the manifest's current enum (e.g. saved under an
+      // older manifest) must be normalised or opening Configure crashes. Prefer
+      // the schema default when it is still a valid choice.
+      if (enumValues.isNotEmpty &&
+          ftype != 'boolean' &&
+          ftype != 'password' &&
+          !enumValues.contains(initial)) {
+        final fallback = fdefault?.toString() ?? '';
+        initial = enumValues.contains(fallback) ? fallback : enumValues.first;
+      }
+      controllers[fname] = TextEditingController(text: initial);
+      obscured[fname] = ftype == 'password';
     }
 
     showDialog(
@@ -267,6 +290,7 @@ class _AppsTabState extends State<AppsTab> {
               final fdesc = field['description'] as String? ?? '';
               final freq = field['required'] == true;
               final ctrl = controllers[fname]!;
+              final enumValues = _enumValues(field);
 
               return Padding(
                 padding: const EdgeInsets.only(bottom: 8),
@@ -310,7 +334,28 @@ class _AppsTabState extends State<AppsTab> {
                               style: const TextStyle(fontSize: 13),
                             );
                           })
-                        : TextField(
+                        : enumValues.isNotEmpty
+                            ? DropdownButtonFormField<String>(
+                                initialValue: ctrl.text,
+                                decoration: InputDecoration(
+                                  labelText: '$flabel${freq ? ' *' : ''}',
+                                  hintText: fdesc,
+                                  border: const OutlineInputBorder(),
+                                  isDense: true,
+                                ),
+                                items: [
+                                  for (final value in enumValues)
+                                    DropdownMenuItem<String>(
+                                      value: value,
+                                      child: Text(
+                                        value.isEmpty ? '(none)' : value,
+                                        style: const TextStyle(fontSize: 13),
+                                      ),
+                                    ),
+                                ],
+                                onChanged: (value) => ctrl.text = value ?? '',
+                              )
+                            : TextField(
                               controller: ctrl,
                               decoration: InputDecoration(
                                 labelText: '$flabel${freq ? ' *' : ''}',
