@@ -29,6 +29,23 @@ class BackendInfo {
       );
 }
 
+/// Decodes a base64 string that may use either the standard (`+`, `/`) or the
+/// URL-safe (`-`, `_`) alphabet.
+///
+/// The backend encodes onboarding passkeys with Python's
+/// `base64.urlsafe_b64encode`, so `-`/`_` are the norm. Passkeys captured by
+/// older clients (or pasted from other tools) may still use the standard
+/// alphabet. Both decoders agree on every shared character, so trying each in
+/// turn covers both formats without corrupting either.
+Uint8List _decodeBase64Lenient(String input) {
+  final value = input.trim();
+  try {
+    return base64Url.decode(value);
+  } catch (_) {
+    return base64.decode(value);
+  }
+}
+
 class OnboardingPasskey {
   final String host;
   final int port;
@@ -58,7 +75,7 @@ class OnboardingPasskey {
 
   static OnboardingPasskey? decode(String input) {
     try {
-      final decoded = utf8.decode(base64.decode(input));
+      final decoded = utf8.decode(_decodeBase64Lenient(input));
       final json = jsonDecode(decoded) as Map<String, dynamic>;
       return OnboardingPasskey.fromJson(json);
     } catch (_) {
@@ -68,7 +85,7 @@ class OnboardingPasskey {
 
   static bool isPasskeyFormat(String input) {
     try {
-      base64.decode(input);
+      _decodeBase64Lenient(input);
       return true;
     } catch (_) {
       return false;

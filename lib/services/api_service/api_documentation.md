@@ -347,6 +347,14 @@ plain status handling).
 `OnboardingService` and `OnboardingPasskeyBundle` live in `backend_service.dart`
 alongside `OnboardingPasskey`.
 
+The backend encodes the `passkey` string with Python's `base64.urlsafe_b64encode`
+(the URL-safe alphabet, `-`/`_`), while the `qr_code` field uses standard
+`base64.b64encode` (`+`/`/`). `OnboardingPasskey.decode()` and `isPasskeyFormat()`
+therefore decode with a lenient helper that tries the URL-safe alphabet first and
+falls back to the standard alphabet, so passkeys produced by the backend (and
+legacy standard-alphabet passkeys pasted by users) both decode correctly. The
+`qrCodeBytes` getter uses standard base64, matching the QR field's encoding.
+
 ### Secret redaction — Issue #153 (affects all authenticated endpoints)
 
 The backend hides live secrets behind the sentinel `***redacted***`
