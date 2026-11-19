@@ -57,7 +57,19 @@ class SettingsService {
     await _client.put('/settings/security', body: values);
   }
 
+  /// `POST /settings/token/refresh`.
+  ///
+  /// The backend issues a brand-new JWT here. Because the AES-256-GCM key is
+  /// derived from the JWT, the new token must be installed on [ApiClient] or
+  /// every later request would still use the expiring token and its stale key.
+  /// The refresh response itself is decrypted with the *current* key before
+  /// [ApiClient.setToken] re-derives it from the returned `access_token`.
   Future<Map<String, dynamic>> refreshToken() async {
-    return _client.post('/settings/token/refresh');
+    final data = await _client.post('/settings/token/refresh');
+    final newToken = data['access_token'] as String?;
+    if (newToken != null) {
+      _client.setToken(newToken);
+    }
+    return data;
   }
 }

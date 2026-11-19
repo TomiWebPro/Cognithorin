@@ -35,10 +35,11 @@ Flutter App                    Cognithor Backend
 
 1. Client obtains JWT via `POST /token`
 2. `ApiClient.setToken(jwt)` derives AES-256 key: `SHA-256(JWT)` → 32 bytes
-3. All subsequent requests: body wrapped in `{"_token": jwt, "_body": {...}}`, encrypted with AES-256-GCM
+3. All subsequent requests: the JSON body is encrypted with AES-256-GCM and sent as an `{"iv": "...", "data": "..."}` envelope; the JWT itself travels in the `Authorization: Bearer` header (no `_token`/`_body` wrapper)
 4. All responses: received as `{"iv": "...", "data": "..."}`, decrypted using same key
 5. When JWT expires → re-login → new JWT → new key automatically
 6. **Single-session**: each login increments a `token_version` (embedded as `ver` in JWT). If someone else logs in as the same user, the old JWT gets `401 Token superseded by another login` on next use.
+7. **Refresh**: `POST /settings/token/refresh` issues a new JWT; `SettingsService.refreshToken()` installs it via `setToken`, re-deriving the AES key so the encrypted channel keeps working with the fresh token.
 
 ## Classes
 
@@ -207,6 +208,12 @@ if (health.authenticated) {
   // JWT + encryption channel verified end-to-end.
 }
 ```
+
+### Session / token refresh (authenticated, AES-256-GCM)
+
+| Method | Endpoint | Service method | Notes |
+|---|---|---|---|
+| POST | `/settings/token/refresh` | `SettingsService.refreshToken()` | Returns `{access_token, token_type, expires_in_minutes}`; the service installs the new `access_token` on `ApiClient`, re-deriving the AES-256-GCM key because it is derived from the JWT. The response is decrypted with the outgoing token's key before the key is rotated. |
 
 ### Notes (authenticated, AES-256-GCM)
 
