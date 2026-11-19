@@ -509,6 +509,16 @@ meaningful value (e.g. clearing `description`) and is emitted as-is; only `null`
 means "leave unchanged". `AppService.updateAppTyped()` sends that payload,
 while the raw `updateApp()` remains for map-based callers.
 
+`AppRecord.timeoutSeconds` is parsed through the shared `_coerceInt()` helper
+(int / fractional num / numeric string). The register and update app routers
+take `timeout_seconds` straight from the request payload with no validation
+(`payload.get("timeout_seconds", 30)`) and the column has INTEGER affinity, so
+a fractional JSON number is stored as REAL and read back as a `num`. A strict
+`as int?` cast would throw a `TypeError` and take down `GET /apps` and
+`GET /apps/all` list parsing; coercion keeps every app row parseable for any
+JSON encoding, matching the provider numeric fields and note interaction
+counts.
+
 ### App tabs (authenticated, AES-256-GCM)
 
 | Method | Endpoint | Service method | Notes |

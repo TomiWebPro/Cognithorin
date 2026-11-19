@@ -1089,7 +1089,15 @@ class AppRecord {
         directory: json['directory'] as String?,
         isAvailable: json['is_available'] as bool? ?? true,
         requiresConfirmation: json['requires_confirmation'] as bool? ?? false,
-        timeoutSeconds: json['timeout_seconds'] as int? ?? 30,
+        // The register/update app routers take `timeout_seconds` straight from
+        // the request dict with no validation (`payload.get("timeout_seconds",
+        // 30)`) and the column has INTEGER affinity. A fractional JSON number is
+        // therefore stored as REAL and read back as a `num`, which a strict
+        // `as int?` cast rejects with a TypeError — taking down GET /apps and
+        // /apps/all list parsing. Coerce through num/int.tryParse like the
+        // provider numeric fields and note interaction counts so any JSON
+        // encoding parses safely.
+        timeoutSeconds: _coerceInt(json['timeout_seconds'], 30),
         createdAt: json['created_at'] as String?,
         updatedAt: json['updated_at'] as String?,
       );
