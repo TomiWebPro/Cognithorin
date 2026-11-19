@@ -31,6 +31,12 @@ class _ConnectionTabState extends State<ConnectionTab> {
   Uint8List? _passkeyQr;
   bool _loadingPasskey = false;
 
+  // The backend's health router (GET /health/secured) is a live, authenticated
+  // probe. The root info above is cached at connect time; this confirms the
+  // service is currently healthy and that the stored JWT is still accepted.
+  Map<String, dynamic>? _healthData;
+  bool _checkingHealth = false;
+
   Map<String, String> _settings = {};
   bool _loadingSettings = false;
   bool _savingSettings = false;
@@ -66,6 +72,7 @@ class _ConnectionTabState extends State<ConnectionTab> {
       _passkeyString = null;
       _passkeyQr = null;
       _settings = {};
+      _healthData = null;
     }
   }
 
@@ -218,6 +225,26 @@ class _ConnectionTabState extends State<ConnectionTab> {
     );
   }
 
+  /// Exposes the backend's authenticated health-check capability
+  /// (GET /health/secured). Unlike the cached root info shown above, this is a
+  /// live probe that also verifies the stored token is still accepted.
+  Future<void> _checkHealth() async {
+    if (!mounted) return;
+    setState(() => _checkingHealth = true);
+    try {
+      final data = await widget.apiClient.get('/health/secured');
+      if (!mounted) return;
+      setState(() {
+        _healthData = data;
+        _checkingHealth = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _checkingHealth = false);
+      _showMessage('Health check failed: $e', isError: true);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final service = widget.backendService;
@@ -320,6 +347,42 @@ class _ConnectionTabState extends State<ConnectionTab> {
                     ),
                   ],
                 ),
+                if (connected) ...[
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _checkingHealth ? null : _checkHealth,
+                      icon: _checkingHealth
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.monitor_heart, size: 18),
+                      label: const Text('Check Health'),
+                    ),
+                  ),
+                  if (_healthData != null) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.surfaceContainerLowest,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _infoRow('Status', _healthData!['status']?.toString() ?? '-'),
+                          _infoRow('Authenticated',
+                              _healthData!['authenticated'] == true ? 'Yes' : 'No'),
+                          _infoRow('Version', _healthData!['version']?.toString() ?? '-'),
+                          _infoRow('Server Time', _healthData!['timestamp']?.toString() ?? '-'),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
               ],
             ),
           ),
