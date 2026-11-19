@@ -235,6 +235,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
       ),
     );
+    // The Connection tab starts the health monitor on entry but stops it again
+    // on dispose. That stop cancels the monitor this screen (or main.dart)
+    // started, so simply visiting Settings and coming back leaves the app with
+    // no health checks: a later backend drop is never detected, the
+    // connection-change listener never fires, and the user is stranded on a
+    // dead dashboard with no pop back to the connect screen. Restart monitoring
+    // on the way out so connection loss stays detectable. Skip it when the
+    // session ended inside Settings (Disconnect): that path already called
+    // `disconnect()` (which stops monitoring) and swapped the app's home away
+    // from this screen, and `_load` below bails out via its `mounted` guard.
+    if (widget.backendService.isConnected) {
+      widget.backendService.startMonitoring();
+    }
     // Settings can add/remove/edit agents, but it only invalidates its own
     // `settings:agents` cache — the `dashboard:runtimes` snapshot we render is
     // left untouched. `_load` would take its cached fast-path here and show the
