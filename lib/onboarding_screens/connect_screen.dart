@@ -59,6 +59,17 @@ class _ConnectContentState extends State<ConnectContent> {
   bool _isLoggingIn = false;
   String? _error;
   String? _detectedUrl;
+  // Snapshot of the backend info obtained by the probe that produced
+  // [_detectedUrl]. `BackendConnectionService.backendInfo` is shared mutable
+  // state: the health monitor's `_setDisconnected`/a Disconnect clears it, and
+  // a later `tryConnect` replaces it. The "Backend Found" card — the only place
+  // with editable username/password fields to correct stale credentials — used
+  // to read that shared field directly, so clearing it mid-card made `build`
+  // fall through to manual entry (which has no credential fields) with no
+  // explanation: a dead-end for the stale-credential reconnect path. Hold the
+  // info this screen actually probed instead, so the card stays renderable
+  // regardless of what the service does afterwards.
+  BackendInfo? _detectedInfo;
   OnboardingPasskey? _pendingPasskey;
   bool _showPasskeyInput = false;
   String _detectStatus = '';
@@ -154,6 +165,7 @@ class _ConnectContentState extends State<ConnectContent> {
       _isDetecting = true;
       _error = null;
       _detectedUrl = null;
+      _detectedInfo = null;
       _detectStatus = 'Scanning common ports...';
     });
 
@@ -473,6 +485,10 @@ class _ConnectContentState extends State<ConnectContent> {
       _detectStatus = '';
       if (success) {
         _detectedUrl = targetUrl;
+        // tryConnect built a brand-new BackendInfo for this URL, so snapshot it
+        // now — before any external health check/disconnect can clear the
+        // service's copy — to keep the card below renderable.
+        _detectedInfo = widget.backendService.backendInfo;
         if (creds != null) {
           // Best-effort persistence: the authenticated session is already live
           // once tryConnect returned a token, so a secure-storage / prefs
@@ -503,6 +519,7 @@ class _ConnectContentState extends State<ConnectContent> {
         // from reusing an earlier backend's info in that login card.
         if (creds != null && infoFromThisProbe) {
           _detectedUrl = targetUrl;
+          _detectedInfo = widget.backendService.backendInfo;
         }
       }
     });
@@ -672,7 +689,7 @@ class _ConnectContentState extends State<ConnectContent> {
                 Text(_detectStatus),
               ],
             )
-          else if (_detectedUrl != null && widget.backendService.backendInfo != null)
+          else if (_detectedUrl != null && _detectedInfo != null)
             _buildConnectedCard()
           else
             _buildManualEntry(),
@@ -682,7 +699,7 @@ class _ConnectContentState extends State<ConnectContent> {
   }
 
   Widget _buildConnectedCard() {
-    final info = widget.backendService.backendInfo!;
+    final info = _detectedInfo!;
 
     return Column(
       children: [
@@ -756,6 +773,7 @@ class _ConnectContentState extends State<ConnectContent> {
         TextButton.icon(
           onPressed: () => setState(() {
             _detectedUrl = null;
+            _detectedInfo = null;
             _pendingPasskey = null;
             _error = null;
             // "Choose Different" means the credentials on this card belong to
