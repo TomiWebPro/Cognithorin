@@ -38,6 +38,11 @@ class _StatsScreenState extends State<StatsScreen> {
   PeriodTokenUsage? _tokenUsage;
   TimingBreakdown? _timing;
   List<_AgentStat> _agents = [];
+  // Per-agent timing is a separate backend endpoint (`/stats/timing/by-agent`).
+  // It is fetched best-effort alongside the three payloads the screen always
+  // needs, so a backend that does not expose it cannot take the whole Stats
+  // screen down to ErrorWithRetry.
+  List<_AgentTimingStat> _agentTimings = [];
   bool _loading = true;
   String? _error;
   bool _dataFullyLoaded = false;
@@ -95,6 +100,7 @@ class _StatsScreenState extends State<StatsScreen> {
   final Map<String, PeriodTokenUsage> _allTokenData = {};
   final Map<String, TimingBreakdown> _allTimingData = {};
   final Map<String, List<_AgentStat>> _allAgentData = {};
+  final Map<String, List<_AgentTimingStat>> _allAgentTimingData = {};
 
   @override
   void initState() {
@@ -125,6 +131,11 @@ class _StatsScreenState extends State<StatsScreen> {
         _cache.get<Map<String, TimingBreakdown>>('stats:timing');
     final cachedAgents =
         _cache.get<Map<String, List<_AgentStat>>>('stats:agents');
+    // Timing-by-agent is optional (older backends may not expose it), so a
+    // missing cache entry is fine — only the three core payloads are required
+    // for a usable restored snapshot.
+    final cachedAgentTiming =
+        _cache.get<Map<String, List<_AgentTimingStat>>>('stats:agent_timing');
     if (cachedTokens == null ||
         cachedTiming == null ||
         cachedAgents == null) {
@@ -138,6 +149,9 @@ class _StatsScreenState extends State<StatsScreen> {
     _allTokenData.addAll(cachedTokens);
     _allTimingData.addAll(cachedTiming);
     _allAgentData.addAll(cachedAgents);
+    if (cachedAgentTiming != null) {
+      _allAgentTimingData.addAll(cachedAgentTiming);
+    }
     _dataFullyLoaded = true;
     _dataSessionFingerprint = _sessionFingerprint();
     _applyPeriod();
@@ -188,9 +202,11 @@ class _StatsScreenState extends State<StatsScreen> {
       _allTokenData.clear();
       _allTimingData.clear();
       _allAgentData.clear();
+      _allAgentTimingData.clear();
       _tokenUsage = null;
       _timing = null;
       _agents = [];
+      _agentTimings = [];
     }
     // Record the session whose data `_load` is about to fetch — whether this
     // was a swap, a same-session error heal, or a fresh screen that had no
@@ -208,13 +224,25 @@ class _StatsScreenState extends State<StatsScreen> {
   Future<(
     Map<String, dynamic>,
     Map<String, dynamic>,
+    Map<String, dynamic>,
     Map<String, dynamic>
   )> _fetchStats() async {
     final tokRes = await _statsService.getTokenUsage(periods: _allPeriods);
     final timRes = await _statsService.getTiming(periods: _allPeriods);
     final agentRes =
         await _statsService.getTokenUsageByAgent(periods: _allPeriods);
-    return (tokRes, timRes, agentRes);
+    // Timing-by-agent is best-effort: swallow a failure (e.g. a backend that
+    // predates `/stats/timing/by-agent`, or a transient error on that one
+    // endpoint) so it never costs the user the three core stats payloads. Bound
+    // it with its own short timeout as well — otherwise a stalled optional
+    // request would trip the caller's 30s outer timeout and fail the *whole*
+    // Stats load, which is exactly what "best-effort" must not do.
+    final agentTimingRes = await _statsService
+        .getTimingByAgent(periods: _allPeriods)
+        .timeout(const Duration(seconds: 8),
+            onTimeout: () => <String, dynamic>{})
+        .catchError((Object _) => <String, dynamic>{});
+    return (tokRes, timRes, agentRes, agentTimingRes);
   }
 
   Future<void> _load({bool force = false}) async {
@@ -251,14 +279,15 @@ class _StatsScreenState extends State<StatsScreen> {
     final tokenData = <String, PeriodTokenUsage>{};
     final timingData = <String, TimingBreakdown>{};
     final agentData = <String, List<_AgentStat>>{};
+    final agentTimingData = <String, List<_AgentTimingStat>>{};
 
     try {
-      // Bound all three requests together (not individually) so a backend
-      // that stalls part-way through cannot leave the shimmer up until every
+      // Bound all requests together (not individually) so a backend that
+      // stalls part-way through cannot leave the shimmer up until every
       // per-request timeout expires. A timeout throws into the catch below,
       // which already clears the shimmer and shows ErrorWithRetry with Retry
       // for the no-data case — the loading state becomes recoverable in place.
-      final (tokRes, timRes, agentRes) =
+      final (tokRes, timRes, agentRes, agentTimingRes) =
           await _fetchStats().timeout(_loadTimeout);
 
       if (!mounted) return;
@@ -274,6 +303,12 @@ class _StatsScreenState extends State<StatsScreen> {
       final tokPeriods = (tokRes['periods'] as Map<String, dynamic>?) ?? {};
       final timPeriods = (timRes['periods'] as Map<String, dynamic>?) ?? {};
       final agentMap = (agentRes['agents'] as Map<String, dynamic>?) ?? {};
+      // Mirrors the tokens-by-agent shape: each agent entry holds a
+      // `TimingBreakdown`-shaped map per period plus a `_name`. An older
+      // backend returns an empty/absent map here, which simply yields no
+      // per-agent timing card.
+      final agentTimingMap =
+          (agentTimingRes['agents'] as Map<String, dynamic>?) ?? {};
 
       for (final period in _allPeriods) {
         if (tokPeriods[period] != null) {
@@ -297,6 +332,18 @@ class _StatsScreenState extends State<StatsScreen> {
           ..sort((a, b) =>
               (b.tokenUsage.inputTokens + b.tokenUsage.outputTokens)
                   .compareTo(a.tokenUsage.inputTokens + a.tokenUsage.outputTokens));
+        agentTimingData[period] = agentTimingMap.entries.map((e) {
+          final v = e.value as Map<String, dynamic>;
+          final breakdown = v[period];
+          return _AgentTimingStat(
+            name: v['_name'] as String? ?? e.key,
+            agentId: e.key,
+            timing: breakdown is Map<String, dynamic>
+                ? TimingBreakdown.fromJson(breakdown)
+                : TimingBreakdown(),
+          );
+        }).toList()
+          ..sort((a, b) => b.timing.totalMs.compareTo(a.timing.totalMs));
       }
 
       _allTokenData
@@ -308,10 +355,14 @@ class _StatsScreenState extends State<StatsScreen> {
       _allAgentData
         ..clear()
         ..addAll(agentData);
+      _allAgentTimingData
+        ..clear()
+        ..addAll(agentTimingData);
 
       _cache.set('stats:all', _allTokenData, group: 'stats');
       _cache.set('stats:timing', _allTimingData, group: 'stats');
       _cache.set('stats:agents', _allAgentData, group: 'stats');
+      _cache.set('stats:agent_timing', _allAgentTimingData, group: 'stats');
 
       _dataFullyLoaded = true;
       _dataSessionFingerprint = fingerprint;
@@ -333,7 +384,8 @@ class _StatsScreenState extends State<StatsScreen> {
       // is stale rather than silently unchanged.
       if (_allTokenData.isNotEmpty ||
           _allTimingData.isNotEmpty ||
-          _allAgentData.isNotEmpty) {
+          _allAgentData.isNotEmpty ||
+          _allAgentTimingData.isNotEmpty) {
         _error = null;
         if (force) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -355,6 +407,7 @@ class _StatsScreenState extends State<StatsScreen> {
       _tokenUsage = _allTokenData[_selectedPeriod];
       _timing = _allTimingData[_selectedPeriod];
       _agents = _allAgentData[_selectedPeriod] ?? [];
+      _agentTimings = _allAgentTimingData[_selectedPeriod] ?? [];
       _loading = false;
       // A stale error can outlive the fetch that produced it. A pull-to-refresh
       // (force load) can be in flight when a session swap lands: the swap's
@@ -427,6 +480,8 @@ class _StatsScreenState extends State<StatsScreen> {
             const ShimmerWidget(height: 200, borderRadius: 12),
             const SizedBox(height: 16),
             const ShimmerWidget(height: 180, borderRadius: 12),
+            const SizedBox(height: 16),
+            const ShimmerWidget(height: 180, borderRadius: 12),
             const SizedBox(height: 32),
           ],
         ),
@@ -474,6 +529,8 @@ class _StatsScreenState extends State<StatsScreen> {
                       _timingCard(),
                       const SizedBox(height: 16),
                       _perAgentCard(),
+                      const SizedBox(height: 16),
+                      _agentTimingCard(),
                       const SizedBox(height: 32),
                     ],
                   ),
@@ -714,6 +771,79 @@ class _StatsScreenState extends State<StatsScreen> {
     );
   }
 
+  /// Per-agent timing breakdown from the backend's `/stats/timing/by-agent`
+  /// endpoint. This mirrors [_perAgentCard]'s shape (one expandable tile per
+  /// agent) and reuses the same timing legend/row helpers, so it composes only
+  /// widgets already on this screen. An empty list — because the backend did
+  /// not return the optional payload, or no agent has run in this period — gets
+  /// the same in-card empty state as the other cards.
+  Widget _agentTimingCard() {
+    if (_agentTimings.isEmpty) {
+      return Card(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Center(
+            child: Text('No per-agent timing for this period',
+                style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          ),
+        ),
+      );
+    }
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Timing by Agent',
+                style: Theme.of(context)
+                    .textTheme
+                    .titleMedium
+                    ?.copyWith(fontWeight: FontWeight.w600)),
+            const SizedBox(height: 8),
+            ..._agentTimings.map(_agentTimingTile),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _agentTimingTile(_AgentTimingStat agent) {
+    final t = agent.timing;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: ExpansionTile(
+        tilePadding: const EdgeInsets.symmetric(horizontal: 0),
+        childrenPadding: const EdgeInsets.only(left: 8, bottom: 8),
+        title: Row(
+          children: [
+            Icon(Icons.schedule, size: 18,
+                color: Theme.of(context).colorScheme.primary),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(agent.name,
+                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500)),
+            ),
+            Text(t.totalLabel,
+                style: TextStyle(
+                    fontSize: 13,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant)),
+          ],
+        ),
+        children: [
+          _timingLegend('Generating', t.generatingLabel,
+              t.generatingPct, Colors.blue),
+          _timingLegend('Harness', t.harnessLabel,
+              t.harnessPct, Colors.green),
+          _timingLegend('Waiting', t.waitLabel, t.waitPct, Colors.orange),
+          _timingLegend('Idle', _idleLabel(t), t.idlePct, Colors.grey),
+          _infoRow('Runs', '${t.runs}'),
+        ],
+      ),
+    );
+  }
+
   Widget _agentTile(_AgentStat agent) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -800,6 +930,20 @@ class _AgentStat {
     required this.name,
     required this.agentId,
     required this.tokenUsage,
+  });
+}
+
+/// Timing breakdown for one agent in one selected period, parsed from the
+/// backend's `/stats/timing/by-agent` response (same shape as the token
+/// per-agent payload, but each period is a [TimingBreakdown]).
+class _AgentTimingStat {
+  final String name;
+  final String agentId;
+  final TimingBreakdown timing;
+  _AgentTimingStat({
+    required this.name,
+    required this.agentId,
+    required this.timing,
   });
 }
 
