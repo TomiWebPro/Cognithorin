@@ -522,27 +522,6 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
   }
 
-  Future<void> _saveProvider(ProviderRecord record) async {
-    try {
-      final isNew = record.id == null;
-      if (isNew) {
-        final created = await _providerService.createProvider(record);
-        _cache.invalidateGroup('providers');
-        setState(() => _providers.add(created));
-      } else {
-        final updated = await _providerService.updateProvider(record.name, record);
-        _cache.invalidateGroup('providers');
-        setState(() {
-          final idx = _providers.indexWhere((p) => p.name == record.name);
-          if (idx >= 0) _providers[idx] = updated;
-        });
-      }
-      _showSuccess('${record.name} saved');
-    } catch (e) {
-      _showError(e.toString());
-    }
-  }
-
   Future<void> _manageModels(ProviderRecord provider) async {
     final result = await Navigator.push<Map<String, dynamic>>(
       context,
@@ -609,9 +588,19 @@ class _SettingsScreenState extends State<SettingsScreen>
         ),
       ),
     );
-    if (result != null) {
-      await _saveProvider(result);
-    }
+    // ProviderFormScreen already persisted the record before popping. Fold the
+    // returned server record into local state instead of POST/PUT-ing twice.
+    if (result == null || !mounted) return;
+    _cache.invalidateGroup('providers');
+    setState(() {
+      final idx = _providers.indexWhere((p) => p.name == result.name);
+      if (idx >= 0) {
+        _providers[idx] = result;
+      } else {
+        _providers.add(result);
+      }
+    });
+    _showSuccess('${result.name} saved');
   }
 
   @override

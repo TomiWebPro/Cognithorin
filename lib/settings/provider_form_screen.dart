@@ -156,13 +156,17 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
     setState(() => _saving = true);
     try {
       final record = _buildRecord();
+      // This form is the single save point: persist here and return the
+      // server's record (with its backend-assigned id / redacted key) to the
+      // parent, which only folds it into its list and cache.
+      final ProviderRecord saved;
       if (_isNew) {
-        await widget.providerService.createProvider(record);
+        saved = await widget.providerService.createProvider(record);
       } else {
-        await widget.providerService.updateProvider(record.name, record);
+        saved = await widget.providerService.updateProvider(record.name, record);
       }
       if (!mounted) return;
-      Navigator.pop(context, record);
+      Navigator.pop(context, saved);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
