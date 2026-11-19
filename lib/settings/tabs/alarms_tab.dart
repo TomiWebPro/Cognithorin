@@ -102,6 +102,11 @@ class _AlarmsTabState extends State<AlarmsTab> {
     final timeCtrl = TextEditingController();
     final msgCtrl = TextEditingController();
     String timeType = 'agent';
+    // The backend rejects an alarm whose time is in the past (and the Settings
+    // clock can shift the agent epoch), so keep the example in the near future
+    // instead of a stale hard-coded date that is always refused on copy/paste.
+    final exampleTime =
+        DateTime.now().toUtc().add(const Duration(hours: 1)).toIso8601String();
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -113,8 +118,8 @@ class _AlarmsTabState extends State<AlarmsTab> {
             children: [
               TextFormField(
                   controller: timeCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'Time', hintText: '2026-06-09T10:00:00+00:00',
+                  decoration: InputDecoration(
+                      labelText: 'Time', hintText: exampleTime,
                       border: OutlineInputBorder(), isDense: true),
                   autofocus: true,
                   // POST /agents/{id}/alarms requires `time` and the backend
