@@ -219,6 +219,11 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   void _addAgent() {
+    // POST /agents rejects a missing name and a max_past_actions below 3, and
+    // requires context_window to be an integer. Use a Form with inline
+    // validators so bad input is reported here instead of silently falling back
+    // to defaults (or, for an empty name, closing nothing and doing nothing).
+    final formKey = GlobalKey<FormState>();
     final nameCtrl = TextEditingController();
     final cwCtrl = TextEditingController(text: '4096');
     final paCtrl = TextEditingController(text: '15');
@@ -226,39 +231,58 @@ class _SettingsScreenState extends State<SettingsScreen>
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Add Agent'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameCtrl,
-              decoration: const InputDecoration(
-                  labelText: 'Name', border: OutlineInputBorder(), isDense: true),
-              autofocus: true,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: cwCtrl,
-              decoration: const InputDecoration(
-                  labelText: 'Context Window', border: OutlineInputBorder(), isDense: true),
-              keyboardType: TextInputType.number,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: paCtrl,
-              decoration: const InputDecoration(
-                  labelText: 'Past Actions Limit (min 3)', border: OutlineInputBorder(), isDense: true),
-              keyboardType: TextInputType.number,
-            ),
-          ],
+        content: Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextFormField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(
+                    labelText: 'Name', border: OutlineInputBorder(), isDense: true),
+                autofocus: true,
+                validator: (v) =>
+                    v == null || v.trim().isEmpty ? 'Required' : null,
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: cwCtrl,
+                decoration: const InputDecoration(
+                    labelText: 'Context Window', border: OutlineInputBorder(), isDense: true),
+                keyboardType: TextInputType.number,
+                validator: (v) {
+                  final value = int.tryParse(v?.trim() ?? '');
+                  if (value == null || value < 1) {
+                    return 'Enter a positive whole number';
+                  }
+                  return null;
+                },
+              ),
+              const SizedBox(height: 12),
+              TextFormField(
+                controller: paCtrl,
+                decoration: const InputDecoration(
+                    labelText: 'Past Actions Limit (min 3)', border: OutlineInputBorder(), isDense: true),
+                keyboardType: TextInputType.number,
+                validator: (v) {
+                  final value = int.tryParse(v?.trim() ?? '');
+                  if (value == null || value < 3) {
+                    return 'Must be at least 3';
+                  }
+                  return null;
+                },
+              ),
+            ],
+          ),
         ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
           FilledButton(
             onPressed: () async {
+              if (!formKey.currentState!.validate()) return;
               final name = nameCtrl.text.trim();
-              if (name.isEmpty) return;
-              final cw = int.tryParse(cwCtrl.text) ?? 4096;
-              final pa = int.tryParse(paCtrl.text) ?? 15;
+              final cw = int.tryParse(cwCtrl.text.trim()) ?? 4096;
+              final pa = int.tryParse(paCtrl.text.trim()) ?? 15;
               Navigator.pop(ctx);
 
               final tempId = '__temp_${DateTime.now().millisecondsSinceEpoch}';
