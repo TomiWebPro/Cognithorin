@@ -228,7 +228,7 @@ if (health.authenticated) {
 
 | Method | Endpoint | Service method | Notes |
 |---|---|---|---|
-| POST | `/settings/token/refresh` | `SettingsService.refreshToken()` | Returns `{access_token, token_type, expires_in_minutes}`; the service installs the new `access_token` on `ApiClient`, re-deriving the AES-256-GCM key because it is derived from the JWT. The response is decrypted with the outgoing token's key before the key is rotated. |
+| POST | `/settings/token/refresh` | `SettingsService.refreshToken()` / `SettingsService.refreshTokenTyped()` | Returns `{access_token, token_type, expires_in_minutes}`; the service installs the new `access_token` on `ApiClient`, re-deriving the AES-256-GCM key because it is derived from the JWT. The response is decrypted with the outgoing token's key before the key is rotated. The typed variant parses it to `TokenRefreshResult` (`accessToken`, `tokenType`, `expiresInMinutes`) while still installing the token via the raw method. |
 
 ### Notes (authenticated, AES-256-GCM)
 
@@ -430,8 +430,8 @@ correctly parsed service method:
 | GET | `/settings` | `SettingsService.getSettings()` | → `Map<String, String>` (secrets appear as `***redacted***`) |
 | PUT | `/settings` | `SettingsService.updateSettings(values)` | Strips `secret_key` and redacted echoes before the PUT (#153) |
 | GET | `/settings/users` | `SettingsService.getUsers()` / `SettingsService.getUsersTyped()` | → `List<{username, created_at}>`; the typed variant parses each row to `UserRecord` |
-| POST | `/settings/users` | `SettingsService.createUser(username, password)` | Password must be ≥8 chars with upper/lower/digit |
-| PUT | `/settings/users/me/password` | `SettingsService.changePassword(old, new)` | Backend 403 if `old_password` is wrong |
+| POST | `/settings/users` | `SettingsService.createUser(username, password)` / `SettingsService.createUserTyped(...)` | Password must be ≥8 chars with upper/lower/digit; ack `{username, created}` parsed to `UserCreateResult` by the typed variant |
+| PUT | `/settings/users/me/password` | `SettingsService.changePassword(old, new)` / `SettingsService.changePasswordTyped(...)` | Backend 403 if `old_password` is wrong; ack `{updated}` parsed to `PasswordChangeResult` by the typed variant |
 | GET | `/settings/security` | `SettingsService.getSecuritySettings()` | → TTL/encryption/keyring flags (raw map) |
 | PUT | `/settings/security` | `SettingsService.updateSecuritySettings(values)` | Keys: `access_token_expire_minutes` (0.5–10), `database_encryption_enabled` |
 
@@ -450,6 +450,14 @@ parsed into a model: `AuthService.getUserInfoTyped()` parses `GET /users/me`
 into `UserInfo` (`username`), and `SettingsService.getUsersTyped()` parses each
 `GET /settings/users` row into `UserRecord` (`username`, `created_at`). The raw
 methods remain for callers that read individual keys.
+
+The remaining raw settings write/refresh responses also have typed variants so
+every settings endpoint has a parsed result: `createUserTyped()` →
+`UserCreateResult` (`username`, `created`), `changePasswordTyped()` →
+`PasswordChangeResult` (`updated`), and `refreshTokenTyped()` →
+`TokenRefreshResult` (`accessToken`, `tokenType`, `expiresInMinutes`). Each
+typed method delegates to its raw counterpart, so side effects such as token
+installation on refresh are preserved.
 
 ### Statistics (authenticated, AES-256-GCM)
 

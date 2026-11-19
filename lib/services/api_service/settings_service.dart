@@ -1,5 +1,12 @@
 import 'api_client.dart';
-import 'models.dart' show kRedactedSecret, SecuritySettings, UserRecord;
+import 'models.dart'
+    show
+        kRedactedSecret,
+        SecuritySettings,
+        UserRecord,
+        UserCreateResult,
+        PasswordChangeResult,
+        TokenRefreshResult;
 
 class SettingsService {
   final ApiClient _client;
@@ -48,6 +55,12 @@ class SettingsService {
     });
   }
 
+  /// Typed variant of [createUser]: parses the `POST /settings/users`
+  /// acknowledgement (`username`, `created`) into a [UserCreateResult].
+  Future<UserCreateResult> createUserTyped(
+          String username, String password) async =>
+      UserCreateResult.fromJson(await createUser(username, password));
+
   Future<Map<String, dynamic>> changePassword(
       String oldPassword, String newPassword) async {
     return _client.put('/settings/users/me/password', body: {
@@ -55,6 +68,14 @@ class SettingsService {
       'new_password': newPassword,
     });
   }
+
+  /// Typed variant of [changePassword]: parses the
+  /// `PUT /settings/users/me/password` acknowledgement (`updated`) into a
+  /// [PasswordChangeResult].
+  Future<PasswordChangeResult> changePasswordTyped(
+          String oldPassword, String newPassword) async =>
+      PasswordChangeResult.fromJson(
+          await changePassword(oldPassword, newPassword));
 
   Future<Map<String, dynamic>> getSecuritySettings() async {
     return _client.get('/settings/security');
@@ -89,4 +110,10 @@ class SettingsService {
     }
     return data;
   }
+
+  /// Typed variant of [refreshToken]: parses the response into a
+  /// [TokenRefreshResult]. Delegates to [refreshToken] so the new JWT is still
+  /// installed on [ApiClient] (and its AES key re-derived) as a side effect.
+  Future<TokenRefreshResult> refreshTokenTyped() async =>
+      TokenRefreshResult.fromJson(await refreshToken());
 }

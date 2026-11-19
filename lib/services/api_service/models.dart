@@ -57,6 +57,60 @@ class UserRecord {
       );
 }
 
+/// Acknowledgement returned by `POST /settings/users`.
+class UserCreateResult {
+  final String username;
+  final bool created;
+
+  const UserCreateResult({
+    this.username = '',
+    this.created = false,
+  });
+
+  factory UserCreateResult.fromJson(Map<String, dynamic> json) =>
+      UserCreateResult(
+        username: json['username'] as String? ?? '',
+        created: json['created'] as bool? ?? false,
+      );
+}
+
+/// Acknowledgement returned by `PUT /settings/users/me/password`.
+class PasswordChangeResult {
+  final bool updated;
+
+  const PasswordChangeResult({this.updated = false});
+
+  factory PasswordChangeResult.fromJson(Map<String, dynamic> json) =>
+      PasswordChangeResult(
+        updated: json['updated'] as bool? ?? false,
+      );
+}
+
+/// Response of `POST /settings/token/refresh`.
+///
+/// The backend returns the newly-issued JWT alongside its type and lifetime.
+/// [expiresInMinutes] arrives from the config store as text/num, so it is
+/// parsed via [num] to a [double] to be robust to either JSON encoding.
+class TokenRefreshResult {
+  final String accessToken;
+  final String tokenType;
+  final double expiresInMinutes;
+
+  const TokenRefreshResult({
+    this.accessToken = '',
+    this.tokenType = 'bearer',
+    this.expiresInMinutes = 0,
+  });
+
+  factory TokenRefreshResult.fromJson(Map<String, dynamic> json) =>
+      TokenRefreshResult(
+        accessToken: json['access_token'] as String? ?? '',
+        tokenType: json['token_type'] as String? ?? 'bearer',
+        expiresInMinutes:
+            (json['expires_in_minutes'] as num?)?.toDouble() ?? 0,
+      );
+}
+
 class ProviderRecord {
   final int? id;
   final String name;
