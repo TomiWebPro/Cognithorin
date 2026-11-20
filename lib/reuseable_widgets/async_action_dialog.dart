@@ -243,7 +243,7 @@ class _AsyncActionDialogState extends State<AsyncActionDialog> {
           TextButton(
             onPressed: _busy ? null : () => Navigator.of(context).pop(false),
             style: TextButton.styleFrom(
-              minimumSize: const Size(64, AppSpacing.tapTarget),
+              minimumSize: AppTheme.buttonMinimumSize,
             ),
             child: Text(widget.cancelLabel),
           ),

@@ -126,7 +126,7 @@ class AppIconButton extends StatelessWidget {
         iconSize: iconSize,
         // main.dart does not wire the app-wide iconButtonTheme, so guarantee
         // the target locally as well as documenting the intent.
-        minimumSize: const Size(AppSpacing.tapTarget, AppSpacing.tapTarget),
+        minimumSize: AppTheme.iconButtonMinimumSize,
       ),
       icon: busy
           ? ExcludeSemantics(

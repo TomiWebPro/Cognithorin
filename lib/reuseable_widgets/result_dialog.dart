@@ -134,7 +134,7 @@ class ResultDialog extends StatelessWidget {
           onPressed: onAction ?? () => Navigator.of(context).pop(),
           // M3 buttons default to 40dp; keep a 48dp minimum tap target.
           style: FilledButton.styleFrom(
-            minimumSize: const Size(64, AppSpacing.tapTarget),
+            minimumSize: AppTheme.buttonMinimumSize,
           ),
           child: Text(actionLabel),
         ),

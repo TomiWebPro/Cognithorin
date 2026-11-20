@@ -118,7 +118,7 @@ class LoadingButton extends StatelessWidget {
       LoadingButtonVariant.filled => FilledButton(
         onPressed: busy ? null : onPressed,
         style: FilledButton.styleFrom(
-          minimumSize: const Size(64, AppSpacing.tapTarget),
+          minimumSize: AppTheme.buttonMinimumSize,
           disabledForegroundColor: busyForeground,
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: children),
@@ -126,7 +126,7 @@ class LoadingButton extends StatelessWidget {
       LoadingButtonVariant.outlined => OutlinedButton(
         onPressed: busy ? null : onPressed,
         style: OutlinedButton.styleFrom(
-          minimumSize: const Size(64, AppSpacing.tapTarget),
+          minimumSize: AppTheme.buttonMinimumSize,
           disabledForegroundColor: busyForeground,
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: children),
@@ -134,7 +134,7 @@ class LoadingButton extends StatelessWidget {
       LoadingButtonVariant.text => TextButton(
         onPressed: busy ? null : onPressed,
         style: TextButton.styleFrom(
-          minimumSize: const Size(64, AppSpacing.tapTarget),
+          minimumSize: AppTheme.buttonMinimumSize,
           disabledForegroundColor: busyForeground,
         ),
         child: Row(mainAxisSize: MainAxisSize.min, children: children),

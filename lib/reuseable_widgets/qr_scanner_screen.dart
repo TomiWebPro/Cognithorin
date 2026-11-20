@@ -69,10 +69,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                 // IconButton falls back to a 40dp minimum target. Guarantee the
                 // 48dp target locally, like this dept's other icon actions.
                 style: IconButton.styleFrom(
-                  minimumSize: const Size(
-                    AppSpacing.tapTarget,
-                    AppSpacing.tapTarget,
-                  ),
+                  minimumSize: AppTheme.iconButtonMinimumSize,
                 ),
                 onPressed: unavailable ? null : () => _controller.toggleTorch(),
               );
@@ -90,10 +87,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                   // Guarantee the 48dp target locally (main.dart does not wire
                   // AppTheme's 48dp iconButtonTheme; M3 defaults to 40dp).
                   style: IconButton.styleFrom(
-                    minimumSize: const Size(
-                      AppSpacing.tapTarget,
-                      AppSpacing.tapTarget,
-                    ),
+                    minimumSize: AppTheme.iconButtonMinimumSize,
                   ),
                   onPressed: () => _controller.switchCamera(),
                 );
@@ -165,7 +159,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                   // Match the AppSpacing.tapTarget minimum of the other
                   // themed error states' primary actions (M3: 40dp).
                   style: FilledButton.styleFrom(
-                    minimumSize: const Size(64, AppSpacing.tapTarget),
+                    minimumSize: AppTheme.buttonMinimumSize,
                   ),
                   child: const Text('Go Back'),
                 ),

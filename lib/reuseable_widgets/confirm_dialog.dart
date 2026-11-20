@@ -154,7 +154,7 @@ class ConfirmDialog extends StatelessWidget {
           onPressed: onCancel ?? () => Navigator.of(context).pop(false),
           // M3 buttons default to 40dp; keep a 48dp minimum tap target.
           style: TextButton.styleFrom(
-            minimumSize: const Size(64, AppSpacing.tapTarget),
+            minimumSize: AppTheme.buttonMinimumSize,
           ),
           child: Text(cancelLabel),
         ),
@@ -171,7 +171,7 @@ class ConfirmDialog extends StatelessWidget {
     // M3 buttons default to 40dp; keep a 48dp minimum tap target in both cases.
     if (!destructive) {
       return FilledButton.styleFrom(
-        minimumSize: const Size(64, AppSpacing.tapTarget),
+        minimumSize: AppTheme.buttonMinimumSize,
       );
     }
 
@@ -179,7 +179,7 @@ class ConfirmDialog extends StatelessWidget {
     // unlike the hand-rolled `error` background with a default `onPrimary`
     // foreground.
     return FilledButton.styleFrom(
-      minimumSize: const Size(64, AppSpacing.tapTarget),
+      minimumSize: AppTheme.buttonMinimumSize,
       backgroundColor: colors.error,
       foregroundColor: colors.onError,
     );

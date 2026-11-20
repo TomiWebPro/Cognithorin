@@ -83,7 +83,7 @@ class EmptyState extends StatelessWidget {
             onPressed: onAction,
             // Keep the action at a 48dp minimum tap target.
             style: FilledButton.styleFrom(
-              minimumSize: const Size(64, AppSpacing.tapTarget),
+              minimumSize: AppTheme.buttonMinimumSize,
             ),
             child: Text(actionLabel!),
           ),

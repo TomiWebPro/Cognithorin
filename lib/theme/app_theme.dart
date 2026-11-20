@@ -23,14 +23,12 @@ const Color _seedColor = Colors.deepPurple;
 /// A widget that supplies its own `style:` still wins, so bespoke buttons are
 /// unaffected — this is only the shared default.
 const ButtonStyle _kButtonTapTarget = ButtonStyle(
-  minimumSize: WidgetStatePropertyAll<Size?>(Size(64, AppSpacing.tapTarget)),
+  minimumSize: WidgetStatePropertyAll<Size?>(AppTheme.buttonMinimumSize),
 );
 
 /// Square 48dp minimum for icon-only buttons, which M3 defaults to 40dp.
 const ButtonStyle _kIconButtonTapTarget = ButtonStyle(
-  minimumSize: WidgetStatePropertyAll<Size?>(
-    Size(AppSpacing.tapTarget, AppSpacing.tapTarget),
-  ),
+  minimumSize: WidgetStatePropertyAll<Size?>(AppTheme.iconButtonMinimumSize),
 );
 
 /// The app's design system, defined once and shared by both themes.
@@ -42,6 +40,23 @@ const ButtonStyle _kIconButtonTapTarget = ButtonStyle(
 /// (contrast, text scaling, tap targets) become properties of the theme rather
 /// than of every individual screen.
 abstract final class AppTheme {
+  /// Minimum size for a labelled button: Material 3's 64dp minimum width with
+  /// this app's 48dp [AppSpacing.tapTarget] height.
+  ///
+  /// The button themes above apply this app-wide. A widget that supplies its
+  /// own `style:` overrides the theme default and must re-state the minimum, so
+  /// every such site references this one token instead of repeating the raw
+  /// `Size(64, 48)` — a future tap-target tune is made once and reaches both the
+  /// themes and every bespoke button.
+  static const Size buttonMinimumSize = Size(64, AppSpacing.tapTarget);
+
+  /// Square 48dp minimum for an icon-only button, which M3 defaults to 40dp.
+  ///
+  /// The counterpart of [buttonMinimumSize] for icon-only controls; shared by
+  /// the theme's `iconButtonTheme` and every bespoke icon button that overrides
+  /// it locally.
+  static const Size iconButtonMinimumSize = Size.square(AppSpacing.tapTarget);
+
   /// Light theme — the former inline light theme, now sourced from tokens.
   static ThemeData get light => _build(Brightness.light);
 
