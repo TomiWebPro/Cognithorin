@@ -4,6 +4,61 @@ Findings observed while writing hermetic tests under `test/`. These are app
 behaviours the test dept cannot fix (lib/** is read-only for this dept).
 Tests lock the current, observable behaviour and reference entries here.
 
+## 2026-11-20 — Onboarding connect probes have no re-entry guard
+
+**Severity:** medium  
+**Location:** `lib/onboarding_screens/connect_screen.dart` — `_autoDetect`
+(lines 65-88) and `_testConnection` (lines 175-214), reached from the
+"Retry Auto-Detect" and "Test Connection" buttons.
+
+**Observed:** Both entry points are wired directly to `onPressed` and flip their
+busy state via `setState`, but neither carries a synchronous re-entry flag. A
+second tap delivered in the same frame as the first (before the spinner rebuild
+swaps the button out) calls the same callback again, so two `tryConnect` /
+`autoDetect` flows run concurrently. Each mutates `BackendConnectionService`'s
+shared `_status`, `_currentUrl`, `_error`, `_backendInfo` and `notifyListeners`,
+so the "Backend Found" card can describe a different backend than the live
+session, and `onConnected` can fire twice. The camera, file-picker and login
+paths already have busy flags; these two did not.
+
+**Expected:** Guard both entry points with one synchronous flag (as the camera
+and login paths do), so a same-frame second tap is a no-op while the first flow
+holds the flag. A fix already exists on the sibling `build/fe-flow` branch
+(commit `79ac982`) and is awaiting merge into this branch.
+
+**Test impact:** `test/widget/connect_screen_reentry_test.dart` locks the
+current contract via gated fakes and a same-frame double invocation of
+`onPressed`: two "Test Connection" taps yield two overlapping `tryConnect`
+probes, and two "Retry Auto-Detect" taps yield two overlapping `autoDetect`
+scans. Once the fix is merged, change both call-count expectations to `1` and
+assert a single pending gate.
+
+## 2026-11-20 — The onboarding Login button has no same-frame re-entry guard
+
+**Severity:** medium  
+**Location:** `lib/onboarding_screens/connect_screen.dart` — `_login` (lines
+216-249) and its `onPressed: _isLoggingIn ? null : _login` at line 349.
+
+**Observed:** `_isLoggingIn` is set inside `_login` with `setState`, which
+schedules a rebuild but does not swap the already-built callback. A second tap
+delivered before the next frame therefore still invokes `_login`, starting a
+second overlapping `tryConnect`-style login against the shared
+URL/token/backendInfo. Both flows can call `onConnected`, double-persist the
+token/credentials and report two successful onboardings for one user action —
+the same hazard the connect probes have. On success `_isLoggingIn` is never
+cleared, so abandoning via "Choose Different" does not help either.
+
+**Expected:** Guard the entry point with a synchronous flag held for the whole
+login lifetime, delegating to the unguarded worker, so a same-frame second tap
+is a no-op. A fix already exists on the sibling `build/fe-flow` branch (commit
+`449fb51`) and is awaiting merge into this branch.
+
+**Test impact:** `test/widget/connect_screen_reentry_test.dart` "two same-frame
+taps start two logins and report connected twice" locks the current contract:
+two logins issue two token writes and two `onConnected` calls. Once the fix is
+merged, change the call count to `1` and assert a single token write and one
+`onConnected`.
+
 ## 2026-11-20 — A malformed `http://` QR crashes onboarding with an uncaught FormatException
 
 **Severity:** medium  
