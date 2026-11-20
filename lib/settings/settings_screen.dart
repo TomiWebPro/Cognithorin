@@ -579,7 +579,20 @@ class _SettingsScreenState extends State<SettingsScreen>
         }
       });
     } catch (e) {
-      setState(() => _agents[idx] = oldAgent);
+      // Roll back the same way the success branch folds the saved record back
+      // in: re-find by id and guard `mounted`. A background reload (heartbeat
+      // reconnect, create/delete elsewhere) can reorder or replace _agents while
+      // the PUT is in flight — writing `oldAgent` to the captured `idx` would
+      // stamp it onto whichever row now sits there, or setState after dispose.
+      // Only restore when the optimistic copy is still the live row: if a reload
+      // already put authoritative data there, that must not be clobbered by the
+      // stale pre-write snapshot.
+      if (mounted) {
+        final currentIdx = _agents.indexWhere((a) => a.agentId == agentId);
+        if (currentIdx >= 0 && identical(_agents[currentIdx], updated)) {
+          setState(() => _agents[currentIdx] = oldAgent);
+        }
+      }
       _showError(e.toString());
       return false;
     }
