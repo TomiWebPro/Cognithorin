@@ -48,6 +48,20 @@ class _HomeContentState extends State<HomeContent> {
   // connection change that popped the dialog) still works. Uses only the
   // AlertDialog already built here — no new widget.
   bool _isDisconnectConfirmed = false;
+  // The Cancel button's `onPressed` is evaluated at build time too. It does not
+  // fire a destructive callback, so it was left unguarded while Confirm got the
+  // flag above — but the pop itself is still destructive to *navigation*: a
+  // same-frame second tap delivered before the first pop settles reaches the
+  // still-mounted button and calls `Navigator.pop(ctx)` again. This dialog is
+  // pushed through the shared Navigator, so that second pop can remove the
+  // route below it — the home itself, or another route pushed from here — and
+  // leave the app on a blank screen with no way back. That is the same dead-end
+  // the dashboard guards its Cancel button against with
+  // `_isDisconnectCancelling`. Hold a dedicated synchronous flag on Cancel so a
+  // second tap is a no-op; it is cleared in `finally` once the dialog route has
+  // closed, so a later Disconnect tap after a Cancel still works. Plain field,
+  // no new widget.
+  bool _isDisconnectCancelling = false;
 
   Future<void> _confirmDisconnect(BuildContext context) async {
     if (_isDialogOpen) return;
@@ -61,7 +75,16 @@ class _HomeContentState extends State<HomeContent> {
               const Text('Are you sure you want to disconnect from the backend?'),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(ctx),
+              onPressed: () {
+                // Ignore a same-frame second tap on Cancel (see
+                // [_isDisconnectCancelling]): the first pop is still settling,
+                // so a second one targets the route below this dialog and
+                // leaves the app on a blank screen. The flag is cleared in
+                // `finally` once the dialog route has closed.
+                if (_isDisconnectCancelling) return;
+                _isDisconnectCancelling = true;
+                Navigator.pop(ctx);
+              },
               child: const Text('Cancel'),
             ),
             FilledButton(
@@ -88,6 +111,7 @@ class _HomeContentState extends State<HomeContent> {
       // purpose: safe on a disposed State.
       _isDialogOpen = false;
       _isDisconnectConfirmed = false;
+      _isDisconnectCancelling = false;
     }
   }
 
