@@ -33,6 +33,12 @@ class _AlarmsTabState extends State<AlarmsTab> {
   bool _loading = false;
   CancelToken? _cancelToken;
 
+  /// GET /time/config drives the agent clock. AlarmService.set_alarm checks a
+  /// new alarm's `time` against this clock for time_type='agent' (and converts
+  /// the real-time delta for 'real'), so keep it to seed a valid example and to
+  /// reject past times inline instead of round-tripping a 422 from the backend.
+  Map<String, dynamic>? _timeConfig;
+
   /// The backend is inconsistent about an alarm's id key: list responses use
   /// `id` while POST /agents/{id}/alarms returns `alarm_id`. Every alarm action
   /// must read whichever key the record carries — a stale or cached record
@@ -66,10 +72,39 @@ class _AlarmsTabState extends State<AlarmsTab> {
   @override
   void initState() {
     super.initState();
+    _loadTimeConfig();
     if (widget.agents.isNotEmpty) {
       _selectedAgentId = widget.initialAgentId ?? widget.agents.first.agentId;
       _loadAlarms();
     }
+  }
+
+  /// Best-effort read of GET /time/config. A failure never blocks creating an
+  /// alarm: [_nowForTimeType] then falls back to the real UTC clock, which is
+  /// exact for time_type='real' and a reasonable default for 'agent'.
+  Future<void> _loadTimeConfig() async {
+    try {
+      final data = await widget.apiClient.get('/time/config');
+      if (!mounted) return;
+      setState(() => _timeConfig = data);
+    } catch (_) {
+      // Leave _timeConfig null so _nowForTimeType uses the real clock.
+    }
+  }
+
+  /// The instant the backend compares a new alarm against: the agent clock for
+  /// time_type='agent' (TimeService.now() == agent_epoch + (now - real_epoch)
+  /// * ratio) or real UTC for 'real'. Returns a UTC instant so callers can
+  /// compare it with a parsed ISO timestamp and build a valid example.
+  DateTime _nowForTimeType(String timeType) {
+    final realNow = DateTime.now().toUtc();
+    if (timeType == 'real' || _timeConfig == null) return realNow;
+    final realEpoch = DateTime.tryParse(_timeConfig!['real_epoch']?.toString() ?? '');
+    final agentEpoch = DateTime.tryParse(_timeConfig!['agent_epoch']?.toString() ?? '');
+    final ratio = (_timeConfig!['ratio'] as num?)?.toDouble();
+    if (realEpoch == null || agentEpoch == null || ratio == null) return realNow;
+    final elapsedMicros = realNow.difference(realEpoch).inMicroseconds;
+    return agentEpoch.add(Duration(microseconds: (elapsedMicros * ratio).round()));
   }
 
   @override
@@ -135,93 +170,106 @@ class _AlarmsTabState extends State<AlarmsTab> {
     final timeCtrl = TextEditingController();
     final msgCtrl = TextEditingController();
     String timeType = 'agent';
-    // The backend rejects an alarm whose time is in the past (and the Settings
-    // clock can shift the agent epoch), so keep the example in the near future
-    // instead of a stale hard-coded date that is always refused on copy/paste.
-    final exampleTime =
-        DateTime.now().toUtc().add(const Duration(hours: 1)).toIso8601String();
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Create Alarm'),
-        content: Form(
-          key: formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                  controller: timeCtrl,
-                  decoration: InputDecoration(
-                      labelText: 'Time', hintText: exampleTime,
-                      border: OutlineInputBorder(), isDense: true),
-                  autofocus: true,
-                  // POST /agents/{id}/alarms requires `time` and the backend
-                  // parses it with datetime.fromisoformat. Reject empty or
-                  // unparseable input here instead of round-tripping a 422/500.
-                  validator: (v) {
-                    final value = v?.trim() ?? '';
-                    if (value.isEmpty) return 'Required';
-                    if (DateTime.tryParse(value) == null) {
-                      return 'Use an ISO date-time';
-                    }
-                    return null;
-                  }),
-              const SizedBox(height: 8),
-              TextField(
-                  controller: msgCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'Message', border: OutlineInputBorder(), isDense: true)),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                initialValue: timeType,
-                decoration: const InputDecoration(
-                    labelText: 'Time Type', border: OutlineInputBorder(), isDense: true),
-                items: const [
-                  DropdownMenuItem(value: 'agent', child: Text('Agent Time')),
-                  DropdownMenuItem(value: 'real', child: Text('Real Time')),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          // Build the example from the same clock the backend checks against.
+          // A real-clock "+1h" hint is in the agent's past whenever the Time
+          // tab shifted agent_epoch (or set a ratio != 1), so copying it was
+          // reliably rejected. Rebuild it when time_type changes.
+          final exampleTime = _nowForTimeType(timeType)
+              .add(const Duration(hours: 1))
+              .toUtc()
+              .toIso8601String();
+          return AlertDialog(
+            title: const Text('Create Alarm'),
+            content: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(
+                      controller: timeCtrl,
+                      decoration: InputDecoration(
+                          labelText: 'Time', hintText: exampleTime,
+                          border: OutlineInputBorder(), isDense: true),
+                      autofocus: true,
+                      // POST /agents/{id}/alarms parses `time` with
+                      // datetime.fromisoformat and rejects a value in the past
+                      // with 422. Reject empty, unparseable and past times here
+                      // against the same clock the backend uses so bad input
+                      // gets inline feedback instead of a failed round-trip.
+                      validator: (v) {
+                        final value = v?.trim() ?? '';
+                        if (value.isEmpty) return 'Required';
+                        final parsed = DateTime.tryParse(value);
+                        if (parsed == null) return 'Use an ISO date-time';
+                        if (!parsed.isAfter(_nowForTimeType(timeType))) {
+                          return timeType == 'agent'
+                              ? 'Time must be in the future (agent time)'
+                              : 'Time must be in the future';
+                        }
+                        return null;
+                      }),
+                  const SizedBox(height: 8),
+                  TextField(
+                      controller: msgCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'Message', border: OutlineInputBorder(), isDense: true)),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    initialValue: timeType,
+                    decoration: const InputDecoration(
+                        labelText: 'Time Type', border: OutlineInputBorder(), isDense: true),
+                    items: const [
+                      DropdownMenuItem(value: 'agent', child: Text('Agent Time')),
+                      DropdownMenuItem(value: 'real', child: Text('Real Time')),
+                    ],
+                    onChanged: (v) => setDialogState(() => timeType = v ?? 'agent'),
+                  ),
                 ],
-                onChanged: (v) => timeType = v ?? 'agent',
+              ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+              FilledButton(
+                onPressed: () async {
+                  if (!formKey.currentState!.validate()) return;
+                  Navigator.pop(ctx);
+                  final tempId = '__temp_${DateTime.now().millisecondsSinceEpoch}';
+                  final tempAlarm = <String, dynamic>{
+                    'id': tempId,
+                    'message': msgCtrl.text,
+                    'alarm_time': timeCtrl.text,
+                    'time_type': timeType,
+                    'triggered': false,
+                    'created_at': DateTime.now().toUtc().toIso8601String(),
+                  };
+                  setState(() => _alarms.insert(0, tempAlarm));
+                  try {
+                    await widget.apiClient.post('/agents/$_selectedAgentId/alarms', body: {
+                      'time': timeCtrl.text,
+                      'message': msgCtrl.text,
+                      'time_type': timeType,
+                    });
+                    _loadAlarms();
+                  } catch (e) {
+                    // The POST is in flight across an await: leaving Settings first
+                    // disposes this tab, so guard the optimistic rollback with the
+                    // same mounted check as the SnackBar.
+                    if (mounted) {
+                      setState(() => _alarms.removeWhere((a) => _alarmId(a) == tempId));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text(e.toString())));
+                    }
+                  }
+                },
+                child: const Text('Create'),
               ),
             ],
-          ),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () async {
-              if (!formKey.currentState!.validate()) return;
-              Navigator.pop(ctx);
-              final tempId = '__temp_${DateTime.now().millisecondsSinceEpoch}';
-              final tempAlarm = <String, dynamic>{
-                'id': tempId,
-                'message': msgCtrl.text,
-                'alarm_time': timeCtrl.text,
-                'time_type': timeType,
-                'triggered': false,
-                'created_at': DateTime.now().toUtc().toIso8601String(),
-              };
-              setState(() => _alarms.insert(0, tempAlarm));
-              try {
-                await widget.apiClient.post('/agents/$_selectedAgentId/alarms', body: {
-                  'time': timeCtrl.text,
-                  'message': msgCtrl.text,
-                  'time_type': timeType,
-                });
-                _loadAlarms();
-              } catch (e) {
-                // The POST is in flight across an await: leaving Settings first
-                // disposes this tab, so guard the optimistic rollback with the
-                // same mounted check as the SnackBar.
-                if (mounted) {
-                  setState(() => _alarms.removeWhere((a) => _alarmId(a) == tempId));
-                  ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(e.toString())));
-                }
-              }
-            },
-            child: const Text('Create'),
-          ),
-        ],
+          );
+        },
       ),
     );
   }
