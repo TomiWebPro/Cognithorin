@@ -54,6 +54,13 @@ class _StatsScreenState extends State<StatsScreen> {
   // the session ourselves so an open Stats screen cannot keep rendering another
   // session's snapshot with no indication it is stale.
   String? _dataSessionFingerprint;
+  // A force refresh can be triggered from two places — the app-bar button and
+  // pull-to-refresh — with no loading indication or re-entry guard. Repeated
+  // taps launched several concurrent stats fetches that each swapped the
+  // in-memory maps and wrote the shared cache, so an older response could
+  // overwrite a newer one and each failure raised its own SnackBar. Keep one
+  // refresh in flight and disable the app-bar button while it runs.
+  bool _isRefreshing = false;
   String _sessionFingerprint() =>
       '${widget.backendService.currentUrl}|${widget.backendService.token}';
   // main.dart invalidates the process-wide DataCache whenever the session
@@ -445,6 +452,25 @@ class _StatsScreenState extends State<StatsScreen> {
     }
   }
 
+  /// User-triggered refresh from the app-bar button or pull-to-refresh. The
+  /// [RefreshIndicator] already shows its own spinner for the gesture, but the
+  /// app-bar button had no busy state and neither path prevented a second fetch
+  /// from starting while the first was still in flight. Guard both through this
+  /// single entry point and disable the button until the refresh settles. Retry
+  /// on the error state still calls `_load` directly (a non-force load), so it
+  /// is unaffected by this flag.
+  Future<void> _forceRefresh() async {
+    if (_isRefreshing) return;
+    if (mounted) setState(() => _isRefreshing = true);
+    try {
+      await _load(force: true);
+    } finally {
+      // Clear on every outcome — success, failure, or a disconnect that
+      // disposed this screen mid-fetch — so the button never stays disabled.
+      if (mounted) setState(() => _isRefreshing = false);
+    }
+  }
+
   /// A shape-matched placeholder for the initial stats fetch. The dashboard and
   /// settings screens both show a shimmer while loading, but stats used to drop
   /// a lone [CircularProgressIndicator] into an otherwise empty body. That made
@@ -511,7 +537,9 @@ class _StatsScreenState extends State<StatsScreen> {
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: 'Refresh',
-            onPressed: () => _load(force: true),
+            // Greyed out while a force refresh is in flight (see
+            // [_isRefreshing]); pull-to-refresh goes through the same guard.
+            onPressed: _isRefreshing ? null : _forceRefresh,
           ),
         ],
       ),
@@ -528,7 +556,7 @@ class _StatsScreenState extends State<StatsScreen> {
                   child: ErrorWithRetry(message: _error!, onRetry: _load),
                 )
               : RefreshIndicator(
-                  onRefresh: () => _load(force: true),
+                  onRefresh: _forceRefresh,
                   child: ListView(
                     padding: const EdgeInsets.all(16),
                     // Pull-to-refresh is the only way to re-fetch stats (there

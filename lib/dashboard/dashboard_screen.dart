@@ -73,6 +73,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // [_applyPendingStatuses].
   final Map<String, String> _pendingStatuses = {};
 
+  // Refresh can be triggered from three places: the app-bar button, the empty
+  // state's Refresh button, and pull-to-refresh. None of them had a busy state
+  // or a re-entry guard, so repeated taps launched several concurrent
+  // `/agents/runtime` fetches at once. Each one re-applied optimistic statuses
+  // ([_applyPendingStatuses]), wrote the cache and raised its own failure
+  // SnackBar — so a single stalled/tapped refresh could produce several stacked
+  // error bars and let an older response overwrite a newer one. Keep exactly
+  // one refresh in flight and disable the two buttons while it runs, mirroring
+  // the per-agent [_busyAgentIds] guard. Pull-to-refresh keeps its own spinner;
+  // the guard simply makes an already-running refresh a no-op.
+  bool _isRefreshing = false;
+
   // Identity (URL + authenticated token) of the session [_runtimes] describe.
   // A background token recovery (`_tryRecover`) swaps the token in place and
   // notifies listeners without ever leaving `connected`, so main.dart's home
@@ -434,6 +446,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
   /// failure through a SnackBar, which leaves the list and its pull-to-refresh
   /// reachable for another attempt, mirroring the stats screen's refresh fix.
   Future<void> _refresh() async {
+    // Only one refresh at a time (see [_isRefreshing]). Disable the app-bar and
+    // empty-state buttons while it runs so the user can see it is in progress;
+    // pull-to-refresh keeps its own spinner and simply becomes a no-op here.
+    if (_isRefreshing) return;
+    if (mounted) setState(() => _isRefreshing = true);
     final fingerprint = _sessionFingerprint();
     try {
       // `_load` bounds the initial fetch at [_loadTimeout] so a stalled
@@ -470,6 +487,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
           content: Text('Could not refresh agents — ${friendlyFetchError(e)}'),
         ),
       );
+    } finally {
+      // Clear on every outcome — success, failure, a stale-session drop, or a
+      // disconnect that disposed this screen mid-fetch — so the buttons never
+      // stay disabled and a later retry stays possible.
+      if (mounted) setState(() => _isRefreshing = false);
     }
   }
 
@@ -1242,7 +1264,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
           IconButton(
             icon: const Icon(Icons.refresh),
             tooltip: 'Refresh',
-            onPressed: _refresh,
+            // Greyed out while a refresh is in flight (see [_isRefreshing]).
+            onPressed: _isRefreshing ? null : _refresh,
           ),
           IconButton(
             icon: const Icon(Icons.bar_chart),
@@ -1320,8 +1343,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   ),
                                   TextButton.icon(
                                     icon: const Icon(Icons.refresh, size: 18),
-                                    label: const Text('Refresh'),
-                                    onPressed: _refresh,
+                                    label: Text(_isRefreshing
+                                        ? 'Refreshing...'
+                                        : 'Refresh'),
+                                    onPressed: _isRefreshing ? null : _refresh,
                                   ),
                                 ],
                               ),
