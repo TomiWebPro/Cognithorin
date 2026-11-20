@@ -96,6 +96,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // the guard simply makes an already-running refresh a no-op.
   bool _isRefreshing = false;
 
+  // Monotonic tick for data fetches (distinct from the status-write [_statusTick]
+  // above). A load is bounded with `Future.timeout`, which resolves the future
+  // at the deadline but does NOT cancel the underlying HTTP request (ApiClient's
+  // own bound is 60s). A load that timed out into ErrorWithRetry can therefore
+  // answer seconds later — after the user tapped Retry, or after a session
+  // change started a fresh load — and its older snapshot would pass the session
+  // check in [_dropStaleFetch] and overwrite the newer data (and dismiss its
+  // shimmer/error). Only [_load] bumps this tick: a superseded load is dropped,
+  // while a refresh merely reads it so an in-flight load still resolves the
+  // visible state. Mirrors the existing stale-fetch guards; no new widget.
+  int _fetchGeneration = 0;
+
   // The app-bar Stats/Settings buttons push routes asynchronously: the await
   // spans the entire lifetime of the pushed route, so a second tap delivered
   // before the next frame rebuilds the button (onPressed is evaluated at build
@@ -139,6 +151,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
   bool _isSessionCurrent(String fingerprint) =>
       widget.backendService.isConnected &&
       fingerprint == _sessionFingerprint();
+
+  /// Whether a fetch with [generation] is still the most recent one. A load
+  /// that lands after a newer load started must not apply its result — the
+  /// session is unchanged, so [_dropStaleFetch] alone cannot detect it.
+  bool _isFetchCurrent(int generation) => generation == _fetchGeneration;
 
   /// Discard a fetch that started before a session swap instead of letting it
   /// write its result into the visible list.
@@ -331,6 +348,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // `setState` to avoid "setState() called after dispose()".
     if (!mounted) return;
 
+    // Supersede any still-in-flight load whose timeout already surfaced
+    // ErrorWithRetry. Its late response must not overwrite this load's result.
+    final generation = ++_fetchGeneration;
+
     final cached = _cache.get<List<AgentRuntime>>('dashboard:runtimes');
     if (cached != null) {
       setState(() {
@@ -369,6 +390,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
           .getAllRuntimes()
           .timeout(_loadTimeout);
       if (!mounted) return;
+      // A newer load (Retry, session change, settings return) started while
+      // this one was in flight. Its result is authoritative; a late response
+      // from a previously timed-out load must not overwrite it or clear its
+      // shimmer/error. See [_fetchGeneration].
+      if (!_isFetchCurrent(generation)) return;
       // A Reconnect / token swap may have invalidated the cache while this
       // request was in flight. Drop the whole result when it belongs to the
       // previous session — not just its cache write — so a late response can
@@ -392,6 +418,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       });
     } catch (e) {
       if (!mounted) return;
+      // A superseded load's failure must not raise a SnackBar or write an error
+      // over a newer load that is already resolving the state.
+      if (!_isFetchCurrent(generation)) return;
       // The session can also change while a failing fetch is in flight. Drop
       // it (and clear the shimmer with a retryable error) instead of writing
       // the previous session's failure onto the current screen.
@@ -433,6 +462,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _refreshInBackground() async {
+    final generation = _fetchGeneration;
     final fingerprint = _sessionFingerprint();
     final fetchTick = _statusTick;
     try {
@@ -446,6 +476,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final runtimes = await _runtimeService
           .getAllRuntimes()
           .timeout(_loadTimeout);
+      // A newer load started while this background refresh was in flight; its
+      // result is authoritative, so drop this one (see [_fetchGeneration]).
+      if (!_isFetchCurrent(generation)) return;
       // A session swap while this background refresh is in flight must discard
       // the whole result — cache write *and* the visible list — or the previous
       // backend's agents take over the new session's dashboard (see
@@ -472,6 +505,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // knows the list may be stale and can pull-to-refresh / tap Refresh to
       // retry instead of trusting a misleading empty or outdated view.
       if (!mounted) return;
+      // A superseded refresh must not raise a failure SnackBar over a newer
+      // load that is already resolving the state.
+      if (!_isFetchCurrent(generation)) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Could not refresh agents — showing cached data'),
@@ -498,6 +534,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // pull-to-refresh keeps its own spinner and simply becomes a no-op here.
     if (_isRefreshing) return;
     if (mounted) setState(() => _isRefreshing = true);
+    final generation = _fetchGeneration;
     final fingerprint = _sessionFingerprint();
     final fetchTick = _statusTick;
     try {
@@ -512,6 +549,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       final runtimes = await _runtimeService
           .getAllRuntimes()
           .timeout(_loadTimeout);
+      // A newer load started during this refresh; its result is authoritative,
+      // so drop this one instead of overwriting it (see [_fetchGeneration]).
+      if (!_isFetchCurrent(generation)) return;
       // A session swap during a pull-to-refresh must discard the result in full
       // (see [_dropStaleFetch]) rather than swap another backend's agents into
       // the visible list. Refreshing keeps content mounted, so no error is
@@ -531,6 +571,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       });
     } catch (e) {
       if (!mounted) return;
+      // A superseded refresh must not raise a failure SnackBar over a newer
+      // load that is already resolving the state.
+      if (!_isFetchCurrent(generation)) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Could not refresh agents — ${friendlyFetchError(e)}'),

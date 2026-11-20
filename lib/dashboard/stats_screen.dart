@@ -61,6 +61,14 @@ class _StatsScreenState extends State<StatsScreen> {
   // overwrite a newer one and each failure raised its own SnackBar. Keep one
   // refresh in flight and disable the app-bar button while it runs.
   bool _isRefreshing = false;
+  // Monotonic tick for stats loads. `_fetchStats` is bounded with
+  // `Future.timeout`, which does not cancel the underlying HTTP requests, so a
+  // load that timed out into ErrorWithRetry can still answer later — after a
+  // Retry or a session change started a newer load — and its older numbers
+  // would pass [_dropStaleFetch] and overwrite the fresh ones. Every load
+  // captures the tick before awaiting and drops its result once superseded.
+  // Mirrors the dashboard's stale-fetch guards; no new widget needed.
+  int _fetchGeneration = 0;
   String _sessionFingerprint() =>
       '${widget.backendService.currentUrl}|${widget.backendService.token}';
   // main.dart invalidates the process-wide DataCache whenever the session
@@ -74,6 +82,11 @@ class _StatsScreenState extends State<StatsScreen> {
   bool _isSessionCurrent(String fingerprint) =>
       widget.backendService.isConnected &&
       fingerprint == _sessionFingerprint();
+
+  /// Whether a load with [generation] is still the most recent one. A load that
+  /// lands after a newer one started must not apply its result — the session is
+  /// unchanged, so [_dropStaleFetch] alone cannot detect it.
+  bool _isFetchCurrent(int generation) => generation == _fetchGeneration;
 
   /// Drop a fetch whose session changed while it was in flight and make sure
   /// the screen never stays stuck on its non-recoverable loading state.
@@ -275,6 +288,9 @@ class _StatsScreenState extends State<StatsScreen> {
       return;
     }
 
+    // Supersede any still-in-flight load whose timeout already surfaced
+    // ErrorWithRetry. Its late response must not overwrite this load's result.
+    final generation = ++_fetchGeneration;
     // Remember the session this fetch is for. If it changes before the three
     // requests finish, the result must be discarded rather than written to the
     // cache — main.dart has already dropped the old session's cache entries, and
@@ -315,6 +331,10 @@ class _StatsScreenState extends State<StatsScreen> {
           await _fetchStats().timeout(_loadTimeout);
 
       if (!mounted) return;
+      // A newer load (Retry, session change, period/refresh) started while this
+      // one was in flight. Its data is authoritative; a late response from a
+      // previously timed-out load must not overwrite it or clear its error.
+      if (!_isFetchCurrent(generation)) return;
       // A Reconnect / token swap may have invalidated the cache while these
       // requests were in flight. Only commit data that still belongs to the
       // session that started this fetch: swapping the maps, writing `stats:*`
@@ -393,6 +413,9 @@ class _StatsScreenState extends State<StatsScreen> {
       _applyPeriod();
     } catch (e) {
       if (!mounted) return;
+      // A superseded load's failure must not raise a SnackBar or write an error
+      // over a newer load that is already resolving the state.
+      if (!_isFetchCurrent(generation)) return;
       // The session can also change while a failing fetch is in flight. Drop
       // the stale result (and clear the stuck shimmer with a retryable error)
       // rather than writing a stale-session error onto the current screen.
