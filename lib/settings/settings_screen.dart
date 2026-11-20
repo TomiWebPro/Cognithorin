@@ -14,6 +14,7 @@ import '../reuseable_widgets/error_with_retry.dart';
 import '../reuseable_widgets/shimmer_widget.dart';
 import 'provider_form_screen.dart';
 import 'model_management_screen.dart';
+import 'model_test_provider_service.dart';
 import 'fleet_stats_dialog.dart';
 import 'agent_section_nav.dart';
 import 'tabs/connection_tab.dart';
@@ -69,7 +70,11 @@ class _SettingsScreenState extends State<SettingsScreen>
   @override
   void initState() {
     super.initState();
-    _providerService = ProviderService(widget.apiClient);
+    // The per-model Test buttons on the Models tab and in Model Management
+    // probe through this service. Use the body-based test route so models whose
+    // names contain '/' (the backend's own seeded openrouter models all do) are
+    // reachable — see ModelTestProviderService.
+    _providerService = ModelTestProviderService(widget.apiClient);
     _agentService = AgentService(widget.apiClient);
     _runtimeService = RuntimeService(widget.apiClient);
     _statsService = StatsService(widget.apiClient);
