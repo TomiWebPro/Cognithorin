@@ -12,3 +12,19 @@ String? formatLatencyMs(dynamic value) {
   if (ms == null) return null;
   return '${ms.toStringAsFixed(0)} ms';
 }
+
+/// Reads the `available` flag from the provider/model test routes (POST
+/// /providers/{name}/test and /test-model/{model}).
+///
+/// The routers return a real bool, but a cached or older payload can carry the
+/// flag as a string ("true"/"false", or the "1"/"0" some proxies emit). `as
+/// bool?` throws a TypeError on a String (it does not yield null), so a single
+/// stringified flag discards an otherwise valid probe result and surfaces only
+/// a misleading "failed to test" message. Parse the common spellings through
+/// toString() and treat anything unrecognised as unavailable, so the dialog
+/// still renders with the rest of the diagnostic data.
+bool parseAvailableFlag(dynamic value) {
+  if (value is bool) return value;
+  final raw = value?.toString().trim().toLowerCase();
+  return raw == 'true' || raw == '1' || raw == 'yes';
+}

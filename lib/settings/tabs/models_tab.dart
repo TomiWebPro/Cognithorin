@@ -229,7 +229,7 @@ class _ModelEntryState extends State<_ModelEntry> {
       final result = await widget.providerService
           .testModel(widget.providerName, widget.modelName);
       if (!mounted) return;
-      final available = result['available'] as bool? ?? false;
+      final available = parseAvailableFlag(result['available']);
       // Availability is diagnostic only — never overwrite `_active`, which
       // mirrors the persisted `active_models` routing flag. A full-record PUT
       // of the pre-test snapshot restores both the per-model flag and the

@@ -136,7 +136,7 @@ class ProvidersTab extends StatelessWidget {
       final result = await service.testProvider(provider.name);
       closeProgress();
       if (!context.mounted) return;
-      final available = result['available'] as bool? ?? false;
+      final available = parseAvailableFlag(result['available']);
       final lastChecked = result['last_checked']?.toString();
       // Tolerate a stringified latency from a cached/older payload. `as num`
       // throws on a String inside build(), which would crash the result dialog.

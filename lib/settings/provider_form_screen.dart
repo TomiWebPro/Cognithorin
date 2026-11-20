@@ -379,7 +379,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
     try {
       final result = await widget.providerService.testProvider(savedName);
       if (!mounted) return;
-      final available = result['available'] as bool? ?? false;
+      final available = parseAvailableFlag(result['available']);
       // Tolerate a stringified latency from a cached/older payload. `as num`
       // throws on a String inside build(), which would crash the result dialog.
       final latencyText = formatLatencyMs(result['latency_ms']);

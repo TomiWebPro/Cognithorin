@@ -177,7 +177,7 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
     try {
       final result = await service.testModel(providerName, name);
       if (!mounted) return;
-      final available = result['available'] as bool? ?? false;
+      final available = parseAvailableFlag(result['available']);
       // Record the diagnostic result without touching the routing flag.
       setState(() => _testResults[name] = available);
       _showTestResult(available, result);
