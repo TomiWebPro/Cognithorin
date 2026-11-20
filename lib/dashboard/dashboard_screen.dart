@@ -138,6 +138,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // dispose this screen while a dialog route is up, and writing a plain field
   // on a disposed State is safe (as in [_openStats]/[_openSettings]).
   bool _isDialogOpen = false;
+  // A failed status PUT reports through its own "Operation Failed" dialog. It
+  // used to share [_isDialogOpen] with the card-detail / Disconnect dialogs to
+  // avoid stacking modals, but that made the failure *silent* in a reachable
+  // case: a status change is fire-and-forget, so the user can tap a card and
+  // open its detail dialog while the PUT is still in flight; when the PUT then
+  // fails, the shared guard is already held by the detail dialog, so the catch
+  // bailed out and never reported the error. The optimistic status is rolled
+  // back either way, so the user just saw their change quietly revert behind
+  // the dialog with no explanation — a dead-end with no indication of *why*.
+  // Give the error dialog its own guard so an unrelated open dialog cannot
+  // suppress it; a dedicated guard still prevents two simultaneous status
+  // failures from stacking identical "Operation Failed" dialogs. Uses only the
+  // AlertDialog already built below — no new widget.
+  bool _isErrorDialogOpen = false;
 
   // Identity (URL + authenticated token) of the session [_runtimes] describe.
   // A background token recovery (`_tryRecover`) swaps the token in place and
@@ -742,31 +756,44 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // must clear before the dashboard is usable again — a navigation loop
       // from a single round of taps. The rollback above still runs for every
       // failed change (so no card keeps an unconfirmed status); only the modal
-      // presentation is gated. Reuse the same single-modal guard as the card
-      // detail / context / Disconnect dialogs, clearing it when the route is
-      // popped so a later failure stays reportable.
-      if (_isDialogOpen) return;
-      _isDialogOpen = true;
-      showDialog(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-          icon: const Icon(Icons.warning_amber_rounded, color: Colors.amber, size: 36),
-          title: const Text('Operation Failed'),
-          content: Text(friendlyFetchError(e)),
-          actions: [
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('OK'),
-            ),
-          ],
-        ),
-      ).whenComplete(() {
-        // Clear on every outcome — OK tap, or a connection change that disposed
-        // this screen and popped the dialog route. Unconditional on purpose:
-        // safe on a disposed State, matching [_confirmDisconnect]/[_showAgentDetail].
-        _isDialogOpen = false;
-      });
+      // presentation is gated. Use a *dedicated* guard rather than the shared
+      // [_isDialogOpen]: the status PUT is fire-and-forget, so the user can open
+      // an agent's detail dialog (which holds the shared guard) while the PUT
+      // is still in flight. Reusing the shared guard then suppressed this error
+      // entirely, leaving only a silently reverted status. A dedicated guard
+      // keeps the failure reportable over any unrelated open dialog, while
+      // still preventing two simultaneous status failures from stacking.
+      if (_isErrorDialogOpen) return;
+      _isErrorDialogOpen = true;
+      // Guard against a thrown `showDialog` too (e.g. a connection change that
+      // deactivates this context between the check above and the push), exactly
+      // as [_viewContext] does: a synchronous throw would otherwise skip the
+      // `.whenComplete` below and leave the guard stuck true, making every later
+      // status failure silent. Clear in the catch so recovery stays possible.
+      try {
+        showDialog(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            icon: const Icon(Icons.warning_amber_rounded, color: Colors.amber, size: 36),
+            title: const Text('Operation Failed'),
+            content: Text(friendlyFetchError(e)),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('OK'),
+              ),
+            ],
+          ),
+        ).whenComplete(() {
+          // Clear on every outcome — OK tap, or a connection change that disposed
+          // this screen and popped the dialog route. Unconditional on purpose:
+          // safe on a disposed State, matching the other dialog guards here.
+          _isErrorDialogOpen = false;
+        });
+      } catch (_) {
+        _isErrorDialogOpen = false;
+      }
     } finally {
       // A session swap can land while this PUT is in flight: `_onBackendChanged`
       // clears both status-tracking maps on a swap (see above), and a fresh
