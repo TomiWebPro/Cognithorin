@@ -826,8 +826,14 @@ class _SettingsScreenState extends State<SettingsScreen>
   Future<void> _viewContext(AgentRecord agent) async {
     try {
       final data = await _runtimeService.getAgentContext(agent.agentId);
-      final contextText = data['context'] as String? ?? '';
-      final lastUpdated = data['last_updated'] as String?;
+      // GET /agents/{id}/context normally returns strings, but a stale/cached
+      // payload can carry a non-string value (e.g. a structured context blob or
+      // a numeric timestamp). `as String?` throws a TypeError on a non-string —
+      // it does not yield null — which would take down the whole Settings screen
+      // the moment the Context dialog opens. Every other agent-data wire reader
+      // in this feature goes through toString(); apply the same rule here.
+      final contextText = data['context']?.toString() ?? '';
+      final lastUpdated = data['last_updated']?.toString();
       if (!mounted) return;
       showDialog(
         context: context,
