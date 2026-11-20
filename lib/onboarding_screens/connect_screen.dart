@@ -1443,6 +1443,24 @@ class _ConnectContentState extends State<ConnectContent> {
           _detectedUrl = targetUrl;
           _detectedInfo = widget.backendService.backendInfo;
         }
+        // A failed probe repoints the service's currentUrl to the tested host
+        // just like a successful one does: tryConnect sets its candidate URL
+        // before it probes and never puts it back on failure. The success
+        // branches above restore the live session's URL (see
+        // [_restoreLiveServiceUrl]) so the health monitor keeps probing the
+        // backend the user is actually connected to — the failure branch must
+        // do the same. Without it, a rejected/timed-out "Test Connection" to a
+        // different host (e.g. Settings → Reconnect → Choose Different) leaves
+        // monitoring aimed at merely-tested host C with this session's token.
+        // The next health probe 401s there and unauthorized recovery either
+        // drops the otherwise healthy session or silently signs into C with no
+        // login form left to correct it — a dead-end. main.dart cannot cover
+        // this window: its URL-repair runs only on a `failed` notification, not
+        // during the `connecting` state a bounded timeout leaves behind. No-op
+        // on the onboarding home (no live token) or when the URL is unchanged;
+        // best-effort so a prefs failure cannot escape as an unhandled async
+        // exception. Uses the existing helper — no new widget.
+        _restoreLiveServiceUrl();
       }
     });
 
