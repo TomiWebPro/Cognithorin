@@ -35,7 +35,9 @@ enum AppHeadingLevel {
 ///
 /// [AppHeading] fixes all three in one place:
 ///
-///  * one `Semantics(header: true, label: …)` node makes the heading browsable
+///  * one `Semantics(header: true, container: true, label: …)` node makes the
+///    heading browsable (the container keeps it distinct from any labelled
+///    ancestor so it cannot be merged into a garbled region heading)
 ///    and announces it exactly once — the visual [Text] (and optional [icon])
 ///    are wrapped in [ExcludeSemantics] so nothing is read twice;
 ///  * typography always comes from a `textTheme` token selected by [level], and
@@ -111,6 +113,13 @@ class AppHeading extends StatelessWidget {
     final resolvedColor = color ?? defaultColor;
 
     return Semantics(
+      // `container: true` guarantees this is a distinct semantics node. Without
+      // it, a header node merges into a labelled ancestor (e.g. a Card wrapped
+      // in `Semantics(container: true, label: ...)`), producing a single garbled
+      // heading "Card\nConnection Info" instead of a browsable "Connection Info"
+      // heading — a WCAG 1.3.1 heading-navigation failure. Every other shared
+      // labelled-Semantics widget uses this flag for the same reason.
+      container: true,
       header: true,
       label: semanticLabel ?? title,
       child: ExcludeSemantics(
