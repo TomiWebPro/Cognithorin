@@ -495,11 +495,16 @@ class BackendConnectionService extends ChangeNotifier {
       final headers = <String, String>{'Content-Type': 'application/json'};
 
       final uri = Uri.parse('$_currentUrl/token');
+      // Bound the login-tier POST like every other probe in this service (root,
+      // /users/me, heartbeat and recovery login all use a 5s timeout). Without
+      // it a backend that accepts the connection but never answers /token
+      // leaves tryConnect()/autoDetect() hanging forever in "connecting", with
+      // no onUnauthorized or status change to break the UI out of that state.
       final response = await http.post(
         uri,
         headers: headers,
         body: jsonEncode(body),
-      );
+      ).timeout(const Duration(seconds: 5));
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
