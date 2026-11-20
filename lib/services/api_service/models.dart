@@ -1204,19 +1204,20 @@ class AppConfigSchema {
 
   factory AppConfigSchema.fromJson(Map<String, dynamic> json) => AppConfigSchema(
         appId: json['app_id'] as String? ?? '',
-        // The backend passes the stored manifest's `config_schema` array through
-        // verbatim (`GET /apps/{app_id}/config-schema` does no normalisation), so
-        // an entry can be a JSON scalar rather than an object. A strict
-        // `e as Map<String, dynamic>` cast would throw a TypeError and take down
-        // the whole schema response — the same failure mode AppConfigField's
-        // field-level coercion exists to prevent. Skip non-object entries and
-        // normalise any map (including a Map<dynamic, dynamic> from jsonDecode)
-        // before parsing, so one odd entry cannot break the response.
-        fields: (json['config_schema'] as List<dynamic>?)
-                ?.whereType<Map>()
-                .map((e) => AppConfigField.fromJson(Map<String, dynamic>.from(e)))
-                .toList() ??
-            [],
+        // The backend passes the stored manifest's `config_schema` through
+        // verbatim (`GET /apps/{app_id}/config-schema` does no normalisation),
+        // so the value itself can be a non-list scalar as well as containing
+        // scalar entries. A strict `as List<dynamic>?` cast on the top level
+        // would throw a TypeError and take down the whole schema response — the
+        // same failure mode the entry-level coercion in AppConfigField and the
+        // shared _parseObjectList helper exist to prevent. Reuse that helper so
+        // both the container and its entries are validated: a malformed
+        // `config_schema` degrades to an empty field list instead of crashing
+        // the decode.
+        fields: _parseObjectList(
+          json['config_schema'],
+          AppConfigField.fromJson,
+        ),
       );
 }
 
