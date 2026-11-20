@@ -24,8 +24,9 @@ import '../theme/theme.dart';
 /// a labelled live region or an actionable recovery button inside it stays
 /// discoverable and operable to assistive technology. It is non-interactive and
 /// adds no tap target of its own. Import this file to reuse the scaffold for a
-/// new full-page state (e.g. a loading view) so every state scrolls and centres
-/// identically.
+/// new full-page state so every state scrolls and centres identically — the
+/// full-page loading variant is `LoadingState`, which composes this scaffold
+/// with `LoadingIndicator`.
 class StateView extends StatelessWidget {
   const StateView({
     super.key,
