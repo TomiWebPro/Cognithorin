@@ -69,19 +69,43 @@ class _StatsScreenState extends State<StatsScreen> {
   // captures the tick before awaiting and drops its result once superseded.
   // Mirrors the dashboard's stale-fetch guards; no new widget needed.
   int _fetchGeneration = 0;
+  /// Identity (URL + authenticated token) reported by the live backend service.
+  /// Volatile by design: `tryConnect` repoints `currentUrl` to a candidate at the
+  /// start of every (re)connect attempt and leaves it there on failure, and
+  /// `isConnected` is false during `connecting`/`failed`. Use this ONLY to detect
+  /// a committed session swap in [_onBackendChanged], which runs on those
+  /// notifications.
   String _sessionFingerprint() =>
       '${widget.backendService.currentUrl}|${widget.backendService.token}';
+
+  /// Identity of the *committed* session these stats belong to.
+  ///
+  /// The ApiClient's base URL and token are written only on a successful
+  /// hand-off and are left untouched by a rejected probe, so they are the
+  /// authoritative source for a fetch baseline and its stale check. Comparing
+  /// the live [BackendConnectionService] getters instead misfires on a rejected
+  /// Settings → Reconnect: `tryConnect` repoints `currentUrl` to the candidate
+  /// and leaves the service in `failed` with our still-valid token, while
+  /// main.dart ignores that transient state and keeps this Stats route mounted.
+  /// A fetch for the unchanged session was then dropped as "stale" and left a
+  /// misleading "Connection changed … Tap Retry" error that Retry could not
+  /// clear until the health monitor healed the rejected attempt. Only a real
+  /// swap (new URL/token) or a genuine disconnect (no token) invalidates a
+  /// fetch now. Mirrors the dashboard's equivalent fix; no new widget.
+  String _committedSessionFingerprint() =>
+      '${widget.apiClient.baseUrl}|${widget.apiClient.token}';
+
   // main.dart invalidates the process-wide DataCache whenever the session
   // identity changes (explicit Reconnect, or an in-place token swap from an
   // unauthorized recovery). A fetch started before that moment can still be in
   // flight when it happens, so its cache write would land *after* the
   // invalidation and reseed `stats:*` with the previous session's numbers. Gate
   // the in-memory swap, the cache writes and the fingerprint stamp on the
-  // session that was live when the fetch began, mirroring the dashboard's
-  // `_isSessionCurrent` guard.
+  // committed session that was live when the fetch began, mirroring the
+  // dashboard's `_isSessionCurrent` guard.
   bool _isSessionCurrent(String fingerprint) =>
-      widget.backendService.isConnected &&
-      fingerprint == _sessionFingerprint();
+      widget.apiClient.token != null &&
+      fingerprint == _committedSessionFingerprint();
 
   /// Whether a load with [generation] is still the most recent one. A load that
   /// lands after a newer one started must not apply its result — the session is
@@ -110,7 +134,11 @@ class _StatsScreenState extends State<StatsScreen> {
     if (mounted && _loading) {
       setState(() {
         _loading = false;
-        _dataSessionFingerprint = _sessionFingerprint();
+        // Stamp the committed session, not the volatile service value: the
+        // mismatch that brought us here may be only a rejected reconnect's
+        // candidate URL, and a later heal must still be the same session
+        // (see [_committedSessionFingerprint]).
+        _dataSessionFingerprint = _committedSessionFingerprint();
         _error =
             'Connection changed while loading stats. Tap Retry to load the current session.';
       });
@@ -174,7 +202,9 @@ class _StatsScreenState extends State<StatsScreen> {
       _allAgentTimingData.addAll(cachedAgentTiming);
     }
     _dataFullyLoaded = true;
-    _dataSessionFingerprint = _sessionFingerprint();
+    // A cache restore belongs to the committed session (the ApiClient), which
+    // a rejected reconnect's transient candidate URL cannot change.
+    _dataSessionFingerprint = _committedSessionFingerprint();
     _applyPeriod();
     return true;
   }
@@ -469,8 +499,10 @@ class _StatsScreenState extends State<StatsScreen> {
     // requests finish, the result must be discarded rather than written to the
     // cache — main.dart has already dropped the old session's cache entries, and
     // re-adding them here would make a reopened Stats screen restore stale data
-    // under the new session's fingerprint.
-    final fingerprint = _sessionFingerprint();
+    // under the new session's fingerprint. Use the committed identity so a
+    // rejected reconnect's transient candidate URL cannot discard a valid fetch
+    // (see [_committedSessionFingerprint]).
+    final fingerprint = _committedSessionFingerprint();
 
     if (!force) {
       setState(() {

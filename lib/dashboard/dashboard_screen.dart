@@ -198,24 +198,38 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // the stats screen's `_dataSessionFingerprint`.
   String? _dataSessionFingerprint;
 
-  /// Identity (URL + authenticated token) of the session a fetch is for.
-  ///
-  /// `DataCache` is a process-wide singleton keyed only by names like
-  /// `dashboard:runtimes`; it has no notion of which backend/session produced
-  /// an entry. main.dart invalidates the whole cache whenever the session
-  /// changes (explicit Reconnect, or an in-place token swap from an
-  /// unauthorized recovery), but a fetch started *before* that moment can
-  /// still be in flight and land its write *after* the invalidation —
-  /// repopulating the cache with the previous session's agents. The next
-  /// screen to take the cached fast-path then renders another backend's data
-  /// with no way to tell it is stale. Capture the fingerprint when a fetch
-  /// starts and drop its write if the session (or the connection) changed by
-  /// the time it finishes, mirroring main.dart's `_prefetchDashboard` guard.
+  /// Identity (URL + authenticated token) reported by the live backend
+  /// service. This value is volatile: `tryConnect` repoints `currentUrl` to its
+  /// candidate at the start of every (re)connect attempt and leaves it there on
+  /// failure, and `isConnected` is false during the `connecting`/`failed`
+  /// states. Use this ONLY to detect a committed session swap in
+  /// [_onBackendChanged], which runs on exactly those notifications.
   String _sessionFingerprint() =>
       '${widget.backendService.currentUrl}|${widget.backendService.token}';
+
+  /// Identity of the *committed* session this screen's data belongs to.
+  ///
+  /// The ApiClient's base URL and token are written only on a successful
+  /// hand-off (startup restore, main.dart's genuine-flip listener, or a
+  /// reconnect route's own `onConnected`) and are deliberately left untouched
+  /// by a rejected probe. That makes them the authoritative source for a fetch
+  /// baseline and its stale check. Using the live [BackendConnectionService]
+  /// getters instead misfires on a rejected Settings → Reconnect: `tryConnect`
+  /// repoints `currentUrl` to the candidate and leaves the service in `failed`
+  /// with our still-valid token, and main.dart *ignores* that transient state
+  /// (keeping this dashboard mounted on the original backend). A fetch for the
+  /// unchanged session then completed with a mismatched service fingerprint,
+  /// was dropped as "stale", and left a misleading "Connection changed … Tap
+  /// Retry" error that Retry could never clear until the health monitor healed
+  /// the rejected attempt. Compare against the committed identity instead, so
+  /// only a real session swap (new URL/token) or a genuine disconnect (no
+  /// token) invalidates a fetch. Mirrors the app bar's connected-URL label,
+  /// which already reads the ApiClient for the same reason. No new widget.
+  String _committedSessionFingerprint() =>
+      '${widget.apiClient.baseUrl}|${widget.apiClient.token}';
   bool _isSessionCurrent(String fingerprint) =>
-      widget.backendService.isConnected &&
-      fingerprint == _sessionFingerprint();
+      widget.apiClient.token != null &&
+      fingerprint == _committedSessionFingerprint();
 
   /// Whether a fetch with [generation] is still the most recent one. A load
   /// that lands after a newer load started must not apply its result — the
@@ -242,7 +256,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (mounted && _loading) {
       setState(() {
         _loading = false;
-        _dataSessionFingerprint = _sessionFingerprint();
+        // Stamp the committed session, not the volatile service value: the
+        // mismatch that brought us here may be only a rejected reconnect's
+        // candidate URL, and a later heal must still be recognised as the same
+        // session (see [_committedSessionFingerprint]).
+        _dataSessionFingerprint = _committedSessionFingerprint();
         _error =
             'Connection changed while loading agents. Tap Retry to load the current session.';
       });
@@ -532,8 +550,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // drop exactly the entries this prefetch can have written. Mirror
     // main.dart's _prefetchDashboard guard, but invalidate only the settings
     // groups (not invalidateAll) so a fresh `dashboard:runtimes` snapshot that
-    // a concurrent _load may have written is left untouched.
-    final fingerprint = _sessionFingerprint();
+    // a concurrent _load may have written is left untouched. Use the committed
+    // identity so a rejected reconnect's transient candidate URL cannot make a
+    // still-live prefetch look stale and drop the current session's settings
+    // cache (see [_committedSessionFingerprint]).
+    final fingerprint = _committedSessionFingerprint();
     // This runs fire-and-forget from initState, so there is no caller awaiting
     // it to catch a thrown error. DataPreloader swallows its own request
     // failures today, but the cache writes it performs (and Future.wait's
@@ -598,8 +619,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       });
       // The cache is only populated for the current session (main.dart
       // invalidates it on every fingerprint change), so this snapshot's
-      // session is the one live now.
-      _dataSessionFingerprint = _sessionFingerprint();
+      // session is the one live now. Stamp the committed identity: a rejected
+      // reconnect can repoint the live service URL without swapping the
+      // session (see [_committedSessionFingerprint]).
+      _dataSessionFingerprint = _committedSessionFingerprint();
       _refreshInBackground();
       return;
     }
@@ -608,7 +631,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       _loading = true;
       _error = null;
     });
-    final fingerprint = _sessionFingerprint();
+    final fingerprint = _committedSessionFingerprint();
     // Capture the tick before the await: a status change registered after this
     // point must be re-applied even if this response lands once the PUT settles.
     final fetchTick = _statusTick;
@@ -692,7 +715,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Future<void> _refreshInBackground() async {
     final generation = _fetchGeneration;
-    final fingerprint = _sessionFingerprint();
+    final fingerprint = _committedSessionFingerprint();
     final fetchTick = _statusTick;
     try {
       // Bound this refresh the same way `_load` bounds the initial fetch. This
@@ -781,7 +804,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final shimmerOwnedByLoad = _loading;
     final generation =
         shimmerOwnedByLoad ? _fetchGeneration : ++_fetchGeneration;
-    final fingerprint = _sessionFingerprint();
+    final fingerprint = _committedSessionFingerprint();
     final fetchTick = _statusTick;
     try {
       // `_load` bounds the initial fetch at [_loadTimeout] so a stalled
