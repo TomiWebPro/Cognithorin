@@ -225,6 +225,45 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
     return null;
   }
 
+  // PUT /providers/{name} stores endpoint_path verbatim and HttpProvider.chat()
+  // then uses it directly as the httpx request URL
+  // (`client.stream("POST", url, ...)` in endpoint/providers.py). An empty value
+  // posts to the base URL root and a typo is saved without complaint — both
+  // only surface as a failure on the first agent chat, long after this form
+  // reported "saved". Require a rooted path (the backend's seeded defaults all
+  // use one, e.g. /chat/completions) or a fully-qualified http(s) URL.
+  static String? _validateEndpointPath(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return 'Required';
+    // httpx percent-encodes raw spaces, so a stray one silently changes the
+    // target path rather than failing here. Reject it inline.
+    if (text.contains(RegExp(r'\s'))) return 'Cannot contain spaces';
+    if (text.startsWith('/')) return null;
+    final uri = Uri.tryParse(text);
+    if (uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https') &&
+        uri.host.isNotEmpty) {
+      return null;
+    }
+    return 'Use a path starting with "/" or an absolute http(s) URL';
+  }
+
+  // HttpProvider._navigate() splits a response path on "." and walks dict keys /
+  // list indices one segment at a time. A malformed path — leading/trailing dot
+  // or a doubled ".." — yields an empty segment that can never match, so the
+  // provider silently returns empty content / zero tokens on every request
+  // while the form still reported a successful save. Validate the shape here.
+  // Usage and cost paths may legitimately be empty (the backend treats a falsy
+  // path as "not reported", e.g. ollama's blank usage path), so empty is fine.
+  static String? _validateResponsePath(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return null;
+    if (text.split('.').any((segment) => segment.isEmpty)) {
+      return 'Use dot-separated keys, e.g. choices.0.message.content';
+    }
+    return null;
+  }
+
   Map<String, String> _parseHeaders() {
     final result = <String, String>{};
     for (final line in _headerTemplateCtrl.text.split('\n')) {
@@ -418,7 +457,9 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
                 controller: _endpointPathCtrl,
                 decoration: const InputDecoration(
                   labelText: 'Endpoint Path',
+                  helperText: 'e.g. /chat/completions',
                 ),
+                validator: _validateEndpointPath,
               ),
               TextFormField(
                 controller: _apiKeyCtrl,
@@ -498,6 +539,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
                   labelText: 'Content JSON Path',
                   helperText: 'e.g. choices.0.message.content',
                 ),
+                validator: _validateResponsePath,
               ),
               Row(
                 children: [
@@ -508,6 +550,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
                         labelText: 'Input Tokens Path',
                         helperText: 'e.g. usage.prompt_tokens',
                       ),
+                      validator: _validateResponsePath,
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -518,6 +561,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
                         labelText: 'Output Tokens Path',
                         helperText: 'e.g. usage.completion_tokens',
                       ),
+                      validator: _validateResponsePath,
                     ),
                   ),
                 ],
@@ -528,6 +572,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
                   labelText: 'Cost Path (optional)',
                   helperText: 'Leave empty if the API reports no cost',
                 ),
+                validator: _validateResponsePath,
               ),
             ]),
 
