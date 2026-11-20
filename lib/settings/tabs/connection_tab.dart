@@ -42,6 +42,14 @@ class _ConnectionTabState extends State<ConnectionTab> {
   // service is currently healthy and that the stored JWT is still accepted.
   Map<String, dynamic>? _healthData;
   bool _checkingHealth = false;
+  bool _healthCheckFailed = false;
+
+  // GET /health is the backend's unauthenticated liveness probe. Paired with
+  // the authenticated check above it separates an outage (liveness fails) from
+  // a rejected/expired token (liveness OK, secured check fails) — the last
+  // backend capability the Connection tab never surfaced.
+  Map<String, dynamic>? _livenessData;
+  bool _checkingLiveness = false;
 
   Map<String, String> _settings = {};
   /// Last values returned by GET /settings, used to send only real changes on
@@ -123,6 +131,8 @@ class _ConnectionTabState extends State<ConnectionTab> {
       _passkeyQr = null;
       _settings = {};
       _healthData = null;
+      _healthCheckFailed = false;
+      _livenessData = null;
     }
   }
 
@@ -393,12 +403,40 @@ class _ConnectionTabState extends State<ConnectionTab> {
       if (!mounted) return;
       setState(() {
         _healthData = data;
+        _healthCheckFailed = false;
         _checkingHealth = false;
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _checkingHealth = false);
+      setState(() {
+        _healthCheckFailed = true;
+        _checkingHealth = false;
+      });
       _showMessage('Health check failed: $e', isError: true);
+    }
+  }
+
+  /// Exposes the backend's unauthenticated liveness probe (GET /health). The
+  /// authenticated check above needs a valid JWT, so on its own a failure is
+  /// ambiguous: the service may be down or the stored token may be rejected.
+  /// Liveness has no auth dependency, so a healthy result here with a failed
+  /// secured check pins the problem on the token. Forward the JWT that
+  /// [ApiClient.get] already attaches when present — the route ignores it, but
+  /// a stale token must not be mistaken for the cause of a liveness failure.
+  Future<void> _checkLiveness() async {
+    if (!mounted) return;
+    setState(() => _checkingLiveness = true);
+    try {
+      final data = await widget.apiClient.get('/health');
+      if (!mounted) return;
+      setState(() {
+        _livenessData = data;
+        _checkingLiveness = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _checkingLiveness = false);
+      _showMessage('Liveness check failed: $e', isError: true);
     }
   }
 
@@ -538,6 +576,52 @@ class _ConnectionTabState extends State<ConnectionTab> {
                         ],
                       ),
                     ),
+                  ],
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: _checkingLiveness ? null : _checkLiveness,
+                      icon: _checkingLiveness
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.favorite_border, size: 18),
+                      label: const Text('Check Liveness (no auth)'),
+                    ),
+                  ),
+                  if (_livenessData != null) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: Theme.of(context).colorScheme.surfaceContainerLowest,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _infoRow('Status', _livenessData!['status']?.toString() ?? '-'),
+                          _infoRow('Version', _livenessData!['version']?.toString() ?? '-'),
+                          _infoRow('Server Time', _livenessData!['timestamp']?.toString() ?? '-'),
+                        ],
+                      ),
+                    ),
+                    // The two probes together answer the question the
+                    // authenticated check alone cannot: if the backend answers
+                    // an unauthenticated request but rejected the secured one,
+                    // the JWT is the problem, not connectivity.
+                    if (_healthCheckFailed && !_checkingHealth)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Text(
+                          'Backend is reachable but rejected the authenticated '
+                          'check — refresh the token in the Security tab.',
+                          style: TextStyle(
+                              fontSize: 11, color: Colors.orange.shade800),
+                        ),
+                      ),
                   ],
                 ],
               ],
