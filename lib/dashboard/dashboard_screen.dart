@@ -2097,11 +2097,36 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
   // error and empty states stay exactly as they are.
   bool _isLoadActive = false;
   int _loadGeneration = 0;
+  // This dialog is pushed with `barrierDismissible: false` (see [_viewContext]),
+  // so the header's close button is its ONLY dismissal path. That button's
+  // `onPressed` is evaluated at build time: a second tap delivered before the
+  // first pop settles the route still reaches the still-mounted button and calls
+  // `Navigator.pop` again. Because this dialog sits on top of the dashboard —
+  // the app's *home* route — that second pop takes the dashboard itself off the
+  // navigator and leaves the app on a blank screen with no way back (and can
+  // assert in debug against the deactivating dialog context). Every other
+  // dialog/navigation action on this screen carries a synchronous re-entry
+  // guard; the close button alone did not. Hold one here so a same-frame second
+  // tap is a no-op. It is a plain field (not a setState-driven busy flag), so it
+  // needs no `mounted` check and dies with this State once the dialog is gone.
+  // Uses no new widget — just the close button already on this header.
+  bool _isClosing = false;
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  /// Dismiss this dialog once, ignoring a same-frame second tap (see
+  /// [_isClosing]). The guard is deliberately never reset: the pop disposes this
+  /// dialog's State, and a dismissal driven from outside (a connection change
+  /// popping every route back to the home) disposes it too, so the flag cannot
+  /// outlive the button it protects.
+  void _close() {
+    if (_isClosing) return;
+    _isClosing = true;
+    Navigator.pop(context);
   }
 
   /// Start a fresh context request, resetting the result/error first so both
@@ -2237,7 +2262,7 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                 ),
                 IconButton(
                   icon: const Icon(Icons.close),
-                  onPressed: () => Navigator.pop(context),
+                  onPressed: _close,
                 ),
               ],
             ),
