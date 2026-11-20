@@ -960,11 +960,29 @@ class _SettingsScreenState extends State<SettingsScreen>
   Future<void> _viewFleetRuntime() async {
     try {
       final runtimes = await _runtimeService.getAllRuntimes();
+      // The batched /agents/runtime router reads alarms from
+      // app.state.alarm_service, but the backend registers that service as
+      // app.state.alarm_svc — so every agent's alarms_count comes back 0 even
+      // when alarms exist. GET /agents/{id}/alarms is the authoritative, working
+      // source (the per-agent Runtime dialog already prefers it). Fetch each
+      // agent's alarms best-effort and override the count here, so the fleet
+      // overview cannot report a misleading zero. A failed lookup simply keeps
+      // the runtime payload's value, matching the per-agent fallback.
+      final alarmCounts = <String, int>{};
+      await Future.wait(runtimes.map((r) async {
+        final agentId = r.agent.agentId;
+        try {
+          final data = await widget.apiClient.get('/agents/$agentId/alarms');
+          final alarms = data['alarms'] as List<dynamic>?;
+          if (alarms != null) alarmCounts[agentId] = alarms.length;
+        } catch (_) {}
+      }));
       if (!mounted) return;
       showDialog(
         context: context,
         builder: (ctx) => _FleetRuntimeDialog(
           runtimes: runtimes,
+          alarmCounts: alarmCounts,
           loadStats: _loadFleetStats,
           onSelectAgent: (agent) {
             Navigator.pop(ctx);
@@ -1366,11 +1384,16 @@ const _fleetStatPeriods = <String>['1h', '3h', '12h', '24h', '7d', 'all'];
 /// without leaving the overview.
 class _FleetRuntimeDialog extends StatefulWidget {
   final List<AgentRuntime> runtimes;
+  /// Working alarm counts keyed by agent id. The payload's alarms_count is
+  /// always 0 (backend reads the wrong app.state service name), so the parent
+  /// fetches these from GET /agents/{id}/alarms before opening the dialog.
+  final Map<String, int> alarmCounts;
   final Future<_FleetStats> Function(String period) loadStats;
   final void Function(AgentRecord agent) onSelectAgent;
 
   const _FleetRuntimeDialog({
     required this.runtimes,
+    required this.alarmCounts,
     required this.loadStats,
     required this.onSelectAgent,
   });
@@ -1497,7 +1520,8 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
                         ),
                         subtitle: Text(
                           'CW ${r.contextWindow}  ·  Notes ${r.notesCount}  ·  '
-                          'Diary ${r.diaryCount}  ·  Alarms ${r.alarmsCount}\n'
+                          'Diary ${r.diaryCount}  ·  Alarms '
+                          '${widget.alarmCounts[r.agent.agentId] ?? r.alarmsCount}\n'
                           'Apps ${r.enabledAppsCount}/${r.installedAppsCount} enabled  ·  '
                           'Tabs ${r.openTabs.length}  ·  Actions ${r.recentActions.length}\n'
                           '$timingLine\n'
