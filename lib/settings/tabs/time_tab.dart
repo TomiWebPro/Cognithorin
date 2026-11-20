@@ -41,6 +41,13 @@ class _TimeTabState extends State<TimeTab> {
   /// silently rewritten to a slider-derived approximation on the next save.
   final _ratioCtrl = TextEditingController(text: '1.0');
   final _ratioFormKey = GlobalKey<FormState>();
+  /// PUT /time/config validates `real_epoch`/`agent_epoch` with Python's
+  /// datetime.fromisoformat and returns a 422 on an unparseable string. The
+  /// epoch fields are now directly editable (so an exact UTC offset / seconds
+  /// value the backend accepts is reachable), which means a typo must get the
+  /// same inline feedback the ratio field already gets instead of producing a
+  /// failed write with no explanation.
+  final _epochFormKey = GlobalKey<FormState>();
   double _ratioSliderValue = 0.5;
 
   @override
@@ -68,6 +75,22 @@ class _TimeTabState extends State<TimeTab> {
     // invalid JSON and are not valid ratios for the backend either.
     if (parsed.isNaN || parsed.isInfinite) return 'Enter a finite number';
     if (parsed <= 0) return 'Ratio must be greater than 0';
+    return null;
+  }
+
+  /// Both epochs are optional on PUT /time/config — an empty value means "keep
+  /// the current epoch" and the key is left out of the request body. A non-empty
+  /// value must parse as an ISO date-time, matching the backend's
+  /// datetime.fromisoformat check (Dart's DateTime.tryParse accepts the same
+  /// set of ISO forms the backend stores, including its default
+  /// `1970-01-01T00:00:00+00:00`). Rejecting it here avoids a round-trip 422 and
+  /// keeps the invalid text in the field so the user can correct it.
+  static String? _validateEpoch(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return null;
+    if (DateTime.tryParse(text) == null) {
+      return 'Use an ISO date-time, e.g. 2026-01-01T00:00:00Z';
+    }
     return null;
   }
 
@@ -109,11 +132,14 @@ class _TimeTabState extends State<TimeTab> {
 
   Future<void> _saveConfig({bool showSnack = true}) async {
     // The numeric field is the source of truth: the slider only spans 0.01–100
-    // while the backend accepts any positive float. Validate the whole form so
-    // an invalid value shows inline and is never persisted on autosave.
+    // while the backend accepts any positive float. Validate both forms so an
+    // invalid value shows inline and is never persisted on autosave. An epoch
+    // typo would otherwise be PUT verbatim and rejected with a 422, leaving the
+    // field holding bad text with no feedback.
     final ratioText = _ratioCtrl.text.trim();
     final ratioError = _validateRatio(ratioText);
-    if (ratioError != null) {
+    final epochsValid = _epochFormKey.currentState?.validate() ?? true;
+    if (ratioError != null || !epochsValid) {
       _ratioFormKey.currentState?.validate();
       return;
     }
@@ -207,12 +233,23 @@ class _TimeTabState extends State<TimeTab> {
   }
 
   Future<void> _pickEpoch(TextEditingController controller) async {
+    final firstDate = DateTime(1970);
+    final lastDate = DateTime(2100);
     final current = DateTime.tryParse(controller.text) ?? DateTime.now();
+    // showDatePicker asserts that initialDate lies within [firstDate, lastDate].
+    // The backend accepts any ISO epoch, so a value outside the picker's range
+    // (e.g. year 2200, or a stale hand-edited row) would crash the dialog.
+    // Clamp to the nearest bound instead of taking down the Time tab.
+    final initialDate = current.isBefore(firstDate)
+        ? firstDate
+        : current.isAfter(lastDate)
+            ? lastDate
+            : current;
     final date = await showDatePicker(
       context: context,
-      initialDate: current,
-      firstDate: DateTime(1970),
-      lastDate: DateTime(2100),
+      initialDate: initialDate,
+      firstDate: firstDate,
+      lastDate: lastDate,
     );
     if (date == null || !mounted) return;
     final time = await showTimePicker(
@@ -220,8 +257,11 @@ class _TimeTabState extends State<TimeTab> {
       initialTime: TimeOfDay.fromDateTime(current),
     );
     if (time == null) return;
+    if (!mounted) return;
     final picked = DateTime(date.year, date.month, date.day, time.hour, time.minute);
-    controller.text = picked.toUtc().toIso8601String();
+    setState(() {
+      controller.text = picked.toUtc().toIso8601String();
+    });
     _scheduleAutoSave();
   }
 
@@ -242,24 +282,32 @@ class _TimeTabState extends State<TimeTab> {
     required TextEditingController controller,
     required String label,
   }) {
-    return InkWell(
-      onTap: () => _pickEpoch(controller),
-      borderRadius: BorderRadius.circular(4),
-      child: InputDecorator(
-        decoration: InputDecoration(
-          labelText: label,
-          border: const OutlineInputBorder(),
-          isDense: true,
-          suffixIcon: Padding(
-            padding: const EdgeInsets.only(right: 4),
-            child: Icon(Icons.edit_calendar, size: 20),
-          ),
-        ),
-        child: Text(
-          _formatEpoch(controller.text),
-          style: const TextStyle(fontSize: 13),
+    // The raw ISO string is now directly editable: PUT /time/config accepts any
+    // datetime.fromisoformat value (including seconds and a UTC offset), which
+    // the calendar button alone could not express. Keep the friendly formatted
+    // value as helper text and open the picker from the suffix button.
+    return TextFormField(
+      controller: controller,
+      decoration: InputDecoration(
+        labelText: label,
+        helperText: _formatEpoch(controller.text),
+        border: const OutlineInputBorder(),
+        isDense: true,
+        suffixIcon: IconButton(
+          icon: const Icon(Icons.edit_calendar, size: 20),
+          tooltip: 'Pick a date and time',
+          onPressed: () => _pickEpoch(controller),
         ),
       ),
+      style: const TextStyle(fontSize: 13),
+      autovalidateMode: AutovalidateMode.onUserInteraction,
+      validator: _validateEpoch,
+      onChanged: (_) {
+        // Refresh the formatted helper line, and only autosave valid input —
+        // an invalid epoch must stay put with its inline error, like the ratio.
+        setState(() {});
+        if (_validateEpoch(controller.text) == null) _scheduleAutoSave();
+      },
     );
   }
 
@@ -352,9 +400,18 @@ class _TimeTabState extends State<TimeTab> {
                   ],
                 ),
                 const SizedBox(height: 16),
-                _buildEpochPicker(controller: _realEpochCtrl, label: 'Real Epoch'),
-                const SizedBox(height: 12),
-                _buildEpochPicker(controller: _agentEpochCtrl, label: 'Agent Epoch'),
+                Form(
+                  key: _epochFormKey,
+                  child: Column(
+                    children: [
+                      _buildEpochPicker(
+                          controller: _realEpochCtrl, label: 'Real Epoch'),
+                      const SizedBox(height: 12),
+                      _buildEpochPicker(
+                          controller: _agentEpochCtrl, label: 'Agent Epoch'),
+                    ],
+                  ),
+                ),
                 const SizedBox(height: 16),
                 _buildRatioSlider(),
                 const SizedBox(height: 16),
