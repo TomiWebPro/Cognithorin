@@ -599,7 +599,30 @@ class _SettingsScreenState extends State<SettingsScreen>
     return true;
   }
 
-  void _editContextWindow(AgentRecord agent) {
+  /// Reads the authoritative agent record from the backend's single-entity
+  /// capability (GET /agents/{agent_id}) before an edit dialog is seeded from
+  /// it. The agents list is loaded once per session and cached, so an agent
+  /// changed in another session left the cached row stale — the edit dialogs
+  /// showed old values. Refresh first, use the fresh record for the dialog and
+  /// fold it into the in-memory list so display and optimistic writes agree.
+  /// Best-effort: a failed lookup keeps the cached row as a usable fallback
+  /// (the dialogs still work offline / during a backend blip).
+  Future<AgentRecord> _freshAgentForEdit(AgentRecord cached) async {
+    try {
+      final fresh = await _agentService.getAgent(cached.agentId);
+      if (mounted) {
+        final idx = _agents.indexWhere((a) => a.agentId == cached.agentId);
+        if (idx >= 0) setState(() => _agents[idx] = fresh);
+      }
+      return fresh;
+    } catch (_) {
+      return cached;
+    }
+  }
+
+  Future<void> _editContextWindow(AgentRecord agent) async {
+    agent = await _freshAgentForEdit(agent);
+    if (!mounted) return;
     final formKey = GlobalKey<FormState>();
     final cwCtrl = TextEditingController(text: agent.contextWindow.toString());
     var saving = false;
@@ -685,7 +708,9 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
-  void _editPastActions(AgentRecord agent) {
+  Future<void> _editPastActions(AgentRecord agent) async {
+    agent = await _freshAgentForEdit(agent);
+    if (!mounted) return;
     final formKey = GlobalKey<FormState>();
     final paCtrl = TextEditingController(text: agent.maxPastActions.toString());
     var saving = false;
@@ -765,7 +790,9 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
-  void _linkModel(AgentRecord agent, {required bool backup}) {
+  Future<void> _linkModel(AgentRecord agent, {required bool backup}) async {
+    agent = await _freshAgentForEdit(agent);
+    if (!mounted) return;
     final modelRefs = <String>[];
     for (final p in _providers) {
       for (final m in p.models.keys) {
