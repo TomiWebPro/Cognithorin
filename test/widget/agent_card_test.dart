@@ -110,6 +110,45 @@ void main() {
       expect(find.text('maintenance'), findsOneWidget);
     });
 
+    testWidgets('status dot and label use the mapped color', (tester) async {
+      Future<(Color, Color)> pumpAndReadColors(
+        String status,
+        String label,
+      ) async {
+        await pumpCard(tester, runtime: runtimeFor(status: status));
+
+        // The circular decoration is the 10x10 status dot; its color is the
+        // same value the label badge and label text use.
+        final dot = tester.widget<DecoratedBox>(
+          find.byWidgetPredicate(
+            (w) =>
+                w is DecoratedBox &&
+                w.decoration is BoxDecoration &&
+                (w.decoration as BoxDecoration).shape == BoxShape.circle,
+          ),
+        );
+        final dotColor = (dot.decoration as BoxDecoration).color;
+        final textColor = tester.widget<Text>(find.text(label)).style!.color;
+        return (dotColor!, textColor!);
+      }
+
+      final active = await pumpAndReadColors('active', 'Active');
+      expect(active.$1, Colors.green);
+      expect(active.$2, Colors.green);
+
+      final paused = await pumpAndReadColors('paused', 'Paused');
+      expect(paused.$1, Colors.red);
+      expect(paused.$2, Colors.red);
+
+      final idle = await pumpAndReadColors('idle', 'Idle');
+      expect(idle.$1, Colors.orange);
+      expect(idle.$2, Colors.orange);
+
+      final unknown = await pumpAndReadColors('maintenance', 'maintenance');
+      expect(unknown.$1, Colors.grey);
+      expect(unknown.$2, Colors.grey);
+    });
+
     testWidgets('warns when no apps are installed', (tester) async {
       await pumpCard(tester, runtime: runtimeFor(installedApps: 0));
       expect(

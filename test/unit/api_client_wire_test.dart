@@ -457,5 +457,67 @@ void main() {
         throwsA(isA<TimeoutException>()),
       );
     });
+
+    /// The remaining verbs each wrap their request in the same `.timeout`.
+    /// A stalled backend must surface a TimeoutException for every one of
+    /// them, not just get/post — otherwise a hung write/list call would hold
+    /// its caller open forever.
+    Future<void> expectStalledRequest(
+      String method,
+      String path,
+      Future<dynamic> Function(ApiClient client) run,
+    ) async {
+      final stalled = ApiClient(timeout: Duration.zero);
+      fake.handle(
+        method,
+        path,
+        (_) => Completer<http.StreamedResponse>().future,
+      );
+
+      await expectLater(
+        withFakeHttp(fake, () => run(stalled)),
+        throwsA(isA<TimeoutException>()),
+      );
+    }
+
+    test('the timeout applies to getList calls', () async {
+      await expectStalledRequest(
+        'GET',
+        '/stalled-list',
+        (c) => c.getList('/stalled-list'),
+      );
+    });
+
+    test('the timeout applies to put calls', () async {
+      await expectStalledRequest(
+        'PUT',
+        '/stalled-put',
+        (c) => c.put('/stalled-put', body: {'x': 1}),
+      );
+    });
+
+    test('the timeout applies to delete calls', () async {
+      await expectStalledRequest(
+        'DELETE',
+        '/stalled-delete',
+        (c) => c.delete('/stalled-delete'),
+      );
+    });
+
+    test('the timeout applies to postForm calls', () async {
+      await expectStalledRequest(
+        'POST',
+        '/stalled-form',
+        (c) => c.postForm('/stalled-form', fields: {'a': 'b'}),
+      );
+    });
+
+    test('the timeout applies to postRaw calls', () async {
+      await expectStalledRequest(
+        'POST',
+        '/stalled-raw',
+        (c) => c.postRaw('/stalled-raw', body: {'x': 1}),
+      );
+    });
   });
 }

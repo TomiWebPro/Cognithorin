@@ -147,6 +147,45 @@ void main() {
       expect(meRequest.headers['Authorization'], 'Bearer jwt-abc');
     });
 
+    test('a username without a password connects anonymously', () async {
+      fake.jsonGet('', rootBody);
+
+      final result = await withFakeHttp(
+        fake,
+        () => service.tryConnect(
+          'http://backend.test',
+          username: 'admin',
+        ),
+      );
+
+      expect(result, isTrue);
+      expect(service.status, ConnectionStatus.connected);
+      // Credentials are only acted on when BOTH halves are present.
+      expect(fake.wasCalled('POST', '/token'), isFalse);
+      expect(fake.wasCalled('GET', '/users/me'), isFalse);
+      expect(service.token, isNull);
+      expect(service.store.containsKey('token'), isFalse);
+    });
+
+    test('a password without a username connects anonymously', () async {
+      fake.jsonGet('', rootBody);
+
+      final result = await withFakeHttp(
+        fake,
+        () => service.tryConnect(
+          'http://backend.test',
+          password: 'pw',
+        ),
+      );
+
+      expect(result, isTrue);
+      expect(service.status, ConnectionStatus.connected);
+      expect(fake.wasCalled('POST', '/token'), isFalse);
+      expect(fake.wasCalled('GET', '/users/me'), isFalse);
+      expect(service.token, isNull);
+      expect(service.store.containsKey('token'), isFalse);
+    });
+
     test('a failed token request fails authentication', () async {
       fake.jsonGet('', rootBody);
       fake.jsonPost('/token', {'detail': 'bad creds'}, statusCode: 401);
@@ -235,6 +274,21 @@ void main() {
         'username': 'admin',
         'password': 's3cret',
       });
+    });
+
+    test('a 200 response without access_token returns null and saves nothing',
+        () async {
+      await connect();
+      fake.jsonPost('/token', {'detail': 'no token issued'});
+
+      final token = await withFakeHttp(
+        fake,
+        () => service.login('admin', 'pw'),
+      );
+
+      expect(token, isNull);
+      expect(service.store.containsKey('token'), isFalse);
+      expect(fake.callCount('POST', '/token'), 1);
     });
 
     test('returns null without any I/O when never connected', () async {

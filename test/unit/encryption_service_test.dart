@@ -100,5 +100,28 @@ void main() {
         throwsA(anything),
       );
     });
+
+    test('rejects payloads missing the iv or data key', () {
+      final payload = EncryptionService.encrypt('secret', key);
+
+      // A payload from the backend that lacks a required field must fail
+      // loudly rather than decrypt into an empty/garbage string.
+      expect(
+        () => EncryptionService.decrypt(<String, dynamic>{
+          'iv': payload['iv'],
+        }, key),
+        throwsA(anything),
+      );
+      expect(
+        () => EncryptionService.decrypt(<String, dynamic>{
+          'data': payload['data'],
+        }, key),
+        throwsA(anything),
+      );
+      expect(
+        () => EncryptionService.decrypt(<String, dynamic>{}, key),
+        throwsA(anything),
+      );
+    });
   });
 }
