@@ -798,6 +798,29 @@ class _ConnectContentState extends State<ConnectContent> {
 
     if (!mounted) return;
 
+    // A QR/paste result can land while this probe is in flight and be parked by
+    // [_requestProbe]. Its target is the user's *latest* choice, so this probe's
+    // result is now stale. Committing it anyway — persisting its URL/credentials
+    // and especially calling onConnected — would swap the app's home to a
+    // dashboard and dispose this State before `_testConnection`'s `finally`
+    // reaches [_releaseProbeGuard], whose `!mounted` check then drops the queued
+    // probe with no banner and no navigation. The user lands on the older
+    // backend even though they just scanned/pasted a different one.
+    //
+    // This window is reachable without any unusual timing: a slow QR image
+    // decode keeps the manual form visible (`_isPickingFile` only disables its
+    // own button), so "Test Connection" can start a probe while decoding is
+    // still in flight; when the decode finishes, [_processQrText] queues its URL
+    // behind that probe. Bail out here instead: leave this widget mounted so
+    // [_releaseProbeGuard] runs the queued probe as soon as the guard is freed.
+    // `_isDetecting` stays true through the hand-off — the queued probe resets
+    // it — so the spinner does not flash the manual form in between. Skip the
+    // failure path too: a stale "Connection failed" for the superseded target
+    // would be written over the form just before the newer probe starts.
+    // [_runLogin] carries the equivalent abandoned-attempt check for the card's
+    // Login button; probes had no such check.
+    if (_hasQueuedProbe) return;
+
     // tryConnect builds a brand-new BackendInfo whenever the root probe
     // succeeds, so an identity change means the metadata on the service now
     // belongs to [targetUrl]. If the object is unchanged, the probe never
