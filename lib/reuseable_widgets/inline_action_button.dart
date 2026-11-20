@@ -54,9 +54,10 @@ class InlineActionButton extends StatelessWidget {
     this.disabledHint,
     this.iconSize = 18,
   }) : assert(
-          label != null || (semanticLabel != null && semanticLabel != ''),
-          'Provide a visible label or a semanticLabel so the action has an '
-          'accessible name',
+          (semanticLabel != null && semanticLabel != '') ||
+              (label != null && label != ''),
+          'Provide a non-empty visible label or a non-empty semanticLabel so '
+          'the action always has an accessible name',
         );
 
   /// The decorative glyph for the action, e.g. `Icons.copy` or
@@ -102,7 +103,12 @@ class InlineActionButton extends StatelessWidget {
         ? (tone?.style(colors).dot ?? colors.primary)
         : colors.onSurface.withValues(alpha: AppTheme.disabledContentAlpha);
 
-    final String name = semanticLabel ?? label!;
+    // The constructor assert guarantees at least one name source is non-empty,
+    // but either source may be present-and-empty while the other is valid. Pick
+    // the first non-empty one so the button can never be announced as an
+    // unnamed control (the exact defect this primitive exists to prevent).
+    final String name =
+        (semanticLabel?.isNotEmpty ?? false) ? semanticLabel! : label!;
 
     return Semantics(
       container: true,

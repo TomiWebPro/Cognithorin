@@ -61,7 +61,11 @@ class AppIconButton extends StatelessWidget {
     this.semanticLabel,
     this.tooltip,
     this.iconSize = 24,
-  }) : assert(label != '', 'label must not be empty');
+  }) : assert(label != '', 'label must not be empty'),
+       assert(
+         semanticLabel == null || semanticLabel != '',
+         'semanticLabel must not be empty; omit it to fall back to label',
+       );
 
   /// The decorative glyph, e.g. `Icons.close` or `Icons.delete_outline`. It is
   /// excluded from the semantics tree because [label] names the action.
@@ -154,7 +158,9 @@ class AppIconButton extends StatelessWidget {
       container: true,
       button: true,
       enabled: enabled,
-      label: semanticLabel ?? label,
+      // Mirror the non-empty-name resolution so a present-but-empty override
+      // can never turn this icon-only action into an unnamed button.
+      label: (semanticLabel?.isNotEmpty ?? false) ? semanticLabel! : label,
       hint: busy ? 'In progress' : (enabled ? null : disabledHint),
       onTap: enabled ? onPressed : null,
       child: ExcludeSemantics(child: visual),
