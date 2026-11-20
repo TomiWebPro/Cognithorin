@@ -32,6 +32,11 @@ class ModelsTab extends StatelessWidget {
           modelName: e.key,
           modelId: e.value,
           isActive: p.activeModels[e.key] ?? false,
+          // Snapshot of the persisted provider record before any test. The
+          // backend's test-model route mutates `active_models` and `is_active`
+          // (endpoint/manager.py), so a diagnostic probe needs the pre-test
+          // record to restore routing afterwards.
+          provider: p,
           providerService: providerService,
           onReload: onReload,
           onToggleActive: onToggleActive,
@@ -120,6 +125,9 @@ class _ModelEntry extends StatefulWidget {
   final String modelName;
   final String modelId;
   final bool isActive;
+  /// Pre-test snapshot of the whole provider record, used to write the routing
+  /// flags back after a diagnostic probe mutates them on the backend.
+  final ProviderRecord provider;
   final ProviderService providerService;
   final VoidCallback onReload;
   final Future<void> Function(String providerName, String modelName, bool active)
@@ -130,6 +138,7 @@ class _ModelEntry extends StatefulWidget {
     required this.modelName,
     required this.modelId,
     required this.isActive,
+    required this.provider,
     required this.providerService,
     required this.onReload,
     required this.onToggleActive,
@@ -190,6 +199,14 @@ class _ModelEntryState extends State<_ModelEntry> {
   }
 
   Future<void> _test() async {
+    // Capture the routing state before probing. POST /providers/{name}/
+    // test-model/{model} does not just measure availability: it persists
+    // `active_models[model] = available` and recomputes the provider-level
+    // `is_active` (endpoint/manager.py). Reloading straight from the server
+    // after a test therefore flipped the active flag and provider switch from
+    // what the user had explicitly configured — even though this button is a
+    // diagnostic. Keep the snapshot and restore it before the reload.
+    final routingSnapshot = widget.provider;
     setState(() => _testing = true);
     try {
       final result = await widget.providerService
@@ -197,7 +214,18 @@ class _ModelEntryState extends State<_ModelEntry> {
       if (!mounted) return;
       final available = result['available'] as bool? ?? false;
       // Availability is diagnostic only — never overwrite `_active`, which
-      // mirrors the persisted `active_models` routing flag.
+      // mirrors the persisted `active_models` routing flag. A full-record PUT
+      // of the pre-test snapshot restores both the per-model flag and the
+      // provider's `is_active`. Best-effort: the probe result is still shown if
+      // the restore fails, and the next explicit toggle/reload reconciles.
+      // Skip it when a toggle is in flight so we do not clobber that write.
+      if (!_togglePending) {
+        try {
+          await widget.providerService.updateProvider(
+              widget.providerName, routingSnapshot);
+        } catch (_) {}
+      }
+      if (!mounted) return;
       widget.onReload();
       final latency = result['latency_ms'];
       final error = result['error'];
