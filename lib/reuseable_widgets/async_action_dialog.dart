@@ -224,10 +224,17 @@ class _AsyncActionDialogState extends State<AsyncActionDialog> {
       // Do not let a back gesture/barrier tap tear down a request in flight.
       canPop: !_busy,
       child: AlertDialog(
-        // One labelled node names the dialog, matching ConfirmDialog/ResultDialog.
+        // Name the dialog through AlertDialog.semanticLabel so the phrase lands
+        // on the framework's Semantics(namesRoute: true) node and becomes the
+        // dialog's accessible route name, matching ConfirmDialog/ResultDialog.
+        // Labelling a nested Semantics(container: true) instead strands the
+        // phrase on a separate, non-route boundary node: AlertDialog always
+        // supplies its own route name (the generic localized "Alert" label on
+        // Android), so the title was never what named the dialog. The visual
+        // title stays ExcludeSemantics so the single name is not read twice.
+        semanticLabel: widget.semanticLabel ?? widget.title,
         title: Semantics(
           container: true,
-          label: widget.semanticLabel ?? widget.title,
           child: ExcludeSemantics(
             child: Text(
               widget.title,
