@@ -427,16 +427,29 @@ class _NotesTabState extends State<NotesTab> {
                         error = null;
                       });
                       note['content'] = contentCtrl.text;
-                      if (newTitle.isNotEmpty) note['title'] = newTitle;
+                      // Always mirror the typed title into the optimistic row,
+                      // including an empty value: `_noteTitle()` renders an
+                      // empty title as "Note", so clearing is a supported state
+                      // the list can show immediately. The rollback below
+                      // restores `oldTitle` if the write fails.
+                      note['title'] = newTitle;
                       setState(() {});
                       try {
                         await widget.apiClient.put(
                           '/notes/$noteId?agent_id=$_selectedAgentId',
                           body: {
                             'content': contentCtrl.text,
-                            // Only send `title` when set — the backend keeps the
-                            // existing title when the field is omitted.
-                            if (newTitle.isNotEmpty) 'title': newTitle,
+                            // PUT /notes/{note_id} forwards the payload's title
+                            // to notes_manager.update_note, which treats an
+                            // omitted/None title as "keep existing" but an
+                            // explicit "" as "clear it". Sending the trimmed
+                            // text unconditionally makes clearing the Title
+                            // field actually persist instead of being a silent
+                            // no-op (the old `if (newTitle.isNotEmpty)` guard
+                            // dropped the key, so the backend kept the old
+                            // title while this dialog reported success). An
+                            // unchanged title is harmless to echo back.
+                            'title': newTitle,
                           },
                         );
                         _loadNotes();
