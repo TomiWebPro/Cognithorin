@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import '../services/api_service/api_client.dart';
@@ -152,6 +154,27 @@ class _ConnectContentState extends State<ConnectContent> {
   // address is retargeted (user edit, a different QR/passkey, auto-detect) the
   // fields no longer match and the normal build path takes over.
   String? _exactTargetUrl;
+
+  /// Whether the "Scan with Camera" affordance can actually work here.
+  ///
+  /// `mobile_scanner` (6.0.11) ships plugin implementations only for Android,
+  /// iOS, macOS and web — there is no Windows or Linux implementation. The
+  /// camera button used to be rendered unconditionally, so on desktop a tap
+  /// pushed `QrScannerScreen` successfully (the route/widget build fine) but
+  /// its `MobileScannerController` then threw `MissingPluginException`
+  /// *asynchronously*, outside `_scanWithCamera`'s try/catch (which only wraps
+  /// the push) and outside `MobileScanner.errorBuilder` (fed only by
+  /// `MobileScannerException`, not a missing-plugin error). The user landed on
+  /// a blank "Scan QR Code" page with no error banner and no hint that the
+  /// working alternatives — Load QR from File, Paste Passkey, or manual entry
+  /// — were still available: a dead-end on the primary onboarding path for
+  /// every first-launch desktop user. Hide the affordance where it cannot work;
+  /// every other recovery path stays reachable. Uses no new widget.
+  bool get _cameraScanningSupported =>
+      kIsWeb ||
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS ||
+      defaultTargetPlatform == TargetPlatform.macOS;
 
   @override
   void initState() {
@@ -1570,12 +1593,14 @@ class _ConnectContentState extends State<ConnectContent> {
           icon: const Icon(Icons.refresh, size: 18),
           label: const Text('Retry Auto-Detect'),
         ),
-        const SizedBox(height: 4),
-        TextButton.icon(
-          onPressed: _isScanning ? null : _scanWithCamera,
-          icon: const Icon(Icons.camera_alt, size: 18),
-          label: Text(_isScanning ? 'Opening camera...' : 'Scan with Camera'),
-        ),
+        if (_cameraScanningSupported) ...[
+          const SizedBox(height: 4),
+          TextButton.icon(
+            onPressed: _isScanning ? null : _scanWithCamera,
+            icon: const Icon(Icons.camera_alt, size: 18),
+            label: Text(_isScanning ? 'Opening camera...' : 'Scan with Camera'),
+          ),
+        ],
         const SizedBox(height: 4),
         TextButton.icon(
           onPressed: _isPickingFile ? null : _pickAndScanQr,
