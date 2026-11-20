@@ -2310,6 +2310,17 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                 ),
                 IconButton(
                   icon: const Icon(Icons.close),
+                  // This dialog is pushed with `barrierDismissible: false`
+                  // (see [_viewContext]), so this button is its ONLY dismissal
+                  // path. Unlike every other IconButton in this file (the app
+                  // bar's Refresh/Stats/Settings/Disconnect all carry tooltips),
+                  // it had no label: sighted users got no hover hint that the
+                  // glyph closes the dialog, and screen readers announced a
+                  // context-free "button" for the one control that can get a
+                  // user out of a modal they cannot tap away. A tooltip names
+                  // the action for both audiences. Uses only the existing
+                  // button — no new widget (UX-REVIEW #62).
+                  tooltip: 'Close context',
                   onPressed: _close,
                 ),
               ],
