@@ -65,6 +65,16 @@ class _FleetStatsDialogState extends State<FleetStatsDialog> {
   String? _tokenError;
   String? _timingError;
 
+  /// The routers accept a comma-separated `periods` list and return **every**
+  /// requested window in one response (see stats_router.py). The single-window
+  /// selector above could only ever send one period, so that capability had no
+  /// surface in the UI. Compare mode requests all backend default periods in a
+  /// single call per endpoint and renders them side by side, so short and long
+  /// windows can be read together without reopening the dialog six times.
+  bool _comparePeriods = false;
+  Map<String, PeriodTokenUsage> _tokensByPeriod = {};
+  Map<String, TimingBreakdown> _timingByPeriod = {};
+
   @override
   void initState() {
     super.initState();
@@ -80,6 +90,7 @@ class _FleetStatsDialogState extends State<FleetStatsDialog> {
   Future<void> _fetch() async {
     final period = _period;
     final agentId = _agentId;
+    final compare = _comparePeriods;
     setState(() {
       _loading = true;
       _tokenError = null;
@@ -87,62 +98,139 @@ class _FleetStatsDialogState extends State<FleetStatsDialog> {
     });
 
     await Future.wait([
-      _fetchTokens(period, agentId),
-      _fetchTiming(period, agentId),
+      _fetchTokens(period, agentId, compare),
+      _fetchTiming(period, agentId, compare),
     ]);
-    // Only the most recent selection owns the loading indicator.
-    if (mounted && _period == period && _agentId == agentId) {
+    // Only the most recent selection owns the loading indicator. Compare mode
+    // is part of the request identity so a slower single-window response cannot
+    // clear the spinner for a freshly started comparison (or vice versa).
+    if (mounted &&
+        _period == period &&
+        _agentId == agentId &&
+        _comparePeriods == compare) {
       setState(() => _loading = false);
     }
   }
 
-  Future<void> _fetchTokens(String period, String? agentId) async {
+  /// Requests one window in normal mode, or all default periods in compare
+  /// mode. Both are single calls: the backend splits the comma-joined list and
+  /// returns a `{"periods": {<window>: {...}}}` map for every requested window.
+  Future<void> _fetchTokens(
+      String period, String? agentId, bool compare) async {
     try {
       final data = await widget.statsService.getTokenUsage(
-        periods: [period],
+        periods: compare ? _statsPeriods : [period],
         agentId: agentId,
       );
       final periods = data['periods'] as Map<String, dynamic>? ?? {};
-      final raw = periods[period];
-      if (!mounted || _period != period || _agentId != agentId) return;
-      setState(() {
-        _tokens = raw is Map<String, dynamic>
-            ? PeriodTokenUsage.fromJson(raw)
-            : null;
-      });
+      if (!mounted ||
+          _period != period ||
+          _agentId != agentId ||
+          _comparePeriods != compare) {
+        return;
+      }
+      if (compare) {
+        final parsed = <String, PeriodTokenUsage>{};
+        for (final p in _statsPeriods) {
+          final raw = periods[p];
+          if (raw is Map<String, dynamic>) {
+            parsed[p] = PeriodTokenUsage.fromJson(raw);
+          }
+        }
+        setState(() {
+          _tokensByPeriod = parsed;
+          _tokens = null;
+        });
+      } else {
+        final raw = periods[period];
+        setState(() {
+          _tokens = raw is Map<String, dynamic>
+              ? PeriodTokenUsage.fromJson(raw)
+              : null;
+          _tokensByPeriod = {};
+        });
+      }
     } catch (e) {
-      if (!mounted || _period != period || _agentId != agentId) return;
+      if (!mounted ||
+          _period != period ||
+          _agentId != agentId ||
+          _comparePeriods != compare) {
+        return;
+      }
       setState(() {
         _tokens = null;
+        _tokensByPeriod = {};
         _tokenError = e.toString();
       });
     }
   }
 
-  Future<void> _fetchTiming(String period, String? agentId) async {
+  Future<void> _fetchTiming(
+      String period, String? agentId, bool compare) async {
     try {
       final data = await widget.statsService.getTiming(
-        periods: [period],
+        periods: compare ? _statsPeriods : [period],
         agentId: agentId,
       );
       final periods = data['periods'] as Map<String, dynamic>? ?? {};
-      final raw = periods[period];
       final idle = data['idle'];
-      if (!mounted || _period != period || _agentId != agentId) return;
-      setState(() {
-        _timing = raw is Map<String, dynamic>
-            ? TimingBreakdown.fromJson(raw)
-            : null;
-        _idle = idle is Map<String, dynamic> ? idle : null;
-      });
+      if (!mounted ||
+          _period != period ||
+          _agentId != agentId ||
+          _comparePeriods != compare) {
+        return;
+      }
+      if (compare) {
+        final parsed = <String, TimingBreakdown>{};
+        for (final p in _statsPeriods) {
+          final raw = periods[p];
+          if (raw is Map<String, dynamic>) {
+            parsed[p] = TimingBreakdown.fromJson(raw);
+          }
+        }
+        setState(() {
+          _timingByPeriod = parsed;
+          _timing = null;
+          // GET /stats/timing computes `idle` from the first requested window
+          // (`period_list[0]`), which is the first default period in compare
+          // mode. Keep it and label it with that window in the view below.
+          _idle = idle is Map<String, dynamic> ? idle : null;
+        });
+      } else {
+        final raw = periods[period];
+        setState(() {
+          _timing = raw is Map<String, dynamic>
+              ? TimingBreakdown.fromJson(raw)
+              : null;
+          _timingByPeriod = {};
+          _idle = idle is Map<String, dynamic> ? idle : null;
+        });
+      }
     } catch (e) {
-      if (!mounted || _period != period || _agentId != agentId) return;
+      if (!mounted ||
+          _period != period ||
+          _agentId != agentId ||
+          _comparePeriods != compare) {
+        return;
+      }
       setState(() {
         _timing = null;
+        _timingByPeriod = {};
         _idle = null;
         _timingError = e.toString();
       });
     }
+  }
+
+  void _toggleCompare(bool value) {
+    if (value == _comparePeriods) return;
+    // A pending custom-window draft is irrelevant in compare mode; close it so
+    // the control row does not show two competing period UIs at once.
+    setState(() {
+      _comparePeriods = value;
+      _customOpen = false;
+    });
+    _fetch();
   }
 
   void _changePeriod(String? value) {
@@ -198,23 +286,28 @@ class _FleetStatsDialogState extends State<FleetStatsDialog> {
           children: [
             Row(
               children: [
-                const Text('Period', style: TextStyle(fontSize: 12)),
-                const SizedBox(width: 8),
-                DropdownButton<String>(
-                  value: _customOpen || !_statsPeriods.contains(_period)
-                      ? customStatsPeriod
-                      : _period,
-                  items: [
-                    for (final p in _statsPeriods)
-                      DropdownMenuItem(value: p, child: Text(p)),
-                    const DropdownMenuItem(
-                      value: customStatsPeriod,
-                      child: Text('Custom…'),
-                    ),
-                  ],
-                  onChanged: _changePeriod,
-                ),
-                const SizedBox(width: 12),
+                // Compare mode drives its own window list (all backend
+                // defaults), so the single-period selector is hidden to avoid
+                // implying that its choice still applies.
+                if (!_comparePeriods) ...[
+                  const Text('Period', style: TextStyle(fontSize: 12)),
+                  const SizedBox(width: 8),
+                  DropdownButton<String>(
+                    value: _customOpen || !_statsPeriods.contains(_period)
+                        ? customStatsPeriod
+                        : _period,
+                    items: [
+                      for (final p in _statsPeriods)
+                        DropdownMenuItem(value: p, child: Text(p)),
+                      const DropdownMenuItem(
+                        value: customStatsPeriod,
+                        child: Text('Custom…'),
+                      ),
+                    ],
+                    onChanged: _changePeriod,
+                  ),
+                  const SizedBox(width: 12),
+                ],
                 const Text('Agent', style: TextStyle(fontSize: 12)),
                 const SizedBox(width: 8),
                 Flexible(
@@ -237,6 +330,19 @@ class _FleetStatsDialogState extends State<FleetStatsDialog> {
                   ),
                 ),
               ],
+            ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FilterChip(
+                avatar: const Icon(Icons.compare_arrows, size: 14),
+                label: const Text('Compare all periods',
+                    style: TextStyle(fontSize: 12)),
+                tooltip:
+                    'Request every backend period in one call and compare them',
+                selected: _comparePeriods,
+                visualDensity: VisualDensity.compact,
+                onSelected: _toggleCompare,
+              ),
             ),
             if (_customOpen)
               Padding(
@@ -267,6 +373,37 @@ class _FleetStatsDialogState extends State<FleetStatsDialog> {
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 24),
                 child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_comparePeriods)
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (_tokenError != null) _error(_tokenError!),
+                      if (_timingError != null) _error(_timingError!),
+                      if (_tokenError == null &&
+                              _tokensByPeriod.isEmpty &&
+                              _timingError == null &&
+                              _timingByPeriod.isEmpty)
+                        _empty()
+                      else
+                        _comparisonTable(),
+                      // GET /stats/timing computes `idle` from the first
+                      // requested window, which is the first default period in
+                      // compare mode. Label it with that window instead of
+                      // leaving an unqualified idle block beside the table.
+                      if (_idle != null) ...[
+                        const SizedBox(height: 12),
+                        _section('Idle breakdown (${_statsPeriods.first})', [
+                          _row('Idle gap', _formatMs(_idle!['idle_ms'])),
+                          _row('Waiting gap', _formatMs(_idle!['waiting_ms'])),
+                          _row('Total gap', _formatMs(_idle!['total_gap_ms'])),
+                        ]),
+                      ],
+                    ],
+                  ),
+                ),
               )
             else
               Flexible(
@@ -336,6 +473,95 @@ class _FleetStatsDialogState extends State<FleetStatsDialog> {
           child: const Text('Close'),
         ),
       ],
+    );
+  }
+
+  /// Renders the multi-period response as a compact matrix: one column per
+  /// backend period, one row per token/timing metric. A period with no recorded
+  /// runs is still present in the response with zeroed values, so cells show
+  /// real zeros rather than dashes; only a period the backend omitted (or a
+  /// malformed entry) shows '-'. Horizontal scrolling keeps all default
+  /// windows reachable in the dialog's constrained width.
+  Widget _comparisonTable() {
+    const cellStyle = TextStyle(fontSize: 11);
+    const headerStyle = TextStyle(fontSize: 11, fontWeight: FontWeight.bold);
+    final header = <Widget>[
+      const Padding(
+          padding: EdgeInsets.all(4),
+          child: Text('Metric', style: headerStyle)),
+      for (final p in _statsPeriods)
+        Padding(padding: const EdgeInsets.all(4), child: Text(p, style: headerStyle)),
+    ];
+    final rows = <List<String>>[
+      [
+        'Tokens in',
+        for (final p in _statsPeriods)
+          _tokensByPeriod[p]?.inputTokens.toString() ?? '-',
+      ],
+      [
+        'Tokens out',
+        for (final p in _statsPeriods)
+          _tokensByPeriod[p]?.outputTokens.toString() ?? '-',
+      ],
+      [
+        'Token runs',
+        for (final p in _statsPeriods) _tokensByPeriod[p]?.runs.toString() ?? '-',
+      ],
+      [
+        'Cost',
+        for (final p in _statsPeriods)
+          _tokensByPeriod[p] == null
+              ? '-'
+              : '\$${_tokensByPeriod[p]!.cost.toStringAsFixed(4)}',
+      ],
+      [
+        'Generating',
+        for (final p in _statsPeriods)
+          _timingByPeriod[p]?.generatingLabel ?? '-',
+      ],
+      [
+        'Harness',
+        for (final p in _statsPeriods) _timingByPeriod[p]?.harnessLabel ?? '-',
+      ],
+      [
+        'Wait',
+        for (final p in _statsPeriods) _timingByPeriod[p]?.waitLabel ?? '-',
+      ],
+      [
+        'Total',
+        for (final p in _statsPeriods) _timingByPeriod[p]?.totalLabel ?? '-',
+      ],
+      [
+        'Timing runs',
+        for (final p in _statsPeriods) _timingByPeriod[p]?.runs.toString() ?? '-',
+      ],
+    ];
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Table(
+        defaultColumnWidth: const FixedColumnWidth(72),
+        border: TableBorder.all(
+          color: Theme.of(context).dividerColor.withValues(alpha: 0.4),
+        ),
+        children: [
+          TableRow(
+            decoration: BoxDecoration(
+              color: Theme.of(context).colorScheme.surfaceContainerLowest,
+            ),
+            children: header,
+          ),
+          for (final row in rows)
+            TableRow(
+              children: [
+                for (final cell in row)
+                  Padding(
+                    padding: const EdgeInsets.all(4),
+                    child: Text(cell, style: cellStyle),
+                  ),
+              ],
+            ),
+        ],
+      ),
     );
   }
 
