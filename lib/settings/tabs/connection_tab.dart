@@ -6,6 +6,7 @@ import '../../services/api_service/api_client.dart';
 import '../../services/api_service/settings_service.dart';
 import '../../services/backend_service.dart';
 import '../../onboarding_screens/connect_screen.dart';
+import '../test_result_format.dart';
 
 class ConnectionTab extends StatefulWidget {
   final ApiClient apiClient;
@@ -595,8 +596,15 @@ class _ConnectionTabState extends State<ConnectionTab> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           _infoRow('Status', _healthData!['status']?.toString() ?? '-'),
+                          // base.py emits a real bool, but a cached/proxied
+                          // payload can carry "true"/"1". A bare `== true`
+                          // would then falsely report "No" for a working
+                          // authenticated probe. Reuse the shared defensive
+                          // flag reader every other capability row uses.
                           _infoRow('Authenticated',
-                              _healthData!['authenticated'] == true ? 'Yes' : 'No'),
+                              parseBoolFlag(_healthData!['authenticated'])
+                                  ? 'Yes'
+                                  : 'No'),
                           _infoRow('Version', _healthData!['version']?.toString() ?? '-'),
                           _infoRow('Server Time', _healthData!['timestamp']?.toString() ?? '-'),
                         ],
@@ -716,7 +724,12 @@ class _ConnectionTabState extends State<ConnectionTab> {
                     // credential fields.
                     _infoRow(
                       'Encryption Available',
-                      _passkeyData!['encryption_available'] == true ? 'Yes' : 'No',
+                      // onboarding_router.py emits a real bool, but the
+                      // passkey is a base64 JSON blob that may be cached or
+                      // re-serialised by a proxy with a stringified flag.
+                      parseBoolFlag(_passkeyData!['encryption_available'])
+                          ? 'Yes'
+                          : 'No',
                     ),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
