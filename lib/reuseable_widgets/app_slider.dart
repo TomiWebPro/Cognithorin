@@ -116,7 +116,7 @@ class AppSlider extends StatelessWidget {
               style: theme.textTheme.labelLarge?.copyWith(
                 color: enabled
                     ? colors.onSurface
-                    : colors.onSurface.withValues(alpha: 0.6),
+                    : colors.onSurface.withValues(alpha: AppTheme.disabledLabelAlpha),
               ),
             ),
           ),

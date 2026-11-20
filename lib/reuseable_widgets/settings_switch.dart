@@ -89,7 +89,9 @@ class SettingsSwitch extends StatelessWidget {
     final enabled = onChanged != null;
 
     final labelStyle = theme.textTheme.bodyLarge?.copyWith(
-      color: enabled ? colors.onSurface : colors.onSurface.withValues(alpha: 0.6),
+      color: enabled
+          ? colors.onSurface
+          : colors.onSurface.withValues(alpha: AppTheme.disabledLabelAlpha),
       fontWeight: FontWeight.w500,
     );
     final helperStyle = theme.textTheme.bodySmall?.copyWith(

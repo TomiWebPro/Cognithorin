@@ -76,6 +76,23 @@ abstract final class AppTheme {
   /// the literal it replaces.
   static const double disabledContentAlpha = 0.38;
 
+  /// Opacity of a disabled control's *label text* against its surface.
+  ///
+  /// Distinct from [disabledContentAlpha]: that token is the Material 3
+  /// "disabled content" emphasis for glyphs (a switch/checkbox mark, a chip or
+  /// button icon) at 38%, while a disabled control's *text label* is kept a
+  /// little more legible at 60% so the user can still read what the
+  /// (temporarily unavailable) control does. The two are deliberately not the
+  /// same value — pass 100 kept them separate when it authored
+  /// [disabledContentAlpha] — but the 60% label emphasis was itself hand-rolled
+  /// in three shared widgets (`SettingsSwitch`, `SettingsCheckbox` and the
+  /// disabled title of `AppSlider`), so a future legibility tune would have had
+  /// to be made in three places and could silently drift. Naming it here gives
+  /// the disabled-label emphasis the same single source of truth every other
+  /// visual primitive in this system has. Visually identical to the literal it
+  /// replaces; this is a *new* token, not a change to [disabledContentAlpha].
+  static const double disabledLabelAlpha = 0.6;
+
   static ThemeData _build(Brightness brightness) {
     final colorScheme = ColorScheme.fromSeed(
       seedColor: _seedColor,
