@@ -486,7 +486,21 @@ class ApiClient {
   }) {
     if (response.statusCode >= 200 && response.statusCode < 300) {
       if (response.body.isEmpty) return {};
-      return jsonDecode(response.body) as Map<String, dynamic>;
+      final decoded = jsonDecode(response.body);
+      // Single-object counterparts of the list guard in
+      // _handleListResponse()/getList() and the decrypted path in
+      // _decryptResponse(). This is the plain-tier choke point: /, /health,
+      // /token, the /onboarding/* routes and every decrypt fallback land here.
+      // Without the guard a backend shape change (object -> array/scalar) on a
+      // 2xx plain body throws an opaque TypeError from the `as` cast, so the
+      // caller never sees the clear ApiException the other tiers now raise.
+      if (decoded is! Map<String, dynamic>) {
+        throw ApiException(
+          response.statusCode,
+          'Expected a JSON object but got ${decoded.runtimeType}',
+        );
+      }
+      return decoded;
     }
 
     // Only the authenticated tier means "session lost". The login tier
