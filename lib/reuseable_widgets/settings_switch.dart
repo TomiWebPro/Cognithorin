@@ -32,7 +32,15 @@ import 'status_indicator.dart';
 ///  * the on-state colours come from the ambient [ColorScheme] (or an optional
 ///    semantic [activeTone]), so they read correctly in light and dark;
 ///  * a [helperText] explains a disabled state;
-///  * typography uses `textTheme` tokens and spacing uses [AppSpacing].
+///  * typography uses `textTheme` tokens and spacing uses [AppSpacing];
+///  * the whole row — label and helper text included — is tappable, exactly
+///    like Material's `SwitchListTile`, so a user who taps the large, obvious
+///    text label (rather than the small thumb) still toggles the setting. The
+///    `Switch` keeps its own handler too; Flutter's gesture arena gives a tap
+///    directly on the thumb to the switch and a tap anywhere else to the row,
+///    so either gesture toggles exactly once. Both handlers live inside the
+///    [MergeSemantics] boundary, so assistive technology still sees one toggle
+///    node, not a separate inert "button".
 ///
 /// Pass a null [onChanged] to render a disabled switch. Per-screen adoption
 /// remains with each owning dept.
@@ -103,43 +111,55 @@ class SettingsSwitch extends StatelessWidget {
     final activeTrack = activeStyle?.container ?? colors.primaryContainer;
 
     return MergeSemantics(
-      child: Padding(
-        padding: padding,
-        child: Row(
-          children: [
-            if (icon != null) ...[
-              ExcludeSemantics(
-                child: Icon(
-                  icon,
-                  size: 18,
-                  color: iconTone?.style(colors).dot ?? colors.onSurfaceVariant,
+      // Make the entire row tappable, not just the Switch thumb: the visible
+      // label is by far the largest target and users expect tapping it to
+      // toggle the setting (the behaviour of Material's SwitchListTile).
+      // The InkWell is INSIDE MergeSemantics so its tap action and the Switch's
+      // toggle action fold into the one accessible node. A direct tap on the
+      // thumb is claimed by the Switch's own recognizer (the real onChanged
+      // below); a tap anywhere else is claimed by this InkWell. Exactly one
+      // of them fires, so a tap never toggles twice.
+      child: InkWell(
+        onTap: enabled ? () => onChanged!(!value) : null,
+        child: Padding(
+          padding: padding,
+          child: Row(
+            children: [
+              if (icon != null) ...[
+                ExcludeSemantics(
+                  child: Icon(
+                    icon,
+                    size: 18,
+                    color:
+                        iconTone?.style(colors).dot ?? colors.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.xs),
+              ],
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(label, style: labelStyle),
+                    if (helperText != null) ...[
+                      const SizedBox(height: AppSpacing.xxs),
+                      Text(helperText!, style: helperStyle),
+                    ],
+                  ],
                 ),
               ),
               const SizedBox(width: AppSpacing.xs),
-            ],
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(label, style: labelStyle),
-                  if (helperText != null) ...[
-                    const SizedBox(height: AppSpacing.xxs),
-                    Text(helperText!, style: helperStyle),
-                  ],
-                ],
+              Switch(
+                value: value,
+                onChanged: onChanged,
+                activeThumbColor: activeThumb,
+                activeTrackColor: activeTrack,
+                // Deliberately no `shrinkWrap`: the default padded target is
+                // >= 48dp, which is required for an interactive toggle.
               ),
-            ),
-            const SizedBox(width: AppSpacing.xs),
-            Switch(
-              value: value,
-              onChanged: onChanged,
-              activeThumbColor: activeThumb,
-              activeTrackColor: activeTrack,
-              // Deliberately no `shrinkWrap`: the default padded target is
-              // >= 48dp, which is required for an interactive toggle.
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

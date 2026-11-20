@@ -35,7 +35,15 @@ import 'status_indicator.dart';
 ///    the unchecked outline uses `colorScheme.outline`; a disabled box
 ///    (null [onChanged]) is muted in every state so it is never mistaken for a
 ///    live control, even when checked;
-///  * typography uses `textTheme` tokens and spacing uses [AppSpacing].
+///  * typography uses `textTheme` tokens and spacing uses [AppSpacing];
+///  * the whole row — label and helper text included — is tappable, exactly
+///    like Material's `CheckboxListTile`, so a user who taps the large, obvious
+///    text label (rather than the small box) still toggles the setting. The
+///    [Checkbox] keeps its own handler too; Flutter's gesture arena gives a tap
+///    directly on the box to the checkbox and a tap anywhere else to the row,
+///    so either gesture toggles exactly once. Both handlers live inside the
+///    [MergeSemantics] boundary, so assistive technology still sees one toggle
+///    node, not a separate inert "button".
 ///
 /// A null [onChanged] renders a disabled checkbox; use [helperText] to explain
 /// why it cannot be toggled. An optional decorative [icon] can be tinted with
@@ -170,26 +178,37 @@ class SettingsCheckbox extends StatelessWidget {
     );
 
     return MergeSemantics(
-      child: Padding(
-        padding: padding,
-        child: Row(
-          children: [
-            if (checkboxFirst) ...[
-              checkbox,
-              if (visualIcon != null) ...[
-                visualIcon,
-                const SizedBox(width: AppSpacing.xxs),
+      // Make the entire row tappable, not just the Checkbox box: the visible
+      // label is by far the largest target and users expect tapping it to
+      // toggle the setting (the behaviour of Material's CheckboxListTile).
+      // The InkWell is INSIDE MergeSemantics so its tap action and the
+      // Checkbox's toggle action fold into the one accessible node. A direct
+      // tap on the box is claimed by the Checkbox's own recognizer (the real
+      // handler above); a tap anywhere else is claimed by this InkWell.
+      // Exactly one of them fires, so a tap never toggles twice.
+      child: InkWell(
+        onTap: enabled ? () => onChanged!(!value) : null,
+        child: Padding(
+          padding: padding,
+          child: Row(
+            children: [
+              if (checkboxFirst) ...[
+                checkbox,
+                if (visualIcon != null) ...[
+                  visualIcon,
+                  const SizedBox(width: AppSpacing.xxs),
+                ],
+                Expanded(child: text),
+              ] else ...[
+                Expanded(child: text),
+                if (visualIcon != null) ...[
+                  const SizedBox(width: AppSpacing.xxs),
+                  visualIcon,
+                ],
+                checkbox,
               ],
-              Expanded(child: text),
-            ] else ...[
-              Expanded(child: text),
-              if (visualIcon != null) ...[
-                const SizedBox(width: AppSpacing.xxs),
-                visualIcon,
-              ],
-              checkbox,
             ],
-          ],
+          ),
         ),
       ),
     );
