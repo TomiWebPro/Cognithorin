@@ -647,7 +647,7 @@ class _NotesTabState extends State<NotesTab> {
                               opacity: isTemp ? 0.6 : 1.0,
                               child: Card(
                                 child: ListTile(
-                                  title: Text(_noteText(note, 'title'),
+                                  title: Text(_noteTitle(note),
                                       style: const TextStyle(fontWeight: FontWeight.w600)),
                                   subtitle: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,

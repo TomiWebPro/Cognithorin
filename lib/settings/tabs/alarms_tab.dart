@@ -84,6 +84,15 @@ class _AlarmsTabState extends State<AlarmsTab> {
   static String _alarmText(Map<String, dynamic> alarm, String key) =>
       alarm[key]?.toString() ?? '';
 
+  /// POST /agents/{id}/alarms defaults `message` to "". An alarm created from
+  /// the time field alone therefore rendered as a blank row title, with only
+  /// the time/type subtitle to identify it. Mirror the Notes tab's title
+  /// fallback so every row stays labelled even when the optional text is empty.
+  static String _alarmLabel(Map<String, dynamic> alarm) {
+    final message = _alarmText(alarm, 'message');
+    return message.isEmpty ? 'Alarm' : message;
+  }
+
   /// GET /agents/{agent_id}/alarms returns `created_at` on every alarm (the
   /// rows are ordered by it), but the Alarms tab used to drop that field — the
   /// only backend timestamp with no surface here. Render it defensively: a
@@ -470,7 +479,7 @@ class _AlarmsTabState extends State<AlarmsTab> {
                           itemBuilder: (context, index) {
                             final alarm = _alarms[index];
                             final alarmId = _alarmId(alarm);
-                            final message = _alarmText(alarm, 'message');
+                            final message = _alarmLabel(alarm);
                             final timeType = _alarmText(alarm, 'time_type');
                             final triggered = alarm['triggered'] == true;
                             final isTemp = alarmId?.startsWith('__temp') ?? false;
