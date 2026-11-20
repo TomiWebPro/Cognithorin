@@ -187,9 +187,22 @@ abstract final class AppErrorMessage {
     // every platform and needs no dart:io import. Skipping the status branch for
     // Error objects lets them fall through to `_stripTypeLabel`, which already
     // knows how to drop their type label (see the `_typeLabel` doc below).
-    // String errors and Exceptions keep the status branch unchanged, so genuine
-    // `HttpException: … 404` wording is byte-for-byte identical.
-    final status = error is Error ? null : _httpStatus(text);
+    //
+    // This helper also accepts a *stringified* error (`e.toString()`) — its own
+    // class doc names that as a surface it exists to clean up, and callers are
+    // being migrated to pass the caught error's text. A String is not `is Error`,
+    // so the type check above alone let `RangeError …: 404` / `StateError: … 500`
+    // strings fall into `_httpStatus` and be blamed on the server — the exact
+    // bug the object check fixed, reintroduced through the documented input
+    // path. Detect a leading Error-family type label in [text] too and skip the
+    // status branch for it; `_stripTypeLabel` then drops the label and keeps the
+    // human-authored message, as it does for Error objects. The match is
+    // deliberately restricted to the `Error` hierarchy (not the broader
+    // `_typeLabel`, which also matches `Exception`), so a genuine
+    // `HttpException: … 404` string keeps its real status wording byte-for-byte.
+    final status = (error is Error || _errorTypeLabel.hasMatch(text))
+        ? null
+        : _httpStatus(text);
     if (status != null) return _statusMessage(status);
 
     // Unknown error: drop a leading `SomeException: ` label but keep any
@@ -259,6 +272,17 @@ abstract final class AppErrorMessage {
   /// no `: ` delimiter still does not match, so ordinary copy is untouched.
   static final RegExp _typeLabel =
       RegExp(r'^\w*(Error|Exception)(\s*\([^)]*\))?: ');
+
+  /// Matches the leading label of a *stringified* Dart `Error` — the type-name
+  /// labels of the same hierarchy as [_typeLabel]'s `Error` half (excluding
+  /// `Exception`, so a genuine `HttpException: … 404` still reaches the status
+  /// branch), plus `StateError.toString()`'s `Bad state: ` prefix. Lets the
+  /// status check tell a stringified `RangeError (index): … 404` / `Bad state:
+  /// … 500` (a local programming fault) from a real HTTP response code.
+  static final RegExp _errorTypeLabel = RegExp(
+    r'^(RangeError|StateError|AssertionError|NoSuchMethodError|ConcurrentModificationError|TypeError)'
+    r'(\s*\([^)]*\))?: |^Bad state: ',
+  );
 
   static String _stripTypeLabel(String text) {
     final match = _typeLabel.firstMatch(text);
