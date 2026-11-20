@@ -233,9 +233,15 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
       activeModels: widget.existing?.activeModels ?? {},
       headersTemplate: _parseHeaders(),
       authType: _authType,
-      authHeaderName: _authHeaderNameCtrl.text.trim().isEmpty
-          ? null
-          : _authHeaderNameCtrl.text.trim(),
+      // A cleared header name must be sent as '' rather than omitted. The
+      // backend's PUT /providers/{name} reads
+      // payload.get("auth_header_name", existing.auth_header_name), so an
+      // absent key silently keeps the previous custom name — the control
+      // looked editable but a reset never persisted. An explicit '' is safe:
+      // the backend resolves an empty name to its default x-api-key header
+      // (endpoint/providers.py: auth_header_name or "x-api-key"), and toJson()
+      // includes the key whenever the value is non-null.
+      authHeaderName: _authHeaderNameCtrl.text.trim(),
       bodyTemplate: _bodyTemplateCtrl.text.trim(),
       responseContentPath: _contentPathCtrl.text.trim(),
       responseUsageInputPath: _usageInputPathCtrl.text.trim(),
