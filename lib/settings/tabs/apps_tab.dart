@@ -300,12 +300,44 @@ class _AppsTabState extends State<AppsTab> {
     );
   }
 
+  /// Reads the authoritative installation record from the backend's
+  /// single-entity capability (GET /agents/{agent_id}/apps/{app_id}) before the
+  /// Configure dialog is seeded from it. `_agentApps` is loaded once per session
+  /// via the bulk GET /agents/{id}/apps and only refreshed on an explicit
+  /// reload, so an installation's `config` changed in another session (or by
+  /// another process) left the cached row stale — the Configure dialog showed
+  /// the old values and, on Save, PUT them straight back, silently clobbering
+  /// the newer config. Refresh first, seed the editor from the fresh record,
+  /// and fold it into `_agentApps` so the in-memory list agrees. Best-effort: a
+  /// failed lookup keeps the cached row as a usable fallback (the dialog still
+  /// works offline / during a backend blip). Both ids are stable on edit.
+  Future<AgentAppRecord> _freshAgentAppForConfig(
+      String agentId, String appId, AgentAppRecord cached) async {
+    try {
+      final fresh = await widget.appService.getAgentApp(agentId, appId);
+      if (mounted) {
+        final apps = _agentApps[agentId];
+        final idx = apps?.indexWhere((a) => a.appId == appId) ?? -1;
+        if (idx >= 0) setState(() => apps![idx] = fresh);
+      }
+      return fresh;
+    } catch (_) {
+      return cached;
+    }
+  }
+
   /// Exposes the backend's GET /apps/{app_id}/config-schema endpoint so the
   /// Configure dialog reflects the live manifest even when the cached /apps/all
   /// record is stale. Falls back to the cached manifest's config_schema if the
   /// endpoint is unavailable or returns nothing.
   Future<void> _configureApp(
       AgentRecord agent, AgentAppRecord installed, AppRecord app) async {
+    // Seed the values from the backend's live installation record, not the
+    // cached list row (see [_freshAgentAppForConfig]). The schema refresh below
+    // only covers the manifest; the stored values need their own fresh read.
+    final fresh = await _freshAgentAppForConfig(
+        agent.agentId, app.appId, installed);
+    if (!mounted) return;
     List<dynamic> configSchema = _manifestConfigSchema(app);
     try {
       final data =
@@ -316,7 +348,7 @@ class _AppsTabState extends State<AppsTab> {
       // Keep the manifest-derived schema as fallback.
     }
     if (!mounted) return;
-    _openConfigDialog(agent, installed, app, configSchema);
+    _openConfigDialog(agent, fresh, app, configSchema);
   }
 
   List<dynamic> _manifestConfigSchema(AppRecord app) {
