@@ -412,6 +412,14 @@ timestamps. It is parsed with `NoteUpdateResult` (`noteId`, `content`, nullable
 it. `ApiClient.post/put/delete` now accept an optional `queryParams` map, matching
 `get`/`getList`.
 
+Because the create and update routers echo `title`/`content` verbatim from the
+request payload with no validation (`payload.get(...)`), `NoteRecord` and
+`NoteUpdateResult` parse those strings through the shared `_coerceString()`
+helper (and `NoteUpdateResult.title` via `toString()` while preserving `null`).
+A scalar JSON echo can therefore never throw a `TypeError` and take down note
+parsing — the same polymorphic-value handling used by `ProviderRecord` and
+`AppParameter.default`.
+
 ### Alarms (authenticated, AES-256-GCM)
 
 | Method | Endpoint | Service method | Notes |
@@ -425,6 +433,11 @@ tolerating the create-ack aliases (`alarm_id`, `time`). Callers must pass the
 trusted owning `agentId` to `cancelAlarm`; omitting it makes the backend reject
 the request (422), which is why the service makes it a required named argument
 rather than relying on the caller.
+
+Like the note write routes, `POST /agents/{agent_id}/alarms` echoes `time` and
+`message` verbatim from the request payload without validation, so
+`AlarmCreateResult` parses them through `_coerceString()` — an echoed JSON
+scalar cannot throw a `TypeError` and break alarm-create parsing.
 
 ### Diary (authenticated, AES-256-GCM)
 

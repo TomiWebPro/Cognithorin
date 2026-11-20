@@ -728,8 +728,13 @@ class NoteRecord {
       NoteRecord(
         noteId: (json['note_id'] ?? json['id']) as String? ?? '',
         agentId: json['agent_id'] as String? ?? agentId ?? '',
-        title: json['title'] as String? ?? '',
-        content: json['content'] as String? ?? '',
+        // The create router echoes `title`/`content` straight from the request
+        // payload (`payload.get("title", "")`, no validation), so a scalar JSON
+        // value in a write response must not throw a TypeError and take down
+        // the notes list/create parsing. Coerce through toString() like the
+        // other polymorphic fields (ProviderRecord, AppParameter.default).
+        title: _coerceString(json['title'], ''),
+        content: _coerceString(json['content'], ''),
         // The create router takes `max_interactions` straight from the request
         // payload with no validation and the DB column is INTEGER-affinity, so
         // a fractional JSON number is stored as REAL and read back as a `num`.
@@ -794,8 +799,11 @@ class NoteUpdateResult {
   factory NoteUpdateResult.fromJson(Map<String, dynamic> json) =>
       NoteUpdateResult(
         noteId: (json['note_id'] ?? json['id']) as String? ?? '',
-        content: json['content'] as String? ?? '',
-        title: json['title'] as String?,
+        // PUT /notes/{note_id} echoes `content`/`title` verbatim from the
+        // request (no validation). Coerce scalars so an echoed non-string
+        // cannot throw; `title` stays nullable because a null means "omit".
+        content: _coerceString(json['content'], ''),
+        title: json['title']?.toString(),
       );
 }
 
@@ -892,8 +900,11 @@ class AlarmCreateResult {
       AlarmCreateResult(
         alarmId: (json['alarm_id'] ?? json['id']) as String? ?? '',
         agentId: json['agent_id'] as String? ?? '',
-        time: (json['time'] ?? json['alarm_time']) as String? ?? '',
-        message: json['message'] as String? ?? '',
+        // POST /agents/{agent_id}/alarms echoes `time`/`message` straight from
+        // the payload with no validation, so a scalar JSON value must not
+        // throw a TypeError and break alarm-create parsing.
+        time: _coerceString(json['time'] ?? json['alarm_time'], ''),
+        message: _coerceString(json['message'], ''),
       );
 }
 
