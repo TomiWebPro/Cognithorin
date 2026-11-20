@@ -74,6 +74,17 @@ Map<String, dynamic> _timingPayload() => {
       },
     };
 
+/// A timing payload with a single populated period. Lets a test choose which
+/// of the four slots are zero so the painter's last-visible-segment and
+/// first-visible-segment geometry can be driven through the real widget.
+Map<String, dynamic> _timingPeriod(
+  double gen,
+  double harness,
+  double wait,
+  double total,
+) =>
+    {'periods': {'24h': _timing(gen, harness, wait, total)}};
+
 void main() {
   late FakeHttp fake;
   late ApiClient apiClient;
@@ -86,9 +97,12 @@ void main() {
 
   tearDown(() => DataCache.instance.invalidateAll());
 
-  Future<void> loadStats(WidgetTester tester) async {
+  Future<void> loadStats(
+    WidgetTester tester, {
+    Map<String, dynamic>? timingPayload,
+  }) async {
     fake.jsonGet('/stats/tokens', _tokensPayload());
-    fake.jsonGet('/stats/timing', _timingPayload());
+    fake.jsonGet('/stats/timing', timingPayload ?? _timingPayload());
     fake.jsonGet('/stats/tokens/by-agent', {'agents': {}});
     await tester.binding.setSurfaceSize(const Size(1200, 2400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -219,6 +233,93 @@ void main() {
       final rects = paintRects(painter as CustomPainter, const Size(100, 20));
       expect(rects, hasLength(1));
       expect(rects.single.width, 100);
+    });
+
+    testWidgets('trailing zero slots make the last visible segment the '
+        'rounded end cap', (tester) async {
+      // Generating + harness only. `waitRequestedMs` is 0 and `idlePct`
+      // clamps to 0, so the painter is handed (2/3, 1/3, 0, 0). Harness is not
+      // the literal last slot (idle is), but `_remainingIsZero` must still
+      // treat it as the last visible segment and round its trailing edge.
+      await loadStats(
+        tester,
+        timingPayload: _timingPeriod(200, 100, 0, 300),
+      );
+
+      final painter = timingPainter(tester) as dynamic;
+      expect(painter.genPct, closeTo(2 / 3, 1e-12));
+      expect(painter.harnessPct, closeTo(1 / 3, 1e-12));
+      expect(painter.waitPct, 0.0);
+      expect(painter.idlePct, 0.0);
+
+      final rects = paintRects(painter as CustomPainter, const Size(100, 20));
+      expect(rects, hasLength(2));
+      // Only the two positive slots are painted, laid out left to right.
+      expect(rects[0].left, 0);
+      expect(rects[0].width, closeTo(200 / 3, 1e-9));
+      expect(rects[1].left, closeTo(200 / 3, 1e-9));
+      expect(rects[1].width, closeTo(100 / 3, 1e-9));
+
+      // Generating is the first visible slot: an elliptical(6, 6) radius ->
+      // rounded on both axes.
+      expect(rects[0].tlRadius.x, 6);
+      expect(rects[0].tlRadius.y, 6);
+      // Harness is the last visible slot: elliptical(0, 6), i.e. the
+      // horizontal radius collapses while the vertical one stays at 6.
+      expect(rects[1].tlRadius.x, 0);
+      expect(rects[1].tlRadius.y, 6);
+    });
+
+    testWidgets('a single non-zero slot is both the first and last visible '
+        'segment', (tester) async {
+      await loadStats(
+        tester,
+        timingPayload: _timingPeriod(100, 0, 0, 100),
+      );
+
+      final painter = timingPainter(tester) as dynamic;
+      expect(painter.genPct, 1.0);
+      expect(painter.harnessPct, 0.0);
+      expect(painter.waitPct, 0.0);
+      expect(painter.idlePct, 0.0);
+
+      final rects = paintRects(painter as CustomPainter, const Size(100, 20));
+      expect(rects, hasLength(1));
+      expect(rects.single.left, 0);
+      expect(rects.single.width, 100);
+      // isFirst is true and _remainingIsZero(0) is true, so the lone segment
+      // keeps a full elliptical(6, 6) radius.
+      expect(rects.single.tlRadius.x, 6);
+      expect(rects.single.tlRadius.y, 6);
+    });
+
+    testWidgets('a leading zero slot leaves the first painted bar with a '
+        'square left edge', (tester) async {
+      // Harness + wait only. The generating slot is zero, so the first bar
+      // actually painted is at index 1 and `isFirst` (i == 0) is false.
+      await loadStats(
+        tester,
+        timingPayload: _timingPeriod(0, 100, 200, 300),
+      );
+
+      final painter = timingPainter(tester) as dynamic;
+      expect(painter.genPct, 0.0);
+      expect(painter.harnessPct, closeTo(1 / 3, 1e-12));
+      expect(painter.waitPct, closeTo(2 / 3, 1e-12));
+      expect(painter.idlePct, 0.0);
+
+      final rects = paintRects(painter as CustomPainter, const Size(100, 20));
+      expect(rects, hasLength(2));
+      // Harness is painted first (slot 0 is skipped): square left edge.
+      expect(rects[0].left, 0);
+      expect(rects[0].width, closeTo(100 / 3, 1e-9));
+      expect(rects[0].tlRadius.x, 0);
+      expect(rects[0].tlRadius.y, 0);
+      // Wait is the last visible slot because idle is zero.
+      expect(rects[1].left, closeTo(100 / 3, 1e-9));
+      expect(rects[1].width, closeTo(200 / 3, 1e-9));
+      expect(rects[1].tlRadius.x, 0);
+      expect(rects[1].tlRadius.y, 6);
     });
   });
 }
