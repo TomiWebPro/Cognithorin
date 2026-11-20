@@ -81,11 +81,23 @@ abstract final class AppDisplayLabel {
   /// id's exact case (model names such as `gpt-4o` are case-sensitive). A value
   /// with no `::` delimiter is returned trimmed as-is; null/empty yields
   /// [fallback].
+  ///
+  /// Malformed refs degrade safely instead of leaking a dangling separator:
+  /// empty components (e.g. `openai::`, `::gpt-4o` or `::`) are dropped before
+  /// joining, and surrounding whitespace on each component is trimmed, so a
+  /// partially-built ref reads as the meaningful part (`openai`, `gpt-4o`)
+  /// rather than `openai — ` / ` — gpt-4o` / ` — ` — a blank, trailing dash a
+  /// sighted user cannot interpret and a screen reader announces as noise. A
+  /// ref with no usable component falls back to [fallback].
   static String modelRef(String? ref) {
     final value = ref?.trim() ?? '';
     if (value.isEmpty) return fallback;
-    final parts = value.split('::');
-    if (parts.length < 2) return value;
+    final parts = value
+        .split('::')
+        .map((part) => part.trim())
+        .where((part) => part.isNotEmpty)
+        .toList();
+    if (parts.isEmpty) return fallback;
     return parts.join(' — ');
   }
 
@@ -94,14 +106,21 @@ abstract final class AppDisplayLabel {
 
   /// Last-resort readable form for an unknown token — split on `_`/`-` and
   /// title-case each word so a raw internal value is never shown verbatim.
+  ///
+  /// A token made only of separators (e.g. `---` or `_`) leaves no words after
+  /// splitting, so the naive join yields an empty string — a blank label that
+  /// is worse than the raw token it was meant to replace (a sighted user sees
+  /// nothing, a screen reader announces nothing). Fall back to [fallback]
+  /// instead so an unrecognised token always produces a readable label.
   static String _humanize(String value, {required String fallback}) {
     if (value.isEmpty) return fallback;
-    return value
+    final humanized = value
         .replaceAll(RegExp(r'[_-]+'), ' ')
         .split(' ')
         .where((word) => word.isNotEmpty)
         .map(_capitalize)
         .join(' ');
+    return humanized.isEmpty ? fallback : humanized;
   }
 
   /// Upper-cases the first character of [word], leaving the rest untouched.
