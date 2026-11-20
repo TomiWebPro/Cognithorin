@@ -1336,14 +1336,25 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   Future<void> _manageModels(ProviderRecord provider) async {
+    // This was the last provider editor still seeded straight from the cached
+    // list row. The provider list is loaded once per session (and reused from
+    // the cache), so models added/removed/renamed in another session left this
+    // screen showing stale names and IDs — saving them PUT the whole record
+    // back and silently clobbered the newer model set. Read the authoritative
+    // record from GET /providers/{name} first, exactly as the provider edit
+    // form does, and seed both the editor and its pre-test restore snapshot
+    // from that fresh record. Best-effort: a failed lookup keeps the cached row
+    // as a usable offline fallback.
+    final fresh = await _freshProviderForEdit(provider);
+    if (!mounted) return;
     final result = await Navigator.push<Map<String, dynamic>>(
       context,
       MaterialPageRoute(
         builder: (_) => ModelManagementScreen(
-          providerName: provider.name,
-          models: provider.models,
-          activeModels: provider.activeModels,
-          provider: provider,
+          providerName: fresh.name,
+          models: fresh.models,
+          activeModels: fresh.activeModels,
+          provider: fresh,
           providerService: _providerService,
           onSave: _updateProviderModels,
         ),
@@ -1353,7 +1364,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       final models = result['models'] as Map<String, String>;
       final activeModels = result['activeModels'] as Map<String, bool>;
       setState(() {
-        final idx = _providers.indexWhere((p) => p.name == provider.name);
+        final idx = _providers.indexWhere((p) => p.name == fresh.name);
         if (idx >= 0) {
           _providers[idx].models..clear()..addAll(models);
           _providers[idx].activeModels..clear()..addAll(activeModels);
