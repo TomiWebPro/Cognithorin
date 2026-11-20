@@ -481,26 +481,37 @@ class BackendConnectionService extends ChangeNotifier {
 
       try {
         final authUri = Uri.parse('$_currentUrl/users/me');
+        // Capture the JWT this probe is actually sent with. ApiClient.onTokenChanged
+        // updates _token on every rotation (recovery, SettingsService.refreshToken,
+        // supersession clearing it), so comparing it after the await tells us
+        // whether this response still describes the current session.
+        final probeToken = _token;
         final authResponse = await http.get(
           authUri,
           headers: {
             'Content-Type': 'application/json',
-            'Authorization': 'Bearer $_token',
+            'Authorization': 'Bearer $probeToken',
           },
         ).timeout(const Duration(seconds: 3));
 
-        // The [_isRecovering] bail above only covers a recovery already in
-        // flight when this probe started. Another in-flight authenticated call
-        // can hit a 401 and start one *while* this /users/me request is awaited;
-        // recovery then mints a new JWT (bumping token_version), so this probe's
-        // Bearer header — built from the old _token before the await — gets a
-        // 401. _tryRecover() would return false on its re-entrancy guard, and
-        // this probe would then overwrite the recovering call's state with
-        // "Authentication lost" until recovery flips back to connected — a
-        // disconnect flash (and, on a concurrent supersession, a wrong reason).
-        // Recovery owns connection state until it finishes and a supersession
-        // has already disconnected with the specific reason, so leave both
-        // alone and let the owner resolve the state.
+        // Another in-flight authenticated call can hit a 401 and start a
+        // recovery *while* this /users/me request is awaited. Recovery mints a
+        // new JWT (bumping the backend's token_version) and installs it through
+        // ApiClient.setToken, which fires onTokenChanged and changes _token.
+        // This probe's Bearer header was built from the old [probeToken], so its
+        // response is now stale — in particular its 401 is expected and must
+        // NOT start a second recovery: another POST /token would bump
+        // token_version again and supersede the JWT recovery just installed,
+        // restarting the login ping-pong. The [_isRecovering] bail below only
+        // covers a recovery still in flight when the response is processed; if
+        // it already finished, the token comparison is the reliable signal.
+        // Token refresh has the same shape: a 401 on the old token is expected
+        // once a fresh one has been installed, and needs no recovery at all.
+        if (_token != probeToken) return;
+
+        // A recovery that is still in flight owns connection state until it
+        // finishes, and a latched supersession has already disconnected with a
+        // specific reason. Leave both alone and let the owner resolve state.
         if (_isRecovering || _superseded) return;
 
         if (authResponse.statusCode == 200) {
