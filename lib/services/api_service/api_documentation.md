@@ -289,7 +289,7 @@ authenticated AES-256-GCM, **A-plain** = authenticated but encryption-excluded
 (plain JSON / raw bytes). Keeping this matrix complete makes any future backend
 route addition or removal detectable as a drift in one place.
 
-> **Audit baseline — 2026-11-20, backend HEAD `c943961`.** Verified line-by-line
+> **Audit baseline — 2026-11-20, backend HEAD `0d4e357`.** Verified line-by-line
 > against `api_service/routers/*.py` (all 13 mounted routers, 65 routes): every
 > route has a matching service method below with the correct HTTP verb,
 > path/query params, request payload keys, response model and security tier.
@@ -304,7 +304,7 @@ route addition or removal detectable as a drift in one place.
 > runtime alarm-backfill workaround in detail.
 >
 > HEAD history: baseline `c7e663c` → `c517b82` → `f823563` → `1fff956` →
-> `61520e6` → `de4e556` → `5e2739a` → `7666d56` → `c943961`. `c517b82`/`1fff956` touched only `apps/`,
+> `61520e6` → `de4e556` → `5e2739a` → `7666d56` → `c943961` → `0d4e357`. `c517b82`/`1fff956` touched only `apps/`,
 > `proposals/` and `tests/`; `f823563` touched only `README.md`, `BATCH-QUEUE.md`
 > and `queues/media.md`; `61520e6` touched only `README.md` and `BATCH-QUEUE.md`;
 > `de4e556` touched only `apps/parallel_planner`, `apps/plan_validate` and
@@ -313,7 +313,8 @@ route addition or removal detectable as a drift in one place.
 > `proposals/merge/preflight.md` and `tests/sim_observe.py`; `c943961` touched only
 > `apps/*` (removed `evidence_saturation`/`evidence_sufficiency`/`fetch_queue`/
 > `query_planner`/`question_intake`, reworked `research_loop`),
-> `proposals/merge/research_loop.md` and `tests/sim_observe.py`. None changed an API router or middleware
+> `proposals/merge/research_loop.md` and `tests/sim_observe.py`; `0d4e357` touched only
+> `README.md` and `BATCH-QUEUE.md` (doc-only). None changed an API router or middleware
 > file (`git diff f823563..HEAD -- api_service/` is empty,
 > `git diff 1fff956..HEAD -- api_service/` touches neither routers nor
 > middleware, and `git diff 61520e6..HEAD -- api_service/`,
@@ -332,7 +333,7 @@ route addition or removal detectable as a drift in one place.
 > `label`/`description`/`required`/`default`/`enum` field shapes already covered
 > by `AppParameter.fromJson()`/`AppConfigField.fromJson()` coercion, so no
 > endpoint contract or model parsing changed.
-> **To re-audit, compare the backend HEAD to `c943961` first**; if it changed,
+> **To re-audit, compare the backend HEAD to `0d4e357` first**; if it changed,
 > re-check the routers before trusting the matrix.
 >
 > Verification log (all `flutter analyze` clean / `flutter test` pass — 2 tests
@@ -377,6 +378,7 @@ route addition or removal detectable as a drift in one place.
 > | 2026-11-20 | `c943961` | Fresh independent verification at unchanged, clean backend HEAD (`git log c943961..HEAD` empty, `git diff c943961..HEAD -- api_service/` empty, backend tree clean): mechanical 65-route decorator scrape (verb + path) diffed as normalized sets against the matrix row-for-row (65 = 65, zero missing/extra), backed by three parallel source-level slice audits that did not rely on prior doc claims — (1) every model `fromJson()` field name/type vs. its backend emitter, (2) every service method's verb/path/query param/payload key/tier and ApiClient helper vs. the router, (3) the AES-256-GCM wire format, exclusion set, status/shape/integrity guards and session-recovery paths; systematic scan confirmed zero strict non-nullable casts remain in `models.dart` | 65 = 65 in every pass; zero uncovered endpoints, stale/wrong models, or auth/encryption defects in `lib/services/`; the only backend-side defect remains `agents_router.py`'s `alarm_service` vs `alarm_svc` state-key mismatch, already backfilled by `RuntimeService` in **both** runtime methods; out-of-scope: `lib/settings/tabs/alarms_tab.dart` still calls `DELETE /alarms/{id}` without the required `agent_id`; no in-scope code change |
 > | 2026-11-20 | `0d4e357` | Fresh audit at advanced backend HEAD (`git log c943961..HEAD` = one commit, `0d4e357`, touching only `README.md`+`BATCH-QUEUE.md`; `git diff c943961..HEAD -- api_service/` empty, backend tree clean): 65-route decorator scrape matches the matrix row-for-row; four parallel source-level slice audits (service↔router, model↔emitter, transport/encryption, auth/session) found no endpoint-coverage, model, or wire-format defects — the `alarm_service`/`alarm_svc` backend mismatch remains and is still backfilled by `RuntimeService` | **Fix (in-scope auth bug):** a `401 Token superseded by another login` arriving during session recovery's `GET /users/me` verification probe was discarded by the `_isRecovering` guard, leaving the just-minted (now superseded) JWT installed and reporting a generic failure — the exact login ping-pong that guard exists to prevent. `BackendConnectionService.onUnauthorized` now classifies supersession before the recovery guard, records `_supersededDuringRecovery`, clears the JWT and disconnects via `_setDisconnected()` (also clearing stale `backendInfo`, matching the health-probe path); both recovery result handlers skip their generic messages when the supersession was already handled. Endpoint usage unchanged; `flutter analyze` clean, `flutter test` pass (2 tests) |
 > | 2026-11-20 | `0d4e357` | Follow-up at unchanged backend HEAD (`git diff c943961..HEAD -- api_service/` empty): focused source-level re-audit of the connection/session layer, confirming route/model/wire coverage remains 1:1 (65 = 65). Found two auth defects in `BackendConnectionService._checkHealth()`: a parallel 5s `/users/me` probe could fire while recovery's credential load/`POST /token` was in flight using the stale 401-ing JWT and disconnect with "Authentication lost" (or clear the JWT on a supersession detail) underneath the recovery, and the failed-recovery error path skipped `notifyListeners()` when already disconnected | **Fix:** `_checkHealth()` now bails out while `_isRecovering` is set (supersession during recovery is already caught by the recovery's own `/users/me` probe via `onUnauthorized`), and sets `_status = disconnected` + notifies unconditionally on failed recovery (matching the `onUnauthorized` handler) so listeners see "Authentication lost". Endpoint usage unchanged; `flutter analyze` clean, `flutter test` pass (2 tests) |
+> | 2026-11-20 | `0d4e357` | Fresh independent re-audit at unchanged, clean backend HEAD (`git log 0d4e357..HEAD` empty; `git diff c943961..HEAD -- api_service/` empty, backend tree clean): mechanical 65-route scrape across all 13 mounted routers; three parallel source-level slice audits (notes/alarms/diary/time; providers/settings/security/auth; agents/runtime/stats) plus a direct review of the apps/tabs slice and the `api_client.dart`/encryption/connection transport re-checked every verb/path/payload key/query param, every backend-emitted response field vs. its Dart `fromJson()`, and the AES-256-GCM wire format + exclusion set | 65 = 65 in every pass; zero uncovered endpoints, stale/wrong models, or auth/encryption defects in `lib/services/`; the backend `alarm_service`/`alarm_svc` mismatch remains, already backfilled by `RuntimeService`; the only discrepancies found are out of ownership (`lib/settings/tabs/notes_tab.dart` PUT/DELETE without `agent_id` and `alarms_tab.dart` DELETE without `agent_id`) — reported to owner; refreshed the audit baseline from `c943961` to `0d4e357` (doc-only backend commit, matrix unchanged); `flutter analyze` clean, `flutter test` pass (2 tests) |
 
 | Tier | Method | Backend path | Service method |
 |---|---|---|---|
