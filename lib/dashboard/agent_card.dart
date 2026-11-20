@@ -72,6 +72,7 @@ class AgentCard extends StatelessWidget {
     final a = runtime.agent;
     final theme = Theme.of(context);
     final statusColor = _statusColor(a.status);
+    final appsWarning = _noUsableAppsWarning(runtime);
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -183,7 +184,15 @@ class AgentCard extends StatelessWidget {
                   ),
                 ],
               ),
-              if (runtime.installedAppsCount == 0)
+              // Both counts come from the backend and decide whether the
+              // agent can actually do anything. The chip above shows them as
+              // "enabled/installed", but a `0/N` pair is easy to skim past —
+              // the old warning only covered the `0/0` case, so an agent with
+              // apps installed but all of them disabled (`0/N`, N > 0) gave
+              // no explanation for why it never executed commands. Reuse the
+              // same existing amber warning container for both states so
+              // neither dead-end is silent.
+              if (appsWarning != null)
                 Container(
                   margin: const EdgeInsets.only(top: 8),
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -198,7 +207,7 @@ class AgentCard extends StatelessWidget {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'No apps installed — agent cannot execute commands',
+                          appsWarning,
                           style: TextStyle(fontSize: 12, color: Colors.amber.shade800),
                         ),
                       ),
@@ -277,6 +286,20 @@ class AgentCard extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  /// User-facing warning when the backend reports an agent that cannot run
+  /// anything, or null when it has at least one enabled app. Both states are
+  /// dead-ends for the agent (it will never execute commands) and share the
+  /// card's existing amber warning composition; only the wording differs.
+  String? _noUsableAppsWarning(AgentRuntime runtime) {
+    if (runtime.installedAppsCount == 0) {
+      return 'No apps installed — agent cannot execute commands';
+    }
+    if (runtime.enabledAppsCount == 0) {
+      return 'All apps are disabled — agent cannot execute commands';
+    }
+    return null;
   }
 
   Widget _miniChip(ThemeData theme, IconData icon, String label) {
