@@ -41,7 +41,10 @@ class AgentCard extends StatelessWidget {
     }
   }
 
-  String _statusLabel(String status) {
+  /// Human-readable label for a backend agent status. Shared with the agent
+  /// detail dialog so it shows the same friendly value as this card's status
+  /// chip instead of leaking the raw backend token (`active`/`paused`/`idle`).
+  static String statusLabel(String status) {
     switch (status) {
       case 'active':
         return 'Active';
@@ -120,7 +123,7 @@ class AgentCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
-                      _statusLabel(a.status),
+                      statusLabel(a.status),
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
@@ -246,7 +249,7 @@ class AgentCard extends StatelessWidget {
                   // Idle, be selected directly.
                   else
                     PopupMenuButton<String>(
-                      tooltip: 'Change status (${_statusLabel(a.status)})',
+                      tooltip: 'Change status (${statusLabel(a.status)})',
                       icon: Icon(_statusIcon(a.status), color: statusColor),
                       onSelected: (status) => onStatusChange(a.agentId, status),
                       itemBuilder: (ctx) => [
@@ -265,7 +268,7 @@ class AgentCard extends StatelessWidget {
                                   color: _statusColor(status),
                                 ),
                                 const SizedBox(width: 8),
-                                Text(_statusLabel(status)),
+                                Text(statusLabel(status)),
                                 if (a.status == status) ...[
                                   const SizedBox(width: 8),
                                   Icon(

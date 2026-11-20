@@ -1037,7 +1037,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 _detailRow('ID', a.agentId),
-                _detailRow('Status', a.status),
+                // The card shows a friendly status label, so keep the detail
+                // dialog consistent instead of leaking the raw backend token
+                // (`active`/`paused`/`idle`) here. Uses the same shared helper
+                // the card does — no new widget needed.
+                _detailRow('Status', AgentCard.statusLabel(a.status)),
                 _detailRow('Context Window', '${a.contextWindow}'),
                 if (a.modelRef != null) _detailRow('Model', a.modelRef!),
                 if (a.backupModelRef != null) _detailRow('Backup', a.backupModelRef!),
