@@ -958,6 +958,23 @@ class _StatsScreenState extends State<StatsScreen> {
     );
   }
 
+  /// Render a backend-driven timing percentage for the legend row.
+  ///
+  /// `_TimingStackPainter` already coerces a non-finite/clamped fraction before
+  /// using these percentages as geometry (see its `_fraction` helper), but this
+  /// label rendered the raw value with `pct.toStringAsFixed(1)`. A drifted
+  /// payload that pairs a huge duration field with a tiny total makes
+  /// `TimingBreakdown.generatingPct`/`harnessPct`/`waitPct` (plain
+  /// `component / total * 100` getters with no bound) resolve to infinity, which
+  /// `toStringAsFixed` prints as "Infinity%" — user-visible garbage that also
+  /// contradicts the bar above it, where the painter drew no segment for that
+  /// value. A component slightly larger than the total (e.g. 105) likewise read
+  /// as an impossible "105.0%". Coerce non-finite values to 0 and clamp the rest
+  /// to 0..100 so the legend always shows a sensible percentage consistent with
+  /// the bar. Uses only the existing `Text` on this row — no new widget.
+  static String _pctLabel(double pct) =>
+      '${(pct.isFinite ? pct.clamp(0.0, 100.0) : 0.0).toStringAsFixed(1)}%';
+
   Widget _timingLegend(
       String label, String value, double pct, Color color) {
     return Padding(
@@ -980,7 +997,7 @@ class _StatsScreenState extends State<StatsScreen> {
             child: Text(value,
                 style: const TextStyle(fontSize: 13)),
           ),
-          Text('${pct.toStringAsFixed(1)}%',
+          Text(_pctLabel(pct),
               style: TextStyle(
                   fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant)),
         ],
