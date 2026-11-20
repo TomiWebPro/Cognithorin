@@ -220,14 +220,24 @@ class _FleetStatsDialogState extends State<FleetStatsDialog> {
                           // Show it alongside the other timing figures, just as
                           // the Tokens section shows the token-stats run count.
                           _row('Runs', _timing!.runs.toString()),
-                          if (_idle != null) ...[
-                            const Divider(height: 12),
-                            _row('Idle gap', _formatMs(_idle!['idle_ms'])),
-                            _row('Waiting gap', _formatMs(_idle!['waiting_ms'])),
-                            _row('Total gap', _formatMs(_idle!['total_gap_ms'])),
-                          ],
                         ],
                       ]),
+                      // GET /stats/timing returns `idle` next to `periods`, but
+                      // the backend computes it independently of the per-period
+                      // timing totals (get_idle_breakdown over the window's
+                      // hours). A period with no recorded runs therefore has a
+                      // null `_timing` yet can still carry a real idle breakdown.
+                      // Rendering the idle rows inside the timing branch hid
+                      // that data behind a "No data" line; give it its own
+                      // section so every value the router returns is reachable.
+                      if (_idle != null) ...[
+                        const SizedBox(height: 12),
+                        _section('Idle breakdown ($_period)', [
+                          _row('Idle gap', _formatMs(_idle!['idle_ms'])),
+                          _row('Waiting gap', _formatMs(_idle!['waiting_ms'])),
+                          _row('Total gap', _formatMs(_idle!['total_gap_ms'])),
+                        ]),
+                      ],
                     ],
                   ),
                 ),
