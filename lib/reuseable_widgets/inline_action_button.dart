@@ -36,6 +36,13 @@ import 'status_indicator.dart';
 ///    name ([semanticLabel], defaulting to the visible [label]), the decorative
 ///    icon and text are excluded so nothing is announced twice, and a null
 ///    [onPressed] yields a disabled button with an optional [disabledHint];
+///  * a [Tooltip] carries the same name to sighted users on hover/long-press,
+///    matching `AppIconButton`. Icon-only inline actions have no visible text,
+///    so without it a sighted user cannot tell what the glyph does — the
+///    accessible name alone only helps assistive technology (the recurring
+///    "add a tooltip to icon-only actions" finding cluster). The tooltip is
+///    visual-only and stays inside the excluded subtree, so the control is
+///    still announced exactly once;
 ///  * the ink splash is clipped to a themed rounded rectangle.
 ///
 /// Pass a null [onPressed] for a disabled action; supply [disabledHint] to say
@@ -52,6 +59,7 @@ class InlineActionButton extends StatelessWidget {
     this.semanticLabel,
     this.tone,
     this.disabledHint,
+    this.tooltip,
     this.iconSize = 18,
   }) : assert(
           (semanticLabel != null && semanticLabel != '') ||
@@ -86,6 +94,12 @@ class InlineActionButton extends StatelessWidget {
   /// so a dead affordance explains itself to assistive technology.
   final String? disabledHint;
 
+  /// Overrides the visual tooltip text (hover/long-press) for sighted users.
+  /// Defaults to the resolved accessible name so an icon-only action is
+  /// discoverable without changing its spoken name. The tooltip stays inside
+  /// the [ExcludeSemantics] subtree, so it cannot produce a duplicate read-out.
+  final String? tooltip;
+
   /// Diameter of the leading icon in logical pixels. Defaults to 18.
   final double iconSize;
 
@@ -118,35 +132,43 @@ class InlineActionButton extends StatelessWidget {
       hint: enabled ? null : disabledHint,
       onTap: enabled ? onPressed : null,
       child: ExcludeSemantics(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(
-            minWidth: AppSpacing.tapTarget,
-            minHeight: AppSpacing.tapTarget,
-          ),
-          child: Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: onPressed,
-              borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpacing.xs,
-                  vertical: AppSpacing.xxs,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(icon, size: iconSize, color: foreground),
-                    if (label != null) ...[
-                      const SizedBox(width: AppSpacing.xs),
-                      Text(
-                        label!,
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: foreground,
+        // The tooltip is for sighted users (hover/long-press) and carries the
+        // same name as the labelled node above. It sits inside ExcludeSemantics
+        // so it is purely visual — assistive tech hears the single outer node,
+        // not a second label from Tooltip's own semantics. Wrapping the
+        // ConstrainedBox (rather than the InkWell) keeps the >= 48dp target.
+        child: Tooltip(
+          message: (tooltip?.isNotEmpty ?? false) ? tooltip! : name,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(
+              minWidth: AppSpacing.tapTarget,
+              minHeight: AppSpacing.tapTarget,
+            ),
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                onTap: onPressed,
+                borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.xs,
+                    vertical: AppSpacing.xxs,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, size: iconSize, color: foreground),
+                      if (label != null) ...[
+                        const SizedBox(width: AppSpacing.xs),
+                        Text(
+                          label!,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: foreground,
+                          ),
                         ),
-                      ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
               ),
             ),
