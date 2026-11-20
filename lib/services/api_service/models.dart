@@ -415,6 +415,29 @@ List<String> _coerceStringList(Object? value) {
   return [value.toString()];
 }
 
+/// Parse a backend-emitted array of JSON objects, skipping any entry that is
+/// not an object instead of throwing a `TypeError` on a strict `as Map` cast.
+///
+/// Used by [AgentRuntime.fromJson] for the four arrays the runtime routers
+/// assemble from several services (`recent_actions`, `notes`, `alarms`,
+/// `open_tabs`). Those payloads are built by `agents_router.py` from rows
+/// supplied by other services — notably the alarms path, which is already
+/// known to read the wrong state key (`alarm_service` vs `alarm_svc`) — so a
+/// single scalar/null entry must not take down the whole `/agents/runtime`
+/// (dashboard) or `/agents/{id}/runtime` decode. Each map is normalised via
+/// `Map<String, dynamic>.from` so a `Map<dynamic, dynamic>` from `jsonDecode`
+/// is accepted too.
+List<T> _parseObjectList<T>(
+  Object? value,
+  T Function(Map<String, dynamic> json) build,
+) {
+  if (value is! List) return <T>[];
+  return value
+      .whereType<Map>()
+      .map((e) => build(Map<String, dynamic>.from(e)))
+      .toList();
+}
+
 /// Parse a map-valued provider field that the create/update routers echo
 /// verbatim from the request payload (`payload.get("models", {})`, etc.).
 ///
@@ -1423,26 +1446,20 @@ class AgentRuntime {
     final agentJson = json['agent'] as Map<String, dynamic>? ?? {};
     return AgentRuntime(
       agent: AgentRecord.fromJson(agentJson),
-      recentActions: (json['recent_actions'] as List<dynamic>?)
-              ?.map((e) => RecentAction.fromJson(e as Map<String, dynamic>))
-              .toList() ??
-          [],
-      notes: (json['notes'] as List<dynamic>?)
-              ?.map((e) => RuntimeNote.fromJson(e as Map<String, dynamic>))
-              .toList() ??
-          [],
+      // The runtime routers assemble these arrays from rows supplied by other
+      // services (past actions, notes, alarms, tabs). A non-list value or a
+      // scalar entry must not throw a TypeError and take down the whole runtime
+      // decode — especially the alarms array, whose backend source path is
+      // already known to be broken (`alarm_service` vs `alarm_svc`).
+      recentActions:
+          _parseObjectList(json['recent_actions'], RecentAction.fromJson),
+      notes: _parseObjectList(json['notes'], RuntimeNote.fromJson),
       notesCount: json['notes_count'] as int? ?? 0,
       diaryCount: json['diary_count'] as int? ?? 0,
       latestDiary: json['latest_diary'] as String?,
       alarmsCount: json['alarms_count'] as int? ?? 0,
-      alarms: (json['alarms'] as List<dynamic>?)
-              ?.map((e) => AlarmRecord.fromJson(e as Map<String, dynamic>))
-              .toList() ??
-          [],
-      openTabs: (json['open_tabs'] as List<dynamic>?)
-              ?.map((e) => TabRecord.fromJson(e as Map<String, dynamic>))
-              .toList() ??
-          [],
+      alarms: _parseObjectList(json['alarms'], AlarmRecord.fromJson),
+      openTabs: _parseObjectList(json['open_tabs'], TabRecord.fromJson),
       installedAppsCount: json['installed_apps_count'] as int? ?? 0,
       enabledAppsCount: json['enabled_apps_count'] as int? ?? 0,
       // The runtime routers emit this verbatim from the uncast SQLite column
