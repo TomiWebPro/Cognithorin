@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 /// Sentinel the backend returns in place of live secrets (Issue #153).
 ///
 /// `GET /settings`, `GET /providers` and their write responses replace secret
@@ -301,13 +303,27 @@ class ProviderRecord {
     // that as "no key supplied" so callers never mistake it for a real key (and
     // a PUT built from a GET omits api_key, which makes the backend keep the
     // stored key). A genuinely new/rotated key is sent through untouched.
-    final rawKey = json['api_key'] as String?;
+    // Every echoed string field goes through [_coerceString] below: the
+    // provider create/update routers echo the submitted record verbatim with
+    // no validation, so a scalar encoding in a write response must not throw.
+    final rawKey = json['api_key']?.toString();
     return ProviderRecord(
         id: json['id'] as int?,
-        name: json['name'] as String,
+        // The provider create/update routers echo the submitted record verbatim
+        // (`_redact_provider(record)` -> `dict(vars(record))`) instead of
+        // re-reading it from the store the way the app/agent routers do. Their
+        // only check on `name` is truthiness (`if not name: 422`), so any truthy
+        // JSON scalar is accepted and echoed unchanged — the stored row is
+        // stringified later by SQLite's TEXT affinity on GET, but the immediate
+        // POST/PUT response is not. A strict `as String` cast here would throw a
+        // TypeError and take down provider create/update parsing for such a
+        // payload. Coerce through toString() like the other polymorphic fields
+        // (models/headers_template/default) so every provider response parses.
+        name: _coerceString(json['name'], ''),
         apiKey: (rawKey == null || rawKey == kRedactedSecret) ? null : rawKey,
-        baseUrl: json['base_url'] as String? ?? '',
-        endpointPath: json['endpoint_path'] as String? ?? '/chat/completions',
+        baseUrl: _coerceString(json['base_url'], ''),
+        endpointPath:
+            _coerceString(json['endpoint_path'], '/chat/completions'),
         // The backend's provider store coerces `models` values to str and
         // `active_models` values to bool on read, but `headers_template` is a
         // raw JSON map: the create/update routers accept it verbatim, so a
@@ -316,27 +332,40 @@ class ProviderRecord {
         // GET /providers (and every provider form) parsing. Coerce through
         // toString() like AppParameter.default/enum, preserving the string
         // values the backend normally sends while tolerating JSON scalars.
-        models: (json['models'] as Map<String, dynamic>?)
-                ?.map((k, v) => MapEntry(k, v.toString())) ??
-            {},
-        activeModels: (json['active_models'] as Map<String, dynamic>?)
-                ?.map((k, v) => MapEntry(k, v == true)) ??
-            {},
-        headersTemplate: (json['headers_template'] as Map<String, dynamic>?)
-                ?.map((k, v) => MapEntry(k, v.toString())) ??
-            {},
-        authType: json['auth_type'] as String? ?? 'bearer',
-        authHeaderName: json['auth_header_name'] as String?,
-        bodyTemplate: json['body_template'] as String? ?? '',
+        // The map itself goes through [_coerceStringMap]: the write routers echo
+        // it verbatim and the backend's own row converters accept a
+        // JSON-encoded string for these fields, so such an echo must not make
+        // the strict `as Map` cast throw.
+        models: _coerceStringMap(json['models'])
+            .map((k, v) => MapEntry(k, v.toString())),
+        // The create/update provider routers echo `active_models` verbatim from
+        // the request payload (`payload.get("active_models", {})`) — only the
+        // GET path re-reads it from the store, where `_jb()` coerces every value
+        // with `bool(v)`. A write response can therefore carry raw JSON scalars
+        // (e.g. 1 or "true") whose `v == true` check would wrongly report the
+        // model as inactive. Coerce through [_coerceBool] so both the echoed and
+        // the stored encodings produce the correct flag.
+        activeModels: _coerceStringMap(json['active_models'])
+            .map((k, v) => MapEntry(k, _coerceBool(v))),
+        headersTemplate: _coerceStringMap(json['headers_template'])
+            .map((k, v) => MapEntry(k, v.toString())),
+        authType: _coerceString(json['auth_type'], 'bearer'),
+        authHeaderName: json['auth_header_name']?.toString(),
+        bodyTemplate: _coerceString(json['body_template'], ''),
         responseContentPath:
-            json['response_content_path'] as String? ?? 'choices.0.message.content',
-        responseUsageInputPath:
-            json['response_usage_input_path'] as String? ?? 'usage.prompt_tokens',
-        responseUsageOutputPath:
-            json['response_usage_output_path'] as String? ?? 'usage.completion_tokens',
-        responseUsageCostPath: json['response_usage_cost_path'] as String?,
-        isStreaming: json['is_streaming'] as bool? ?? false,
-        isActive: json['is_active'] as bool? ?? false,
+            _coerceString(json['response_content_path'], 'choices.0.message.content'),
+        responseUsageInputPath: _coerceString(
+            json['response_usage_input_path'], 'usage.prompt_tokens'),
+        responseUsageOutputPath: _coerceString(
+            json['response_usage_output_path'], 'usage.completion_tokens'),
+        responseUsageCostPath: json['response_usage_cost_path']?.toString(),
+        // Same unvalidated echo as the numeric fields below: the create/update
+        // routers take `is_streaming`/`is_active` straight from the request dict
+        // and echo them in the response, while GET re-reads them through
+        // `bool(row[...])`. A strict `as bool?` cast would throw a TypeError on
+        // a scalar encoding in a write response, taking down provider parsing.
+        isStreaming: _coerceBool(json['is_streaming']),
+        isActive: _coerceBool(json['is_active']),
         // The create/update provider routers read these straight from the
         // request dict with no validation (`payload.get("max_retries", 3)`),
         // and SQLite's INTEGER affinity stores a fractional JSON number (e.g.
@@ -351,6 +380,44 @@ class ProviderRecord {
   }
 }
 
+/// Parse a string-valued backend field that may arrive as a non-string JSON
+/// scalar. The provider create/update routers echo the submitted record
+/// verbatim (`_redact_provider(record)` -> `dict(vars(record))`) with no
+/// validation beyond truthiness, so any string field may come back in a write
+/// response as a number/bool (e.g. `{"base_url": 3}`). A strict `as String?`
+/// cast throws a TypeError and takes down GET /providers / the provider form
+/// parsing. Coerce through toString(), preserving the backend's normal string
+/// values while tolerating scalar echoes, like the polymorphic
+/// models/headers_template/default fields. Returns [fallback] for a null value.
+String _coerceString(Object? value, String fallback) =>
+    value?.toString() ?? fallback;
+
+/// Parse a map-valued provider field that the create/update routers echo
+/// verbatim from the request payload (`payload.get("models", {})`, etc.).
+///
+/// On the GET path the backend's own row converters (`_j`, `_jd`, `_jb` in
+/// `endpoint/database.py`) accept **either** a real JSON object **or** a
+/// JSON-encoded string (`json.loads(val)`) for these columns. A write response
+/// skips that conversion and echoes whatever the caller sent, so a
+/// string-encoded map — or any other scalar — can appear in the same field.
+/// A strict `as Map<String, dynamic>?` cast would throw a `TypeError` and take
+/// down GET /providers / provider create-update parsing. Accept the normal map,
+/// decode stringified JSON maps the same way the backend does, and fall back to
+/// an empty map for anything else. Values are left as raw JSON objects; the
+/// callers coerce them to String/bool as appropriate.
+Map<String, dynamic> _coerceStringMap(Object? value) {
+  if (value is Map<String, dynamic>) return value;
+  if (value is String && value.trim().isNotEmpty) {
+    try {
+      final decoded = jsonDecode(value);
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (_) {
+      // Fall through: a non-JSON string is not a usable map.
+    }
+  }
+  return {};
+}
+
 /// Parse an integer-valued backend field that may arrive as an int, a
 /// fractional num (SQLite REAL), or a numeric string. Returns [fallback] for
 /// null/unparseable values so a malformed row never takes down list parsing.
@@ -359,6 +426,26 @@ int _coerceInt(Object? value, int fallback) {
   if (value is num) return value.toInt();
   if (value is String) return int.tryParse(value) ?? fallback;
   return fallback;
+}
+
+/// Parse a boolean-valued backend field that may arrive as a bool, a numeric
+/// SQLite flag (`0`/`1`), or a textual flag (`"true"`/`"1"`/`"yes"`).
+///
+/// The provider write routers echo such fields verbatim from the request
+/// payload, while GET responses pass them through `bool(...)` in the backend's
+/// row converter. Accepting all three encodings keeps a write response from
+/// throwing a `TypeError` (or misreporting an active model as inactive) when a
+/// caller supplies a non-bool JSON scalar — mirroring the backend's own
+/// `.lower() in ("true", "1", "yes")` parsing for config flags.
+bool _coerceBool(Object? value) {
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  if (value is String) {
+    return value.toLowerCase() == 'true' ||
+        value == '1' ||
+        value.toLowerCase() == 'yes';
+  }
+  return false;
 }
 
 /// Typed request payload for `POST /agents` and `PUT /agents/{agent_id}`.
@@ -641,8 +728,13 @@ class NoteRecord {
       NoteRecord(
         noteId: (json['note_id'] ?? json['id']) as String? ?? '',
         agentId: json['agent_id'] as String? ?? agentId ?? '',
-        title: json['title'] as String? ?? '',
-        content: json['content'] as String? ?? '',
+        // The create router echoes `title`/`content` straight from the request
+        // payload (`payload.get("title", "")`, no validation), so a scalar JSON
+        // value in a write response must not throw a TypeError and take down
+        // the notes list/create parsing. Coerce through toString() like the
+        // other polymorphic fields (ProviderRecord, AppParameter.default).
+        title: _coerceString(json['title'], ''),
+        content: _coerceString(json['content'], ''),
         // The create router takes `max_interactions` straight from the request
         // payload with no validation and the DB column is INTEGER-affinity, so
         // a fractional JSON number is stored as REAL and read back as a `num`.
@@ -707,8 +799,11 @@ class NoteUpdateResult {
   factory NoteUpdateResult.fromJson(Map<String, dynamic> json) =>
       NoteUpdateResult(
         noteId: (json['note_id'] ?? json['id']) as String? ?? '',
-        content: json['content'] as String? ?? '',
-        title: json['title'] as String?,
+        // PUT /notes/{note_id} echoes `content`/`title` verbatim from the
+        // request (no validation). Coerce scalars so an echoed non-string
+        // cannot throw; `title` stays nullable because a null means "omit".
+        content: _coerceString(json['content'], ''),
+        title: json['title']?.toString(),
       );
 }
 
@@ -805,8 +900,11 @@ class AlarmCreateResult {
       AlarmCreateResult(
         alarmId: (json['alarm_id'] ?? json['id']) as String? ?? '',
         agentId: json['agent_id'] as String? ?? '',
-        time: (json['time'] ?? json['alarm_time']) as String? ?? '',
-        message: json['message'] as String? ?? '',
+        // POST /agents/{agent_id}/alarms echoes `time`/`message` straight from
+        // the payload with no validation, so a scalar JSON value must not
+        // throw a TypeError and break alarm-create parsing.
+        time: _coerceString(json['time'] ?? json['alarm_time'], ''),
+        message: _coerceString(json['message'], ''),
       );
 }
 

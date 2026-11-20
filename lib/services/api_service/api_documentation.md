@@ -412,6 +412,14 @@ timestamps. It is parsed with `NoteUpdateResult` (`noteId`, `content`, nullable
 it. `ApiClient.post/put/delete` now accept an optional `queryParams` map, matching
 `get`/`getList`.
 
+Because the create and update routers echo `title`/`content` verbatim from the
+request payload with no validation (`payload.get(...)`), `NoteRecord` and
+`NoteUpdateResult` parse those strings through the shared `_coerceString()`
+helper (and `NoteUpdateResult.title` via `toString()` while preserving `null`).
+A scalar JSON echo can therefore never throw a `TypeError` and take down note
+parsing — the same polymorphic-value handling used by `ProviderRecord` and
+`AppParameter.default`.
+
 ### Alarms (authenticated, AES-256-GCM)
 
 | Method | Endpoint | Service method | Notes |
@@ -425,6 +433,11 @@ tolerating the create-ack aliases (`alarm_id`, `time`). Callers must pass the
 trusted owning `agentId` to `cancelAlarm`; omitting it makes the backend reject
 the request (422), which is why the service makes it a required named argument
 rather than relying on the caller.
+
+Like the note write routes, `POST /agents/{agent_id}/alarms` echoes `time` and
+`message` verbatim from the request payload without validation, so
+`AlarmCreateResult` parses them through `_coerceString()` — an echoed JSON
+scalar cannot throw a `TypeError` and break alarm-create parsing.
 
 ### Diary (authenticated, AES-256-GCM)
 
@@ -711,6 +724,18 @@ matching the polymorphic-value handling in `AppParameter.default`/`enum`.
 `active_models` is compared with `== true` (the backend coerces those values to
 bool on read).
 
+The three maps themselves (`models`, `active_models`, `headers_template`) also
+go through `_coerceStringMap()` instead of a strict `as Map<String, dynamic>?`
+cast. The create/update routers echo these fields verbatim from the request
+payload with no validation, while the backend's own row converters (`_j`,
+`_jd`, `_jb` in `endpoint/database.py`) accept **either** a JSON object **or** a
+JSON-encoded string for the same columns. A write response can therefore carry
+a stringified (or otherwise scalar) map; without coercion a strict cast would
+throw a `TypeError` and take down provider create/update and list parsing. The
+helper accepts a real map, decodes a JSON-encoded string the same way the
+backend does, and falls back to an empty map for any other value — the existing
+per-field coercion then makes every encoding parse safely.
+
 The `max_retries`, `timeout_seconds` and `max_concurrent` fields are parsed
 through `_coerceInt()` (int / fractional num / numeric string) for the same
 reason: the create/update routers take these straight from the request dict
@@ -719,6 +744,37 @@ affinity leaves a fractional JSON number stored as REAL. A row written that way
 comes back from `GET /providers` as a `num`, which a strict `as int?` cast would
 reject with a `TypeError` while parsing the whole list. Coercing through
 `num.toInt()`/`int.tryParse()` keeps the list parseable for any JSON encoding.
+
+`ProviderRecord.name` is likewise parsed with `toString()` rather than a strict
+`as String` cast. Unlike the app/agent write routers, `POST /providers` and
+`PUT /providers/{name}` echo the submitted record verbatim
+(`_redact_provider(record)` → `dict(vars(record))`) instead of re-reading it
+from the store, and the only check they apply to `name` is truthiness
+(`if not name: 422`). A truthy non-string JSON value is therefore accepted and
+returned unchanged in the immediate write response (only GET sees it
+stringified by SQLite's TEXT affinity). Coercing keeps provider create/update
+response parsing robust for any such payload, matching the polymorphic
+`models`/`headers_template`/`default` handling.
+
+That same verbatim echo applies to every other string field on the record, so
+`ProviderRecord.fromJson()` coerces `api_key` (with the #153 redaction sentinel
+checked on the coerced string), `base_url`, `endpoint_path`, `auth_type`,
+`auth_header_name`, `body_template` and the `response_*_path` fields via the
+shared `_coerceString()` helper instead of strict `as String?` casts. A scalar
+encoding in a create/update response can no longer throw a `TypeError` and
+take down `GET /providers` or the provider form, while a genuinely absent value
+still falls back to the field's documented default.
+
+For the same reason the boolean flags use `_coerceBool()` instead of a strict
+`as bool?` cast: the write routers read `is_streaming`/`is_active` and every
+`active_models` value straight from the request dict with no validation and
+echo them unchanged, whereas GET re-reads them through `bool(...)` in the
+backend row converter. A scalar encoding (`1`, `"true"`, …) in a write response
+would otherwise throw a `TypeError` and take down provider parsing — or, for
+`active_models`, silently report an active model as inactive because `1 == true`
+is false in Dart. `_coerceBool()` accepts bools, numeric `0`/`1` flags and the
+textual `"true"`/`"1"`/`"yes"` spellings the backend itself uses for config
+flags.
 
 Both test routes also have typed variants that parse the response into
 `EndpointStatus` (`provider`, `model`, `available`, `latency_ms`,
