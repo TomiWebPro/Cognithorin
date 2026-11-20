@@ -272,7 +272,7 @@ authenticated AES-256-GCM, **A-plain** = authenticated but encryption-excluded
 (plain JSON / raw bytes). Keeping this matrix complete makes any future backend
 route addition or removal detectable as a drift in one place.
 
-> **Audit baseline — 2026-11-20, backend HEAD `5e2739a`.** Verified line-by-line
+> **Audit baseline — 2026-11-20, backend HEAD `7666d56`.** Verified line-by-line
 > against `api_service/routers/*.py` (all 13 mounted routers, 65 routes): every
 > route has a matching service method below with the correct HTTP verb,
 > path/query params, request payload keys, response model and security tier.
@@ -287,16 +287,18 @@ route addition or removal detectable as a drift in one place.
 > runtime alarm-backfill workaround in detail.
 >
 > HEAD history: baseline `c7e663c` → `c517b82` → `f823563` → `1fff956` →
-> `61520e6` → `de4e556` → `5e2739a`. `c517b82`/`1fff956` touched only `apps/`,
+> `61520e6` → `de4e556` → `5e2739a` → `7666d56`. `c517b82`/`1fff956` touched only `apps/`,
 > `proposals/` and `tests/`; `f823563` touched only `README.md`, `BATCH-QUEUE.md`
 > and `queues/media.md`; `61520e6` touched only `README.md` and `BATCH-QUEUE.md`;
 > `de4e556` touched only `apps/parallel_planner`, `apps/plan_validate` and
 > `apps/step_orderer` (manifest/handler churn); `5e2739a` touched only
-> `README.md` and `BATCH-QUEUE.md`. None changed an API router or middleware
+> `README.md` and `BATCH-QUEUE.md`; `7666d56` touched only
+> `proposals/merge/preflight.md` and `tests/sim_observe.py`. None changed an API router or middleware
 > file (`git diff f823563..HEAD -- api_service/` is empty,
 > `git diff 1fff956..HEAD -- api_service/` touches neither routers nor
-> middleware, and `git diff 61520e6..HEAD -- api_service/` and
-> `git diff de4e556..HEAD -- api_service/` are both empty), so the 65-route
+> middleware, and `git diff 61520e6..HEAD -- api_service/`,
+> `git diff de4e556..HEAD -- api_service/` and
+> `git diff 5e2739a..HEAD -- api_service/` are all empty), so the 65-route
 > matrix below is unchanged. App catalogue churn (adding
 > `launch_decision`/`plan_rehearsal`, removing `change_scorecard`/`goal_gate`/
 > `parallel_planner`/`step_orderer`, reworking `plan_validate`) changes the
@@ -304,7 +306,7 @@ route addition or removal detectable as a drift in one place.
 > `plan_validate` manifest declares `config_schema` entries with `label` and
 > numeric/boolean/list/object `default` values, all of which
 > `AppConfigField.fromJson()` parses through its coercion helpers.
-> **To re-audit, compare the backend HEAD to `5e2739a` first**; if it changed,
+> **To re-audit, compare the backend HEAD to `7666d56` first**; if it changed,
 > re-check the routers before trusting the matrix.
 >
 > Verification log (all `flutter analyze` clean / `flutter test` pass — 2 tests
@@ -337,6 +339,7 @@ route addition or removal detectable as a drift in one place.
 > | 2026-11-20 | `5e2739a` | Fresh independent audit at unchanged, clean backend HEAD (`git log 5e2739a..HEAD` empty, `git diff 5e2739a..HEAD -- api_service/` empty, tree clean): re-scraped all 65 decorated routes across all 13 routers (8 agents / 3 alarms / 18 apps / 2 auth / 3 base / 2 diary / 6 notes / 2 onboarding / 7 providers / 3 security / 5 settings / 4 stats / 2 time) and matched the matrix row-for-row; re-checked the three-tier mapping and `EXACT_EXCLUDED`/`EXCLUDED_PREFIXES` and the SHA-256(JWT)/12-byte-IV/128-bit-tag/no-AAD/base64 `iv`/`data` AES-GCM wire format against `middleware.py`/`encryption.py` and the Dart `ApiClient`/`EncryptionService` transport (incl. the 2xx/3xx status gate, integrity guard and shape guards); source-level re-check of every response builder vs. its Dart `fromJson()` for the stats tracker shapes (`input_tokens`/`output_tokens`/`cost`/`runs`, timing ms fields, `idle_ms`/`waiting_ms`/`total_gap_ms`, per-agent `_name`), notes/alarms/diary/time, agents/runtime (`alarm_service` backfill), apps/tabs, providers (#153 redaction + polymorphic coercion), settings/security, auth/base and onboarding; enumerated every API path literal under `lib/services/` and confirmed all 65 routes present with none extra | 65 = 65; zero uncovered endpoints, stale/wrong models, or auth/encryption defects in `lib/services/`; the only out-of-scope item remains `lib/settings/tabs/alarms_tab.dart` calling `DELETE /alarms/{id}` without `agent_id` (reported to owner); `flutter analyze` clean, `flutter test` pass (2 tests); no code change |
 > | 2026-11-20 | `5e2739a` | Independent re-audit at unchanged, clean backend HEAD (`git log 5e2739a..HEAD` empty, tree clean): re-scraped all 65 decorated routes and mechanically matched every API path literal in `lib/services/` (65 = 65; no route outside `routers/*.py` — `main.py` only `include_router`s plus the DB-connection middleware); re-verified the `EXACT_EXCLUDED`/`EXCLUDED_PREFIXES` set in `api_client.dart` byte-for-byte against `middleware.py` and the AES-256-GCM envelope against `encryption.py`; focused source-level checks of the fragile response shapes: shipped manifest `config_schema` entries (`name`/`type`/`label`/`description`/`required`/`default`) vs. `AppConfigField.fromJson()` coercion, note/alarm IDs confirmed `str` from `notes_handler._generate_note_id`, `POST /agents/{id}/diary` ack (`success`/`date`/`type`/`past_action_summary`) vs. `DiaryAppendResult`, and the partial note/agent write echoes vs. their coercion helpers | 65 = 65; no uncovered endpoint, stale/wrong model, or auth/encryption defect in `lib/services/`; the only out-of-scope item remains `lib/settings/tabs/alarms_tab.dart` calling `DELETE /alarms/{id}` without `agent_id`; `flutter analyze` clean, `flutter test` pass (2 tests); no code change |
 > | 2026-11-20 | `5e2739a` | Four parallel source-level slice audits at unchanged backend HEAD (agents/runtime/stats/time; apps/settings/security/auth; providers/notes/alarms/diary/onboarding; transport/encryption/auth) re-checked every verb/path/query param/payload key and every emitted response field vs. its Dart `fromJson()`, plus the AES-GCM wire format, exclusion set and connection layer; all 65 routes and all three tiers match | 65 = 65 in every slice; no uncovered endpoint or auth/encryption defect. Found one stale model: `AgentRuntime.fromJson()` read the top-level `context_window` with a strict `as int?` cast while the nested `AgentRecord` already coerces the identical raw SQLite value via `_coerceInt()`; **hardened it to `_coerceInt()`** so a fractional REAL / numeric string cannot throw and take down the `/agents/runtime` + `/agents/{id}/runtime` decode; `flutter analyze` clean, `flutter test` pass (2 tests) |
+> | 2026-11-20 | `7666d56` | Fresh re-audit at the new backend HEAD: confirmed the only post-baseline commit (`7666d56`) touches `proposals/merge/preflight.md` and `tests/sim_observe.py` (`git diff 5e2739a..HEAD -- api_service/` empty, backend tree clean); re-scraped all 65 decorated routes across all 13 routers (62 router + 3 `base.py`) — mechanical verb+path diff vs. the matrix is 65 = 65, zero missing/extra; re-checked the three-tier mapping, the `EXACT_EXCLUDED`/`EXCLUDED_PREFIXES` set and the SHA-256(JWT)/12-byte-IV/128-bit-tag/no-AAD AES-256-GCM wire format against `middleware.py`/`encryption.py`, the pass-through core response shapes (alarm/diary rows and the stats token/timing/idle maps) against every Dart `fromJson()`, and the generated agent/note/alarm id shapes (URL-safe alphanumerics) | 65 = 65; zero uncovered endpoints, stale/wrong models, or auth/encryption defects; no code change needed; refreshed this document's audit baseline from `5e2739a` to `7666d56` (the matrix itself is unchanged) |
 
 | Tier | Method | Backend path | Service method |
 |---|---|---|---|
