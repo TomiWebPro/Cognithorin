@@ -1462,7 +1462,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   Text('No agents configured',
                                       style: Theme.of(context).textTheme.titleMedium),
                                   const SizedBox(height: 8),
-                                  Text('Create agents in Settings to get started',
+                                  // `_openSettings` cannot deep-link to the
+                                  // Agents tab: SettingsScreen owns its own
+                                  // TabController and builds it at index 0
+                                  // (Connection). Telling the user only
+                                  // "Create agents in Settings" made the CTA
+                                  // a partial dead-end — it landed on
+                                  // Connection, where the way to Agents had to
+                                  // be discovered unaided. Name the tab in the
+                                  // guidance so the instruction matches where
+                                  // the button actually goes. The full fix
+                                  // (passing an initial tab into SettingsScreen)
+                                  // belongs to the settings owner.
+                                  Text('Open Settings, choose the Agents tab, then create an agent to get started',
+                                      textAlign: TextAlign.center,
                                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                                             color: Theme.of(context).colorScheme.onSurfaceVariant,
                                           )),
