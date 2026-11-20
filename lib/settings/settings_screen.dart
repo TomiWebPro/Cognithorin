@@ -752,6 +752,22 @@ class _SettingsScreenState extends State<SettingsScreen>
   Future<void> _viewRuntime(AgentRecord agent) async {
     try {
       final runtime = await _runtimeService.getAgentRuntime(agent.agentId);
+      // The runtime routers read alarms from app.state.alarm_service, but the
+      // backend registers that service as app.state.alarm_svc — so runtime.alarms
+      // and runtime.alarmsCount come back empty even when the agent has alarms.
+      // GET /agents/{id}/alarms is the authoritative, working source; prefer it
+      // here so the Runtime view surfaces every alarm the backend offers, and
+      // fall back to the runtime payload only if that lookup fails.
+      List<Map<String, dynamic>>? agentAlarms;
+      try {
+        final data =
+            await widget.apiClient.get('/agents/${agent.agentId}/alarms');
+        agentAlarms = (data['alarms'] as List<dynamic>?)
+                ?.map((e) => e as Map<String, dynamic>)
+                .toList();
+      } catch (_) {}
+      final alarms = agentAlarms ?? runtime.alarms;
+      final alarmsCount = agentAlarms?.length ?? runtime.alarmsCount;
       if (!mounted) return;
       showDialog(
         context: context,
@@ -768,7 +784,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     _runtimeRow('Context Window', runtime.contextWindow.toString()),
                     _runtimeRow('Notes', runtime.notesCount.toString()),
                     _runtimeRow('Diary Entries', runtime.diaryCount.toString()),
-                    _runtimeRow('Alarms', runtime.alarmsCount.toString()),
+                    _runtimeRow('Alarms', alarmsCount.toString()),
                     _runtimeRow('Apps Installed',
                         '${runtime.installedAppsCount} (${runtime.enabledAppsCount} enabled)'),
                     _runtimeRow('Open Tabs', runtime.openTabs.length.toString()),
@@ -781,13 +797,14 @@ class _SettingsScreenState extends State<SettingsScreen>
                           style: const TextStyle(fontSize: 12)),
                     ]),
                   ],
-                  // GET /agents/{id}/runtime also returns the agent's notes and
-                  // alarms as full records, not just the counts shown in
-                  // Overview. AgentRuntime already parses both lists but the
-                  // dialog dropped them, so the only way to see *which* notes or
-                  // alarms an agent has was to leave the dialog and open the
-                  // Notes/Alarms tabs. Surface the records here; the shared
-                  // AgentSectionNav below still jumps to the full editors.
+                  // GET /agents/{id}/runtime returns the agent's notes as full
+                  // records (and was meant to do the same for alarms). Surface
+                  // both lists here so the dialog shows *which* notes and alarms
+                  // an agent has, not just the counts in Overview. Notes come
+                  // from the runtime payload; alarms come from the dedicated
+                  // /alarms endpoint above because the runtime copy is never
+                  // populated by the backend. AgentSectionNav below still jumps
+                  // to the full editors.
                   const SizedBox(height: 12),
                   _runtimeSection('Notes (${runtime.notes.length})', [
                     if (runtime.notes.isEmpty)
@@ -822,12 +839,12 @@ class _SettingsScreenState extends State<SettingsScreen>
                           )),
                   ]),
                   const SizedBox(height: 12),
-                  _runtimeSection('Alarms (${runtime.alarms.length})', [
-                    if (runtime.alarms.isEmpty)
+                  _runtimeSection('Alarms (${alarms.length})', [
+                    if (alarms.isEmpty)
                       const Text('None',
                           style: TextStyle(fontSize: 12, color: Colors.grey))
                     else
-                      ...runtime.alarms.map((alarm) => Padding(
+                      ...alarms.map((alarm) => Padding(
                             padding: const EdgeInsets.only(bottom: 6),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
