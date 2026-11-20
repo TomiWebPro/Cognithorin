@@ -1639,14 +1639,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
             // UI showed *which* backend the live session points at: a user
             // juggling dev/prod, or reconnected to a different host via QR,
             // had no on-screen confirmation and had to burrow into
-            // Settings → Connection to find out. Surface the live URL here —
-            // main.dart rebuilds this screen on every backend-service
-            // notification, so it follows the active session (and clears on a
-            // genuine disconnect, when this screen is swapped away). Keep it
-            // to one ellipsised line so a long URL or large OS text scaling can
-            // never inflate the app bar and crowd out its action buttons.
+            // Settings → Connection to find out. Surface the live URL here,
+            // and keep it to one ellipsised line so a long URL or large OS text
+            // scaling can never inflate the app bar and crowd out its actions.
+            //
+            // Read the URL from the ApiClient, not from
+            // `backendService.currentUrl`. BackendConnectionService.tryConnect
+            // repoints `currentUrl` to its *candidate* at the start of every
+            // connection attempt and deliberately leaves it there on failure.
+            // On a rejected Settings → Reconnect the service lands in `failed`
+            // with the rejected backend's address, but main.dart intentionally
+            // ignores `failed` so this dashboard — and its still-valid session
+            // on the *original* backend — stays mounted. main.dart restores the
+            // service URL asynchronously, and does not notify on `failed`, so a
+            // rebuild in that window (returning from Settings starts a refetch
+            // that calls setState here) rendered the rejected host in the
+            // connected home. On a self-hosted setup where dev/prod share the
+            // admin credentials, that wrong label can send the user to manage
+            // the wrong backend with no indication the address changed — a
+            // navigation dead-end of its own.
+            //
+            // ApiClient.baseUrl is only written on a successful hand-off
+            // (startup restore, main.dart's genuine-flip listener, or the
+            // reconnect route's own onConnected) and is left untouched by a
+            // failed probe, so it always describes the authenticated session
+            // this dashboard's data belongs to. It is therefore the correct
+            // source for the identity shown here. Keep it ellipsised for long
+            // URLs / large text scaling.
             Text(
-              widget.backendService.currentUrl ?? '',
+              widget.apiClient.baseUrl,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
