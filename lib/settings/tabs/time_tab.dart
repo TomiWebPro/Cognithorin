@@ -279,9 +279,23 @@ class _TimeTabState extends State<TimeTab> {
     );
     if (time == null) return;
     if (!mounted) return;
-    final picked = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    // The date/time pickers return the same wall-clock components the helper
+    // label renders in UTC, so rebuild the instant in UTC rather than as a
+    // local DateTime converted with toUtc(). The latter baked the device
+    // offset into a value the backend stores verbatim: picking 12:34 on a
+    // UTC+2 device silently wrote 10:34Z, shifting the clock that drives
+    // agent-time alarms. Keep the existing seconds too — the picker only edits
+    // date/hour/minute, and zeroing them discarded real epoch precision.
+    final picked = DateTime.utc(
+      date.year,
+      date.month,
+      date.day,
+      time.hour,
+      time.minute,
+      current.second,
+    );
     setState(() {
-      controller.text = picked.toUtc().toIso8601String();
+      controller.text = picked.toIso8601String();
     });
     _scheduleAutoSave();
   }
