@@ -205,6 +205,28 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
+  /// An agent action can need a model before any provider/model exists. The old
+  /// bare error snackbar only said "add a provider" and left no way to act on it
+  /// from the Agents tab — a navigation dead-end. Route to the tab that actually
+  /// closes the gap: Providers when nothing is configured yet (models live inside
+  /// a provider), Models when providers exist but have no models (the Models
+  /// empty state already links on to Providers).
+  void _showNoModelsHint() {
+    if (!mounted) return;
+    final hasProviders = _providers.isNotEmpty;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(hasProviders
+            ? 'No models configured yet — add models to a provider first.'
+            : 'No models available yet — add a provider first.'),
+        action: SnackBarAction(
+          label: hasProviders ? 'Models' : 'Providers',
+          onPressed: () => _tabController.animateTo(hasProviders ? 2 : 1),
+        ),
+      ),
+    );
+  }
+
   /// Navigates to an agent-scoped section. Data sections are sibling tabs that
   /// receive [agentId] so they open on that agent's data instead of whichever
   /// agent they happened to remember (usually the first). Context and Runtime
@@ -807,7 +829,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     // clear case explicitly so a linked model can be unlinked from the UI.
     final canUnlink = current != null && current.isNotEmpty;
     if (modelRefs.isEmpty && !canUnlink) {
-      _showError('No models available. Add a provider first.');
+      _showNoModelsHint();
       return;
     }
     showDialog(
