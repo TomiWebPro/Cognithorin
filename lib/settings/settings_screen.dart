@@ -73,10 +73,12 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// stay stale after a clock change made through the tab's own "Configure
   /// time" shortcut, rejecting genuinely future times (or accepting past ones).
   int _clockVersion = 0;
-  /// Bumped when the Security tab successfully mirrors a new login password
-  /// into the backend's `frontend_password` config key. TabBarView keeps the
-  /// Connection tab alive, so without this signal its cached onboarding
-  /// passkey/QR would keep showing the old credential after a password change.
+  /// Bumped when the Security tab successfully changes a backend setting it
+  /// owns: the login password (mirrored into `frontend_password`, which drives
+  /// the onboarding passkey/QR) as well as token expiry and DB encryption, all
+  /// of which the Connection tab displays read-only from GET /settings.
+  /// TabBarView keeps that tab alive, so without this signal it would keep
+  /// showing stale values until a manual refresh or reconnect.
   int _settingsVersion = 0;
 
   @override
@@ -1639,10 +1641,12 @@ class _SettingsScreenState extends State<SettingsScreen>
                             settingsService: _settingsService,
                             apiClient: widget.apiClient,
                             backendService: widget.backendService,
-                            // Password changes mirror into `frontend_password`,
-                            // which GET /onboarding/passkey builds from. Let the
-                            // Connection tab invalidate its cached passkey/QR.
-                            onCredentialsChanged: () {
+                            // Password changes mirror into `frontend_password`
+                            // (which GET /onboarding/passkey builds from), and
+                            // token-expiry / DB-encryption edits are shown
+                            // read-only on the Connection tab from GET /settings.
+                            // Let that tab invalidate its caches for all of them.
+                            onSettingsChanged: () {
                               if (mounted) setState(() => _settingsVersion++);
                             },
                           ),

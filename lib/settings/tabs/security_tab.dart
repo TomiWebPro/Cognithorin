@@ -8,20 +8,22 @@ class SecurityTab extends StatefulWidget {
   final SettingsService settingsService;
   final ApiClient apiClient;
   final BackendConnectionService backendService;
-  /// Changing the login password mirrors it into the backend's
-  /// `frontend_password` config key, which drives GET /onboarding/passkey. The
-  /// Connection tab caches that passkey (and its QR) and, being kept alive by
-  /// TabBarView, would otherwise keep showing the old credential until the user
-  /// reconnects or taps its manual refresh. The host bumps a version through
-  /// this callback so the Connection tab re-fetches after a successful change.
-  final VoidCallback? onCredentialsChanged;
+  /// Signals that a security-owned backend setting was changed. This covers the
+  /// login password (mirrored into the backend's `frontend_password` key, which
+  /// drives GET /onboarding/passkey), the token expiry and database-encryption
+  /// toggles. The Connection tab is kept alive by TabBarView and shows all of
+  /// these as read-only values from GET /settings (plus the cached passkey/QR);
+  /// without a bump it would keep showing stale values until a manual refresh
+  /// or reconnect. The host bumps a version through this callback so that tab
+  /// re-fetches after every successful change.
+  final VoidCallback? onSettingsChanged;
 
   const SecurityTab({
     super.key,
     required this.settingsService,
     required this.apiClient,
     required this.backendService,
-    this.onCredentialsChanged,
+    this.onSettingsChanged,
   });
 
   @override
@@ -292,7 +294,7 @@ class _SecurityTabState extends State<SecurityTab> {
                           // mirror failures keep the old cache (the backend still
                           // has the old value in that case), so only signal on a
                           // successful write.
-                          widget.onCredentialsChanged?.call();
+                          widget.onSettingsChanged?.call();
                         } catch (_) {}
                         if (ctx.mounted) Navigator.pop(ctx);
                         _showSnack('Password changed', success: true);
@@ -473,6 +475,11 @@ class _SecurityTabState extends State<SecurityTab> {
     try {
       await widget.settingsService
           .updateSecuritySettings({'access_token_expire_minutes': value.toString()});
+      // The Connection tab shows this key as a read-only "Other values" row
+      // sourced from GET /settings. Signal the host so it re-reads that map —
+      // otherwise the row keeps showing the previous TTL for the rest of the
+      // session (TabBarView keeps the Connection tab alive).
+      widget.onSettingsChanged?.call();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -519,6 +526,11 @@ class _SecurityTabState extends State<SecurityTab> {
     try {
       await widget.settingsService
           .updateSecuritySettings({'database_encryption_enabled': enable.toString()});
+      // Mirror the token-expiry path: the Connection tab's read-only encryption
+      // row comes from GET /settings and would otherwise stay stale. The backend
+      // may briefly be unavailable while it (de)encrypts the DB; the reload is
+      // best-effort and the service-change listener reconciles once it is back.
+      widget.onSettingsChanged?.call();
       _securityData['database_encryption_enabled'] = enable;
       try {
         await _loadSecuritySettings();

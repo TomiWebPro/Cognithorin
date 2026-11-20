@@ -17,10 +17,12 @@ class ConnectionTab extends StatefulWidget {
   /// their current values jump straight there instead of being dead "(Security
   /// tab)" text, completing the navigation between the two settings screens.
   final VoidCallback onOpenSecurity;
-  /// Bumped by the host when the Security tab mirrors a new login password into
-  /// the backend's `frontend_password` config key. The hosted Connection tab
-  /// stays alive in TabBarView, so it must re-read GET /onboarding/passkey when
-  /// this changes instead of showing the previous password in its card/QR.
+  /// Bumped by the host when the Security tab changes a setting this tab shows
+  /// read-only: the login password (mirrored into `frontend_password`, which
+  /// drives GET /onboarding/passkey) and the token-expiry / DB-encryption keys
+  /// shown from GET /settings. The hosted Connection tab stays alive in
+  /// TabBarView, so it must re-read both endpoints on a change instead of
+  /// showing stale values in its passkey card/QR or "Other values" rows.
   final int settingsVersion;
 
   const ConnectionTab({
@@ -129,15 +131,18 @@ class _ConnectionTabState extends State<ConnectionTab> {
   @override
   void didUpdateWidget(ConnectionTab old) {
     super.didUpdateWidget(old);
-    // The Security tab can rotate `frontend_password` at any time (it mirrors
-    // the new login password into that config key after a successful change).
-    // GET /onboarding/passkey derives both the decoded Host/Password card and
-    // the QR from it, so a cached passkey would hand a second device stale
-    // credentials until a manual refresh or reconnect. Re-fetch on a new
-    // version, matching how the Alarms tab re-reads /time/config.
+    // The Security tab can change settings this tab shows read-only at any time:
+    // `frontend_password` (mirrored after a password change) drives both the
+    // decoded Host/Password card and the QR via GET /onboarding/passkey, while
+    // token expiry and DB encryption come from GET /settings. A cached passkey
+    // would hand a second device stale credentials and the "Other values" rows
+    // would keep the old TTL/encryption state until a manual refresh or
+    // reconnect. Re-read both on a new version, matching how the Alarms tab
+    // re-reads /time/config.
     if (widget.settingsVersion != old.settingsVersion &&
         widget.backendService.isConnected) {
       _fetchPasskey();
+      _loadSettings();
     }
   }
 
