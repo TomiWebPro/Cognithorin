@@ -48,7 +48,7 @@ class AppIcon extends StatelessWidget {
     this.color,
     this.tone,
     this.semanticLabel,
-    this.semanticContainer = false,
+    this.semanticContainer = true,
   }) : assert(size > 0, 'size must be positive');
 
   /// Default glyph diameter, in logical pixels.
@@ -73,6 +73,15 @@ class AppIcon extends StatelessWidget {
 
   /// Whether the labelled node should be a distinct `Semantics` container
   /// rather than merging with an ancestor. Only relevant with [semanticLabel].
+  ///
+  /// Defaults to `true`: a meaningful icon is spoken as its own node, so when a
+  /// labelled `AppIcon` sits inside a labelled ancestor (e.g. a card wrapped in
+  /// `Semantics(container: true, label: …)`) the two labels stay separate.
+  /// With `container: false` Flutter folds the icon's label into the ancestor's,
+  /// yielding a single garbled phrase such as "Connection status\nActive"
+  /// instead of a browsable, meaningful icon — the same WCAG 1.3.1/4.1.2 failure
+  /// the pass-108 `AppHeading` fix addressed for headings. Every other labelled
+  /// node in this design system already uses a container; this matches them.
   final bool semanticContainer;
 
   @override
