@@ -21,6 +21,26 @@ class ProvidersTab extends StatelessWidget {
     this.providerService,
   });
 
+  /// Mirrors endpoint/database.py::get_active_provider, the backend router's
+  /// selection rule: the first provider **by name** with a truthy active_models
+  /// value wins; only if none has an active model does the first provider with
+  /// is_active=1 win. The list used to paint a green check on *every* provider
+  /// with active models or is_active, suggesting traffic was split across them
+  /// when the backend actually routes chat requests through exactly one. Name
+  /// the real selection so the routing state the backend exposes is not
+  /// misrepresented — including the "several marked active" case, where the
+  /// first name silently wins.
+  static String? _activeRouterName(List<ProviderRecord> providers) {
+    final byName = [...providers]..sort((a, b) => a.name.compareTo(b.name));
+    for (final p in byName) {
+      if (p.activeModels.values.any((v) => v)) return p.name;
+    }
+    for (final p in byName) {
+      if (p.isActive) return p.name;
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     if (providers.isEmpty) {
@@ -39,25 +59,78 @@ class ProvidersTab extends StatelessWidget {
         ),
       );
     }
+    final activeRouter = _activeRouterName(providers);
     return Stack(
       children: [
         ListView.builder(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
-          itemCount: providers.length,
+          itemCount: providers.length + 1,
           itemBuilder: (context, index) {
-            final p = providers[index];
+            if (index == 0) {
+              return Card(
+                margin: const EdgeInsets.only(bottom: 8),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Icon(Icons.alt_route,
+                          size: 18, color: Theme.of(context).colorScheme.primary),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          activeRouter == null
+                              ? 'No active router — agent requests fall back '
+                                  'to the first provider in the backend list.'
+                              : 'Active router: $activeRouter. The backend '
+                                  'routes through the first provider with an '
+                                  'active model (or marked active), by name.',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }
+            final p = providers[index - 1];
+            final isActiveRouter = p.name == activeRouter;
             final anyActive = p.activeModels.values.any((v) => v);
             return Card(
               margin: const EdgeInsets.only(bottom: 8),
               child: ListTile(
                 leading: Icon(
-                  anyActive || p.isActive ? Icons.check_circle : Icons.cloud,
-                  color: anyActive || p.isActive ? Colors.green : null,
+                  isActiveRouter ? Icons.check_circle : Icons.cloud,
+                  color: isActiveRouter ? Colors.green : null,
                 ),
-                title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                title: Row(
+                  children: [
+                    Flexible(
+                      child: Text(p.name,
+                          style: const TextStyle(fontWeight: FontWeight.w600)),
+                    ),
+                    if (isActiveRouter) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.green.withValues(alpha: 0.15),
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: const Text('ACTIVE',
+                            style: TextStyle(
+                                fontSize: 10,
+                                color: Colors.green,
+                                fontWeight: FontWeight.w600)),
+                      ),
+                    ],
+                  ],
+                ),
                 subtitle: Text(
                   '${p.baseUrl}${p.endpointPath}\n'
-                  'Auth: ${p.authType} | Models: ${p.models.length}',
+                  'Auth: ${p.authType} | Models: ${p.models.length}'
+                  '${!isActiveRouter && (anyActive || p.isActive) ? ' | Marked active, not selected' : ''}',
                   style: const TextStyle(fontSize: 12),
                 ),
                 isThreeLine: true,
