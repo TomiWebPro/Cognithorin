@@ -1549,7 +1549,20 @@ class TimingBreakdown {
         runs: json['runs'] as int? ?? 0,
       );
 
-  double get remainingMs => totalMs - generatingMs - harnessMs;
+  /// Portion of [totalMs] that is genuine idle time — the "Idle" slice shown
+  /// next to "Waiting" in the stats legend.
+  ///
+  /// The backend's `total_duration_ms` is the whole run's wall-clock time and
+  /// already includes `wait_requested_ms` (`core/agent/runner.py` records all
+  /// four from the same run). Subtracting only generating + harness therefore
+  /// left the requested wait folded into this value, so the "Idle" duration
+  /// double-counted the separately displayed "Waiting" duration while
+  /// [idlePct] correctly excluded it. Match [idlePct]'s accounting and clamp
+  /// at zero so an out-of-order/rounded row cannot show negative idle time.
+  double get remainingMs {
+    final idle = totalMs - generatingMs - harnessMs - waitRequestedMs;
+    return idle > 0 ? idle : 0.0;
+  }
   double get generatingPct =>
       totalMs > 0 ? (generatingMs / totalMs) * 100 : 0;
   double get harnessPct => totalMs > 0 ? (harnessMs / totalMs) * 100 : 0;

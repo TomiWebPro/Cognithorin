@@ -958,6 +958,13 @@ strip the backend's mixed-in `_name` key from the period map and expose it as
 `name`. The original `getTokenUsage`/`getTiming`/… methods still return raw
 maps for callers that need the unmodified envelopes (e.g. the dashboard).
 
+`TimingBreakdown.remainingMs` (the "Idle" duration shown beside "Waiting") is
+`total_ms - generating_ms - harness_ms - wait_requested_ms`, clamped at zero.
+The backend's `total_ms` is whole-run wall time that already contains the
+requested wait, so leaving `wait_requested_ms` out of the subtraction made the
+Idle label double-count the separately reported Waiting duration; this now
+matches `TimingBreakdown.idlePct`, which has always excluded it.
+
 ## Key Files
 
 | File | Purpose |
