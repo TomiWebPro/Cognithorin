@@ -124,4 +124,80 @@ void main() {
       );
     });
   });
+
+  /// The backend derives its AES key from the JWT with SHA-256. The existing
+  /// derivation test only checks length and determinism, so swapping in a
+  /// different 32-byte digest (or a truncated/length-prefixed variant) would
+  /// silently break interoperability. Pin the exact bytes for a known input.
+  group('EncryptionService derivation is backend-compatible', () {
+    test('deriveKey is the exact SHA-256 digest of the JWT utf-8 bytes', () {
+      final hex = EncryptionService.deriveKey('my.jwt.token')
+          .map((b) => b.toRadixString(16).padLeft(2, '0'))
+          .join();
+
+      expect(
+        hex,
+        'cb9ad7fb92ee30ba3d3b9b51141088946200577ad3966143e238ce5b352b59b8',
+      );
+    });
+  });
+
+  /// GCM protects the IV as well as the ciphertext: flipping an IV byte must
+  /// fail authentication just like tampering with the data. The existing
+  /// tamper test only mutates `data`, so an implementation that stopped
+  /// authenticating the IV would go unnoticed. Empty and large payloads are
+  /// also boundary cases for the output-buffer sizing in encrypt/decrypt.
+  group('EncryptionService robustness edges', () {
+    final key = EncryptionService.deriveKey('edge-jwt');
+
+    test('round-trips an empty plaintext', () {
+      final payload = EncryptionService.encrypt('', key);
+
+      expect(
+        EncryptionService.decrypt(Map<String, dynamic>.from(payload), key),
+        '',
+      );
+    });
+
+    test('round-trips a multi-kilobyte payload without truncation', () {
+      // Use a repeating block containing unicode so byte-length != char-length.
+      final plain = ('Cognithor ✅ 漢字 — ' * 600);
+      final payload = EncryptionService.encrypt(plain, key);
+
+      expect(plain.length, greaterThan(8192));
+      expect(
+        EncryptionService.decrypt(Map<String, dynamic>.from(payload), key),
+        plain,
+      );
+    });
+
+    test('rejects a tampered IV (GCM authenticates the nonce too)', () {
+      final payload = EncryptionService.encrypt('secret', key);
+      final iv = Uint8List.fromList(base64Decode(payload['iv']!));
+      iv[0] ^= 0xFF;
+      final tampered = <String, dynamic>{
+        'iv': base64Encode(iv),
+        'data': payload['data'],
+      };
+
+      expect(
+        () => EncryptionService.decrypt(tampered, key),
+        throwsA(anything),
+      );
+    });
+
+    test('rejects a key that is not a valid AES key length', () {
+      final payload = EncryptionService.encrypt('secret', key);
+
+      // 10 bytes is not an AES key size (16/24/32). KeyParameter must reject
+      // it loudly rather than silently padding/truncating into a weaker key.
+      expect(
+        () => EncryptionService.decrypt(
+          Map<String, dynamic>.from(payload),
+          Uint8List(10),
+        ),
+        throwsA(anything),
+      );
+    });
+  });
 }
