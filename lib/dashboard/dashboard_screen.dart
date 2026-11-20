@@ -1488,7 +1488,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Cognithor'),
+        title: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Cognithor'),
+            // The connected backend's identity used to live on the onboarding
+            // HomeContent screen, which was retired when this dashboard became
+            // the connected home. Since then nothing in the primary connected
+            // UI showed *which* backend the live session points at: a user
+            // juggling dev/prod, or reconnected to a different host via QR,
+            // had no on-screen confirmation and had to burrow into
+            // Settings → Connection to find out. Surface the live URL here —
+            // main.dart rebuilds this screen on every backend-service
+            // notification, so it follows the active session (and clears on a
+            // genuine disconnect, when this screen is swapped away). Keep it
+            // to one ellipsised line so a long URL or large OS text scaling can
+            // never inflate the app bar and crowd out its action buttons.
+            Text(
+              widget.backendService.currentUrl ?? '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+            ),
+          ],
+        ),
         actions: [
           // Pull-to-refresh is the only re-fetch path for a *populated* agent
           // list, and it is driven by an overscroll drag gesture. That gesture
