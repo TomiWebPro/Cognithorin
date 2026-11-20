@@ -358,10 +358,13 @@ class BackendConnectionService extends ChangeNotifier {
     _monitorTimer = null;
   }
 
-  void _setDisconnected() {
+  void _setDisconnected({String? error}) {
     _status = ConnectionStatus.disconnected;
     _backendInfo = null;
-    _error = 'Connection lost';
+    // A specific error already gathered during the health probe (e.g. the
+    // status code from a failed authenticated /users/me check) is more useful
+    // to the user than the generic fallback. Keep it when one was supplied.
+    _error = error ?? 'Connection lost';
     notifyListeners();
   }
 
@@ -411,9 +414,17 @@ class BackendConnectionService extends ChangeNotifier {
             }
           }
         } else {
-          _error = 'API error: ${authResponse.statusCode}';
+          // The authenticated probe failed with a non-401 HTTP error. Preserve
+          // the actual status code through the disconnect instead of letting
+          // _setDisconnected() overwrite it with 'Connection lost'. Notify in
+          // the already-disconnected case too, so listeners still observe the
+          // more specific message.
+          final message = 'API error: ${authResponse.statusCode}';
           if (_status == ConnectionStatus.connected) {
-            _setDisconnected();
+            _setDisconnected(error: message);
+          } else {
+            _error = message;
+            notifyListeners();
           }
         }
       } on Exception catch (_) {
