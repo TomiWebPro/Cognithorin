@@ -4,6 +4,38 @@ Findings observed while writing hermetic tests under `test/`. These are app
 behaviours the test dept cannot fix (lib/** is read-only for this dept).
 Tests lock the current, observable behaviour and reference entries here.
 
+## 2026-11-20 — Raw backend exception strings are shown verbatim in error states
+
+**Severity:** low  
+**Location:** `lib/dashboard/dashboard_screen.dart` — `DashboardScreen._load`
+(`_error = e.toString()`, line 81) and the `ErrorWithRetry` render branch
+(lines 267-269); `lib/reuseable_widgets/error_with_retry.dart` — the
+`Text(message)` at lines 27-31.
+
+**Observed:** A failed `/agents/runtime` load stores the raw `e.toString()` in
+`_error` and hands it straight to `ErrorWithRetry`, which renders it in a
+single unbounded `Text` with no `maxLines`, `overflow` or friendly-message
+formatting. For an `ApiException` the user therefore reads
+`ApiException(500): <backend detail>` verbatim — including a very long detail
+and embedded newlines (both confirmed to render untruncated). Other throwables
+stringify raw too, so technical text can reach the screen directly. This branch
+has no friendly-error layer at all (`lib/theme/app_error_message.dart` is
+absent here); that work lives on the sibling `build/fe-ux` branch (commits
+including `5498ae2`) and is awaiting merge into this branch.
+
+**Expected:** Surface a clean, human-authored message for known failure classes
+while keeping the full raw text available for diagnosis (e.g. in an expandable
+details section) rather than as the only thing the user sees. Bound the text so
+an arbitrarily long backend detail cannot blow out the error layout.
+
+**Test impact:** `test/widget/error_message_fidelity_test.dart` locks the
+current contract: a 400-character single-token detail and a multi-line detail
+both render verbatim and unellipsised in the standalone widget and in the
+dashboard error state, and each failed Retry re-issues the GET while keeping
+the same text. When the friendly-error work merges, keep a short-summary
+assertion and add an expandable-details assertion instead of the raw-verbatim
+expectations.
+
 ## 2026-11-20 — A long unknown backend status overflows the dashboard agent chip
 
 **Severity:** low  
