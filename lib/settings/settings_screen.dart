@@ -1004,7 +1004,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                 Text(
                                   '${_runtimeField(alarm, const ['alarm_time', 'time'])}'
                                   '  ·  ${_runtimeField(alarm, const ['time_type'])}'
-                                  '${alarm['triggered'] == true ? '  · triggered' : ''}',
+                                  '${_alarmTriggered(alarm) ? '  · triggered' : ''}',
                                   style: const TextStyle(
                                       fontSize: 11, color: Colors.grey),
                                 ),
@@ -1237,6 +1237,18 @@ class _SettingsScreenState extends State<SettingsScreen>
   static List<Map<String, dynamic>>? _alarmRecords(dynamic value) {
     if (value is! List) return null;
     return value.whereType<Map<String, dynamic>>().toList();
+  }
+
+  /// Reads an alarm's `triggered` flag defensively. Both runtime views
+  /// re-fetch /agents/{id}/alarms (the runtime payload's alarm copy is never
+  /// populated by the backend), and a cached/stringified flag ("true"/"1")
+  /// compared directly with `== true` would render a fired alarm as pending.
+  /// Parse the common spellings, matching the Alarms tab's reader.
+  static bool _alarmTriggered(Map<String, dynamic> alarm) {
+    final value = alarm['triggered'];
+    if (value is bool) return value;
+    final raw = value?.toString().trim().toLowerCase();
+    return raw == 'true' || raw == '1' || raw == 'yes';
   }
 
   /// Reads the first non-empty field from a runtime record, trying each key in

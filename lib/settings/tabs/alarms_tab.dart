@@ -84,6 +84,20 @@ class _AlarmsTabState extends State<AlarmsTab> {
   static String _alarmText(Map<String, dynamic> alarm, String key) =>
       alarm[key]?.toString() ?? '';
 
+  /// GET /agents/{id}/alarms returns `triggered` as a real bool, but a cached or
+  /// hand-edited payload can carry an integer (0/1) or a string ("true"/"1").
+  /// Comparing that directly with `== true` marks a fired alarm as still
+  /// pending, so it keeps a Cancel button the router always 404s (cancel
+  /// requires triggered=0) and never shows the "Triggered" state. Parse the
+  /// common spellings like the other wire readers in this tab so the row stays
+  /// correct even on stale data.
+  static bool _alarmTriggered(Map<String, dynamic> alarm) {
+    final value = alarm['triggered'];
+    if (value is bool) return value;
+    final raw = value?.toString().trim().toLowerCase();
+    return raw == 'true' || raw == '1' || raw == 'yes';
+  }
+
   /// POST /agents/{id}/alarms defaults `message` to "". An alarm created from
   /// the time field alone therefore rendered as a blank row title, with only
   /// the time/type subtitle to identify it. Mirror the Notes tab's title
@@ -481,7 +495,7 @@ class _AlarmsTabState extends State<AlarmsTab> {
                             final alarmId = _alarmId(alarm);
                             final message = _alarmLabel(alarm);
                             final timeType = _alarmText(alarm, 'time_type');
-                            final triggered = alarm['triggered'] == true;
+                            final triggered = _alarmTriggered(alarm);
                             final isTemp = alarmId?.startsWith('__temp') ?? false;
                             return Opacity(
                               opacity: isTemp ? 0.6 : 1.0,
