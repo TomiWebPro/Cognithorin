@@ -123,6 +123,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // the route that *is* open always gets its monitoring restart and refetch.
   bool _isNavigating = false;
 
+  // The agent-card tap (detail) and app-bar Disconnect button also push modal
+  // routes, but unlike Stats/Settings they had no re-entry guard at all. Their
+  // `onPressed`/`onTap` callbacks are evaluated at build time, so a second tap
+  // delivered before the next frame rebuild reaches the handler while the first
+  // `showDialog` is still opening: two identical dialogs end up stacked. Closing
+  // the top one reveals an identical one still underneath — a navigation loop
+  // the user must unwind tap by tap (and, for Disconnect, two confirmations for
+  // one destructive action). The context dialog already has its own
+  // [_contextDialogOpen] guard for exactly this reason; apply the same single
+  // synchronous guard to these two remaining dialog entry points. It is a plain
+  // field (not a setState-driven busy flag) so it catches even same-frame taps,
+  // and clearing it in `finally` needs no `mounted` check — a disconnect can
+  // dispose this screen while a dialog route is up, and writing a plain field
+  // on a disposed State is safe (as in [_openStats]/[_openSettings]).
+  bool _isDialogOpen = false;
+
   // Identity (URL + authenticated token) of the session [_runtimes] describe.
   // A background token recovery (`_tryRecover`) swaps the token in place and
   // notifies listeners without ever leaving `connected`, so main.dart's home
@@ -796,7 +812,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  void _confirmDisconnect() {
+  Future<void> _confirmDisconnect() async {
+    // Ignore a same-frame second tap (see [_isDialogOpen]). Without this guard
+    // two confirmation dialogs stack, so one Disconnect tap asks twice and a
+    // stray second confirmation drops the session unexpectedly.
+    if (_isDialogOpen) return;
+    _isDialogOpen = true;
     // The dashboard is the app's home, but the only way to end a session was
     // buried in Settings → Connection. That is an indirect, non-obvious path
     // for a destructive action users expect to reach directly from the connected
@@ -806,28 +827,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // the session. On confirm, disconnect() swaps the app's home back to the
     // connect screen and notifies listeners, which pops any routes pushed on
     // top of this one, so no further navigation is needed here.
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        icon: const Icon(Icons.link_off),
-        title: const Text('Disconnect'),
-        content: const Text(
-            'Are you sure you want to disconnect from the backend?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              widget.onDisconnect();
-            },
-            child: const Text('Disconnect'),
-          ),
-        ],
-      ),
-    );
+    try {
+      await showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          icon: const Icon(Icons.link_off),
+          title: const Text('Disconnect'),
+          content: const Text(
+              'Are you sure you want to disconnect from the backend?'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                widget.onDisconnect();
+              },
+              child: const Text('Disconnect'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      // Clear on every outcome — Cancel, confirm, or a connection change that
+      // disposed this screen and popped the dialog route — so the button stays
+      // usable. Unconditional on purpose: safe on a disposed State.
+      _isDialogOpen = false;
+    }
   }
 
   Future<void> _openSettings() async {
@@ -893,9 +921,31 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _load();
   }
 
-  void _showAgentDetail(AgentRuntime runtime) {
+  Future<void> _showAgentDetail(AgentRuntime runtime) async {
+    // Ignore a same-frame second tap (see [_isDialogOpen]). The card's `onTap`
+    // is evaluated at build time, so a double tap before the next frame reaches
+    // this handler twice and stacks two identical detail dialogs: closing one
+    // reveals the other, which must be dismissed before the dashboard is usable
+    // again. Hold the guard for the dialog's whole lifetime so the second tap is
+    // dropped no matter how quickly it arrives.
+    if (_isDialogOpen) return;
+    _isDialogOpen = true;
+    try {
+      await _presentAgentDetail(runtime);
+    } finally {
+      // Clear on every outcome — normal close or a connection change that
+      // disposed this screen and popped the dialog route. Unconditional on
+      // purpose: safe on a disposed State.
+      _isDialogOpen = false;
+    }
+  }
+
+  /// Present the detail dialog for [runtime]'s agent. Kept separate from
+  /// [_showAgentDetail] so the re-entry guard can span the dialog's whole
+  /// lifetime without re-indenting its (large) widget tree below.
+  Future<void> _presentAgentDetail(AgentRuntime runtime) async {
     final a = runtime.agent;
-    showDialog(
+    await showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
