@@ -814,7 +814,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
           // Pass a provider, not a one-shot Future: the dialog's retry button
           // must issue a fresh request. A pre-built future re-awaits the same
           // completed (failed) result, so retry can never recover.
-          load: () => _runtimeService.getAgentContext(a.agentId),
+          //
+          // Read the raw backend map through the ApiClient instead of going via
+          // RuntimeService.getAgentContext. That helper casts the response's
+          // `context` (and `last_updated`) to String before it returns, so if a
+          // backend has drifted to a non-string shape the TypeError is thrown
+          // *inside the service* — the dialog's `_jsonString` guard never sees
+          // the map at all. It then parks on its error state whose Retry reissues
+          // the same deterministic cast and can never recover: a dead-end whose
+          // only escape is closing the dialog and losing the context view. The
+          // raw map leaves the dialog's existing non-string guard, empty state
+          // and retryable error state free to do their job. Genuine failures
+          // (network, timeout, ApiException) still throw into the dialog's catch
+          // and surface its Retry-backed error state as before.
+          load: () => widget.apiClient.get('/agents/${a.agentId}/context'),
         ),
       );
     } catch (_) {
