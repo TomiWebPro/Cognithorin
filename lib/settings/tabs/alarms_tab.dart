@@ -194,6 +194,12 @@ class _AlarmsTabState extends State<AlarmsTab> {
     final timeCtrl = TextEditingController();
     final msgCtrl = TextEditingController();
     String timeType = 'agent';
+    // Keep the dialog up while the POST is in flight. Popping first (as this
+    // used to) disposed the controllers on a rejected write — e.g. a 422 when
+    // the agent's clock advanced — and lost the time/message the user typed.
+    // The inline error and disabled button let them correct it and retry.
+    var saving = false;
+    String? error;
     showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -252,44 +258,67 @@ class _AlarmsTabState extends State<AlarmsTab> {
                     ],
                     onChanged: (v) => setDialogState(() => timeType = v ?? 'agent'),
                   ),
+                  if (error != null) ...[
+                    const SizedBox(height: 8),
+                    Text('Failed to create alarm: $error',
+                        style: TextStyle(
+                            fontSize: 12, color: Theme.of(ctx).colorScheme.error)),
+                  ],
                 ],
               ),
             ),
             actions: [
-              TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+              TextButton(
+                  onPressed: saving ? null : () => Navigator.pop(ctx),
+                  child: const Text('Cancel')),
               FilledButton(
-                onPressed: () async {
-                  if (!formKey.currentState!.validate()) return;
-                  Navigator.pop(ctx);
-                  final tempId = '__temp_${DateTime.now().millisecondsSinceEpoch}';
-                  final tempAlarm = <String, dynamic>{
-                    'id': tempId,
-                    'message': msgCtrl.text,
-                    'alarm_time': timeCtrl.text,
-                    'time_type': timeType,
-                    'triggered': false,
-                    'created_at': DateTime.now().toUtc().toIso8601String(),
-                  };
-                  setState(() => _alarms.insert(0, tempAlarm));
-                  try {
-                    await widget.apiClient.post('/agents/$_selectedAgentId/alarms', body: {
-                      'time': timeCtrl.text,
-                      'message': msgCtrl.text,
-                      'time_type': timeType,
-                    });
-                    _loadAlarms();
-                  } catch (e) {
-                    // The POST is in flight across an await: leaving Settings first
-                    // disposes this tab, so guard the optimistic rollback with the
-                    // same mounted check as the SnackBar.
-                    if (mounted) {
-                      setState(() => _alarms.removeWhere((a) => _alarmId(a) == tempId));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(content: Text(e.toString())));
-                    }
-                  }
-                },
-                child: const Text('Create'),
+                onPressed: saving
+                    ? null
+                    : () async {
+                        if (!formKey.currentState!.validate()) return;
+                        setDialogState(() {
+                          saving = true;
+                          error = null;
+                        });
+                        final tempId = '__temp_${DateTime.now().millisecondsSinceEpoch}';
+                        final tempAlarm = <String, dynamic>{
+                          'id': tempId,
+                          'message': msgCtrl.text,
+                          'alarm_time': timeCtrl.text,
+                          'time_type': timeType,
+                          'triggered': false,
+                          'created_at': DateTime.now().toUtc().toIso8601String(),
+                        };
+                        setState(() => _alarms.insert(0, tempAlarm));
+                        try {
+                          await widget.apiClient.post('/agents/$_selectedAgentId/alarms', body: {
+                            'time': timeCtrl.text,
+                            'message': msgCtrl.text,
+                            'time_type': timeType,
+                          });
+                          _loadAlarms();
+                          if (ctx.mounted) Navigator.pop(ctx);
+                        } catch (e) {
+                          // Roll back the optimistic row but keep the dialog and
+                          // its inputs alive so the user can fix the time and retry.
+                          if (mounted) {
+                            setState(() => _alarms
+                                .removeWhere((a) => _alarmId(a) == tempId));
+                          }
+                          if (ctx.mounted) {
+                            setDialogState(() {
+                              saving = false;
+                              error = e.toString();
+                            });
+                          }
+                        }
+                      },
+                child: saving
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2))
+                    : const Text('Create'),
               ),
             ],
           );

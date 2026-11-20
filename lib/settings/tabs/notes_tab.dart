@@ -173,76 +173,107 @@ class _NotesTabState extends State<NotesTab> {
     final titleCtrl = TextEditingController();
     final contentCtrl = TextEditingController();
     final maxIntCtrl = TextEditingController(text: '10');
+    // The POST can be rejected (e.g. the agent was removed elsewhere) or fail on
+    // the network. Popping the dialog before awaiting it used to dispose these
+    // controllers on failure, silently destroying the title/content/lifetime the
+    // user had typed. Keep the dialog mounted until the write succeeds, and show
+    // the error inline so the values stay editable for a retry.
+    var saving = false;
+    String? error;
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Create Note'),
-        content: Form(
-          key: formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextFormField(
-                  controller: titleCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'Title', border: OutlineInputBorder(), isDense: true),
-                  autofocus: true,
-                  validator: (v) => v == null || v.trim().isEmpty
-                      ? 'Required'
-                      : null),
-              const SizedBox(height: 8),
-              TextFormField(
-                  controller: contentCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'Content', border: OutlineInputBorder(), isDense: true),
-                  maxLines: 3),
-              const SizedBox(height: 8),
-              TextFormField(
-                  controller: maxIntCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'Max Interactions', border: OutlineInputBorder(), isDense: true),
-                  keyboardType: TextInputType.number,
-                  validator: _validateMaxInteractions),
-            ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Create Note'),
+          content: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                    controller: titleCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'Title', border: OutlineInputBorder(), isDense: true),
+                    autofocus: true,
+                    validator: (v) => v == null || v.trim().isEmpty
+                        ? 'Required'
+                        : null),
+                const SizedBox(height: 8),
+                TextFormField(
+                    controller: contentCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'Content', border: OutlineInputBorder(), isDense: true),
+                    maxLines: 3),
+                const SizedBox(height: 8),
+                TextFormField(
+                    controller: maxIntCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'Max Interactions', border: OutlineInputBorder(), isDense: true),
+                    keyboardType: TextInputType.number,
+                    validator: _validateMaxInteractions),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Text('Failed to create note: $error',
+                      style: TextStyle(
+                          fontSize: 12, color: Theme.of(ctx).colorScheme.error)),
+                ],
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+                onPressed: saving ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel')),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (!formKey.currentState!.validate()) return;
+                      final maxInteractions = int.parse(maxIntCtrl.text.trim());
+                      setDialogState(() {
+                        saving = true;
+                        error = null;
+                      });
+                      final tempNote = <String, dynamic>{
+                        'note_id': '__temp_${DateTime.now().millisecondsSinceEpoch}',
+                        'title': titleCtrl.text.trim(),
+                        'content': contentCtrl.text,
+                        'max_interactions': maxInteractions,
+                        'interaction_count': 0,
+                      };
+                      setState(() => _notes.insert(0, tempNote));
+                      try {
+                        await widget.apiClient.post('/agents/$_selectedAgentId/notes', body: {
+                          'title': titleCtrl.text.trim(),
+                          'content': contentCtrl.text,
+                          'max_interactions': maxInteractions,
+                        });
+                        _loadNotes();
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      } catch (e) {
+                        // Roll the optimistic row back, but leave the dialog and
+                        // its controllers alive so the user can fix and retry.
+                        if (mounted) {
+                          setState(() => _notes
+                              .removeWhere((n) => n['note_id'] == tempNote['note_id']));
+                        }
+                        if (ctx.mounted) {
+                          setDialogState(() {
+                            saving = false;
+                            error = e.toString();
+                          });
+                        }
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('Create'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () async {
-              if (!formKey.currentState!.validate()) return;
-              final maxInteractions = int.parse(maxIntCtrl.text.trim());
-              Navigator.pop(ctx);
-              final tempNote = <String, dynamic>{
-                'note_id': '__temp_${DateTime.now().millisecondsSinceEpoch}',
-                'title': titleCtrl.text.trim(),
-                'content': contentCtrl.text,
-                'max_interactions': maxInteractions,
-                'interaction_count': 0,
-              };
-              setState(() => _notes.insert(0, tempNote));
-              try {
-                await widget.apiClient.post('/agents/$_selectedAgentId/notes', body: {
-                  'title': titleCtrl.text.trim(),
-                  'content': contentCtrl.text,
-                  'max_interactions': maxInteractions,
-                });
-                _loadNotes();
-              } catch (e) {
-                // The create request is in flight across an await: the user can
-                // leave Settings before it fails, disposing this tab. Fold the
-                // optimistic rollback into the same mounted guard as the
-                // SnackBar so a late failure cannot call setState after dispose.
-                if (mounted) {
-                  setState(() => _notes.removeWhere((n) => n['note_id'] == tempNote['note_id']));
-                  ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(e.toString())));
-                }
-              }
-            },
-            child: const Text('Create'),
-          ),
-        ],
       ),
     );
   }

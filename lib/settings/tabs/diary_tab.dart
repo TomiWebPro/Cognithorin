@@ -126,90 +126,115 @@ class _DiaryTabState extends State<DiaryTab> {
 
     // POST /agents/{id}/diary rejects empty content with 422. Validate it in
     // the form so an empty/whitespace entry shows inline feedback and keeps the
-    // dialog open instead of silently closing and doing nothing.
+    // dialog open. The write itself can still fail (network/backend error): keep
+    // the dialog mounted until it succeeds, otherwise the popped controllers
+    // would throw away the entry the user just typed with no way to retry.
     final formKey = GlobalKey<FormState>();
     final contentCtrl = TextEditingController();
-    final confirmed = await showDialog<bool>(
+    var saving = false;
+    String? error;
+    await showDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Append Diary Entry'),
-        content: Form(
-          key: formKey,
-          child: TextFormField(
-            controller: contentCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Content',
-              border: OutlineInputBorder(),
-              isDense: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Append Diary Entry'),
+          content: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextFormField(
+                  controller: contentCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Content',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  maxLines: 5,
+                  autofocus: true,
+                  validator: (v) =>
+                      v == null || v.trim().isEmpty ? 'Required' : null,
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Text('Failed to append entry: $error',
+                      style: TextStyle(
+                          fontSize: 12, color: Theme.of(ctx).colorScheme.error)),
+                ],
+              ],
             ),
-            maxLines: 5,
-            autofocus: true,
-            validator: (v) => v == null || v.trim().isEmpty ? 'Required' : null,
           ),
+          actions: [
+            TextButton(
+              onPressed: saving ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (!formKey.currentState!.validate()) return;
+                      setDialogState(() {
+                        saving = true;
+                        error = null;
+                      });
+                      final content = contentCtrl.text.trim();
+                      final now = DateTime.now();
+                      final today =
+                          '${now.year.toString().padLeft(4, '0')}-'
+                          '${now.month.toString().padLeft(2, '0')}-'
+                          '${now.day.toString().padLeft(2, '0')}';
+                      // Seed both backend timestamps on the optimistic row so
+                      // the new entry shows them immediately instead of blank
+                      // values until the reload resolves.
+                      final nowIso = now.toUtc().toIso8601String();
+                      final tempEntry = DiaryEntry(
+                        date: today,
+                        content: content,
+                        createdAt: nowIso,
+                        updatedAt: nowIso,
+                      );
+                      setState(() => _entries.insert(0, tempEntry));
+                      try {
+                        await widget.apiClient.post(
+                          '/agents/$agentId/diary',
+                          body: {'content': content},
+                        );
+                        await _loadEntries();
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Diary entry appended'),
+                              backgroundColor: Colors.green,
+                            ),
+                          );
+                        }
+                      } catch (e) {
+                        if (mounted) {
+                          setState(() => _entries.removeWhere(
+                              (entry) => identical(entry, tempEntry)));
+                        }
+                        if (ctx.mounted) {
+                          setDialogState(() {
+                            saving = false;
+                            error = e.toString();
+                          });
+                        }
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('Append'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (!formKey.currentState!.validate()) return;
-              Navigator.pop(ctx, true);
-            },
-            child: const Text('Append'),
-          ),
-        ],
       ),
     );
-    if (confirmed != true) return;
-
-    final content = contentCtrl.text.trim();
-
-    final now = DateTime.now();
-    final today =
-        '${now.year.toString().padLeft(4, '0')}-'
-        '${now.month.toString().padLeft(2, '0')}-'
-        '${now.day.toString().padLeft(2, '0')}';
-    // Seed both backend timestamps on the optimistic row so the new entry shows
-    // its created/updated values immediately instead of blank timestamps until
-    // the reload resolves (the backend stamps `created_at`/`updated_at` on POST).
-    final nowIso = now.toUtc().toIso8601String();
-    final tempEntry = DiaryEntry(
-      date: today,
-      content: content,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    );
-    setState(() => _entries.insert(0, tempEntry));
-
-    try {
-      await widget.apiClient.post(
-        '/agents/$agentId/diary',
-        body: {'content': content},
-      );
-      await _loadEntries();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Diary entry appended'),
-            backgroundColor: Colors.green,
-          ),
-        );
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(
-          () => _entries.removeWhere((entry) => identical(entry, tempEntry)),
-        );
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(e.toString()),
-            backgroundColor: Theme.of(context).colorScheme.error,
-          ),
-        );
-      }
-    }
   }
 
   Future<void> _loadEntries() async {
