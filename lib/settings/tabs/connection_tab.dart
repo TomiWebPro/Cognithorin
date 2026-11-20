@@ -70,6 +70,17 @@ class _ConnectionTabState extends State<ConnectionTab> {
   /// sign with) breaks login for every user. Restrict the field to the real
   /// choices instead of accepting any string and failing at request time.
   static const Set<String> _supportedAlgorithms = {'HS256', 'HS384', 'HS512'};
+  /// GET /onboarding/passkey derives its payload (and QR) from these config
+  /// keys — see onboarding_router.py::_get_passkey_data. `api_host`/`api_port`
+  /// are edited by this tab's settings form; `frontend_password` changes in the
+  /// Security tab. After any of them changes the cached passkey shown below is
+  /// stale, so it must be re-fetched rather than left showing the old host/port
+  /// or credential.
+  static const Set<String> _passkeyConfigKeys = {
+    'api_host',
+    'api_port',
+    'frontend_password',
+  };
 
   @override
   void initState() {
@@ -215,6 +226,11 @@ class _ConnectionTabState extends State<ConnectionTab> {
       _showMessage('No changes to save');
       return;
     }
+    // The connection card above encodes api_host/api_port into the passkey and
+    // QR. Saving a new host/port here would otherwise leave that card showing
+    // the old connection details until a reconnect — refresh it when any
+    // passkey-feeding key was part of this save.
+    final refreshPasskey = changed.keys.any(_passkeyConfigKeys.contains);
     if (!mounted) return;
     setState(() => _savingSettings = true);
     try {
@@ -229,6 +245,7 @@ class _ConnectionTabState extends State<ConnectionTab> {
         _savingSettings = false;
       });
       _showMessage('Settings saved');
+      if (refreshPasskey) _fetchPasskey();
     } catch (e) {
       if (!mounted) return;
       setState(() => _savingSettings = false);
@@ -474,7 +491,18 @@ class _ConnectionTabState extends State<ConnectionTab> {
                     children: [
                       Icon(Icons.vpn_key, size: 20, color: Theme.of(context).colorScheme.primary),
                       const SizedBox(width: 8),
-                      Text('Connection Info', style: Theme.of(context).textTheme.titleMedium),
+                      Expanded(
+                        child: Text('Connection Info', style: Theme.of(context).textTheme.titleMedium),
+                      ),
+                      // The passkey/QR is a live view of the backend's current
+                      // host/port/credential. Offer an explicit refresh so a
+                      // change made elsewhere (e.g. the password edited in the
+                      // Security tab) does not leave a stale credential here.
+                      IconButton(
+                        tooltip: 'Refresh passkey',
+                        icon: const Icon(Icons.refresh, size: 18),
+                        onPressed: _loadingPasskey ? null : _fetchPasskey,
+                      ),
                     ],
                   ),
                   if (_loadingPasskey)
