@@ -61,46 +61,63 @@ class SetupDialog extends StatelessWidget {
           // A theme-derived scrim keeps the modal consistent in both schemes
           // instead of the old hardcoded `Colors.black54`.
           color: colors.scrim.withValues(alpha: 0.54),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              return SingleChildScrollView(
-                // NOTE: the gutter padding lives *inside* the min-height box
-                // (on the centred child below), never on the scroll view. With
-                // padding on the scroll view, that padding sits OUTSIDE the
-                // viewport-high box: a short form centred 16dp too low (the box
-                // starts below the top inset) and the scroll extent became
-                // viewport + 2×16, so the whole first-run setup screen was
-                // spuriously draggable by 32dp even when everything fit. Putting
-                // it inside the box matches StateView: short forms centre at the
-                // true midpoint, tall ones still grow and scroll with a gutter.
-                child: ConstrainedBox(
-                  // Fill at least the viewport height so a short form stays
-                  // centred, while a tall form is free to grow and scroll.
-                  constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                  child: Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(AppSpacing.md),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 440),
-                        child: Card(
-                          // Flat, themed card (border/elevation come from the
-                          // app's CardTheme) so it matches every other surface.
-                          margin: EdgeInsets.zero,
-                          shape: RoundedRectangleBorder(
-                            borderRadius:
-                                BorderRadius.circular(AppSpacing.radiusLg),
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.all(AppSpacing.xl),
-                            child: child,
+          // This widget is MaterialApp.home while disconnected (main.dart), so
+          // it has NO Scaffold ancestor to consume MediaQuery.viewInsets. The
+          // on-screen keyboard is therefore a *cover*, not an overflow: centring
+          // in the full viewport leaves the lower half of the form (passkey
+          // field, Apply button) behind the keyboard, and because the scroll
+          // view's viewport also extends behind it, focusing a field can never
+          // scroll it into view. Deflate the content area by the keyboard inset
+          // — exactly what Scaffold does via resizeToAvoidBottomInset — so the
+          // scroll viewport ends at the keyboard top: a short form re-centres
+          // in the visible region and a tall one scrolls with its bottom
+          // reachable. With the keyboard closed the inset is 0, so the pass-131
+          // centring below is byte-for-byte unchanged.
+          child: Padding(
+            padding: EdgeInsets.only(
+              bottom: MediaQuery.viewInsetsOf(context).bottom,
+            ),
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                return SingleChildScrollView(
+                  // NOTE: the gutter padding lives *inside* the min-height box
+                  // (on the centred child below), never on the scroll view. With
+                  // padding on the scroll view, that padding sits OUTSIDE the
+                  // viewport-high box: a short form centred 16dp too low (the box
+                  // starts below the top inset) and the scroll extent became
+                  // viewport + 2×16, so the whole first-run setup screen was
+                  // spuriously draggable by 32dp even when everything fit. Putting
+                  // it inside the box matches StateView: short forms centre at the
+                  // true midpoint, tall ones still grow and scroll with a gutter.
+                  child: ConstrainedBox(
+                    // Fill at least the available height so a short form stays
+                    // centred, while a tall form is free to grow and scroll.
+                    constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(AppSpacing.md),
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 440),
+                          child: Card(
+                            // Flat, themed card (border/elevation come from the
+                            // app's CardTheme) so it matches every other surface.
+                            margin: EdgeInsets.zero,
+                            shape: RoundedRectangleBorder(
+                              borderRadius:
+                                  BorderRadius.circular(AppSpacing.radiusLg),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(AppSpacing.xl),
+                              child: child,
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       ),
