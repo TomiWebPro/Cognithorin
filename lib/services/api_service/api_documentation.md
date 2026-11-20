@@ -272,7 +272,7 @@ authenticated AES-256-GCM, **A-plain** = authenticated but encryption-excluded
 (plain JSON / raw bytes). Keeping this matrix complete makes any future backend
 route addition or removal detectable as a drift in one place.
 
-> **Audit baseline — 2026-11-20, backend HEAD `1fff956`.** Verified line-by-line
+> **Audit baseline — 2026-11-20, backend HEAD `61520e6`.** Verified line-by-line
 > against `api_service/routers/*.py` (all 13 mounted routers, 65 routes): every
 > route has a matching service method below with the correct HTTP verb,
 > path/query params, request payload keys, response model and security tier.
@@ -286,14 +286,16 @@ route addition or removal detectable as a drift in one place.
 > normalize-on-write registries, `NotesService` partial-row backfills and the
 > runtime alarm-backfill workaround in detail.
 >
-> HEAD history: baseline `c7e663c` → `c517b82` → `f823563` → `1fff956`.
-> `c517b82`/`1fff956` touched only `apps/`, `proposals/` and `tests/`; `f823563`
-> touched only `README.md`, `BATCH-QUEUE.md` and `queues/media.md`. None changed
-> an API router or middleware file (`git diff f823563..HEAD -- api_service/` is
-> empty), so the 65-route matrix below is unchanged. App catalogue churn (adding
-> `launch_decision`/`plan_rehearsal`, removing `change_scorecard`/`goal_gate`)
-> changes the *contents* of `GET /apps`, not the endpoint contract.
-> **To re-audit, compare the backend HEAD to `1fff956` first**; if it changed,
+> HEAD history: baseline `c7e663c` → `c517b82` → `f823563` → `1fff956` →
+> `61520e6`. `c517b82`/`1fff956` touched only `apps/`, `proposals/` and `tests/`;
+> `f823563` touched only `README.md`, `BATCH-QUEUE.md` and `queues/media.md`;
+> `61520e6` touched only `README.md` and `BATCH-QUEUE.md`. None changed an API
+> router or middleware file (`git diff f823563..HEAD -- api_service/` is empty,
+> and `git diff 1fff956..HEAD -- api_service/` touches neither routers nor
+> middleware), so the 65-route matrix below is unchanged. App catalogue churn
+> (adding `launch_decision`/`plan_rehearsal`, removing `change_scorecard`/
+> `goal_gate`) changes the *contents* of `GET /apps`, not the endpoint contract.
+> **To re-audit, compare the backend HEAD to `61520e6` first**; if it changed,
 > re-check the routers before trusting the matrix.
 >
 > Verification log (all `flutter analyze` clean / `flutter test` pass — 2 tests
@@ -307,6 +309,7 @@ route addition or removal detectable as a drift in one place.
 > | 2026-11-20 | `1fff956` | Fresh 13-router scrape + middleware/exclusion/wire-format re-check | 65 = 65; no drift; no code change |
 > | 2026-11-20 | `1fff956` | Independent slice audits (apps/tabs, providers/settings/security, agents/runtime/stats) plus the connection/onboarding layer | No discrepancies in any slice; no code change needed |
 > | 2026-11-20 | `1fff956` | Fresh field-by-field re-check of every backend response builder against its `fromJson()` across all 13 routers, an empirical parse probe of every typed model, and a stale-doc sweep of all 88 documented service-method references | 65 = 65; every model parses every emitted field; no drift; no code change needed |
+> | 2026-11-20 | `61520e6` | Re-audit at the new backend HEAD: full 13-router route scrape (62 router + 3 base.py), middleware/exclusion and AES-GCM wire-format re-check, and step-through of providers/settings/security, stats, agents/runtime, apps/tabs, notes/alarms/diary/time services against their routers | 65 = 65; no drift; the only commit since `1fff956` is doc-only (README.md/BATCH-QUEUE.md); no code change |
 
 | Tier | Method | Backend path | Service method |
 |---|---|---|---|
