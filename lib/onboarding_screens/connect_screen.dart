@@ -798,6 +798,21 @@ class _ConnectContentState extends State<ConnectContent> {
     setState(() {
       _isDetecting = true;
       _error = null;
+      // A new probe supersedes any "Backend Found" card left by an earlier one.
+      // Clearing the card here — rather than relying on every caller to have
+      // done so first — guarantees it can never describe a backend this probe
+      // did not actually reach. Without this, a re-probe that fails without
+      // credentials (a fresh URL-only QR or a plain "Test Connection") set only
+      // `_error` in its failure branch (`creds == null`, so the branch that
+      // refreshes `_detectedUrl`/`_detectedInfo` was skipped), leaving the old
+      // card on screen. The user then saw the new failure banner over a card
+      // naming the *previous* backend's address/name and offering a Login
+      // button for it — with no way to tell which backend the error belonged
+      // to, and a stale sign-in path still one tap away. The intended
+      // stale-credentials recovery is unaffected: that failure path repopulates
+      // both fields from the freshly probed `infoFromThisProbe` below.
+      _detectedUrl = null;
+      _detectedInfo = null;
       _detectStatus = 'Connecting...';
     });
 
