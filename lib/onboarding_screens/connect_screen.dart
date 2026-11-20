@@ -96,6 +96,18 @@ class _ConnectContentState extends State<ConnectContent> {
   // session) — the same re-entry hazard the connect probes guard against with
   // [_isConnectAttemptActive]. Guard the entry point with a synchronous flag so
   // a tap in the same frame as the first is a no-op; the worker keeps running.
+  //
+  // This flag ALSO acts as a shared "a tryConnect is in flight" guard for the
+  // probe paths. Login and probing call the same BackendConnectionService.tryConnect,
+  // which mutates the service's shared URL/token/backendInfo. "Choose Different"
+  // stays enabled during a login (it is the escape for a stalled exchange), so
+  // a user can abandon a card and immediately paste a passkey whose probe would
+  // otherwise overlap the still-running login: the two authenticate different
+  // backends, and whichever finishes last leaves currentUrl and token pointing at
+  // different sessions. Handing that mismatch to onConnected produces a dashboard
+  // whose requests all 401, and the disposal path even persists one backend's
+  // credentials under the other's URL — a dead-end that survives a restart.
+  // Probe entry points therefore treat this flag as busy and queue instead.
   bool _isLoginAttemptActive = false;
   // The camera scanner is pushed as its own route, so the async gap between
   // the tap and its result is much longer than a network probe. Without a busy
@@ -132,6 +144,12 @@ class _ConnectContentState extends State<ConnectContent> {
   // the current attempt settles instead of silently losing the user's input.
   bool _hasQueuedProbe = false;
   String? _queuedProbeUrl;
+  // Replay a queued probe with the semantics it was requested with. A manual
+  // "Test Connection" is a reachability-only check that keeps the form mounted;
+  // replaying it as a full authenticated probe would silently sign in (and swap
+  // the form out for a spinner) once the in-flight login settles.
+  bool _queuedProbeAuthenticate = true;
+  bool _queuedProbeKeepFormMounted = false;
   // "Retry Auto-Detect" used to call `_autoDetect` directly, which bails the
   // moment [_isConnectAttemptActive] is held. The one time the button stays
   // visible *while* that guard is held is a manual "Test Connection" probe
@@ -331,7 +349,10 @@ class _ConnectContentState extends State<ConnectContent> {
     // for a fresh scan that must still run once the current probe settles (see
     // [_hasQueuedAutoDetect]). Callers inside an auto-detect flow that already
     // hold the guard use [_runAutoDetect] directly and never reach here.
-    if (_isConnectAttemptActive) {
+    if (_isConnectAttemptActive || _isLoginAttemptActive) {
+      // A login is a tryConnect too (see [_isLoginAttemptActive]). Queue the
+      // scan behind it — [_login]'s `finally` calls [_releaseProbeGuard], which
+      // replays it — rather than probing a different backend concurrently.
       _hasQueuedAutoDetect = true;
       return;
     }
@@ -782,12 +803,16 @@ class _ConnectContentState extends State<ConnectContent> {
   /// Keeping the exact URL for the QR path preserves an https scheme/path that
   /// rebuilding it from the editable host/port fields would otherwise drop.
   void _requestProbe({String? url, bool useFields = false}) {
-    if (_isConnectAttemptActive) {
+    // A login is a tryConnect too (see [_isLoginAttemptActive]); never let a
+    // probe overlap one. Queue behind it and replay from [_login]'s `finally`.
+    if (_isConnectAttemptActive || _isLoginAttemptActive) {
       _hasQueuedProbe = true;
       // Snapshot field-based probes at request time: an in-flight probe (auto-
       // detect, for instance) can retarget the address fields before this runs,
       // which would otherwise send a passkey's credentials to its last host.
       _queuedProbeUrl = useFields ? _manualUrl() : url;
+      _queuedProbeAuthenticate = true;
+      _queuedProbeKeepFormMounted = false;
       return;
     }
     if (useFields) {
@@ -811,6 +836,8 @@ class _ConnectContentState extends State<ConnectContent> {
     // retried forever.
     final queuedUrl = _queuedProbeUrl;
     final hasProbe = _hasQueuedProbe;
+    final queuedAuthenticate = _queuedProbeAuthenticate;
+    final queuedKeepFormMounted = _queuedProbeKeepFormMounted;
     final hasAutoDetect = _hasQueuedAutoDetect;
     _hasQueuedProbe = false;
     _queuedProbeUrl = null;
@@ -824,7 +851,11 @@ class _ConnectContentState extends State<ConnectContent> {
       // lost. If the screen was disposed mid-probe (a successful login swapped
       // the home), the flag dies with the State and the early `!mounted` return
       // above skips the replay — there is nothing left to drive.
-      _testConnection(url: queuedUrl);
+      _testConnection(
+        url: queuedUrl,
+        authenticate: queuedAuthenticate,
+        keepFormMounted: queuedKeepFormMounted,
+      );
       return;
     }
     // No probe to run first: clear and replay the auto-detect request now.
@@ -856,7 +887,19 @@ class _ConnectContentState extends State<ConnectContent> {
     bool authenticate = true,
     bool keepFormMounted = false,
   }) async {
-    if (_isConnectAttemptActive) return;
+    // Mutual exclusion with login: both paths call tryConnect and mutate the
+    // service's shared session state. A probe requested while a login is in
+    // flight (e.g. a passkey pasted after "Choose Different") must wait rather
+    // than race it; replay it with its original semantics once login settles.
+    if (_isConnectAttemptActive || _isLoginAttemptActive) {
+      _hasQueuedProbe = true;
+      // A field-based probe has no explicit URL: snapshot the address now so a
+      // later retarget cannot redirect the replay to a different backend.
+      _queuedProbeUrl = url ?? _manualUrl();
+      _queuedProbeAuthenticate = authenticate;
+      _queuedProbeKeepFormMounted = keepFormMounted;
+      return;
+    }
     _isConnectAttemptActive = true;
     try {
       await _runTestConnection(
@@ -1208,6 +1251,14 @@ class _ConnectContentState extends State<ConnectContent> {
       await _runLogin();
     } finally {
       _isLoginAttemptActive = false;
+      // A probe requested while the login was in flight was queued by
+      // [_requestProbe]/[_testConnection] (a login is a tryConnect too). Replay
+      // it now that no tryConnect is in flight so the deliberate tap is not
+      // lost; with no queued action this only clears the shared guard. Guard-
+      // free on purpose: this is a plain field, and the early `!mounted` return
+      // inside [_releaseProbeGuard] skips the replay if a successful hand-off
+      // already disposed this screen.
+      _releaseProbeGuard();
     }
   }
 
