@@ -1,6 +1,22 @@
 import 'api_client.dart';
 import 'models.dart';
 
+/// Percent-encode a value that occupies a single path segment.
+///
+/// The backend accepts any non-empty string as a provider `name` (its create
+/// route only checks truthiness — `providers_router.create_provider`), so names
+/// may legitimately contain spaces, `?`, `#`, `%` or non-ASCII characters.
+/// Interpolating such a name raw into `'/providers/$name'` lets [Uri.parse]
+/// treat `?`/`#` as URL delimiters, truncating the path (e.g. `a?b` becomes
+/// path `/providers/a` plus query `b`, and `a#b` becomes `/providers/a`), so the
+/// backend looks up the wrong provider and returns 404. Encoding the segment
+/// keeps the exact name in the path so the `{name}` route parameter matches.
+///
+/// A `/` is encoded to `%2F`, which the ASGI server decodes back to `/` before
+/// routing, so a name containing `/` still cannot match the single-segment
+/// `{name}` route — that is a backend routing limitation, not a client one.
+String _pathSegment(String value) => Uri.encodeComponent(value);
+
 class ProviderService {
   final ApiClient _client;
 
@@ -14,7 +30,7 @@ class ProviderService {
   }
 
   Future<ProviderRecord> getProvider(String name) async {
-    final data = await _client.get('/providers/$name');
+    final data = await _client.get('/providers/${_pathSegment(name)}');
     return ProviderRecord.fromJson(data);
   }
 
@@ -25,14 +41,15 @@ class ProviderService {
 
   Future<ProviderRecord> updateProvider(
       String name, ProviderRecord record) async {
-    final data =
-        await _client.put('/providers/$name', body: record.toJson());
+    final data = await _client.put('/providers/${_pathSegment(name)}',
+        body: record.toJson());
     return ProviderRecord.fromJson(data);
   }
 
   /// `DELETE /providers/{name}` → `{"deleted": true}`.
   Future<DeleteResult> deleteProvider(String name) async =>
-      DeleteResult.fromJson(await _client.delete('/providers/$name'));
+      DeleteResult.fromJson(
+          await _client.delete('/providers/${_pathSegment(name)}'));
 
   /// `POST /providers/{name}/test`.
   ///
@@ -47,7 +64,7 @@ class ProviderService {
   }) async {
     final body = <String, dynamic>{};
     if (model != null) body['model'] = model;
-    return _client.post('/providers/$name/test', body: body);
+    return _client.post('/providers/${_pathSegment(name)}/test', body: body);
   }
 
   /// `POST /providers/{name}/test-model/{model}`.
@@ -87,7 +104,9 @@ class ProviderService {
     if (model.contains(RegExp(r'[/\\?#%]'))) {
       return testProvider(provider, model: model);
     }
-    return _client.post('/providers/$provider/test-model/$model');
+    return _client.post(
+      '/providers/${_pathSegment(provider)}/test-model/${_pathSegment(model)}',
+    );
   }
 
   /// Typed variant of [testProvider]: parses the status payload into an
