@@ -4,6 +4,40 @@ Findings observed while writing hermetic tests under `test/`. These are app
 behaviours the test dept cannot fix (lib/** is read-only for this dept).
 Tests lock the current, observable behaviour and reference entries here.
 
+## 2026-11-20 — A long unknown backend status overflows the dashboard agent chip
+
+**Severity:** low  
+**Location:** `lib/dashboard/agent_card.dart` — header `Row` status chip (lines
+81-95) and `_statusLabel` default branch (lines 31-42).
+
+**Observed:** The status chip is an unbounded `Container` child of the card's
+header `Row` (the agent name beside it is `Expanded`). `_statusLabel` maps only
+`active`/`paused`/`idle`; every other backend value is rendered verbatim. The
+app talks to independently versioned self-hosted backends, so a fourth status
+introduced by a version bump can be long and unbreakable (e.g. a fully-qualified
+enum like `maintenance_mode_requires_an_immediate_restart_...`). Its max
+intrinsic width then exceeds the `Row`, which throws a RenderFlex overflow
+(a red stripe / clipped header, and a `FlutterError` in debug). Short unknown
+values (e.g. `maintenance`) and long values containing spaces (which soft-wrap
+to a small intrinsic width) render without overflow — so the trigger is
+specifically unbreakable length, not "any unknown status". The exact full value
+is still present in the widget tree in every case.
+
+**Expected:** Bound the chip (e.g. `ConstrainedBox(maxWidth: 120)`) and give its
+`Text` `maxLines: 1, overflow: TextOverflow.ellipsis` so an arbitrary backend
+status can never size it past the Row; keep the full value in the detail
+dialog's Status row. A fix already exists on the sibling `build/fe-flow` branch
+(commit `35a67db`, "bound agent status chip against backend status drift") and
+is awaiting merge into this branch.
+
+**Test impact:** `test/widget/agent_card_status_drift_test.dart` locks the
+current contract: a short unknown status and a long *breakable* one render
+verbatim with no overflow, while a long unbreakable one is rendered verbatim
+**and** reports a RenderFlex overflow (captured via a local `FlutterError.onError`
+collector so the tripwire does not fail the suite). Once the fix is merged,
+drop the captured-error assertion and assert instead that the chip is bounded
+and its label ellipsised with no overflow.
+
 ## 2026-11-20 — A failed post-mutation reload leaves optimistic state with no feedback
 
 **Severity:** medium  
