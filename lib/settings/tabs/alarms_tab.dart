@@ -14,6 +14,11 @@ class AlarmsTab extends StatefulWidget {
   /// Reused by [AgentSectionNav] to jump to a sibling agent-data tab.
   final void Function(String agentId, String section)? onOpenAgentSection;
 
+  /// Opens the global Time tab. Alarm times are validated against the agent
+  /// clock from GET /time/config, so a rejected `agent` alarm must be fixable
+  /// without bouncing back through the sidebar first.
+  final VoidCallback? onOpenTime;
+
   const AlarmsTab({
     super.key,
     required this.apiClient,
@@ -21,6 +26,7 @@ class AlarmsTab extends StatefulWidget {
     this.initialAgentId,
     this.focusToken = 0,
     this.onOpenAgentSection,
+    this.onOpenTime,
   });
 
   @override
@@ -329,6 +335,33 @@ class _AlarmsTabState extends State<AlarmsTab> {
                 agentId: _selectedAgentId!,
                 current: 'alarms',
                 onOpen: widget.onOpenAgentSection!,
+              ),
+            // GET /time/config drives the agent clock that `agent` alarm times
+            // are checked against. Surface the live ratio here and link to the
+            // Time tab (index 8) so a rejected "time is in the past" alarm has a
+            // direct path to the clock instead of a dead end. The ratio is
+            // displayed via toString() because older/cached payloads may carry
+            // it as a string rather than a num.
+            if (widget.onOpenTime != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                child: Row(
+                  children: [
+                    const Icon(Icons.schedule, size: 14, color: Colors.grey),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Agent clock ratio: ${_timeConfig?['ratio'] ?? '…'}',
+                        style: const TextStyle(fontSize: 11, color: Colors.grey),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: widget.onOpenTime,
+                      child: const Text('Configure time',
+                          style: TextStyle(fontSize: 12)),
+                    ),
+                  ],
+                ),
               ),
             Expanded(
               child: _loading

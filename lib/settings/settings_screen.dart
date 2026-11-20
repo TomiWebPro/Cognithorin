@@ -1287,6 +1287,11 @@ class _SettingsScreenState extends State<SettingsScreen>
                             initialAgentId: _focusedAgentId,
                             focusToken: _focusToken,
                             onOpenAgentSection: _openAgentSection,
+                            // Alarm times are checked against the agent clock
+                            // configured on the Time tab (index 8). Send users
+                            // straight there instead of a sidebar hunt when an
+                            // `agent` alarm is rejected as being in the past.
+                            onOpenTime: () => _tabController.animateTo(8),
                           ),
                           TimeTab(
                             apiClient: widget.apiClient,
