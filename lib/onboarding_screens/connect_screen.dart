@@ -870,7 +870,44 @@ class _ConnectContentState extends State<ConnectContent> {
     // would be written over the form just before the newer probe starts.
     // [_runLogin] carries the equivalent abandoned-attempt check for the card's
     // Login button; probes had no such check.
-    if (_hasQueuedProbe) return;
+    if (_hasQueuedProbe) {
+      // Skipping the UI hand-off above is not enough when this probe was
+      // *authenticated*: `tryConnect` has already flipped the service to
+      // `connected` with the abandoned backend's URL/token and notified
+      // main.dart. Its home is a ListenableBuilder on that very service, so the
+      // flip alone opens the DashboardScreen for the rejected backend on the
+      // next frame — disposing this State before `finally` can run the queued
+      // probe. The user asked for a different backend (QR/paste) and is instead
+      // stranded on the old one with no login form to correct it.
+      //
+      // Reconcile the side effect `tryConnect` already committed before
+      // bailing, exactly as `_runLogin`'s abandoned-success branch does:
+      //  * On the onboarding home (nothing to pop to), roll the service and
+      //    host state back so the gate stays on this connect screen and the
+      //    queued probe can complete. `onRollback` is main.dart's guarded
+      //    disconnect (it also suppresses the rebuilt screen's auto-probe);
+      //    the plain service disconnect is the fallback for a host without it.
+      //  * On a pushed Settings → Reconnect route there is an existing session
+      //    to preserve, so keep the in-place migration but bring the ApiClient
+      //    with it — otherwise the new token is paired with the old base URL
+      //    and every request 401s with no form left to fix it.
+      // A failed probe never flips the service, so it needs no reconciliation.
+      if (success && creds != null) {
+        if (!Navigator.of(context).canPop()) {
+          if (widget.onRollback != null) {
+            widget.onRollback!();
+          } else {
+            widget.backendService.disconnect();
+          }
+        } else {
+          final currentUrl = widget.backendService.currentUrl;
+          final token = widget.backendService.token;
+          if (currentUrl != null) widget.apiClient.setBaseUrl(currentUrl);
+          if (token != null) widget.apiClient.setToken(token);
+        }
+      }
+      return;
+    }
 
     // tryConnect builds a brand-new BackendInfo whenever the root probe
     // succeeds, so an identity change means the metadata on the service now
