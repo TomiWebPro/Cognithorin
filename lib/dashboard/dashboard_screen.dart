@@ -1286,6 +1286,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 if (a.backupModelRef != null)
                   _detailRow('Backup', AgentCard.modelRefLabel(a.backupModelRef)),
                 _detailRow('Past Actions', '${a.maxPastActions}'),
+                // The backend includes `created_at` and `updated_at` on every
+                // agent record, and the runtime parser already reads them into
+                // the model, but the connected UI never showed them: the only
+                // way to tell when an agent was last changed was to leave this
+                // screen and inspect it elsewhere. Surface both here so that
+                // backend-driven data is reachable from the detail view. Reuse
+                // the context dialog's timestamp formatter (same ISO-8601 shape
+                // as `last_updated`) so the value reads as a clear date/time
+                // with its zone instead of a raw backend string, and skip an
+                // absent field rather than showing a misleading placeholder.
+                // Only existing widgets/helpers are involved — no new widget.
+                if (a.createdAt != null)
+                  _detailRow(
+                    'Created',
+                    _AgentContextDialogState.formatContextTime(a.createdAt),
+                  ),
+                if (a.updatedAt != null)
+                  _detailRow(
+                    'Updated',
+                    _AgentContextDialogState.formatContextTime(a.updatedAt),
+                  ),
                 const Divider(),
                 _detailRow('Notes', '${runtime.notesCount}'),
                 _detailRow('Diary Entries', '${runtime.diaryCount}'),
