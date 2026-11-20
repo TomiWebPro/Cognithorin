@@ -1218,8 +1218,20 @@ class _StatsScreenState extends State<StatsScreen> {
   /// Mirrors the backend's idle definition (gap minus waiting) and the model's
   /// own duration formatting so the legend's value and percentage match.
   String _idleLabel(TimingBreakdown t) {
-    final ms = (t.totalMs - t.generatingMs - t.harnessMs - t.waitRequestedMs)
-        .clamp(0.0, double.infinity);
+    // [_jsonNum] guarantees each *input* field is finite, but the subtraction
+    // can still overflow to infinity: a version-skewed payload pairing a huge
+    // `totalMs` with a large negative component yields `inf`, and an
+    // inf - inf pair yields NaN. `.clamp(0.0, double.infinity)` leaves both
+    // non-finite values untouched (and NaN survives it as NaN), so the
+    // `toStringAsFixed` calls below printed "Infinitym"/"NaNms" for the Idle
+    // row — user-visible garbage that contradicted the bar above it, where
+    // the painter coerces non-finite segments to 0. Coerce a non-finite derived
+    // duration to 0 before the existing clamp/format path so the legend always
+    // shows a sensible value consistent with [_pctLabel] and the painter. Uses
+    // only the existing Text on this row — no new widget.
+    final derived =
+        t.totalMs - t.generatingMs - t.harnessMs - t.waitRequestedMs;
+    final ms = (derived.isFinite ? derived : 0.0).clamp(0.0, double.infinity);
     if (ms >= 60000) return '${(ms / 60000).toStringAsFixed(1)}m';
     if (ms >= 1000) return '${(ms / 1000).toStringAsFixed(1)}s';
     return '${ms.toStringAsFixed(0)}ms';
