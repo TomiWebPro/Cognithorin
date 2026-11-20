@@ -909,9 +909,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       try {
         final data =
             await widget.apiClient.get('/agents/${agent.agentId}/alarms');
-        agentAlarms = (data['alarms'] as List<dynamic>?)
-                ?.map((e) => e as Map<String, dynamic>)
-                .toList();
+        agentAlarms = _alarmRecords(data['alarms']);
       } catch (_) {}
       final alarms = agentAlarms ?? runtime.alarms;
       final alarmsCount = agentAlarms?.length ?? runtime.alarmsCount;
@@ -1127,7 +1125,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         final agentId = r.agent.agentId;
         try {
           final data = await widget.apiClient.get('/agents/$agentId/alarms');
-          final alarms = data['alarms'] as List<dynamic>?;
+          final alarms = _alarmRecords(data['alarms']);
           if (alarms != null) alarmCounts[agentId] = alarms.length;
         } catch (_) {}
       }));
@@ -1223,6 +1221,22 @@ class _SettingsScreenState extends State<SettingsScreen>
         ],
       ),
     );
+  }
+
+  /// Reads the alarm list from GET /agents/{id}/alarms defensively.
+  ///
+  /// The router proxies stored alarm rows verbatim, so a stale/hand-edited row
+  /// can carry a non-map element. A bare `as Map<String, dynamic>` throws a
+  /// TypeError on such an element (it does not yield null); both runtime views
+  /// wrap this read in `catch (_)`, which then discards the *whole* list and
+  /// falls back to the runtime payload's alarms — which are always empty due to
+  /// the backend's `alarm_service`/`alarm_svc` naming mismatch. One malformed
+  /// row would therefore hide every real alarm. Skip bad entries so the valid
+  /// ones still surface, and return null only when the payload has no list at
+  /// all (preserving the existing fallback).
+  static List<Map<String, dynamic>>? _alarmRecords(dynamic value) {
+    if (value is! List) return null;
+    return value.whereType<Map<String, dynamic>>().toList();
   }
 
   /// Reads the first non-empty field from a runtime record, trying each key in
