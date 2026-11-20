@@ -634,6 +634,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
       if (!mounted) return;
       setState(() {
         _runtimes = runtimes;
+        // The app-bar Refresh button stays enabled during the initial load, so
+        // this fetch can land before the shimmer-owning `_load` resolves. Its
+        // fresh data was assigned above but the shimmer was still on screen
+        // (`_loading` true), so build kept rendering DashboardShimmer over the
+        // new list until the older load happened to settle — up to
+        // [_loadTimeout] later, and with a misleading "Could not refresh"
+        // SnackBar if that older load then failed. Clearing the shimmer here
+        // shows the freshly fetched agents as soon as they arrive. This does
+        // NOT supersede the in-flight `_load` (the generation is deliberately
+        // left alone during shimmer — see above): that load still clears
+        // `_loading` (now a no-op) and owns the state if *this* refresh fails,
+        // so a failed refresh cannot strand the shimmer with no data applied.
+        _loading = false;
         _error = null;
       });
     } catch (e) {
