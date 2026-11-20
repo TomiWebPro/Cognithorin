@@ -160,10 +160,20 @@ class InlineActionButton extends StatelessWidget {
                       Icon(icon, size: iconSize, color: foreground),
                       if (label != null) ...[
                         const SizedBox(width: AppSpacing.xs),
-                        Text(
-                          label!,
-                          style: theme.textTheme.labelLarge?.copyWith(
-                            color: foreground,
+                        // A visible label can be long (e.g. "Copy passkey").
+                        // Let it shrink and ellipsise at large OS text-scaling
+                        // / narrow widths instead of overflowing the action's
+                        // Row. The full label stays the accessible name on the
+                        // single Semantics node above, so nothing is lost to
+                        // assistive technology.
+                        Flexible(
+                          child: Text(
+                            label!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              color: foreground,
+                            ),
                           ),
                         ),
                       ],

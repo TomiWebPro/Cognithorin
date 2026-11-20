@@ -279,11 +279,20 @@ class _ThemedChip extends StatelessWidget {
                       Icon(icon, size: 16, color: foregroundColor),
                       const SizedBox(width: AppSpacing.xxs),
                     ],
-                    Text(
-                      label,
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: foregroundColor,
-                        fontWeight: selected == true ? FontWeight.w600 : null,
+                    // Keep a long label inside a width-constrained slot at
+                    // large OS text-scaling instead of overflowing the chip's
+                    // Row (Flutter's own Chip fades a single line for the same
+                    // reason). The full label remains this chip's accessible
+                    // name above; only the visual copy is ellipsised.
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: foregroundColor,
+                          fontWeight: selected == true ? FontWeight.w600 : null,
+                        ),
                       ),
                     ),
                   ],

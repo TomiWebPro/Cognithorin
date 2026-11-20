@@ -81,11 +81,19 @@ class MetricChip extends StatelessWidget {
           children: [
             Icon(icon, size: iconSize, color: color),
             const SizedBox(width: AppSpacing.xxs),
-            Text(
-              value,
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: color,
-                fontWeight: FontWeight.w500,
+            // A long value (e.g. a count like "1,234 of 10,000") must not
+            // overflow the chip at large OS text-scaling / narrow widths.
+            // Ellipsise the visual copy; the full value stays this chip's
+            // labelled Semantics node above.
+            Flexible(
+              child: Text(
+                value,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: color,
+                  fontWeight: FontWeight.w500,
+                ),
               ),
             ),
           ],

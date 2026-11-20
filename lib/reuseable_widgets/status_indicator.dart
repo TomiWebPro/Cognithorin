@@ -134,11 +134,21 @@ class StatusChip extends StatelessWidget {
                 ),
                 const SizedBox(width: AppSpacing.xxs),
               ],
-              Text(
-                label,
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: style.foreground,
-                  fontWeight: FontWeight.w600,
+              // A status label can be long (e.g. "Connection error"). Keep it
+              // inside a narrow chip at large OS text-scaling / on a small
+              // screen by letting it shrink and ellipsise instead of throwing
+              // a RenderFlex overflow. The full string stays the single
+              // labelled Semantics node above, so sighted and spoken text do
+              // not drift apart — only the visual copy is truncated.
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: style.foreground,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],
