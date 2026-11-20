@@ -161,6 +161,20 @@ class _ConnectContentState extends State<ConnectContent> {
   // is released, so the explicit tap is never lost. Uses no new widget.
   bool _hasQueuedAutoDetect = false;
   String? _error;
+  // Where the current [_error] should be shown. The passkey field is the last
+  // control on the manual form; when it is being used the on-screen keyboard
+  // pushes a top-of-form banner out of view, so passkey-originated errors are
+  // rendered beside that control instead (see the two `_errorBanner()` sites in
+  // `_buildManualEntry`). Every *other* failure on this screen (auto-detect,
+  // Test Connection, QR scan, login) belongs to a control higher up the form
+  // and must keep the banner at the top, even while the passkey input happens
+  // to be revealed — otherwise that failure is written to the bottom of the
+  // form, off-screen, and the tap reads as a no-op: the same dead-end the
+  // passkey-near banner exists to avoid. Track the source explicitly (rather
+  // than inferring it from `_showPasskeyInput`) and reset it whenever a new
+  // action starts. Uses only the existing [_errorBanner] widget.
+  bool _errorFromPasskey = false;
+  bool get _showErrorNearPasskey => _errorFromPasskey && _showPasskeyInput;
   String? _detectedUrl;
   // Snapshot of the backend info obtained by the probe that produced
   // [_detectedUrl]. `BackendConnectionService.backendInfo` is shared mutable
@@ -368,6 +382,7 @@ class _ConnectContentState extends State<ConnectContent> {
     setState(() {
       _isDetecting = true;
       _error = null;
+      _errorFromPasskey = false;
       _detectedUrl = null;
       _detectedInfo = null;
       _detectStatus = 'Scanning common ports...';
@@ -503,6 +518,9 @@ class _ConnectContentState extends State<ConnectContent> {
   void _processQrText(String text) {
     final scanned = text.trim();
     final uri = Uri.tryParse(scanned);
+    // A scanned QR is a new target, not a passkey-field action: any error it
+    // produces belongs at the top of the form (see [_errorFromPasskey]).
+    _errorFromPasskey = false;
     if (uri != null &&
         (uri.scheme == 'http' || uri.scheme == 'https') &&
         uri.host.isNotEmpty) {
@@ -540,6 +558,12 @@ class _ConnectContentState extends State<ConnectContent> {
   }
 
   void _processPasskey(OnboardingPasskey passkey) {
+    // Default to a top-of-form error; the placeholder-host branch below
+    // opts into the passkey-near banner when it produces guidance about this
+    // very field. Every other path (a real host, or a valid pasted passkey)
+    // hands off to a probe whose failure must stay visible near its own
+    // control (see [_errorFromPasskey]).
+    _errorFromPasskey = false;
     // The backend encodes its *bind* address in the onboarding QR (`api_host`,
     // default `0.0.0.0`). A bind address is not a routable destination: on a
     // phone — the intended QR-scanning client — `0.0.0.0`/`::` resolve to the
@@ -582,6 +606,9 @@ class _ConnectContentState extends State<ConnectContent> {
       // on the primary onboarding path. Editing Host/Port cannot drop it:
       // _clearCredentials only clears the two controllers, not this field.
       _pendingPasskey = passkey;
+      // This guidance is about the passkey field itself, so keep it beside
+      // that control (the user is editing this field with the keyboard open).
+      _errorFromPasskey = true;
       _error = host.isEmpty
           ? "This passkey has no address. Enter the backend's real IP/host to connect using its credentials."
           : "This passkey uses the placeholder address $host, which can't be reached from here. Enter the backend's real IP/host to connect using its credentials.";
@@ -712,9 +739,12 @@ class _ConnectContentState extends State<ConnectContent> {
       // empty field used to hit a bare `return`, so tapping it produced no
       // feedback at all: no probe, no banner, spinner unchanged — a dead-end
       // with no explanation of why nothing happened. Surface it through the
-      // existing error banner (rendered at the top of manual entry, where the
-      // passkey field lives), keeping every recovery path reachable.
-      setState(() => _error = 'Enter a passkey to apply.');
+      // existing error banner (rendered beside the passkey field while it is
+      // revealed), keeping every recovery path reachable.
+      setState(() {
+        _errorFromPasskey = true;
+        _error = 'Enter a passkey to apply.';
+      });
       return;
     }
 
@@ -737,6 +767,8 @@ class _ConnectContentState extends State<ConnectContent> {
       _processPasskey(passkey);
     } else {
       setState(() {
+        // Keep this beside the field the user is correcting (keyboard open).
+        _errorFromPasskey = true;
         _error = 'Invalid passkey format';
       });
     }
@@ -977,6 +1009,10 @@ class _ConnectContentState extends State<ConnectContent> {
     bool authenticate = true,
     bool keepFormMounted = false,
   }) async {
+    // A probe is a new action: any failure it produces belongs to the control
+    // that started it (Test Connection / Login / a QR), never to the passkey
+    // field merely because that field is revealed (see [_errorFromPasskey]).
+    _errorFromPasskey = false;
     // Only the manual/passkey path builds its URL from the editable fields;
     // explicit URLs (auto-detect, saved restore, scanned QR) are already
     // well-formed and must not be blocked by manual-field validation.
@@ -1702,6 +1738,7 @@ class _ConnectContentState extends State<ConnectContent> {
             _detectedInfo = null;
             _pendingPasskey = null;
             _error = null;
+            _errorFromPasskey = false;
             // "Choose Different" means the credentials on this card belong to
             // a backend the user is rejecting. Drop them so the next probe of
             // a different backend does not silently reuse them — the manual
@@ -1731,19 +1768,25 @@ class _ConnectContentState extends State<ConnectContent> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // The error banner normally lives at the top of this scrollable form.
-        // The passkey field, however, is the last control at the bottom — the
-        // primary recovery path for a phone that only has the onboarding QR.
-        // When that field is focused the keyboard is open and the form is
-        // scrolled to the bottom, so a banner rendered only up here is off-screen:
-        // "Apply Passkey" failures (an invalid/empty passkey, or a bind-placeholder
-        // host needing a real address) produced no visible feedback, and the user
-        // could only conclude the tap did nothing — a dead-end on onboarding.
-        // While the passkey input is revealed, render the *same* existing banner
-        // next to that control instead (below), so the result of applying it is
-        // always in view. There is no second banner in that state: the top one
-        // is suppressed below, and when the passkey input is hidden the banner
-        // returns here as before. Uses only the existing [_errorBanner] widget.
-        if (_error != null && !_showPasskeyInput) _errorBanner(),
+        // The passkey field is the last control at the bottom — the primary
+        // recovery path for a phone that only has the onboarding QR. When that
+        // field is focused the keyboard is open and the form is scrolled to the
+        // bottom, so a banner rendered only up here is off-screen: "Apply
+        // Passkey" failures (an invalid/empty passkey, or a bind-placeholder
+        // host needing a real address) produced no visible feedback — a dead-end
+        // on onboarding. Those passkey-originated errors are rendered beside
+        // that control instead (below), while the field is revealed.
+        //
+        // Crucially, revealing the passkey field must NOT relocate every other
+        // error: a failed "Test Connection", auto-detect or QR scan belongs to
+        // a control higher up the form, and with the banner parked at the
+        // bottom it would be off-screen while the user is at those controls —
+        // the very dead-end the passkey-near banner exists to prevent.
+        // [_showErrorNearPasskey] keys off the error's *source*, so exactly one
+        // banner is shown: here for general errors, below for passkey errors.
+        // When the passkey input is hidden, everything renders here. Uses only
+        // the existing [_errorBanner] widget.
+        if (_error != null && !_showErrorNearPasskey) _errorBanner(),
         Text(
           'Manual Entry',
           style: Theme.of(context).textTheme.titleSmall,
@@ -1907,9 +1950,12 @@ class _ConnectContentState extends State<ConnectContent> {
           // them (see the top-of-form banner's comment). The passkey field is
           // the last control on this form, so with the keyboard open a banner
           // at the top is scrolled out of view and "Apply Passkey" looked inert.
-          // This is the same [_errorBanner] widget, shown only while the passkey
-          // input is visible so no duplicate banner appears.
-          if (_error != null) ...[
+          // Only passkey-originated errors land here ([_showErrorNearPasskey]);
+          // general errors stay at the top even while this field is revealed,
+          // so a failed Test Connection / auto-detect / QR scan is not written
+          // off-screen. This is the same [_errorBanner] widget — exactly one of
+          // the two sites renders for any given error.
+          if (_error != null && _showErrorNearPasskey) ...[
             const SizedBox(height: 8),
             _errorBanner(),
           ],
