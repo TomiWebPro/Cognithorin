@@ -235,7 +235,27 @@ class _StatsScreenState extends State<StatsScreen> {
     // fingerprint and skip every later session-change heal, stranding the
     // screen on the next stale error.
     _dataSessionFingerprint = fingerprint;
-    _load();
+    // Defer the refetch until after this frame, mirroring the dashboard's
+    // equivalent listener fix (09dd68e). On an in-place reconnect
+    // (Settings → Connection → Reconnect to a *different* backend), tryConnect
+    // swaps the service's URL/token and emits `connected` synchronously, while
+    // the pushed route's own onConnected — the only code that repoints the
+    // ApiClient for a no-flip reconnect (main.dart deliberately does not, see
+    // its _onConnectionChanged) — runs only after tryConnect's await resumes,
+    // i.e. in a microtask. Refetching from this listener right now captured the
+    // new session's fingerprint but issued the four stats requests through an
+    // ApiClient still aimed at the previous backend; that backend answered with
+    // *its* numbers, which _dropStaleFetch accepted (the service already reports
+    // the new fingerprint) and we cached/displayed as the new session's stats
+    // with no indication they are stale. By the next frame the await has resumed
+    // and onConnected has repointed the ApiClient, so the deferred load fetches
+    // the correct backend. A genuine connection flip pops this pushed route via
+    // main.dart's post-frame pop, and the mounted guard here covers that case.
+    // No new widget is needed — the existing shimmer/error/empty states cover
+    // the one-frame gap.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _load();
+    });
   }
 
   /// Fetch all three stats payloads in sequence. Kept as a single future so
