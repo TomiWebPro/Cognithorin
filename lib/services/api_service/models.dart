@@ -1181,8 +1181,17 @@ class AppConfigSchema {
 
   factory AppConfigSchema.fromJson(Map<String, dynamic> json) => AppConfigSchema(
         appId: json['app_id'] as String? ?? '',
+        // The backend passes the stored manifest's `config_schema` array through
+        // verbatim (`GET /apps/{app_id}/config-schema` does no normalisation), so
+        // an entry can be a JSON scalar rather than an object. A strict
+        // `e as Map<String, dynamic>` cast would throw a TypeError and take down
+        // the whole schema response — the same failure mode AppConfigField's
+        // field-level coercion exists to prevent. Skip non-object entries and
+        // normalise any map (including a Map<dynamic, dynamic> from jsonDecode)
+        // before parsing, so one odd entry cannot break the response.
         fields: (json['config_schema'] as List<dynamic>?)
-                ?.map((e) => AppConfigField.fromJson(e as Map<String, dynamic>))
+                ?.whereType<Map>()
+                .map((e) => AppConfigField.fromJson(Map<String, dynamic>.from(e)))
                 .toList() ??
             [],
       );
