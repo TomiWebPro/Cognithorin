@@ -202,6 +202,14 @@ class BackendConnectionService extends ChangeNotifier {
   /// back and forth. The callback and [_tryRecover] both check this flag.
   bool _isRecovering = false;
 
+  /// Set when a `401 Token superseded by another login` arrives while a
+  /// recovery is in flight. The recovery's own verification probe
+  /// (`GET /users/me`) can hit this if a second session wins the race between
+  /// the recovery's `POST /token` and that probe. Recovery callers consult this
+  /// flag so they don't overwrite the specific "logged in from another
+  /// session" disconnect with a generic authentication-failure message.
+  bool _supersededDuringRecovery = false;
+
   String? get savedUrl => _savedUrl;
   String? get currentUrl => _currentUrl;
   ConnectionStatus get status => _status;
@@ -233,25 +241,30 @@ class BackendConnectionService extends ChangeNotifier {
       _token = token;
     };
     client.onUnauthorized = (message) {
-      // A recovery already in progress owns the session state. Its own
-      // verification probe may 401 and land here; ignore it so we don't spawn a
-      // nested recovery (or let its `then` clobber the in-flight recovery's
-      // result). See [_isRecovering].
-      if (_isRecovering) return;
+      // Supersession must be classified *before* the [_isRecovering] guard: a
+      // recovery's own verification probe (GET /users/me) can 401 with this
+      // detail, and discarding it would leave the just-minted token installed
+      // and report a generic failure while another session owns the account.
       if (_isSuperseded(message)) {
         // Another session logged in as this user. Re-logging in here would
         // increment token_version and supersede that session in turn; stop the
         // ping-pong by disconnecting and surfacing why. Clear the JWT so the
         // 5s /users/me probe short-circuits instead of re-triggering this 401.
+        // Record it so the in-flight recovery's result handler leaves the
+        // specific disconnect below intact instead of reporting a generic
+        // authentication failure.
+        if (_isRecovering) _supersededDuringRecovery = true;
         _token = null;
         _apiClient?.setToken(null);
-        _status = ConnectionStatus.disconnected;
-        _error = 'Logged in from another session';
-        notifyListeners();
+        _setDisconnected(error: 'Logged in from another session');
         return;
       }
+      // Any other 401 during recovery belongs to the recovery's own probe;
+      // ignore it so we don't spawn a nested recovery (or let its `then`
+      // clobber the in-flight recovery's result). See [_isRecovering].
+      if (_isRecovering) return;
       _tryRecover().then((recovered) {
-        if (!recovered) {
+        if (!recovered && !_supersededDuringRecovery) {
           _status = ConnectionStatus.disconnected;
           _error = 'Authentication failed';
           notifyListeners();
@@ -457,7 +470,10 @@ class BackendConnectionService extends ChangeNotifier {
             return;
           }
           final recovered = await _tryRecover();
-          if (!recovered) {
+          // A supersession handled by onUnauthorized during recovery has
+          // already cleared the token and disconnected with the specific
+          // reason; don't overwrite it with a generic message here.
+          if (!recovered && !_supersededDuringRecovery) {
             _error = 'Authentication lost';
             if (_status == ConnectionStatus.connected) {
               _status = ConnectionStatus.disconnected;
@@ -496,6 +512,7 @@ class BackendConnectionService extends ChangeNotifier {
     // monitor overlapping an in-flight recovery.
     if (_isRecovering) return false;
     _isRecovering = true;
+    _supersededDuringRecovery = false;
     try {
       return await _recoverSession();
     } finally {
