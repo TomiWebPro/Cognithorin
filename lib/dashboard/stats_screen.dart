@@ -1275,9 +1275,28 @@ class _TimingStackPainter extends CustomPainter {
     required this.idlePct,
   });
 
+  /// Keep a backend-driven percentage usable for geometry.
+  ///
+  /// These values are computed on the backend's raw duration fields by
+  /// `TimingBreakdown` (`generatingPct = generatingMs / totalMs * 100`, etc.).
+  /// `_jsonNum` guarantees each *input* is finite, but the ratio itself can
+  /// still overflow to infinity when a drifted payload pairs a huge component
+  /// with a tiny total. Dividing infinities then yields NaN, and feeding NaN
+  /// into `Rect.fromLTWH`/`RRect` throws in debug builds (and draws garbage or
+  /// throws in release) — red-screening the whole Stats screen with no error
+  /// state and no way back. Coerce anything non-finite to 0 and clamp to the
+  /// 0..1 fraction range this painter actually consumes, so the existing
+  /// "total <= 0" background branch renders instead. Uses no new widget.
+  static double _fraction(double pct) =>
+      pct.isFinite ? pct.clamp(0.0, 1.0).toDouble() : 0.0;
+
   @override
   void paint(Canvas canvas, Size size) {
-    final total = genPct + harnessPct + waitPct + idlePct;
+    final gen = _fraction(genPct);
+    final harness = _fraction(harnessPct);
+    final wait = _fraction(waitPct);
+    final idle = _fraction(idlePct);
+    final total = gen + harness + wait + idle;
     if (total <= 0) {
       final bgPaint = Paint()..color = Colors.grey.withValues(alpha: 0.15);
       canvas.drawRRect(
@@ -1289,10 +1308,10 @@ class _TimingStackPainter extends CustomPainter {
     }
 
     final segments = [
-      (genPct / total, Colors.blue),
-      (harnessPct / total, Colors.green),
-      (waitPct / total, Colors.orange),
-      (idlePct / total, Colors.grey),
+      (gen / total, Colors.blue),
+      (harness / total, Colors.green),
+      (wait / total, Colors.orange),
+      (idle / total, Colors.grey),
     ];
 
     double dx = 0;
