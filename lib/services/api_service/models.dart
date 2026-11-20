@@ -301,7 +301,10 @@ class ProviderRecord {
     // that as "no key supplied" so callers never mistake it for a real key (and
     // a PUT built from a GET omits api_key, which makes the backend keep the
     // stored key). A genuinely new/rotated key is sent through untouched.
-    final rawKey = json['api_key'] as String?;
+    // Every echoed string field goes through [_coerceString] below: the
+    // provider create/update routers echo the submitted record verbatim with
+    // no validation, so a scalar encoding in a write response must not throw.
+    final rawKey = json['api_key']?.toString();
     return ProviderRecord(
         id: json['id'] as int?,
         // The provider create/update routers echo the submitted record verbatim
@@ -314,10 +317,11 @@ class ProviderRecord {
         // TypeError and take down provider create/update parsing for such a
         // payload. Coerce through toString() like the other polymorphic fields
         // (models/headers_template/default) so every provider response parses.
-        name: json['name']?.toString() ?? '',
+        name: _coerceString(json['name'], ''),
         apiKey: (rawKey == null || rawKey == kRedactedSecret) ? null : rawKey,
-        baseUrl: json['base_url'] as String? ?? '',
-        endpointPath: json['endpoint_path'] as String? ?? '/chat/completions',
+        baseUrl: _coerceString(json['base_url'], ''),
+        endpointPath:
+            _coerceString(json['endpoint_path'], '/chat/completions'),
         // The backend's provider store coerces `models` values to str and
         // `active_models` values to bool on read, but `headers_template` is a
         // raw JSON map: the create/update routers accept it verbatim, so a
@@ -342,16 +346,16 @@ class ProviderRecord {
         headersTemplate: (json['headers_template'] as Map<String, dynamic>?)
                 ?.map((k, v) => MapEntry(k, v.toString())) ??
             {},
-        authType: json['auth_type'] as String? ?? 'bearer',
-        authHeaderName: json['auth_header_name'] as String?,
-        bodyTemplate: json['body_template'] as String? ?? '',
+        authType: _coerceString(json['auth_type'], 'bearer'),
+        authHeaderName: json['auth_header_name']?.toString(),
+        bodyTemplate: _coerceString(json['body_template'], ''),
         responseContentPath:
-            json['response_content_path'] as String? ?? 'choices.0.message.content',
-        responseUsageInputPath:
-            json['response_usage_input_path'] as String? ?? 'usage.prompt_tokens',
-        responseUsageOutputPath:
-            json['response_usage_output_path'] as String? ?? 'usage.completion_tokens',
-        responseUsageCostPath: json['response_usage_cost_path'] as String?,
+            _coerceString(json['response_content_path'], 'choices.0.message.content'),
+        responseUsageInputPath: _coerceString(
+            json['response_usage_input_path'], 'usage.prompt_tokens'),
+        responseUsageOutputPath: _coerceString(
+            json['response_usage_output_path'], 'usage.completion_tokens'),
+        responseUsageCostPath: json['response_usage_cost_path']?.toString(),
         // Same unvalidated echo as the numeric fields below: the create/update
         // routers take `is_streaming`/`is_active` straight from the request dict
         // and echo them in the response, while GET re-reads them through
@@ -372,6 +376,18 @@ class ProviderRecord {
       );
   }
 }
+
+/// Parse a string-valued backend field that may arrive as a non-string JSON
+/// scalar. The provider create/update routers echo the submitted record
+/// verbatim (`_redact_provider(record)` -> `dict(vars(record))`) with no
+/// validation beyond truthiness, so any string field may come back in a write
+/// response as a number/bool (e.g. `{"base_url": 3}`). A strict `as String?`
+/// cast throws a TypeError and takes down GET /providers / the provider form
+/// parsing. Coerce through toString(), preserving the backend's normal string
+/// values while tolerating scalar echoes, like the polymorphic
+/// models/headers_template/default fields. Returns [fallback] for a null value.
+String _coerceString(Object? value, String fallback) =>
+    value?.toString() ?? fallback;
 
 /// Parse an integer-valued backend field that may arrive as an int, a
 /// fractional num (SQLite REAL), or a numeric string. Returns [fallback] for

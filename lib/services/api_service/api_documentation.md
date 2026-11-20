@@ -731,6 +731,15 @@ stringified by SQLite's TEXT affinity). Coercing keeps provider create/update
 response parsing robust for any such payload, matching the polymorphic
 `models`/`headers_template`/`default` handling.
 
+That same verbatim echo applies to every other string field on the record, so
+`ProviderRecord.fromJson()` coerces `api_key` (with the #153 redaction sentinel
+checked on the coerced string), `base_url`, `endpoint_path`, `auth_type`,
+`auth_header_name`, `body_template` and the `response_*_path` fields via the
+shared `_coerceString()` helper instead of strict `as String?` casts. A scalar
+encoding in a create/update response can no longer throw a `TypeError` and
+take down `GET /providers` or the provider form, while a genuinely absent value
+still falls back to the field's documented default.
+
 For the same reason the boolean flags use `_coerceBool()` instead of a strict
 `as bool?` cast: the write routers read `is_streaming`/`is_active` and every
 `active_models` value straight from the request dict with no validation and
