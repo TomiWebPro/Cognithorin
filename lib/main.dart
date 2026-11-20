@@ -145,13 +145,30 @@ class _MyAppState extends State<MyApp> {
       // at a backend the user never signed into. Every request 401s, and the
       // unauthorized recovery bounces back to connect with no login form for
       // that backend — a loop the user cannot escape. Drop the orphaned token
-      // here so a token-less probe can never turn it into a session. Guard on a
-      // missing ApiClient token so a rejected Settings → Reconnect (which keeps
-      // the original live session in the ApiClient) is left untouched — that
-      // path deliberately preserves its still-valid token (see above). This is
-      // the same token-clearing a genuine disconnect already does at the bottom
-      // of this handler, applied to the no-session failure case.
-      if (_apiClient.token == null) _backendService.setToken(null);
+      // here so a token-less probe can never turn it into a session: when there
+      // is no live ApiClient session, the token is by definition an orphan.
+      //
+      // With a live ApiClient session (a rejected Settings → Reconnect), the
+      // orphan is the *candidate* backend's freshly minted token, not this
+      // session's still-valid one. tryConnect commits that token before the
+      // failing /users/me check and never rolls it back, and
+      // [_restoreUrlAfterFailedAttempt] above repairs only the URL. Leaving the
+      // candidate token in the service desynchronises it from the ApiClient's
+      // authoritative live token: the health monitor (restarted when Settings
+      // pops, and reading the service token) then probes the live backend with
+      // the rejected backend's token. A 401 there runs unauthorized recovery
+      // against a session the user never rejected — or, when no stored
+      // credentials exist to recover with, drops a perfectly healthy session
+      // and pops the user to the connect screen with no login form for the
+      // backend they were on. Restore the authoritative live token instead, so
+      // monitoring keeps using the token the live ApiClient actually sends.
+      // A probe that failed before /token answered leaves the service token
+      // unchanged, making this a no-op in that case.
+      if (_apiClient.token != null) {
+        _backendService.setToken(_apiClient.token);
+      } else {
+        _backendService.setToken(null);
+      }
       return;
     }
     final connected = _backendService.isConnected;
