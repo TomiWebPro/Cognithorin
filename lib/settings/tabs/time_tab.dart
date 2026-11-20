@@ -65,6 +65,23 @@ class _TimeTabState extends State<TimeTab> {
     super.dispose();
   }
 
+  /// Reads the backend's `ratio` defensively. GET /time/config normally sends a
+  /// positive float, but a stale/cached or hand-edited payload can carry a
+  /// non-numeric, zero, negative or non-finite value. Feeding such a value to
+  /// log() in [_loadConfig]/[_silentRefresh] yields -infinity or NaN, and Slider
+  /// asserts its value is finite and within [0,1] — a NaN [_ratioSliderValue]
+  /// therefore crashes the whole Time tab on build. Fall back to the neutral
+  /// 1.0 for those malformed values so the slider stays renderable, while valid
+  /// out-of-slider-window ratios (0.001, 500, ...) are preserved exactly, as
+  /// they were before.
+  static double _wireRatio(dynamic value) {
+    final parsed = num.tryParse(value?.toString() ?? '');
+    if (parsed == null || parsed.isNaN || parsed.isInfinite || parsed <= 0) {
+      return 1.0;
+    }
+    return parsed.toDouble();
+  }
+
   /// Mirrors core/time/time_service.set_config, which rejects a non-positive
   /// ratio with ValueError (surfaced as 422 by PUT /time/config). Validate here
   /// so a half-typed or invalid value is never autosaved back to the backend.
@@ -102,9 +119,11 @@ class _TimeTabState extends State<TimeTab> {
       setState(() {
         _realEpochCtrl.text = data['real_epoch']?.toString() ?? '';
         _agentEpochCtrl.text = data['agent_epoch']?.toString() ?? '';
-        // Tolerate a stringified ratio from a cached/older payload: `as num?`
-        // throws on a String, which would crash before the tab can render.
-        final ratio = num.tryParse(data['ratio']?.toString() ?? '')?.toDouble() ?? 1.0;
+        // Tolerate a stringified or malformed ratio from a cached/older
+        // payload: the old `num.tryParse(...) ?? 1.0` still let 0/negative/NaN
+        // through, which turned the slider value into -inf/NaN below and
+        // crashed on build. [_wireRatio] keeps only a positive finite value.
+        final ratio = _wireRatio(data['ratio']);
         _ratioSliderValue = ((log(ratio) / ln10) + 2) / 4;
         // The exact backend value, even when it sits outside the slider's
         // 0.01–100 window (the slider is clamped for display only).
@@ -183,9 +202,11 @@ class _TimeTabState extends State<TimeTab> {
       setState(() {
         _realEpochCtrl.text = data['real_epoch']?.toString() ?? '';
         _agentEpochCtrl.text = data['agent_epoch']?.toString() ?? '';
-        // Tolerate a stringified ratio from a cached/older payload: `as num?`
-        // throws on a String, which would crash before the tab can render.
-        final ratio = num.tryParse(data['ratio']?.toString() ?? '')?.toDouble() ?? 1.0;
+        // Tolerate a stringified or malformed ratio from a cached/older
+        // payload: the old `num.tryParse(...) ?? 1.0` still let 0/negative/NaN
+        // through, which turned the slider value into -inf/NaN below and
+        // crashed on build. [_wireRatio] keeps only a positive finite value.
+        final ratio = _wireRatio(data['ratio']);
         _ratioSliderValue = ((log(ratio) / ln10) + 2) / 4;
         // The exact backend value, even when it sits outside the slider's
         // 0.01–100 window (the slider is clamped for display only).
@@ -336,7 +357,13 @@ class _TimeTabState extends State<TimeTab> {
               const Text('0.01', style: TextStyle(fontSize: 11)),
               Expanded(
                 child: Slider(
-                  value: _ratioSliderValue.clamp(0.0, 1.0),
+                  // Defense in depth: even if a future edit seeds this with a
+                  // non-finite value, never hand Slider a NaN/infinity (its
+                  // range assert would crash the tab). [_wireRatio] already
+                  // guarantees finite values on every load/save path.
+                  value: _ratioSliderValue.isFinite
+                      ? _ratioSliderValue.clamp(0.0, 1.0)
+                      : 0.5,
                   min: 0.0,
                   max: 1.0,
                   divisions: 200,
