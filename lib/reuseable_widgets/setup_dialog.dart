@@ -32,6 +32,15 @@ class SetupDialog extends StatelessWidget {
 
     return Semantics(
       role: SemanticsRole.dialog,
+      // Keep this labelled node distinct from any labelled ancestor container.
+      // `scopesRoute`/`explicitChildNodes` bound the node's *children* but do
+      // not stop its own label from merging into an ancestor `container`: a
+      // `Semantics(container: true, label: 'CARD')` ancestor produced one
+      // garbled node labelled "CARD\nSetup" (verified with a semantics-tree
+      // dump), so screen readers read a meaningless phrase and lose a
+      // browsable "Setup" route node. Every other labelled node in this dept
+      // sets `container: true` (passes 108/115); this one was missed.
+      container: true,
       // Flutter requires `explicitChildNodes: true` whenever `scopesRoute` is
       // set, otherwise the semantics node asserts while the render object
       // attaches (rendering/object.dart: "explicitChildNodes must be set to
