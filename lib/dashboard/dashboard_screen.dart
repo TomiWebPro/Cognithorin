@@ -231,10 +231,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
   /// already guards its own payloads this way (`_jsonInt`/`_jsonNum`), and this
   /// screen already bypasses `RuntimeService.getAgentContext`'s String cast for
   /// the context dialog (see [_viewContext]); mirror both here. The typed
-  /// service stays the fast path — only when its cast throws do we fetch the
-  /// raw list and parse it with tolerant readers that default wrong-typed
-  /// values instead of throwing. No new widget: the existing shimmer/error/
-  /// empty states render the recovered list as usual.
+  /// service stays the fast path — only when its parse throws (a bad cast or a
+  /// malformed body, see below) do we fetch the raw list and parse it with
+  /// tolerant readers that default wrong-typed values instead of throwing. No
+  /// new widget: the existing shimmer/error/empty states render the recovered
+  /// list as usual.
   ///
   /// The fallback itself can still throw. `ApiClient.getList` casts the decoded
   /// response body to `List<dynamic>` (or to `Map<String, dynamic>` when an
@@ -247,6 +248,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
   /// though recovery is possible by degrading to the refreshable empty state.
   /// Catch only parse/shape errors from the re-issued call; a genuine API
   /// failure (non-2xx ApiException) still propagates to `_load`'s error state.
+  ///
+  /// The *typed* call can also fail with [FormatException], not just [TypeError]:
+  /// `RuntimeService.getAllRuntimes` goes through `ApiClient.getList`, whose
+  /// `jsonDecode(response.body) as List<dynamic>` throws on a 200 response with
+  /// a malformed body (or a malformed decrypted plaintext when an encryption
+  /// key is configured) before any field cast in `AgentRuntime.fromJson` runs.
+  /// Routing only [TypeError] into the fallback left that shape of drift in
+  /// `_load`'s catch, where Retry reissued the identical malformed payload and
+  /// threw identically forever — the same permanent ErrorWithRetry dead-end
+  /// this fallback exists to prevent, just reached through a different
+  /// exception type. Handle [FormatException] on the typed call too by
+  /// degrading straight to the refreshable empty state (no agents): the raw
+  /// fallback goes through the same `ApiClient.getList`, so a malformed body
+  /// fails identically there and a second request could never recover. Either
+  /// way one bad response can no longer trap Retry in a loop. No new widget:
+  /// the existing empty state with Refresh/pull-to-refresh is the recovery path.
   Future<List<AgentRuntime>> _fetchRuntimes() async {
     try {
       return await _runtimeService.getAllRuntimes().timeout(_loadTimeout);
@@ -270,6 +287,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
         // ErrorWithRetry loop.
         return <AgentRuntime>[];
       }
+    } on FormatException {
+      // A malformed body on the typed call (jsonDecode in ApiClient.getList)
+      // throws before any field cast, so the raw fallback above is never
+      // reached. It would decode the same body the same way — return the empty
+      // list here so Retry/degradation stays reachable instead of reissuing an
+      // identical payload that can only throw again.
+      return <AgentRuntime>[];
     }
   }
 
