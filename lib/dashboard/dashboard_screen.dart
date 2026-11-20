@@ -703,6 +703,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // session-change listener has already dropped the old data and started a
     // fresh load, so skip the stale hand-off entirely in that case.
     final fingerprint = _sessionFingerprint();
+    // Baseline for the cleanup in `finally` below. [fingerprint] reads
+    // BackendConnectionService.currentUrl, which tryConnect repoints to a
+    // *candidate* URL at the start of every (re)connect attempt and leaves
+    // there when that attempt fails. A rejected Settings → Reconnect therefore
+    // makes [fingerprint] look changed even though no session swap happened:
+    // the service's `failed` state is ignored by both main.dart and
+    // [_onBackendChanged], and main.dart restores the old URL asynchronously
+    // without notifying listeners. The *data* session below only advances when
+    // a genuine swap was committed to the UI (the session-change listener
+    // stamps it after clearing these maps), so comparing against that baseline
+    // tells a real swap apart from a transient failed-reconnect URL change.
+    final dataFingerprintAtStart = _dataSessionFingerprint;
     // Register the change on the shared tick before any refresh that starts
     // from now on. A fetch that captures this tick or a later one reflects the
     // new status and retires the override; an earlier one must have the target
@@ -827,23 +839,32 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _isErrorDialogOpen = false;
       }
     } finally {
-      // A session swap can land while this PUT is in flight: `_onBackendChanged`
-      // clears both status-tracking maps on a swap (see above), and a fresh
-      // status change for the same agent can repopulate them before this now-
-      // stale request settles. Removing unconditionally here would clear the
-      // *new* session's busy flag — re-enabling a card whose PUT is still in
-      // flight — and drop its optimistic override, letting a late pre-change
-      // refresh revert the card with no explanation. The success/failure
-      // hand-offs above already bail on a changed fingerprint; apply the same
-      // identity check to the cleanup so a stale attempt can only ever touch
-      // its own session's maps. On a genuine Disconnect this screen is already
-      // disposed and the listener cleared the maps, so skipping is correct too.
-      final sameSession = fingerprint == _sessionFingerprint();
+      // A genuine session swap can land while this PUT is in flight:
+      // `_onBackendChanged` clears both status-tracking maps on a swap (see
+      // above), and a fresh status change for the same agent can repopulate
+      // them before this now-stale request settles. Removing unconditionally
+      // there would clear the *new* session's busy flag — re-enabling a card
+      // whose PUT is still in flight — and drop its optimistic override,
+      // letting a late pre-change refresh revert the card with no explanation.
+      // Detect that case by whether the *data* session actually advanced since
+      // this change started, not by comparing the service URL: a rejected
+      // Settings → Reconnect repoints currentUrl to the candidate backend
+      // without swapping the session, and bailing on that transient mismatch
+      // used to skip this cleanup entirely. Because no connection flip occurs,
+      // [_onBackendChanged] never runs (it ignores `connecting`/`failed`) and
+      // the URL is later restored without a notification, so nothing else
+      // cleared the busy flag — the card was left on a permanent spinner with
+      // its status menu gone and no way to retry. On a genuine Disconnect this
+      // screen is already disposed and the listener cleared the maps, so the
+      // guarded setState below is a no-op and skipping the plain-field writes
+      // is harmless.
+      final dataSessionUnchanged =
+          _dataSessionFingerprint == dataFingerprintAtStart;
       // Clear the busy flag on every outcome — success, failure, or a
       // disconnect that disposed this screen mid-request — so the card can
       // never keep a stuck spinner and a later retry stays possible. Guard
       // setState because the early `!mounted` returns above still run this.
-      if (mounted && sameSession) {
+      if (mounted && dataSessionUnchanged) {
         setState(() => _busyAgentIds.remove(agentId));
       }
       // Keep the override for a *confirmed* change: a refresh GET that started
@@ -853,7 +874,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // a fetch that started after the change lands. A failed/unconfirmed
       // change drops its override here so the rollback in the catch (or a later
       // refresh) is not masked by a stale target.
-      if (sameSession && !statusConfirmed) _pendingStatuses.remove(agentId);
+      if (dataSessionUnchanged && !statusConfirmed) {
+        _pendingStatuses.remove(agentId);
+      }
     }
   }
 
