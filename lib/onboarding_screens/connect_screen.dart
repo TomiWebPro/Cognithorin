@@ -703,17 +703,37 @@ class _ConnectContentState extends State<ConnectContent> {
     _testConnection(url: queuedUrl);
   }
 
-  Future<void> _testConnection({String? url}) async {
+  /// Probe [url] (or the manual fields) without necessarily signing in.
+  ///
+  /// [authenticate] is false only for the manual "Test Connection" button: that
+  /// control promises a reachability check, so it must not silently persist
+  /// credentials and hand the app to the dashboard when the username/password
+  /// controllers happen to be populated (a saved-URL restore, a passkey, or the
+  /// leftover of an abandoned attempt). Those controllers are not even visible
+  /// on the manual-entry form, so the user cannot see or correct what would be
+  /// sent — the silent sign-in reads as a dead-end ("I only tested; why did it
+  /// log me into a different backend?"). A successful unauthenticated probe
+  /// still lands on the "Backend Found" card, whose explicit Login is the single
+  /// consistent sign-in entry point (UX-REVIEW #518).
+  ///
+  /// Every other caller leaves [authenticate] at its default: the saved-URL
+  /// restore and passkey paths rely on probing with prefilled credentials to go
+  /// straight back to the dashboard, and re-running those through the plain
+  /// login card would force the user to retype a secret the app already has.
+  Future<void> _testConnection({String? url, bool authenticate = true}) async {
     if (_isConnectAttemptActive) return;
     _isConnectAttemptActive = true;
     try {
-      await _runTestConnection(url: url);
+      await _runTestConnection(url: url, authenticate: authenticate);
     } finally {
       _releaseProbeGuard();
     }
   }
 
-  Future<void> _runTestConnection({String? url}) async {
+  Future<void> _runTestConnection({
+    String? url,
+    bool authenticate = true,
+  }) async {
     // Only the manual/passkey path builds its URL from the editable fields;
     // explicit URLs (auto-detect, saved restore, scanned QR) are already
     // well-formed and must not be blocked by manual-field validation.
@@ -757,7 +777,15 @@ class _ConnectContentState extends State<ConnectContent> {
     // failed" banner to explain it. Pass the raw value through; reserve
     // `.trim()` for the username/host/port, where whitespace is insignificant.
     final password = _passwordController.text;
-    final creds = username.isNotEmpty && password.isNotEmpty
+    // A plain connectivity test never authenticates or persists anything — even
+    // if the (hidden on this form) credential controllers are populated. Only a
+    // caller that is explicitly restoring a session (saved URL / passkey) or an
+    // explicit Login on the "Backend Found" card sends credentials. Without the
+    // [authenticate] gate, "Test Connection" silently wrote a password to secure
+    // storage and navigated to the dashboard, with no "signing in" cue and no
+    // way to correct a credential the user never typed on this form (UX-REVIEW
+    // #518). The unauthenticated probe still reaches the login card on success.
+    final creds = authenticate && username.isNotEmpty && password.isNotEmpty
         ? (username, password)
         : null;
 
@@ -1297,7 +1325,11 @@ class _ConnectContentState extends State<ConnectContent> {
         ),
         const SizedBox(height: 16),
         OutlinedButton.icon(
-          onPressed: _testConnection,
+          // A reachability check, not a sign-in: do not consume the (hidden)
+          // credential controllers. A successful probe shows the "Backend
+          // Found" card with its explicit Login button instead. See #518 and
+          // the [authenticate] docs on [_testConnection].
+          onPressed: () => _testConnection(authenticate: false),
           icon: const Icon(Icons.wifi_find, size: 18),
           label: const Text('Test Connection'),
         ),
