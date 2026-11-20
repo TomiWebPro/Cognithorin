@@ -1221,8 +1221,21 @@ class _ConnectContentState extends State<ConnectContent> {
           style: Theme.of(context).textTheme.titleMedium,
         ),
         const SizedBox(height: 4),
+        // A reachable backend's address can be long (an IPv6 literal, a
+        // hostname with a path, or simply a large OS text-scaling setting).
+        // This card lives inside the 440px setup dialog, so a bare `Text`
+        // here had no way to shrink an unbreakable URL: it overflowed the
+        // Column with a RenderFlex error (clipping the address in release),
+        // leaving the user unable to read which backend was actually found.
+        // Bound it to two ellipsised lines — the same overflow-safe pattern
+        // already used by this card's `_infoRow` below and the dashboard's
+        // connected-URL label — so the Login / Choose Different actions can
+        // never be pushed out of reach. Uses only widgets already on screen.
         Text(
           _detectedUrl!,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: Theme.of(context).colorScheme.primary,
               ),
