@@ -133,6 +133,24 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
     super.dispose();
   }
 
+  // httpx.Client(base_url=...) in endpoint/providers.py requires an absolute
+  // http(s) URL. PUT /providers/{name} stores base_url verbatim, so a bare
+  // "localhost:1234" or a typo is saved without complaint and only fails on
+  // the first chat request — long after this form reported success. Validate
+  // the shape inline, mirroring the other provider-field checks.
+  static String? _validateBaseUrl(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return 'Required';
+    final uri = Uri.tryParse(text);
+    if (uri == null ||
+        (uri.scheme != 'http' && uri.scheme != 'https') ||
+        !uri.hasAuthority ||
+        uri.host.isEmpty) {
+      return 'Use an absolute http:// or https:// URL';
+    }
+    return null;
+  }
+
   // Mirrors the backend's positive-int expectations for these routing knobs.
   // Without this, a typo like "abc" or a negative value silently falls back to
   // the default in _buildRecord(), or is persisted as an unusable value that
@@ -388,8 +406,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
               TextFormField(
                 controller: _baseUrlCtrl,
                 decoration: const InputDecoration(labelText: 'Base URL *'),
-                validator: (v) =>
-                    v == null || v.trim().isEmpty ? 'Required' : null,
+                validator: _validateBaseUrl,
               ),
               TextFormField(
                 controller: _endpointPathCtrl,
