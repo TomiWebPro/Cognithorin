@@ -641,11 +641,31 @@ class _ConnectionTabState extends State<ConnectionTab> {
                     if (_healthCheckFailed && !_checkingHealth)
                       Padding(
                         padding: const EdgeInsets.only(top: 8),
-                        child: Text(
-                          'Backend is reachable but rejected the authenticated '
-                          'check — refresh the token in the Security tab.',
-                          style: TextStyle(
-                              fontSize: 11, color: Colors.orange.shade800),
+                        // "Refresh the token in the Security tab" used to be
+                        // plain text — a navigation dead end. The two probes
+                        // already diagnosed an expired/rejected JWT; route
+                        // straight to the tab that owns the token refresh
+                        // (the same callback the security-managed setting rows
+                        // use) instead of leaving the user to hunt the sidebar.
+                        child: InkWell(
+                          onTap: widget.onOpenSecurity,
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  'Backend is reachable but rejected the '
+                                  'authenticated check — refresh the token '
+                                  'in the Security tab.',
+                                  style: TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.orange.shade800),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(Icons.arrow_forward_ios,
+                                  size: 12, color: Colors.orange.shade800),
+                            ],
+                          ),
                         ),
                       ),
                   ],
