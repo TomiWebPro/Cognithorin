@@ -1149,8 +1149,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   Text('Latest Diary',
                       style: Theme.of(context).textTheme.labelLarge),
                   const SizedBox(height: 4),
-                  Text(runtime.latestDiary!,
-                      style: Theme.of(context).textTheme.bodySmall),
+                  // The backend truncates `latest_diary` to ~200 chars, but that
+                  // slice is arbitrary prose and can be a single unbreakable
+                  // token (a URL, a code snippet, base64). A bare `Text` here has
+                  // no width bound of its own and overflows this Column with a
+                  // RenderFlex error — red-screening the app the moment the card
+                  // is tapped, with no way back — at narrow widths or large OS
+                  // text-scaling. Every other backend string in this dialog
+                  // (_detailRow, _activityRow, _noteRow, _alarmRow, _tabRow)
+                  // ellipsises for exactly this reason; do the same here so the
+                  // full text still soft-wraps but an overlong token cannot blow
+                  // up the layout. Uses only the Text already on this screen.
+                  Text(
+                    runtime.latestDiary!,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
                 ],
               ],
             ),
