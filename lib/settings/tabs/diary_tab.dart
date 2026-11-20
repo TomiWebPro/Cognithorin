@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../agent_section_nav.dart';
+import '../no_agents_view.dart';
 import '../../services/api_service/api_client.dart';
 import '../../services/api_service/models.dart';
 import '../../services/cancel_token.dart';
@@ -14,6 +15,10 @@ class DiaryTab extends StatefulWidget {
   /// Reused by [AgentSectionNav] to jump to a sibling agent-data tab.
   final void Function(String agentId, String section)? onOpenAgentSection;
 
+  /// Opens the Agents tab so an empty Diary view is not a dead end — agents
+  /// can only be created there.
+  final VoidCallback? onOpenAgents;
+
   const DiaryTab({
     super.key,
     required this.apiClient,
@@ -21,6 +26,7 @@ class DiaryTab extends StatefulWidget {
     this.initialAgentId,
     this.focusToken = 0,
     this.onOpenAgentSection,
+    this.onOpenAgents,
   });
 
   @override
@@ -293,7 +299,7 @@ class _DiaryTabState extends State<DiaryTab> {
   @override
   Widget build(BuildContext context) {
     if (widget.agents.isEmpty) {
-      return const Center(child: Text('No agents available'));
+      return NoAgentsView(onOpenAgents: widget.onOpenAgents);
     }
 
     return Stack(

@@ -1570,6 +1570,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                             initialAgentId: _focusedAgentId,
                             focusToken: _focusToken,
                             onOpenAgentSection: _openAgentSection,
+                            // An empty data tab links to Agents (index 3),
+                            // where an agent can actually be created.
+                            onOpenAgents: () => _tabController.animateTo(3),
                           ),
                           DiaryTab(
                             apiClient: widget.apiClient,
@@ -1577,6 +1580,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                             initialAgentId: _focusedAgentId,
                             focusToken: _focusToken,
                             onOpenAgentSection: _openAgentSection,
+                            onOpenAgents: () => _tabController.animateTo(3),
                           ),
                           AlarmsTab(
                             apiClient: widget.apiClient,
@@ -1584,6 +1588,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                             initialAgentId: _focusedAgentId,
                             focusToken: _focusToken,
                             onOpenAgentSection: _openAgentSection,
+                            onOpenAgents: () => _tabController.animateTo(3),
                             // Alarm times are checked against the agent clock
                             // configured on the Time tab (index 8). Send users
                             // straight there instead of a sidebar hunt when an
