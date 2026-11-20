@@ -301,11 +301,42 @@ class _NotesTabState extends State<NotesTab> {
     );
   }
 
-  void _viewNote(Map<String, dynamic> note) {
+  /// GET /notes/{note_id} (issue #144: owner-scoped, hence the agent_id query
+  /// param) returns the authoritative full note record. The list is loaded once
+  /// per agent selection, so a title/content edit made in another session left
+  /// the cached row stale — opening the detail dialog showed that old text and
+  /// saving PUT it straight back, silently overwriting the newer value. Refresh
+  /// from the detail endpoint first so every field the backend offers (title,
+  /// content, lifetime counters and both timestamps) is current. Best-effort:
+  /// a failed lookup keeps the list row as a usable fallback.
+  Future<void> _refreshNote(String noteId, Map<String, dynamic> note) async {
+    final agentId = _selectedAgentId;
+    if (agentId == null) return;
+    try {
+      final data = await widget.apiClient.get(
+        '/notes/${Uri.encodeComponent(noteId)}'
+        '?agent_id=${Uri.encodeComponent(agentId)}',
+      );
+      if (!mounted) return;
+      // Keep the same map identity: the Save/Extend handlers below mutate
+      // `note` optimistically, and it is the row stored in `_notes`. Folding the
+      // fresh values in also keeps that row in sync after the dialog closes.
+      note.addAll(data);
+      setState(() {});
+    } catch (_) {
+      // The list row remains a usable fallback.
+    }
+  }
+
+  Future<void> _viewNote(Map<String, dynamic> note) async {
     // Accept either the current `note_id` or a stale `id` so a malformed/stale
     // record can never produce a `/notes/null` request.
     final noteId = _noteId(note);
     if (noteId == null) return;
+    // Read the authoritative record before seeding the editors (see
+    // [_refreshNote]); the list row may be stale when another session edited it.
+    await _refreshNote(noteId, note);
+    if (!mounted) return;
     // Backend PUT /notes/{note_id} accepts both `content` and `title`. Expose
     // title editing here so every writable field on the note is reachable.
     final titleCtrl = TextEditingController(text: _noteText(note, 'title'));
