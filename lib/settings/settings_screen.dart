@@ -1521,6 +1521,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                             backendService: widget.backendService,
                             settingsService: _settingsService,
                             onDisconnect: widget.onDisconnect,
+                            // The token-TTL and DB-encryption values shown as
+                            // read-only here are owned by the Security tab
+                            // (index 9); its rows tap through to the editor.
+                            onOpenSecurity: () => _tabController.animateTo(9),
                           ),
                           ProvidersTab(
                             providers: _providers,

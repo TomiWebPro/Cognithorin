@@ -12,6 +12,11 @@ class ConnectionTab extends StatefulWidget {
   final BackendConnectionService backendService;
   final SettingsService settingsService;
   final VoidCallback onDisconnect;
+  /// `access_token_expire_minutes` and `database_encryption_enabled` are
+  /// writable on the backend but owned by the Security tab. The rows that show
+  /// their current values jump straight there instead of being dead "(Security
+  /// tab)" text, completing the navigation between the two settings screens.
+  final VoidCallback onOpenSecurity;
 
   const ConnectionTab({
     super.key,
@@ -19,6 +24,7 @@ class ConnectionTab extends StatefulWidget {
     required this.backendService,
     required this.settingsService,
     required this.onDisconnect,
+    required this.onOpenSecurity,
   });
 
   @override
@@ -750,14 +756,15 @@ class _ConnectionTabState extends State<ConnectionTab> {
                       for (final entry in (_settings.entries.toList()
                         ..sort((a, b) => a.key.compareTo(b.key))))
                         if (!_writableKeys.contains(entry.key))
-                          _infoRow(
-                            _labelFor(entry.key),
-                            _isSecret(entry.key)
-                                ? '••••••••'
-                                : _securityManagedKeys.contains(entry.key)
-                                    ? '${entry.value} (Security tab)'
-                                    : entry.value,
-                          ),
+                          // Security-managed keys are real, editable backend
+                          // settings — route to the tab that owns them instead
+                          // of leaving the user to hunt through the sidebar.
+                          _securityManagedKeys.contains(entry.key)
+                              ? _securitySettingRow(entry.key, entry.value)
+                              : _infoRow(
+                                  _labelFor(entry.key),
+                                  _isSecret(entry.key) ? '••••••••' : entry.value,
+                                ),
                     ],
                   ],
                 ],
@@ -778,6 +785,41 @@ class _ConnectionTabState extends State<ConnectionTab> {
           Text(label, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
           Flexible(child: Text(value, textAlign: TextAlign.end, style: const TextStyle(fontSize: 13))),
         ],
+      ),
+    );
+  }
+
+  /// A read-only display of a setting that is actually edited in the Security
+  /// tab. Making the row tappable (with a primary-coloured value and chevron)
+  /// turns the old "(Security tab)" hint into a real navigation affordance.
+  Widget _securitySettingRow(String key, String value) {
+    final color = Theme.of(context).colorScheme.primary;
+    return InkWell(
+      onTap: widget.onOpenSecurity,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(_labelFor(key),
+                style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+            Flexible(
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  Flexible(
+                    child: Text(value,
+                        textAlign: TextAlign.end,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 13, color: color)),
+                  ),
+                  const SizedBox(width: 4),
+                  Icon(Icons.arrow_forward_ios, size: 12, color: color),
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
