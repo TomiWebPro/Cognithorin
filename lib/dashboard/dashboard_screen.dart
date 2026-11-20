@@ -67,11 +67,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // concurrent toggles on *different* cards independent while making repeat
   // taps on the same card no-ops until the first request settles.
   final Set<String> _busyAgentIds = {};
-  // Target status of each in-flight change, so a refresh that started before
-  // the change can re-apply the optimistic value instead of clobbering the
-  // card (and the cache) with the pre-change server value. See
-  // [_applyPendingStatuses].
-  final Map<String, String> _pendingStatuses = {};
+  // Monotonic tick shared by runtimes fetches and local status changes. A fetch
+  // captures it when it starts; a status change captures it when the optimistic
+  // value is set (after incrementing). Comparing the two tells us whether a
+  // fetched snapshot was taken *before* a change — and may therefore still
+  // carry the pre-change status — even when that fetch's response lands after
+  // the change's PUT has already settled.
+  int _statusTick = 0;
+  // Target status of each local change that no fetch started *after* the change
+  // has confirmed yet, together with the tick at which the change was
+  // registered. A refresh GET that started before the change can be processed
+  // by the backend before the status PUT but have its response land after the
+  // PUT succeeded; without the tick its stale pre-change value would be written
+  // straight back to the card and cache once the change was no longer "in
+  // flight". The override therefore lives until a fetch that started after the
+  // change lands (see [_applyPendingStatuses]), not merely until the PUT ends.
+  final Map<String, ({String status, int tick})> _pendingStatuses = {};
 
   // Refresh can be triggered from three places: the app-bar button, the empty
   // state's Refresh button, and pull-to-refresh. None of them had a busy state
@@ -157,20 +168,35 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return true;
   }
 
-  /// Re-apply in-flight optimistic status changes to a freshly fetched list.
-  /// A refresh started before a status PUT can finish while the PUT is still in
-  /// flight (and carry the *old* server value). Writing that list straight to
-  /// the cache and [_runtimes] visibly reverted the card to the old status and
-  /// reseeded the cache with it — even though the PUT later succeeded and the
-  /// user was told the change worked. Apply the pending status to every fetched
-  /// list *before* it is cached or shown so the optimistic value survives until
-  /// the request settles; [_setAgentStatus] then keeps it on success and
-  /// reverts it on failure.
-  void _applyPendingStatuses(List<AgentRuntime> runtimes) {
+  /// Re-apply optimistic status changes to a freshly fetched list.
+  /// A refresh started before a status PUT can be processed by the backend
+  /// before that PUT (and carry the *old* server value) yet have its response
+  /// land after the PUT succeeded and the card was confirmed. Writing that
+  /// stale list straight to the cache and [_runtimes] visibly reverted the card
+  /// to the old status and reseeded the cache with it — even though the user
+  /// had already been told the change worked. [fetchTick] is the shared tick
+  /// captured when this request started; for any agent whose change was
+  /// registered later, force the target status onto the fetched snapshot.
+  ///
+  /// Once a request that started *after* the change lands with data reflecting
+  /// it, the override is no longer needed and is dropped. Keeping it alive that
+  /// long (rather than clearing it when the PUT settles in [_setAgentStatus])
+  /// is what covers the late-landing snapshot; dropping it on a post-change
+  /// fetch lets later refreshes reflect genuine server-side changes again.
+  void _applyPendingStatuses(List<AgentRuntime> runtimes, int fetchTick) {
     if (_pendingStatuses.isEmpty) return;
     for (final r in runtimes) {
       final pending = _pendingStatuses[r.agent.agentId];
-      if (pending != null) r.agent.status = pending;
+      if (pending == null) continue;
+      if (fetchTick < pending.tick) {
+        // This request predates the change: its snapshot can still hold the
+        // pre-change status, so re-apply the target before it is cached/shown.
+        r.agent.status = pending.status;
+      } else {
+        // A post-change request landed with data that reflects the new status;
+        // the override has done its job and must not mask later real changes.
+        _pendingStatuses.remove(r.agent.agentId);
+      }
     }
   }
 
@@ -331,6 +357,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       _error = null;
     });
     final fingerprint = _sessionFingerprint();
+    // Capture the tick before the await: a status change registered after this
+    // point must be re-applied even if this response lands once the PUT settles.
+    final fetchTick = _statusTick;
     try {
       // Bound the whole load (mirroring StatsScreen's `_fetchStats().timeout`)
       // so a backend that stalls on this endpoint resolves into the catch's
@@ -346,9 +375,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // neither reseed a cleared cache nor overwrite [_runtimes] with another
       // backend's agents (see [_dropStaleFetch]).
       if (_dropStaleFetch(fingerprint)) return;
-      // Keep any status change still in flight from being reverted by this
-      // freshly fetched (pre-change) snapshot.
-      _applyPendingStatuses(runtimes);
+      // Keep any local status change registered after this request started
+      // from being reverted by its (pre-change) snapshot, even when the change's
+      // PUT has already settled by the time this response lands.
+      _applyPendingStatuses(runtimes, fetchTick);
       _cache.set('dashboard:runtimes', runtimes, group: 'runtimes');
       _dataSessionFingerprint = fingerprint;
       setState(() {
@@ -404,6 +434,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   Future<void> _refreshInBackground() async {
     final fingerprint = _sessionFingerprint();
+    final fetchTick = _statusTick;
     try {
       // Bound this refresh the same way `_load` bounds the initial fetch. This
       // runs on the cached fast-path, so a backend that answers the probe but
@@ -425,8 +456,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // easily still be in flight when the user changes an agent's status.
       // Re-apply that optimistic status before caching/showing the list — a
       // plain overwrite here used to flip the card back to the old status (and
-      // poison the cache with it) while the PUT was still running.
-      _applyPendingStatuses(runtimes);
+      // poison the cache with it). The tick keeps the override alive even when
+      // this response lands after the status PUT has already settled.
+      _applyPendingStatuses(runtimes, fetchTick);
       _cache.set('dashboard:runtimes', runtimes, group: 'runtimes');
       _dataSessionFingerprint = fingerprint;
       if (mounted) setState(() => _runtimes = runtimes);
@@ -467,6 +499,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     if (_isRefreshing) return;
     if (mounted) setState(() => _isRefreshing = true);
     final fingerprint = _sessionFingerprint();
+    final fetchTick = _statusTick;
     try {
       // `_load` bounds the initial fetch at [_loadTimeout] so a stalled
       // /agents/runtime resolves into a retryable error instead of an
@@ -486,8 +519,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       if (_dropStaleFetch(fingerprint)) return;
       // A status PUT can be in flight while the user pulls to refresh. Keep the
       // optimistic status on the refreshed list instead of reverting the card
-      // to the pre-change value the backend returns for that request.
-      _applyPendingStatuses(runtimes);
+      // to the pre-change value the backend returns for that request — even if
+      // that PUT settled before this response arrived (see the tick docs).
+      _applyPendingStatuses(runtimes, fetchTick);
       _cache.set('dashboard:runtimes', runtimes, group: 'runtimes');
       _dataSessionFingerprint = fingerprint;
       if (!mounted) return;
@@ -537,14 +571,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // session-change listener has already dropped the old data and started a
     // fresh load, so skip the stale hand-off entirely in that case.
     final fingerprint = _sessionFingerprint();
+    // Register the change on the shared tick before any refresh that starts
+    // from now on. A fetch that captures this tick or a later one reflects the
+    // new status and retires the override; an earlier one must have the target
+    // re-applied if its response lands only after this PUT has settled.
+    final changeTick = ++_statusTick;
+    // A confirmed change keeps its override alive in `finally` (see below), so
+    // track whether we reached the success hand-off.
+    var statusConfirmed = false;
 
     setState(() {
       target.agent.status = newStatus;
       _busyAgentIds.add(agentId);
-      // Keep the target status so a refresh that lands during the request can
-      // re-apply it (see [_applyPendingStatuses]) instead of clobbering the
-      // optimistic card with the pre-change server value.
-      _pendingStatuses[agentId] = newStatus;
+      // Keep the target status, with the tick it was registered at, so a
+      // refresh that started before this change can re-apply it even when its
+      // response lands after the PUT settles (see [_applyPendingStatuses]).
+      _pendingStatuses[agentId] = (status: newStatus, tick: changeTick);
     });
 
     try {
@@ -576,6 +618,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           backgroundColor: Colors.green.shade600,
         ),
       );
+      statusConfirmed = true;
     } catch (e) {
       // The request can fail after this screen has been disposed — e.g. the
       // user disconnects while the update is in flight, swapping the app's home
@@ -625,12 +668,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // disconnect that disposed this screen mid-request — so the card can
       // never keep a stuck spinner and a later retry stays possible. Guard
       // setState because the early `!mounted` returns above still run this.
-      // Drop the optimistic override too: the request has settled (confirmed
-      // value kept above on success, rolled back in the catch on failure).
-      _pendingStatuses.remove(agentId);
       if (mounted) {
         setState(() => _busyAgentIds.remove(agentId));
       }
+      // Keep the override for a *confirmed* change: a refresh GET that started
+      // before it can still land after this PUT settled, and
+      // [_applyPendingStatuses] needs the target alive to re-apply it instead
+      // of reverting the card the user was told had changed. It is retired when
+      // a fetch that started after the change lands. A failed/unconfirmed
+      // change drops its override here so the rollback in the catch (or a later
+      // refresh) is not masked by a stale target.
+      if (!statusConfirmed) _pendingStatuses.remove(agentId);
     }
   }
 
