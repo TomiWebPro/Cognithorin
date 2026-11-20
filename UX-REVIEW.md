@@ -1086,3 +1086,32 @@ cleared `backendInfo`. `test/widget/connection_tab_live_test.dart` separately
 locks the ConnectionTab contract that a rejected reconnect fires no
 `onConnected` (so no ApiClient reconfiguration, persistence or monitoring
 restart) and can be retried from the same screen.
+
+## 2026-11-20 — `login()` has no timeout; a stalled `POST /token` hangs onboarding
+
+**Severity:** medium  
+**Location:** `lib/services/backend_service.dart` — `login` (lines 366–391), the
+unbounded `http.post(Uri.parse('$_currentUrl/token'), …)` at lines 373–377.
+
+**Observed:** Every other network call in `BackendConnectionService` is bounded
+— `tryConnect`'s root probe and authenticated identity probe and `_tryRecover`
+at 5 s, the health monitor at 3 s. `login()` alone passes no `Future.timeout`.
+`ConnectContent._login` (`lib/onboarding_screens/connect_screen.dart:232`)
+awaits it directly and holds `_isLoggingIn == true` until it settles, so a
+backend that accepts the connection and then never answers `/token` leaves the
+Login button spinning on "Logging in..." with no way to cancel short of
+"Choose Different". The same unbounded call is reached from a credentialed
+`tryConnect` (line 179), so startup restore can hang the same way.
+
+**Expected:** Wrap the `POST /token` in the same 5-second `Future.timeout` used
+by the sibling calls, letting the existing `catch (_) => null` branch treat a
+stall as an authentication failure (the connect/login UI already renders its
+'Login failed' / connection-failed error on a null token).
+
+**Test impact:** `test/unit/backend_service_login_timeout_gap_test.dart` locks
+the current real behavior as a tripwire: with a never-completing fake
+`POST /token`, advancing fake time 30 s leaves the login future incomplete and
+no token persisted. The doc comment of
+`test/unit/backend_service_timeout_contracts_test.dart` currently claims every
+call in the service is bounded; once the fix lands, invert the gap test to
+expect a `TimeoutException` result (null token) and update that claim.
