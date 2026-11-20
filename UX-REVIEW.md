@@ -4,6 +4,55 @@ Findings observed while writing hermetic tests under `test/`. These are app
 behaviours the test dept cannot fix (lib/** is read-only for this dept).
 Tests lock the current, observable behaviour and reference entries here.
 
+## 2026-11-20 — App-root session changes do not invalidate the process-wide cache
+
+**Severity:** medium  
+**Location:** `lib/main.dart` — `MyApp` (`_init`, `_onConnected`, `_onDisconnect`,
+lines 35-93) and `lib/services/cache_service.dart` (`DataCache`, a process-wide
+singleton).
+
+**Observed:** `DataCache` is keyed only by fixed names such as
+`dashboard:runtimes`, `settings:providers`, `settings:agents`, `settings:apps`
+and `stats:*`; it has no notion of which backend URL or login produced an
+entry, and every configured TTL is 10-60 seconds. `MyApp` never calls
+`DataCache.instance.invalidateAll()`: a cold connect (`_init`), a manual login
+(`_onConnected`) and a disconnect (`_onDisconnect`) all set the `ApiClient`
+token/base URL and (dis)connect the service but leave the cache untouched.
+`SettingsScreen._tryLoadFromCache` and `DashboardScreen` hydrate from those
+entries synchronously before their background fetch resolves, so:
+
+- connecting to a different backend (or re-logging as a different user) briefly
+  shows the previous session's cached agents/providers/apps/runtimes until the
+  fresh responses land, and
+- disconnecting leaves those rows alive for the next session entirely — the
+  onboarding screen is shown but the next login inherits the old snapshots for
+  up to a TTL, with no visual indication they belong to another backend.
+
+The health monitor's silent-recovery rebuild (`onReconnected`, lines 29-31)
+likewise rebuilds the root without dropping cached entries. The sibling
+`build/frontend` branch already fixed this: it adds a connection-change
+listener that calls `invalidateAll()` on every genuine connection flip, a
+`currentUrl|token` session fingerprint check that invalidates on session
+identity changes independent of the connection boolean, and a guard that drops
+prefetch writes that land after the session has changed (commits around
+`fe-flow` "refetch stats after background session swap" /
+"guard … cache writes against mid-fetch session changes"). That fix is awaiting
+merge into this branch.
+
+**Expected:** Invalidate `DataCache.instance` whenever the session identity or
+connection state changes (disconnect, connect, health drop/restore, token
+rotation), and discard prefetch results that complete after the session that
+started them is no longer current. This costs at most one extra fetch, since
+the connect/restore paths immediately re-prime the cache via
+`_prefetchDashboard`.
+
+**Test impact:** `test/widget/app_root_session_cache_test.dart` locks the
+current contract via two tripwires: a fresh cold connection hydrates rows
+seeded for a previous session before its gated settings fetches resolve, and a
+UI disconnect wipes the stored token while leaving the `settings:*` cache
+entries intact. Once the fix is merged, invert both: assert the cache is empty
+on connect/disconnect and that no stale session rows render.
+
 ## 2026-11-20 — Onboarding connect probes have no re-entry guard
 
 **Severity:** medium  
