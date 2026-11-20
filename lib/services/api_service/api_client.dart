@@ -141,11 +141,20 @@ class ApiClient {
     if (_derivedKey == null || response.body.isEmpty) {
       return _handleResponse(response);
     }
-    final Map<String, dynamic> decrypted;
+    // Keep the decrypted payload's runtime type until after the status/shape
+    // gates below. Casting it to `Map<String, dynamic>` inside the try made a
+    // *successfully* decrypted non-object body (e.g. a backend shape change to
+    // an array, or a 3xx whose encrypted body is a JSON scalar) land in the
+    // catch, where the raw body still looks like an envelope — so it was
+    // misreported as an ApiIntegrityException (token/key mismatch). That is a
+    // client-side integrity failure that callers like `getUserInfo()`
+    // deliberately rethrow, so a backend contract change must never be dressed
+    // up as one. Decrypt and status handling first, then validate the shape.
+    final Object? decrypted;
     try {
       final encPayload = jsonDecode(response.body) as Map<String, dynamic>;
       final plaintext = EncryptionService.decrypt(encPayload, _derivedKey!);
-      decrypted = jsonDecode(plaintext) as Map<String, dynamic>;
+      decrypted = jsonDecode(plaintext);
     } catch (_) {
       // A plain (non-envelope) body is an expected fallback: error responses
       // and encryption-excluded endpoints are never wrapped by the backend.
@@ -171,6 +180,17 @@ class ApiClient {
     // never fire onUnauthorized to trigger session recovery.
     if (response.statusCode < 200 || response.statusCode >= 300) {
       return _handleResponse(response);
+    }
+    // Every single-object endpoint returns a JSON object. If a backend change
+    // made one answer with an array/scalar, an `as Map` cast here would throw an
+    // opaque TypeError and the parser would never see the real shape. Fail with
+    // a clear ApiException instead — the single-object counterpart of the list
+    // shape guard in getList()/_handleListResponse().
+    if (decrypted is! Map<String, dynamic>) {
+      throw ApiException(
+        response.statusCode,
+        'Expected a JSON object but got ${decrypted.runtimeType}',
+      );
     }
     return decrypted;
   }
