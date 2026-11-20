@@ -73,6 +73,11 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// stay stale after a clock change made through the tab's own "Configure
   /// time" shortcut, rejecting genuinely future times (or accepting past ones).
   int _clockVersion = 0;
+  /// Bumped when the Security tab successfully mirrors a new login password
+  /// into the backend's `frontend_password` config key. TabBarView keeps the
+  /// Connection tab alive, so without this signal its cached onboarding
+  /// passkey/QR would keep showing the old credential after a password change.
+  int _settingsVersion = 0;
 
   @override
   void initState() {
@@ -1530,6 +1535,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                             apiClient: widget.apiClient,
                             backendService: widget.backendService,
                             settingsService: _settingsService,
+                            settingsVersion: _settingsVersion,
                             onDisconnect: widget.onDisconnect,
                             // The token-TTL and DB-encryption values shown as
                             // read-only here are owned by the Security tab
@@ -1633,6 +1639,12 @@ class _SettingsScreenState extends State<SettingsScreen>
                             settingsService: _settingsService,
                             apiClient: widget.apiClient,
                             backendService: widget.backendService,
+                            // Password changes mirror into `frontend_password`,
+                            // which GET /onboarding/passkey builds from. Let the
+                            // Connection tab invalidate its cached passkey/QR.
+                            onCredentialsChanged: () {
+                              if (mounted) setState(() => _settingsVersion++);
+                            },
                           ),
                         ],
                       ),

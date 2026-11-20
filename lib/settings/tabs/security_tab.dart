@@ -7,12 +7,20 @@ class SecurityTab extends StatefulWidget {
   final SettingsService settingsService;
   final ApiClient apiClient;
   final BackendConnectionService backendService;
+  /// Changing the login password mirrors it into the backend's
+  /// `frontend_password` config key, which drives GET /onboarding/passkey. The
+  /// Connection tab caches that passkey (and its QR) and, being kept alive by
+  /// TabBarView, would otherwise keep showing the old credential until the user
+  /// reconnects or taps its manual refresh. The host bumps a version through
+  /// this callback so the Connection tab re-fetches after a successful change.
+  final VoidCallback? onCredentialsChanged;
 
   const SecurityTab({
     super.key,
     required this.settingsService,
     required this.apiClient,
     required this.backendService,
+    this.onCredentialsChanged,
   });
 
   @override
@@ -277,6 +285,13 @@ class _SecurityTabState extends State<SecurityTab> {
                         try {
                           await widget.settingsService
                               .updateSettings({'frontend_password': newCtrl.text});
+                          // Tell the host the mirrored credential changed so the
+                          // Connection tab drops its cached passkey/QR and reads
+                          // the new one from GET /onboarding/passkey. Best-effort
+                          // mirror failures keep the old cache (the backend still
+                          // has the old value in that case), so only signal on a
+                          // successful write.
+                          widget.onCredentialsChanged?.call();
                         } catch (_) {}
                         if (ctx.mounted) Navigator.pop(ctx);
                         _showSnack('Password changed', success: true);

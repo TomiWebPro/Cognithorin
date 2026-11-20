@@ -17,6 +17,11 @@ class ConnectionTab extends StatefulWidget {
   /// their current values jump straight there instead of being dead "(Security
   /// tab)" text, completing the navigation between the two settings screens.
   final VoidCallback onOpenSecurity;
+  /// Bumped by the host when the Security tab mirrors a new login password into
+  /// the backend's `frontend_password` config key. The hosted Connection tab
+  /// stays alive in TabBarView, so it must re-read GET /onboarding/passkey when
+  /// this changes instead of showing the previous password in its card/QR.
+  final int settingsVersion;
 
   const ConnectionTab({
     super.key,
@@ -25,6 +30,7 @@ class ConnectionTab extends StatefulWidget {
     required this.settingsService,
     required this.onDisconnect,
     required this.onOpenSecurity,
+    this.settingsVersion = 0,
   });
 
   @override
@@ -118,6 +124,21 @@ class _ConnectionTabState extends State<ConnectionTab> {
       controller.dispose();
     }
     super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(ConnectionTab old) {
+    super.didUpdateWidget(old);
+    // The Security tab can rotate `frontend_password` at any time (it mirrors
+    // the new login password into that config key after a successful change).
+    // GET /onboarding/passkey derives both the decoded Host/Password card and
+    // the QR from it, so a cached passkey would hand a second device stale
+    // credentials until a manual refresh or reconnect. Re-fetch on a new
+    // version, matching how the Alarms tab re-reads /time/config.
+    if (widget.settingsVersion != old.settingsVersion &&
+        widget.backendService.isConnected) {
+      _fetchPasskey();
+    }
   }
 
   void _onServiceChanged() {
