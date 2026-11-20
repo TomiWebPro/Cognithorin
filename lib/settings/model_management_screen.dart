@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/api_service/models.dart';
 import '../services/api_service/provider_service.dart';
+import 'test_result_format.dart';
 
 class ModelManagementScreen extends StatefulWidget {
   final String providerName;
@@ -200,6 +201,9 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
   }
 
   void _showTestResult(bool available, Map<String, dynamic> result) {
+    // Tolerate a stringified latency from a cached/older payload. `as num`
+    // throws on a String inside build(), which would crash the result dialog.
+    final latencyText = formatLatencyMs(result['latency_ms']);
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -221,10 +225,7 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
                 result['last_checked'].toString().isNotEmpty)
               Text('Last checked: ${result['last_checked']}',
                   style: const TextStyle(fontSize: 12, color: Colors.grey)),
-            if (result['latency_ms'] != null)
-              Text(
-                'Latency: ${(result['latency_ms'] as num).toStringAsFixed(0)} ms',
-              ),
+            if (latencyText != null) Text('Latency: $latencyText'),
             if (result['output_tokens'] != null)
               Text('Output tokens: ${result['output_tokens']}'),
             if (result['error'] != null)

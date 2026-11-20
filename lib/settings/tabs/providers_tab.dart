@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../services/api_service/models.dart';
 import '../../services/api_service/provider_service.dart';
+import '../test_result_format.dart';
 
 class ProvidersTab extends StatelessWidget {
   final List<ProviderRecord> providers;
@@ -137,6 +138,9 @@ class ProvidersTab extends StatelessWidget {
       if (!context.mounted) return;
       final available = result['available'] as bool? ?? false;
       final lastChecked = result['last_checked']?.toString();
+      // Tolerate a stringified latency from a cached/older payload. `as num`
+      // throws on a String inside build(), which would crash the result dialog.
+      final latencyText = formatLatencyMs(result['latency_ms']);
 
       showDialog(
         context: context,
@@ -157,8 +161,7 @@ class ProvidersTab extends StatelessWidget {
               if (lastChecked != null && lastChecked.isNotEmpty)
                 Text('Last checked: $lastChecked',
                     style: const TextStyle(fontSize: 12, color: Colors.grey)),
-              if (result['latency_ms'] != null)
-                Text('Latency: ${(result['latency_ms'] as num).toStringAsFixed(0)} ms'),
+              if (latencyText != null) Text('Latency: $latencyText'),
               if (result['error'] != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),

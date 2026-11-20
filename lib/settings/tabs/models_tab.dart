@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../services/api_service/provider_service.dart';
 import '../../services/api_service/models.dart';
+import '../test_result_format.dart';
 
 class ModelsTab extends StatelessWidget {
   final List<ProviderRecord> providers;
@@ -243,7 +244,9 @@ class _ModelEntryState extends State<_ModelEntry> {
       }
       if (!mounted) return;
       widget.onReload();
-      final latency = result['latency_ms'];
+      // Tolerate a stringified latency from a cached/older payload. `as num`
+      // throws on a String inside build(), which would crash the result dialog.
+      final latencyText = formatLatencyMs(result['latency_ms']);
       final error = result['error'];
       // POST /providers/{name}/test-model/{model} also reports when the backend
       // last probed this model. Surface it so a result is not read as a
@@ -270,8 +273,7 @@ class _ModelEntryState extends State<_ModelEntry> {
               if (lastChecked != null && lastChecked.isNotEmpty)
                 Text('Last checked: $lastChecked',
                     style: const TextStyle(fontSize: 12, color: Colors.grey)),
-              if (latency != null)
-                Text('Latency: ${(latency as num).toStringAsFixed(0)} ms'),
+              if (latencyText != null) Text('Latency: $latencyText'),
               if (result['output_tokens'] != null)
                 Text('Output tokens: ${result['output_tokens']}'),
               if (error != null)

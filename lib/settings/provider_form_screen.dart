@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../services/api_service/models.dart';
 import '../services/api_service/provider_service.dart';
+import 'test_result_format.dart';
 
 class ProviderFormScreen extends StatefulWidget {
   final ProviderRecord? existing;
@@ -297,7 +298,9 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
       final result = await widget.providerService.testProvider(savedName);
       if (!mounted) return;
       final available = result['available'] as bool? ?? false;
-      final latency = result['latency_ms'];
+      // Tolerate a stringified latency from a cached/older payload. `as num`
+      // throws on a String inside build(), which would crash the result dialog.
+      final latencyText = formatLatencyMs(result['latency_ms']);
       final error = result['error'];
       // POST /providers/{name}/test also reports when the backend last
       // probed this provider — surface it so a status result is not read as
@@ -320,8 +323,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
               if (lastChecked != null && lastChecked.isNotEmpty)
                 Text('Last checked: $lastChecked',
                     style: const TextStyle(fontSize: 12, color: Colors.grey)),
-              if (latency != null)
-                Text('Latency: ${(latency as num).toStringAsFixed(0)} ms'),
+              if (latencyText != null) Text('Latency: $latencyText'),
               if (error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
