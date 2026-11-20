@@ -19,6 +19,12 @@ class AlarmsTab extends StatefulWidget {
   /// without bouncing back through the sidebar first.
   final VoidCallback? onOpenTime;
 
+  /// Incremented by the host when the Time tab writes /time/config. When it
+  /// changes, [AlarmsTab] re-reads the clock so its example time, inline
+  /// validator and displayed ratio reflect the backend's current values — the
+  /// tab stays alive inside TabBarView, so initState alone is not enough.
+  final int clockVersion;
+
   const AlarmsTab({
     super.key,
     required this.apiClient,
@@ -27,6 +33,7 @@ class AlarmsTab extends StatefulWidget {
     this.focusToken = 0,
     this.onOpenAgentSection,
     this.onOpenTime,
+    this.clockVersion = 0,
   });
 
   @override
@@ -119,6 +126,14 @@ class _AlarmsTabState extends State<AlarmsTab> {
   @override
   void didUpdateWidget(AlarmsTab old) {
     super.didUpdateWidget(old);
+    // The Time tab can change real_epoch/agent_epoch/ratio at any time (even
+    // through this tab's own "Configure time" link). TabBarView keeps this tab
+    // alive, so a clock change would otherwise leave _timeConfig — and with it
+    // the hint, the past-time validator and the ratio row — stale. Re-read it
+    // whenever the host signals a new config version.
+    if (widget.clockVersion != old.clockVersion) {
+      _loadTimeConfig();
+    }
     final requested = widget.initialAgentId;
     final handoff = requested != null &&
         widget.focusToken != old.focusToken &&

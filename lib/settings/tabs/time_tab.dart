@@ -6,7 +6,11 @@ import '../../services/api_service/api_client.dart';
 class TimeTab extends StatefulWidget {
   final ApiClient apiClient;
 
-  const TimeTab({super.key, required this.apiClient});
+  /// Notifies the host that /time/config was successfully written, so tabs that
+  /// cache the clock (notably Alarms) can re-read it before validating input.
+  final VoidCallback? onClockChanged;
+
+  const TimeTab({super.key, required this.apiClient, this.onClockChanged});
 
   @override
   State<TimeTab> createState() => _TimeTabState();
@@ -119,6 +123,9 @@ class _TimeTabState extends State<TimeTab> {
           SnackBar(content: const Text('Time config saved'), backgroundColor: Colors.green.shade600),
         );
       }
+      // The new clock is live on the backend: tell the host so the Alarms tab
+      // re-reads it before its next hint/validation instead of using stale data.
+      widget.onClockChanged?.call();
       _silentRefresh();
     } catch (e) {
       if (!mounted) return;
@@ -174,6 +181,7 @@ class _TimeTabState extends State<TimeTab> {
       });
       await _silentRefresh();
       if (!mounted) return;
+      widget.onClockChanged?.call();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: const Text('Time config reset to defaults'), backgroundColor: Colors.green.shade600),
       );

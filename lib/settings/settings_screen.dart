@@ -66,6 +66,12 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// Bumped on every hand-off so re-selecting the same agent still re-focuses
   /// a tab whose dropdown the user changed in the meantime.
   int _focusToken = 0;
+  /// Bumped whenever the Time tab successfully writes /time/config. The Alarms
+  /// tab caches that config to validate agent-time alarms against the backend's
+  /// clock; without this signal its hint, inline validator and ratio row would
+  /// stay stale after a clock change made through the tab's own "Configure
+  /// time" shortcut, rejecting genuinely future times (or accepting past ones).
+  int _clockVersion = 0;
 
   @override
   void initState() {
@@ -1297,9 +1303,16 @@ class _SettingsScreenState extends State<SettingsScreen>
                             // straight there instead of a sidebar hunt when an
                             // `agent` alarm is rejected as being in the past.
                             onOpenTime: () => _tabController.animateTo(8),
+                            // Re-read /time/config whenever the clock changes so
+                            // the tab validates against the backend's *current*
+                            // clock rather than the snapshot it took at init.
+                            clockVersion: _clockVersion,
                           ),
                           TimeTab(
                             apiClient: widget.apiClient,
+                            onClockChanged: () {
+                              if (mounted) setState(() => _clockVersion++);
+                            },
                           ),
                           SecurityTab(
                             settingsService: _settingsService,
