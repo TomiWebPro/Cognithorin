@@ -50,11 +50,58 @@ class _AppsTabState extends State<AppsTab> {
   bool _loading = true;
   final Set<String> _togglingApps = {};
 
+  /// The tab-wide agent selection, shared by the AgentSectionNav bar and the
+  /// two agent-scoped cards below it. The cards used to own independent
+  /// dropdowns while the nav bar stayed pinned to the hand-off agent, so after
+  /// changing a card's dropdown a nav chip opened a *different* agent's data —
+  /// the only AgentSectionNav host that did not use its live selection (the
+  /// Notes/Diary/Alarms tabs all pass `_selectedAgentId`). Lift the selection
+  /// here so all three views stay in sync no matter which dropdown is used.
+  String? _selectedAgentId;
+
   @override
   void initState() {
     super.initState();
+    if (widget.agents.isNotEmpty) {
+      _selectedAgentId = widget.initialAgentId ?? widget.agents.first.agentId;
+    }
     _tryLoadFromCache();
     _fullLoad();
+  }
+
+  @override
+  void didUpdateWidget(AppsTab old) {
+    super.didUpdateWidget(old);
+    final requested = widget.initialAgentId;
+    // A hand-off from another tab re-focuses this view. Follow it when the
+    // focus token changed or the requested agent changed, but only if that
+    // agent still exists (a stale id would re-point to a missing selection).
+    final handoff = requested != null &&
+        (widget.focusToken != old.focusToken ||
+            requested != old.initialAgentId) &&
+        widget.agents.any((a) => a.agentId == requested) &&
+        _selectedAgentId != requested;
+    // An agent can be deleted from the Agents tab without a hand-off. Repoint
+    // before build runs so the nav bar and both dropdowns never hold an id that
+    // is no longer among their items.
+    final stale = _selectedAgentId != null &&
+        !widget.agents.any((a) => a.agentId == _selectedAgentId);
+    final missing = _selectedAgentId == null && widget.agents.isNotEmpty;
+    if (!handoff && !stale && !missing) return;
+    setState(() {
+      _selectedAgentId = widget.agents.isEmpty
+          ? null
+          : (widget.agents.any((a) => a.agentId == requested))
+              ? requested
+              : widget.agents.first.agentId;
+    });
+  }
+
+  /// Called by either card's dropdown so the nav bar and the sibling card
+  /// follow the agent the user just selected.
+  void _onAgentChanged(String agentId) {
+    if (_selectedAgentId == agentId) return;
+    setState(() => _selectedAgentId = agentId);
   }
 
   void _tryLoadFromCache() {
@@ -646,27 +693,28 @@ class _AppsTabState extends State<AppsTab> {
                   // Unlike Notes/Diary/Alarms, Apps has content even with no
                   // agents (the registry is global), so `build` does not early-
                   // return on an empty agent list. Guard the nav here: the two
-                  // cards below already render nothing without agents, and
-                  // `widget.agents.first` would throw a StateError on a fresh
-                  // or all-agents-deleted connection.
-                  if (widget.onOpenAgentSection != null && widget.agents.isNotEmpty)
+                  // cards below already render nothing without agents, and a
+                  // null selection must not be passed to the nav bar.
+                  if (widget.onOpenAgentSection != null && _selectedAgentId != null)
                     AgentSectionNav(
-                      agentId: widget.initialAgentId ?? widget.agents.first.agentId,
+                      agentId: _selectedAgentId!,
                       current: 'apps',
                       onOpen: widget.onOpenAgentSection!,
                     ),
                   _OpenTabsSection(
                     apiClient: widget.apiClient,
                     agents: widget.agents,
-                    initialAgentId: widget.initialAgentId,
+                    initialAgentId: _selectedAgentId,
                     focusToken: widget.focusToken,
+                    onAgentChanged: _onAgentChanged,
                   ),
                   _EnabledAppsSection(
                     appService: widget.appService,
                     agents: widget.agents,
                     allApps: _apps,
-                    initialAgentId: widget.initialAgentId,
+                    initialAgentId: _selectedAgentId,
                     focusToken: widget.focusToken,
+                    onAgentChanged: _onAgentChanged,
                   ),
                 ],
               );
@@ -1049,12 +1097,16 @@ class _OpenTabsSection extends StatefulWidget {
   final List<AgentRecord> agents;
   final String? initialAgentId;
   final int focusToken;
+  /// Reports a dropdown change to the parent so the nav bar and the sibling
+  /// card follow the same agent.
+  final void Function(String agentId)? onAgentChanged;
 
   const _OpenTabsSection({
     required this.apiClient,
     required this.agents,
     this.initialAgentId,
     this.focusToken = 0,
+    this.onAgentChanged,
   });
 
   @override
@@ -1084,16 +1136,25 @@ class _OpenTabsSectionState extends State<_OpenTabsSection> {
     final handoff = requested != null &&
         widget.focusToken != old.focusToken &&
         _agentId != requested;
+    // The parent owns the tab-wide selection shared with the nav bar and the
+    // sibling card. A change made in *that* card's dropdown (or a re-point
+    // after a deletion) arrives here as a new initialAgentId; follow it so all
+    // three views show the same agent. Our own dropdown change is a no-op here
+    // because _agentId already equals the new requested id.
+    final externalChange = requested != null &&
+        requested != old.initialAgentId &&
+        _agentId != requested;
     // This card has its own agent dropdown. If that agent is deleted elsewhere
     // without a hand-off, DropdownButtonFormField throws when its value is no
     // longer among its items — re-point to a surviving agent before build runs.
     final stale = _agentId != null &&
         !widget.agents.any((a) => a.agentId == _agentId);
     final missing = _agentId == null && widget.agents.isNotEmpty;
-    if (!handoff && !stale && !missing) return;
+    if (!handoff && !externalChange && !stale && !missing) return;
     final next = widget.agents.isEmpty
         ? null
-        : (handoff && widget.agents.any((a) => a.agentId == requested))
+        : ((handoff || externalChange) &&
+                widget.agents.any((a) => a.agentId == requested))
             ? requested
             : widget.agents.first.agentId;
     setState(() => _agentId = next);
@@ -1249,6 +1310,7 @@ class _OpenTabsSectionState extends State<_OpenTabsSection> {
                   _agentId = v;
                   _tabs = [];
                 });
+                widget.onAgentChanged?.call(v);
                 _loadTabs();
               },
             ),
@@ -1312,6 +1374,9 @@ class _EnabledAppsSection extends StatefulWidget {
   final List<AppRecord> allApps;
   final String? initialAgentId;
   final int focusToken;
+  /// Reports a dropdown change to the parent so the nav bar and the sibling
+  /// card follow the same agent.
+  final void Function(String agentId)? onAgentChanged;
 
   const _EnabledAppsSection({
     required this.appService,
@@ -1319,6 +1384,7 @@ class _EnabledAppsSection extends StatefulWidget {
     required this.allApps,
     this.initialAgentId,
     this.focusToken = 0,
+    this.onAgentChanged,
   });
 
   @override
@@ -1347,16 +1413,25 @@ class _EnabledAppsSectionState extends State<_EnabledAppsSection> {
     final handoff = requested != null &&
         widget.focusToken != old.focusToken &&
         _agentId != requested;
+    // The parent owns the tab-wide selection shared with the nav bar and the
+    // sibling card. A change made in *that* card's dropdown (or a re-point
+    // after a deletion) arrives here as a new initialAgentId; follow it so all
+    // three views show the same agent. Our own dropdown change is a no-op here
+    // because _agentId already equals the new requested id.
+    final externalChange = requested != null &&
+        requested != old.initialAgentId &&
+        _agentId != requested;
     // This card has its own agent dropdown. If that agent is deleted elsewhere
     // without a hand-off, DropdownButtonFormField throws when its value is no
     // longer among its items — re-point to a surviving agent before build runs.
     final stale = _agentId != null &&
         !widget.agents.any((a) => a.agentId == _agentId);
     final missing = _agentId == null && widget.agents.isNotEmpty;
-    if (!handoff && !stale && !missing) return;
+    if (!handoff && !externalChange && !stale && !missing) return;
     final next = widget.agents.isEmpty
         ? null
-        : (handoff && widget.agents.any((a) => a.agentId == requested))
+        : ((handoff || externalChange) &&
+                widget.agents.any((a) => a.agentId == requested))
             ? requested
             : widget.agents.first.agentId;
     setState(() => _agentId = next);
@@ -1436,6 +1511,7 @@ class _EnabledAppsSectionState extends State<_EnabledAppsSection> {
                   _agentId = v;
                   _enabledApps = [];
                 });
+                widget.onAgentChanged?.call(v);
                 _load();
               },
             ),
