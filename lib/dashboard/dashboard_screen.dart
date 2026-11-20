@@ -1043,8 +1043,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 // the card does — no new widget needed.
                 _detailRow('Status', AgentCard.statusLabel(a.status)),
                 _detailRow('Context Window', '${a.contextWindow}'),
-                if (a.modelRef != null) _detailRow('Model', a.modelRef!),
-                if (a.backupModelRef != null) _detailRow('Backup', a.backupModelRef!),
+                // Humanise the backend's internal `provider::model` keys here
+                // too, so the detail dialog matches the card's wording instead
+                // of printing the raw `openai::gpt-4o-mini` delimiter (UX-REVIEW
+                // #523). The raw values stay on the model; only labels change.
+                if (a.modelRef != null)
+                  _detailRow('Model', AgentCard.modelRefLabel(a.modelRef)),
+                if (a.backupModelRef != null)
+                  _detailRow('Backup', AgentCard.modelRefLabel(a.backupModelRef)),
                 _detailRow('Past Actions', '${a.maxPastActions}'),
                 const Divider(),
                 _detailRow('Notes', '${runtime.notesCount}'),

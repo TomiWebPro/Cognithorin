@@ -57,6 +57,30 @@ class AgentCard extends StatelessWidget {
     }
   }
 
+  /// Friendly display form of a backend `provider::model` composite key.
+  ///
+  /// The backend stores a linked model as `<provider>::<model>` (e.g.
+  /// `openai::gpt-4o-mini`) — an internal key that reads as meaningless
+  /// punctuation on the primary connected screen and is announced as "openai
+  /// colon colon gpt-4o-mini" by screen readers. Render it as `openai —
+  /// gpt-4o-mini`, preserving the model id's exact case (model names such as
+  /// `gpt-4o` are case-sensitive). A value with no `::` delimiter is returned
+  /// trimmed as-is; null/empty yields a neutral placeholder. The raw string
+  /// stays the stored/callback value — only the label is humanised.
+  ///
+  /// This mirrors `AppDisplayLabel.modelRef` (UX dept, `lib/theme/`). That
+  /// shared helper is not part of this worktree yet; keeping the one wording in
+  /// a single static here means the card and the detail dialog agree today and
+  /// the call sites become a one-line swap to the canonical helper once the
+  /// theme lands. See UX-REVIEW.md #523.
+  static String modelRefLabel(String? ref) {
+    final value = ref?.trim() ?? '';
+    if (value.isEmpty) return '—';
+    final parts = value.split('::');
+    if (parts.length < 2) return value;
+    return parts.join(' — ');
+  }
+
   IconData _statusIcon(String status) {
     switch (status) {
       case 'active':
@@ -152,7 +176,10 @@ class AgentCard extends StatelessWidget {
               if (a.modelRef != null) ...[
                 const SizedBox(height: 2),
                 Text(
-                  a.modelRef!,
+                  // Humanise the backend's internal `provider::model` key so
+                  // the primary connected card reads `openai — gpt-4o-mini`
+                  // instead of leaking the delimiter (UX-REVIEW #523).
+                  modelRefLabel(a.modelRef),
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.primary,
                     fontSize: 12,
