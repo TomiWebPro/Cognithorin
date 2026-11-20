@@ -865,6 +865,16 @@ into `UserInfo` (`username`), and `SettingsService.getUsersTyped()` parses each
 `GET /settings/users` row into `UserRecord` (`username`, `created_at`). The raw
 methods remain for callers that read individual keys.
 
+`POST /settings/users` echoes the submitted `username` verbatim from the
+request payload with no type validation (the router only checks truthiness and
+then stores it in a TEXT column), so a truthy non-string JSON value is returned
+unchanged in the immediate create acknowledgement — only a later GET sees it
+stringified by SQLite. `UserCreateResult.fromJson()` therefore parses that field
+through the shared `_coerceString()` helper rather than a strict `as String?`
+cast, so such an echo cannot throw a `TypeError` and break create-user response
+parsing. This matches the verbatim-echo handling for `ProviderRecord.name`,
+`NoteRecord`/`NoteUpdateResult` strings and `AlarmCreateResult.time`.
+
 The remaining raw settings write/refresh responses also have typed variants so
 every settings endpoint has a parsed result: `createUserTyped()` →
 `UserCreateResult` (`username`, `created`), `changePasswordTyped()` →

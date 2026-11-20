@@ -133,7 +133,15 @@ class UserCreateResult {
 
   factory UserCreateResult.fromJson(Map<String, dynamic> json) =>
       UserCreateResult(
-        username: json['username'] as String? ?? '',
+        // POST /settings/users echoes `username` straight from the request
+        // payload; the backend only checks truthiness (`if not username: 400`)
+        // and stores it in a TEXT column, so a truthy non-string JSON value is
+        // accepted and returned unchanged in the immediate create response
+        // (only GET re-reads it as text). A strict `as String?` cast would throw
+        // a TypeError and take down create-user response parsing for such a
+        // payload. Coerce through toString() like the other verbatim echoes
+        // (ProviderRecord.name, NoteRecord.title, AlarmCreateResult.time).
+        username: _coerceString(json['username'], ''),
         created: json['created'] as bool? ?? false,
       );
 }
