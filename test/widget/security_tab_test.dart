@@ -550,4 +550,89 @@ void main() {
       expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNotNull);
     });
   });
+
+  /// Every test above seeds `database_encryption_enabled: false` and only ever
+  /// toggles ON, so the destructive disable/decrypt direction had zero coverage.
+  /// These lock the real "turn encryption off" path: the decrypt-specific
+  /// warning, the `'false'` wire payload, the confirmation snackbar and the
+  /// rollback when the backend rejects the write.
+  group('SecurityTab database encryption — disable/decrypt direction', () {
+    Future<void> pumpEncrypted(WidgetTester tester) async {
+      settings.security['database_encryption_enabled'] = true;
+      await pumpSecurity(tester);
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+    }
+
+    testWidgets('the confirmation warns about decryption, not encryption',
+        (tester) async {
+      await pumpEncrypted(tester);
+
+      await tester.tap(find.byType(Switch));
+      await pumpFrames(tester);
+
+      expect(find.text('Change Database Encryption'), findsOneWidget);
+      expect(
+        find.textContaining('This will decrypt all existing database files'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('This will encrypt all existing database files'),
+        findsNothing,
+      );
+    });
+
+    testWidgets('cancelling the decrypt dialog leaves encryption on',
+        (tester) async {
+      await pumpEncrypted(tester);
+
+      await tester.tap(find.byType(Switch));
+      await pumpFrames(tester);
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await pumpFrames(tester);
+
+      expect(settings.updateCalls, isEmpty);
+      expect(settings.loadCalls, 1);
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+    });
+
+    testWidgets('confirming disables encryption, persists false and reloads',
+        (tester) async {
+      await pumpEncrypted(tester);
+
+      await tester.tap(find.byType(Switch));
+      await pumpFrames(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
+      await pumpFrames(tester);
+
+      expect(settings.updateCalls, [
+        {'database_encryption_enabled': 'false'}
+      ]);
+      expect(settings.loadCalls, 2); // reloaded after the update
+      expect(find.text('Database encryption disabled'), findsOneWidget);
+      expect(find.text('Database encryption enabled'), findsNothing);
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
+    });
+
+    testWidgets('a failed decrypt surfaces an error and stays enabled',
+        (tester) async {
+      settings.throwOnUpdate = true;
+      await pumpEncrypted(tester);
+
+      await tester.tap(find.byType(Switch));
+      await pumpFrames(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
+      await pumpFrames(tester);
+
+      // The `'false'` write is attempted, but the in-memory flag only advances
+      // after a successful write — so the switch must stay ON and no reload or
+      // success snackbar may appear.
+      expect(settings.updateCalls, [
+        {'database_encryption_enabled': 'false'}
+      ]);
+      expect(settings.loadCalls, 1); // no reload after a failed write
+      expect(find.textContaining('Failed to change encryption'), findsOneWidget);
+      expect(find.text('Database encryption disabled'), findsNothing);
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+    });
+  });
 }
