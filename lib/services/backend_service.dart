@@ -210,6 +210,20 @@ class BackendConnectionService extends ChangeNotifier {
   /// session" disconnect with a generic authentication-failure message.
   bool _supersededDuringRecovery = false;
 
+  /// Latched when a `401 Token superseded by another login` is observed.
+  ///
+  /// Once set, no JWT may be minted on this client's own initiative: every
+  /// `/token` call bumps the backend's `token_version`, so a silent recovery
+  /// would evict the session that legitimately replaced this one, which would
+  /// then supersede us again on its next request — the login ping-pong described
+  /// at [_supersededDetail]. Without a latch, clearing the JWT on supersession
+  /// is not enough: the mounted UI keeps calling authenticated endpoints, and
+  /// their unauthenticated 401s fire [ApiClient.onUnauthorized] again, spawning
+  /// a fresh recovery login. The latch stays set until the user explicitly
+  /// reconnects ([tryConnect]/[login]) or [disconnect] is called, so a stray
+  /// background 401 after the disconnect can never silently re-login.
+  bool _superseded = false;
+
   String? get savedUrl => _savedUrl;
   String? get currentUrl => _currentUrl;
   ConnectionStatus get status => _status;
@@ -246,23 +260,16 @@ class BackendConnectionService extends ChangeNotifier {
       // detail, and discarding it would leave the just-minted token installed
       // and report a generic failure while another session owns the account.
       if (_isSuperseded(message)) {
-        // Another session logged in as this user. Re-logging in here would
-        // increment token_version and supersede that session in turn; stop the
-        // ping-pong by disconnecting and surfacing why. Clear the JWT so the
-        // 5s /users/me probe short-circuits instead of re-triggering this 401.
-        // Record it so the in-flight recovery's result handler leaves the
-        // specific disconnect below intact instead of reporting a generic
-        // authentication failure.
-        if (_isRecovering) _supersededDuringRecovery = true;
-        _token = null;
-        _apiClient?.setToken(null);
-        _setDisconnected(error: 'Logged in from another session');
+        _handleSupersession();
         return;
       }
       // Any other 401 during recovery belongs to the recovery's own probe;
       // ignore it so we don't spawn a nested recovery (or let its `then`
       // clobber the in-flight recovery's result). See [_isRecovering].
-      if (_isRecovering) return;
+      // A latched supersession likewise forbids any silent re-login: until the
+      // user explicitly reconnects, the session that replaced this one owns
+      // the account and must not be evicted by a background 401's recovery.
+      if (_isRecovering || _superseded) return;
       _tryRecover().then((recovered) {
         if (!recovered && !_supersededDuringRecovery) {
           _status = ConnectionStatus.disconnected;
@@ -299,6 +306,9 @@ class BackendConnectionService extends ChangeNotifier {
   }
 
   Future<bool> tryConnect(String url, {String? username, String? password}) async {
+    // An explicit (re)connect is the only thing that clears a supersession
+    // latch: a fresh login legitimately becomes the newest session.
+    _superseded = false;
     final base = _normalizeBaseUrl(url);
     _status = ConnectionStatus.connecting;
     _currentUrl = base;
@@ -423,6 +433,19 @@ class BackendConnectionService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Enter the superseded state from either [ApiClient.onUnauthorized] or the
+  /// 5s health probe: record the in-flight-recovery signal, latch supersession
+  /// so no silent recovery can mint another JWT, clear the JWT so no further
+  /// authenticated calls are made with it, and disconnect with the specific
+  /// reason. See [_superseded] and [_supersededDetail].
+  void _handleSupersession() {
+    if (_isRecovering) _supersededDuringRecovery = true;
+    _superseded = true;
+    _token = null;
+    _apiClient?.setToken(null);
+    _setDisconnected(error: 'Logged in from another session');
+  }
+
   Future<void> _checkHealth() async {
     if (_currentUrl == null) return;
 
@@ -474,19 +497,19 @@ class BackendConnectionService extends ChangeNotifier {
           }
         } else if (authResponse.statusCode == 401) {
           if (_isSuperseded(_detailOf(authResponse))) {
-            // Same rule as the onUnauthorized path above: a superseded token
-            // must not be silently exchanged for a fresh login, or we evict
-            // the session that legitimately replaced this one.
-            _token = null;
-            _apiClient?.setToken(null);
-            _setDisconnected(error: 'Logged in from another session');
+            _handleSupersession();
             return;
           }
+          // A supersession seen by an overlapping call (callback or probe) has
+          // already disconnected with the specific reason. Don't start a
+          // recovery with the now-cleared token, and don't overwrite that
+          // reason with a generic authentication failure.
+          if (_superseded) return;
           final recovered = await _tryRecover();
           // A supersession handled by onUnauthorized during recovery has
           // already cleared the token and disconnected with the specific
           // reason; don't overwrite it with a generic message here.
-          if (!recovered && !_supersededDuringRecovery) {
+          if (!recovered && !_supersededDuringRecovery && !_superseded) {
             _error = 'Authentication lost';
             // Notify unconditionally, matching the onUnauthorized callback's
             // failure handler: when an earlier probe already moved us to
@@ -524,7 +547,9 @@ class BackendConnectionService extends ChangeNotifier {
   Future<bool> _tryRecover() async {
     // Never run two recoveries at once. The callback above already skips while
     // this flag is set; this check also covers a direct call from the health
-    // monitor overlapping an in-flight recovery.
+    // monitor overlapping an in-flight recovery. A latched supersession is an
+    // absolute bar on silent recovery — only an explicit reconnect clears it.
+    if (_superseded) return false;
     if (_isRecovering) return false;
     _isRecovering = true;
     _supersededDuringRecovery = false;
@@ -584,6 +609,9 @@ class BackendConnectionService extends ChangeNotifier {
   /// re-logins with the stored credentials, which yields a fresh JWT (and key).
   Future<String?> login(String username, String password) async {
     if (_currentUrl == null) return null;
+    // Explicit user login clears a prior supersession latch. Silent recovery
+    // (which POSTs /token directly in _recoverSession) never reaches here.
+    _superseded = false;
     try {
       final body = <String, dynamic>{'username': username, 'password': password};
       final headers = <String, String>{'Content-Type': 'application/json'};
@@ -624,6 +652,7 @@ class BackendConnectionService extends ChangeNotifier {
   void disconnect() {
     stopMonitoring();
     clearCredentials();
+    _superseded = false;
     _status = ConnectionStatus.disconnected;
     _currentUrl = null;
     _backendInfo = null;
