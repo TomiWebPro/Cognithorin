@@ -54,10 +54,13 @@ class ProviderService {
   /// `POST /providers/{name}/test`.
   ///
   /// Without [model], the backend runs a provider-level status check and
-  /// returns `{provider, available, latency_ms, error, last_checked}`. Supplying
-  /// a model makes the backend test that specific model instead, returning the
-  /// same shape plus `model` and `output_tokens` (the same fields
-  /// [EndpointStatus.fromJson] already parses).
+  /// returns `{provider, available, latency_ms, error, last_checked}` (`error`
+  /// is always present, though it may be null). Supplying a model tests that
+  /// specific model instead and returns `{provider, model, available,
+  /// latency_ms, output_tokens, last_checked}`: `output_tokens` is added but
+  /// `error` is NOT part of the success shape — the backend only adds `error`
+  /// when the check fails (`endpoint/manager.py:test_model`).
+  /// [EndpointStatus.fromJson] parses both variants.
   Future<Map<String, dynamic>> testProvider(
     String name, {
     String? model,
@@ -126,8 +129,9 @@ class ProviderService {
   /// [EndpointStatus].
   ///
   /// The backend returns `provider`, `model`, `available`, `latency_ms`,
-  /// `output_tokens`, `error` and `last_checked`; [EndpointStatus.fromJson]
-  /// parses the full shape. [testModel] remains available for raw-map callers.
+  /// `output_tokens` and `last_checked`; `error` is present only when the check
+  /// fails. [EndpointStatus.fromJson] parses the full shape. [testModel]
+  /// remains available for raw-map callers.
   Future<EndpointStatus> testModelStatus(String provider, String model) async =>
       EndpointStatus.fromJson(await testModel(provider, model));
 }
