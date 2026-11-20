@@ -310,6 +310,7 @@ route addition or removal detectable as a drift in one place.
 > | 2026-11-20 | `1fff956` | Independent slice audits (apps/tabs, providers/settings/security, agents/runtime/stats) plus the connection/onboarding layer | No discrepancies in any slice; no code change needed |
 > | 2026-11-20 | `1fff956` | Fresh field-by-field re-check of every backend response builder against its `fromJson()` across all 13 routers, an empirical parse probe of every typed model, and a stale-doc sweep of all 88 documented service-method references | 65 = 65; every model parses every emitted field; no drift; no code change needed |
 > | 2026-11-20 | `61520e6` | Re-audit at the new backend HEAD: full 13-router route scrape (62 router + 3 base.py), middleware/exclusion and AES-GCM wire-format re-check, and step-through of providers/settings/security, stats, agents/runtime, apps/tabs, notes/alarms/diary/time services against their routers | 65 = 65; no drift; the only commit since `1fff956` is doc-only (README.md/BATCH-QUEUE.md); no code change |
+> | 2026-11-20 | `61520e6` | Independent re-verification of all 13 routers against every service + model, the three-tier exclusion set, the AES-GCM wire format, and the #153 redaction handling; confirmed `git diff 1fff956..61520e6 -- api_service/` is empty and the backend tree is clean | 65 = 65; no drift; fixed a stale doc reference in the settings table (it now lists `getSecuritySettingsTyped()` alongside the raw method, matching the master matrix) |
 
 | Tier | Method | Backend path | Service method |
 |---|---|---|---|
@@ -895,7 +896,7 @@ silently returning a provider check mislabelled as a model test.
 | GET | `/settings/users` | `SettingsService.getUsers()` / `SettingsService.getUsersTyped()` | → `List<{username, created_at}>`; the typed variant parses each row to `UserRecord` |
 | POST | `/settings/users` | `SettingsService.createUser(username, password)` / `SettingsService.createUserTyped(...)` | Password must be ≥8 chars with upper/lower/digit; ack `{username, created}` parsed to `UserCreateResult` by the typed variant |
 | PUT | `/settings/users/me/password` | `SettingsService.changePassword(old, new)` / `SettingsService.changePasswordTyped(...)` | Backend 403 if `old_password` is wrong; ack `{updated}` parsed to `PasswordChangeResult` by the typed variant |
-| GET | `/settings/security` | `SettingsService.getSecuritySettings()` | → TTL/encryption/keyring flags (raw map) |
+| GET | `/settings/security` | `SettingsService.getSecuritySettings()` / `SettingsService.getSecuritySettingsTyped()` | → TTL/encryption/keyring flags (raw map); the typed variant parses them into `SecuritySettings` |
 | PUT | `/settings/security` | `SettingsService.updateSecuritySettings(values)` / `SettingsService.updateSecuritySettingsTyped(values)` | Keys: `access_token_expire_minutes` (0.5–10), `database_encryption_enabled`; ack `{updated}` parsed to `SecuritySettingsUpdateResult` by the typed variant. Use `SecuritySettings.toPartialUpdateBody()` to send only the intended key — the backend toggles DB encryption whenever `database_encryption_enabled` is present, even if unchanged |
 
 The flat config endpoints also have typed variants: `getSettingsTyped()` parses
