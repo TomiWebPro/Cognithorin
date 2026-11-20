@@ -87,6 +87,18 @@ class _FleetStatsDialogState extends State<FleetStatsDialog> {
     super.dispose();
   }
 
+  /// Reads the `periods` map of a `GET /stats/tokens` / `GET /stats/timing`
+  /// response defensively. Both routers proxy the tracker's nested dicts
+  /// verbatim with no validation, so a stale/cached payload (or a hand-edited
+  /// stats row) can carry a non-map `periods` value. `as Map<String, dynamic>?`
+  /// throws a TypeError on a wrong type rather than yielding null — and because
+  /// the whole fetch sits inside a try/catch, that one bad value discards every
+  /// period this dialog could otherwise show and surfaces a raw cast error.
+  /// Yielding an empty map instead keeps the rest of the (valid) response
+  /// usable, matching the per-agent stats hardening in SettingsScreen.
+  static Map<String, dynamic> _statsPeriodMap(dynamic value) =>
+      value is Map<String, dynamic> ? value : const <String, dynamic>{};
+
   Future<void> _fetch() async {
     final period = _period;
     final agentId = _agentId;
@@ -122,7 +134,7 @@ class _FleetStatsDialogState extends State<FleetStatsDialog> {
         periods: compare ? _statsPeriods : [period],
         agentId: agentId,
       );
-      final periods = data['periods'] as Map<String, dynamic>? ?? {};
+      final periods = _statsPeriodMap(data['periods']);
       if (!mounted ||
           _period != period ||
           _agentId != agentId ||
@@ -172,7 +184,7 @@ class _FleetStatsDialogState extends State<FleetStatsDialog> {
         periods: compare ? _statsPeriods : [period],
         agentId: agentId,
       );
-      final periods = data['periods'] as Map<String, dynamic>? ?? {};
+      final periods = _statsPeriodMap(data['periods']);
       final idle = data['idle'];
       if (!mounted ||
           _period != period ||
