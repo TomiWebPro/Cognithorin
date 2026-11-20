@@ -4,6 +4,38 @@ Findings observed while writing hermetic tests under `test/`. These are app
 behaviours the test dept cannot fix (lib/** is read-only for this dept).
 Tests lock the current, observable behaviour and reference entries here.
 
+## 2026-11-20 — A failed post-toggle encryption reload still reports success
+
+**Severity:** medium  
+**Location:** `lib/settings/tabs/security_tab.dart` — `_toggleDbEncryption`
+(lines 140-153), specifically the `try { await _loadSecuritySettings(); }
+catch (_) {}` at lines 145-147.
+
+**Observed:** After the `PUT /settings/security` succeeds, `_toggleDbEncryption`
+optimistically writes `_securityData['database_encryption_enabled'] = enable`
+(line 144), then calls `_loadSecuritySettings()` to confirm. That call's error
+is swallowed by an empty `catch`. `_loadSecuritySettings` sets `_loading =
+false` and rethrows on failure (lines 51-54), so when the confirmation GET
+fails the rethrow is discarded and the green "Database encryption
+enabled/disabled" snackbar is shown anyway, while the Switch keeps reflecting
+the locally-optimistic value. The user is told the toggle succeeded even
+though the server state was never confirmed. This is distinct from a failed
+*write* (which is already handled: no reload, error snackbar, rollback).
+
+**Expected:** Do not report success when the confirmation reload fails — e.g.
+surface the reload error (an error snackbar) instead of the green confirmation,
+and revert the optimistic flag so the Switch reflects the last known server
+state. Only enqueue the success snackbar once the confirming GET succeeds.
+
+**Test impact:** `test/widget/security_tab_test.dart` "a failed post-toggle
+reload is swallowed yet still reports success" locks the current contract via
+a fake whose initial load succeeds but whose second (confirmation) load throws:
+the PUT lands, the confirmation GET is attempted (`loadCalls == 2`), the
+rethrow is swallowed (no error snackbar, no unhandled exception), and the
+success snackbar plus the optimistic Switch-on state still appear. Once fixed,
+drop the success-snackbar/optimistic-flag expectations and assert the reload
+error is surfaced with the flag rolled back.
+
 ## 2026-11-20 — Renaming a model orphans its active flag
 
 **Severity:** medium  

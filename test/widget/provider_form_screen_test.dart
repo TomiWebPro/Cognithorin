@@ -523,5 +523,29 @@ void main() {
         'X-Region': 'eu-west',
       });
     });
+
+    /// There is no header-template TextField in the form: the controller is
+    /// seeded from the existing record as `"key: value"` lines and re-parsed
+    /// on save. `_parseHeaders` only accepts a line when its first colon sits
+    /// at index > 0, so a server-supplied header with an empty key renders as
+    /// `": value"` and is silently dropped on the next save. Lock that
+    /// normalization: valid headers survive, the empty-key one does not.
+    testWidgets('a server header with an empty key is silently dropped on save',
+        (tester) async {
+      await pumpForm(
+        tester,
+        provider: existing(headers: const <String, String>{
+          '': 'dropped',
+          'X-Good': 'yes',
+        }),
+      );
+
+      await action(tester, 'Save Changes');
+
+      expect(service.updated, hasLength(1));
+      expect(service.updated.single.value.headersTemplate, {
+        'X-Good': 'yes',
+      });
+    });
   });
 }

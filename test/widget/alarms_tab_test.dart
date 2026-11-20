@@ -121,6 +121,42 @@ void main() {
       expect(find.byIcon(Icons.cancel), findsOneWidget);
     });
 
+    /// The row subtitle builds its text from two independent fallback chains:
+    /// `alarm['alarm_time'] ?? alarm['time'] ?? ''` and
+    /// `alarm['time_type'] ?? 'agent'`. Every other fixture supplies both
+    /// primary keys, so a legacy server row carrying only `time` and no
+    /// `time_type` had zero assertions. Lock that backward-compatible render:
+    /// the legacy key wins when `alarm_time` is absent, and a missing type
+    /// defaults to `agent` — while a modern row still prefers `alarm_time`.
+    testWidgets('a legacy server row falls back to time and the agent type',
+        (tester) async {
+      alarms = [
+        <String, dynamic>{
+          'id': 'legacy',
+          'message': 'Legacy',
+          'time': '2026-07-01T08:00:00Z',
+        },
+        alarmJson(
+          id: 'modern',
+          message: 'Modern',
+          alarmTime: '2026-07-02T09:00:00Z',
+          timeType: 'real',
+        ),
+      ];
+
+      await pumpAlarms(tester);
+
+      expect(
+        find.textContaining('2026-07-01T08:00:00Z  |  agent'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('2026-07-02T09:00:00Z  |  real'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('shows the empty state when the agent has no alarms',
         (tester) async {
       await pumpAlarms(tester);

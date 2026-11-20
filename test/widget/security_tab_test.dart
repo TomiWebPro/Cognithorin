@@ -453,6 +453,38 @@ void main() {
       expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
     });
 
+    /// `_toggleDbEncryption` wraps its confirmation GET in `try { … } catch
+    /// (_) {}`. A write that succeeds but whose follow-up reload fails is
+    /// therefore reported as a success: the optimistic in-memory flag stays
+    /// true and the green snackbar is enqueued anyway, even though the server
+    /// state was never confirmed. Lock that real (misleading) contract here;
+    /// see UX-REVIEW.md "A failed post-toggle encryption reload still reports
+    /// success" for the app bug.
+    testWidgets('a failed post-toggle reload is swallowed yet still reports '
+        'success', (tester) async {
+      await pumpSecurity(tester); // initial load succeeds (loadCalls == 1)
+      settings.throwOnLoad = true; // only the confirmation GET will fail
+
+      await tester.tap(find.byType(Switch));
+      await pumpFrames(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Confirm'));
+      await pumpFrames(tester);
+
+      // The PUT landed and the confirmation GET was attempted.
+      expect(settings.updateCalls, [
+        {'database_encryption_enabled': 'true'}
+      ]);
+      expect(settings.loadCalls, 2);
+
+      // The reload's rethrow is swallowed: no error snackbar, no unhandled
+      // exception, and the optimistic flag + success confirmation still show
+      // even though the server state was never confirmed.
+      expect(find.textContaining('Failed to change encryption'), findsNothing);
+      expect(find.text('Database encryption enabled'), findsOneWidget);
+      expect(tester.widget<Switch>(find.byType(Switch)).value, isTrue);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('a failed toggle rolls back to off and surfaces an error',
         (tester) async {
       settings.throwOnUpdate = true;
