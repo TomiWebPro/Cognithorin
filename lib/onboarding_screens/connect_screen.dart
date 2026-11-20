@@ -83,6 +83,16 @@ class _ConnectContentState extends State<ConnectContent> {
   // already picked a different QR. The flag also gives the button the same
   // "Opening..." feedback the camera sibling has instead of looking inert.
   bool _isPickingFile = false;
+  // A connect attempt — auto-detect or a manual/QR/passkey probe — can still
+  // be in flight when a second tap on the same control is delivered before the
+  // next frame rebuilds the form into its spinner. The camera, file-picker and
+  // login paths all carry re-entry flags; these two did not. Two overlapping
+  // `tryConnect` flows mutate the service's shared URL/token/backendInfo and
+  // can leave the "Backend Found" card describing a different backend than the
+  // live session, or fire `onConnected` twice. Guard both entry points with a
+  // single synchronous flag; internal callers that already hold it (auto-
+  // detect's deterministic re-probe) use the unguarded worker directly.
+  bool _isConnectAttemptActive = false;
   String? _error;
   String? _detectedUrl;
   // Snapshot of the backend info obtained by the probe that produced
@@ -214,6 +224,18 @@ class _ConnectContentState extends State<ConnectContent> {
   }
 
   Future<void> _autoDetect() async {
+    // See [_isConnectAttemptActive]: a second tap delivered before the spinner
+    // rebuilds the form must not start a second overlapping connect flow.
+    if (_isConnectAttemptActive) return;
+    _isConnectAttemptActive = true;
+    try {
+      await _runAutoDetect();
+    } finally {
+      _isConnectAttemptActive = false;
+    }
+  }
+
+  Future<void> _runAutoDetect() async {
     setState(() {
       _isDetecting = true;
       _error = null;
@@ -277,7 +299,10 @@ class _ConnectContentState extends State<ConnectContent> {
       // Found" login card collects credentials for the detected backend.
       _clearCredentials();
       setState(() => _detectStatus = 'Connecting...');
-      await _testConnection(url: detected);
+      // This re-probe is part of the auto-detect flow that already holds
+      // [_isConnectAttemptActive], so call the unguarded worker directly —
+      // going through the guarded entry point would see the flag set and bail.
+      await _runTestConnection(url: detected);
       return;
     }
 
@@ -601,6 +626,16 @@ class _ConnectContentState extends State<ConnectContent> {
   }
 
   Future<void> _testConnection({String? url}) async {
+    if (_isConnectAttemptActive) return;
+    _isConnectAttemptActive = true;
+    try {
+      await _runTestConnection(url: url);
+    } finally {
+      _isConnectAttemptActive = false;
+    }
+  }
+
+  Future<void> _runTestConnection({String? url}) async {
     // Only the manual/passkey path builds its URL from the editable fields;
     // explicit URLs (auto-detect, saved restore, scanned QR) are already
     // well-formed and must not be blocked by manual-field validation.
