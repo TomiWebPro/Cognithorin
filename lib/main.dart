@@ -59,6 +59,17 @@ class _MyAppState extends State<MyApp> {
   bool _skipAutoReconnect = false;
   bool _ready = false;
   String? _initError;
+  // Why the startup restore of the saved connection failed, when that restore
+  // failed *cleanly* (a rejected login or an unreachable backend) rather than
+  // throwing. A thrown failure is shown on the dedicated startup error screen
+  // via [_initError]; a clean failure must still be explained, otherwise the
+  // app silently drops the user into the connect screen and — because that
+  // screen auto-probes the saved URL — immediately re-runs the same doomed
+  // restore with no indication of why setup reopened. Carried into
+  // ConnectContent as its error banner, with the auto-probe suppressed (see
+  // [_skipAutoReconnect]) so the user gets the saved address pre-filled and
+  // every recovery path in one deliberate step instead of a second 15s stall.
+  String? _restoreError;
   // The startup error screen's "Retry" and "Connect manually instead" buttons
   // are the only connect entry points without a synchronous re-entry guard.
   // Their `onPressed` is evaluated at build time, so a second tap delivered
@@ -287,6 +298,9 @@ class _MyAppState extends State<MyApp> {
   }
 
   Future<void> _init() async {
+    // A retry clears the previous attempt's explanation; a successful restore
+    // returns below before any message is recorded.
+    _restoreError = null;
     // Loading the saved URL, reading credentials from secure storage and the
     // restore connection attempt can all fail (platform-channel / secure
     // storage errors are not rare). Previously an exception here aborted the
@@ -314,13 +328,28 @@ class _MyAppState extends State<MyApp> {
             _prefetchDashboard();
             return;
           }
+          // A reachable backend that rejected the stored password (or a
+          // stalled credential exchange) used to fall through silently. Keep
+          // the reason so the connect screen can explain why setup reopened.
+          _restoreError =
+              'Could not sign in with the saved credentials. Check the address and sign in again.';
         } else {
           final ok = await _backendService
               .tryConnect(_backendService.savedUrl!)
               .timeout(_authTimeout, onTimeout: () => false);
           if (ok) {
             _backendService.startMonitoring();
+          } else {
+            _restoreError =
+                'Could not reach the saved backend. Check the address or scan a passkey.';
           }
+        }
+        if (_restoreError != null) {
+          // The restore was already attempted once, with its own 15s bound.
+          // Suppress the connect screen's automatic re-probe of the same URL
+          // so it does not silently repeat that failure. The saved address
+          // stays pre-filled, so reconnecting is still one deliberate tap.
+          _skipAutoReconnect = true;
         }
       }
     } catch (e) {
@@ -460,6 +489,7 @@ class _MyAppState extends State<MyApp> {
     _wasConnected = true;
     _sessionFingerprint = '$url|$token';
     _skipAutoReconnect = false;
+    _restoreError = null;
     if (!mounted) return;
     setState(() {});
   }
@@ -645,6 +675,10 @@ class _MyAppState extends State<MyApp> {
                         apiClient: _apiClient,
                         initialUrl: _backendService.savedUrl,
                         autoReconnect: !_skipAutoReconnect,
+                        // A cleanly failed startup restore is explained in the
+                        // connect screen's existing error banner instead of
+                        // silently re-probing the saved URL (UX-REVIEW #279).
+                        restoreMessage: _restoreError,
                       ),
                     ),
             ),

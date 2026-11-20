@@ -29,6 +29,12 @@ class ConnectContent extends StatefulWidget {
   /// Optional so a host without such state (a pushed reconnect route, which
   /// takes the other branch) keeps the plain service-level rollback.
   final VoidCallback? onRollback;
+  /// Reason a startup restore failed, shown in this screen's existing error
+  /// banner on first build. The app host sets this when its boot attempt was
+  /// rejected/unreachable and opens the connect screen with [autoReconnect]
+  /// false, so the explanation stays visible instead of a silent second probe.
+  /// A later test/login overwrites it with that attempt's own result.
+  final String? restoreMessage;
 
   const ConnectContent({
     super.key,
@@ -38,6 +44,7 @@ class ConnectContent extends StatefulWidget {
     this.initialUrl,
     this.autoReconnect = true,
     this.onRollback,
+    this.restoreMessage,
   });
 
   @override
@@ -146,6 +153,12 @@ class _ConnectContentState extends State<ConnectContent> {
   void initState() {
     super.initState();
     _usernameController.text = 'admin';
+    // Seed the existing error banner with the host's cleanly-failed startup
+    // restore so setup reopening is explained rather than silent. This runs
+    // before saved-URL validation (so a malformed address keeps its more
+    // specific message) and before any probe can clear it; the host suppresses
+    // the automatic re-probe in this case. The next test/login overwrites it.
+    if (widget.restoreMessage != null) _error = widget.restoreMessage;
 
     if (widget.initialUrl == null) {
       // [autoReconnect] is false when the host deliberately suppressed
