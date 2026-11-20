@@ -77,6 +77,15 @@ class _ConnectContentState extends State<ConnectContent> {
   final _passwordController = TextEditingController();
   final _passkeyController = TextEditingController();
   bool _isDetecting = false;
+  // A manual "Test Connection" probe keeps the editable form mounted and shows
+  // its busy state on the button itself, so it must NOT set [_isDetecting]
+  // (which swaps the whole form out for the auto-detect spinner). Without this
+  // separate flag, tapping the button closed the keyboard, dropped focus/scroll
+  // and removed the only in-flight cue on the control the user just tapped;
+  // the error banner was then rendered on a freshly rebuilt form rather than
+  // the one they were editing. Auto-detect, saved-URL reconnect and queued
+  // QR/passkey probes still use [_isDetecting] and the full-form spinner.
+  bool _isManualTestActive = false;
   bool _isLoggingIn = false;
   // The Login button's `onPressed` is `_isLoggingIn ? null : _login`, evaluated
   // at build time. `_login` sets `_isLoggingIn` via setState, which schedules a
@@ -800,11 +809,19 @@ class _ConnectContentState extends State<ConnectContent> {
   /// restore and passkey paths rely on probing with prefilled credentials to go
   /// straight back to the dashboard, and re-running those through the plain
   /// login card would force the user to retype a secret the app already has.
-  Future<void> _testConnection({String? url, bool authenticate = true}) async {
+  Future<void> _testConnection({
+    String? url,
+    bool authenticate = true,
+    bool keepFormMounted = false,
+  }) async {
     if (_isConnectAttemptActive) return;
     _isConnectAttemptActive = true;
     try {
-      await _runTestConnection(url: url, authenticate: authenticate);
+      await _runTestConnection(
+        url: url,
+        authenticate: authenticate,
+        keepFormMounted: keepFormMounted,
+      );
     } finally {
       _releaseProbeGuard();
     }
@@ -813,6 +830,7 @@ class _ConnectContentState extends State<ConnectContent> {
   Future<void> _runTestConnection({
     String? url,
     bool authenticate = true,
+    bool keepFormMounted = false,
   }) async {
     // Only the manual/passkey path builds its URL from the editable fields;
     // explicit URLs (auto-detect, saved restore, scanned QR) are already
@@ -842,7 +860,14 @@ class _ConnectContentState extends State<ConnectContent> {
     }
 
     setState(() {
-      _isDetecting = true;
+      if (keepFormMounted) {
+        // Manual reachability check: keep the host/port fields (and the error
+        // banner they own) mounted and drive the button's busy state instead.
+        _isManualTestActive = true;
+      } else {
+        _isDetecting = true;
+        _detectStatus = 'Connecting...';
+      }
       _error = null;
       // A new probe supersedes any "Backend Found" card left by an earlier one.
       // Clearing the card here — rather than relying on every caller to have
@@ -859,7 +884,6 @@ class _ConnectContentState extends State<ConnectContent> {
       // both fields from the freshly probed `infoFromThisProbe` below.
       _detectedUrl = null;
       _detectedInfo = null;
-      _detectStatus = 'Connecting...';
     });
 
     final username = _usernameController.text.trim();
@@ -994,6 +1018,14 @@ class _ConnectContentState extends State<ConnectContent> {
     // [_runLogin] carries the equivalent abandoned-attempt check for the card's
     // Login button; probes had no such check.
     if (_hasQueuedProbe) {
+      // A manual test that is being superseded must not leave its button stuck
+      // on "Testing..." after the queued QR/passkey probe settles: that probe
+      // takes [_isConnectAttemptActive] again and uses the full-form spinner,
+      // so nothing else would clear this flag. Both setStates land before the
+      // next frame, so the form does not flash back in between.
+      if (keepFormMounted && mounted) {
+        setState(() => _isManualTestActive = false);
+      }
       // Skipping the UI hand-off above is not enough when this probe was
       // *authenticated*: `tryConnect` has already flipped the service to
       // `connected` with the abandoned backend's URL/token and notified
@@ -1050,8 +1082,12 @@ class _ConnectContentState extends State<ConnectContent> {
     final didConnect = success && creds != null;
 
     setState(() {
-      _isDetecting = false;
-      _detectStatus = '';
+      if (keepFormMounted) {
+        _isManualTestActive = false;
+      } else {
+        _isDetecting = false;
+        _detectStatus = '';
+      }
       if (success) {
         _detectedUrl = targetUrl;
         // tryConnect built a brand-new BackendInfo for this URL, so snapshot it
@@ -1583,9 +1619,26 @@ class _ConnectContentState extends State<ConnectContent> {
           // credential controllers. A successful probe shows the "Backend
           // Found" card with its explicit Login button instead. See #518 and
           // the [authenticate] docs on [_testConnection].
-          onPressed: () => _testConnection(authenticate: false),
-          icon: const Icon(Icons.wifi_find, size: 18),
-          label: const Text('Test Connection'),
+          //
+          // Keep the form mounted while this probe runs (keepFormMounted) so
+          // the address the user just typed stays on screen, the keyboard and
+          // focus are not lost, and the in-flight cue lives on this button —
+          // not on a full-form spinner that unmounts it. On failure the error
+          // banner is rendered by this very form, right where the input was.
+          onPressed: _isManualTestActive
+              ? null
+              : () => _testConnection(
+                    authenticate: false,
+                    keepFormMounted: true,
+                  ),
+          icon: _isManualTestActive
+              ? const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.wifi_find, size: 18),
+          label: Text(_isManualTestActive ? 'Testing...' : 'Test Connection'),
         ),
         const SizedBox(height: 8),
         TextButton.icon(
