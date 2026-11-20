@@ -330,6 +330,52 @@ class _ConnectionTabState extends State<ConnectionTab> {
     );
   }
 
+  /// Exposes the backend's raw PNG QR route (GET /onboarding/passkey.qr),
+  /// which the Connection tab never used: it only rendered the small QR
+  /// decoded from the `qr_code` field of GET /onboarding/passkey. That 180px
+  /// preview is often too small for a second device to scan reliably, so open
+  /// the raw endpoint full-screen. The route is authenticated, so forward the
+  /// active JWT; a fresh request also guarantees the image reflects the
+  /// backend's current host/port/password rather than a cached preview.
+  void _showFullScreenQr() {
+    final token = widget.apiClient.token;
+    final headers = <String, String>{
+      if (token != null) 'Authorization': 'Bearer $token',
+    };
+    final qrUrl = '${widget.apiClient.baseUrl}/onboarding/passkey.qr';
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Passkey QR — scan to connect'),
+        content: SizedBox(
+          width: 320,
+          height: 320,
+          child: Image.network(
+            qrUrl,
+            headers: headers,
+            fit: BoxFit.contain,
+            loadingBuilder: (_, child, progress) => progress == null
+                ? child
+                : const Center(child: CircularProgressIndicator()),
+            errorBuilder: (_, _, _) => const Center(
+              child: Text(
+                'Could not load QR code from the backend',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13),
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Exposes the backend's authenticated health-check capability
   /// (GET /health/secured). Unlike the cached root info shown above, this is a
   /// live probe that also verifies the stored token is still accepted.
@@ -604,6 +650,14 @@ class _ConnectionTabState extends State<ConnectionTab> {
                         ),
                       ),
                       const SizedBox(height: 4),
+                      Center(
+                        child: TextButton.icon(
+                          onPressed: _showFullScreenQr,
+                          icon: const Icon(Icons.fullscreen, size: 16),
+                          label: const Text('View full screen',
+                              style: TextStyle(fontSize: 12)),
+                        ),
+                      ),
                       const Center(
                         child: Text(
                           'Scan with another device to connect',
