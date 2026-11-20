@@ -26,7 +26,10 @@ import '../theme/theme.dart';
 ///    announcement is "Time Ratio, slider, 0.5" and stays fully operable;
 ///  * [valueLabel] is announced as the slider's value via
 ///    [Slider.semanticFormatterCallback], so the human-readable value is spoken
-///    ("Time Ratio, slider, 0.5x") while [label] names the focusable node;
+///    ("Time Ratio, slider, 0.5x") while [label] names the focusable node. It
+///    is also shown as a visible, themed label beside the heading — Flutter
+///    reuses [Slider.label] as the floating bubble text, so that bubble (which
+///    would show the control name instead of the value) is disabled;
 ///  * a visible heading ([title], defaulting to [label]) and optional
 ///    [helperText] use `textTheme` tokens and [AppSpacing];
 ///  * track, thumb, overlay and disabled colours come from the ambient
@@ -116,6 +119,12 @@ class AppSlider extends StatelessWidget {
     final accessibleName = !enabled && helperText != null
         ? '$label. $helperText'
         : label;
+    // The human-readable value. It is announced as the slider's value via
+    // [Slider.semanticFormatterCallback] and shown visually beside the heading
+    // below. Flutter's [Slider.label] doubles as the text of the floating value
+    // bubble, so it must stay as the accessible NAME — see the [SliderTheme]
+    // comment where the misleading bubble is disabled.
+    final valueText = valueLabel ?? _percent(value);
 
     return Padding(
       padding: padding,
@@ -123,14 +132,42 @@ class AppSlider extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
+          // Heading and human-readable value share a row so a sighted user can
+          // read the precise value without relying on the thumb position. Both
+          // are excluded from semantics: the name and value are already carried
+          // by the focusable slider node below, so leaving these as child nodes
+          // would produce a duplicate read-out.
           ExcludeSemantics(
-            child: Text(
-              title ?? label,
-              style: theme.textTheme.labelLarge?.copyWith(
-                color: enabled
-                    ? colors.onSurface
-                    : colors.onSurface.withValues(alpha: AppTheme.disabledLabelAlpha),
-              ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title ?? label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: enabled
+                          ? colors.onSurface
+                          : colors.onSurface
+                              .withValues(alpha: AppTheme.disabledLabelAlpha),
+                    ),
+                  ),
+                ),
+                if (valueText.isNotEmpty) ...[
+                  const SizedBox(width: AppSpacing.sm),
+                  Text(
+                    valueText,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: enabled
+                          ? active
+                          : colors.onSurface
+                              .withValues(alpha: AppTheme.disabledContentAlpha),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
           // [Slider.label] is the accessible NAME of the focusable slider node
@@ -142,16 +179,20 @@ class AppSlider extends StatelessWidget {
           // as the slider's value, giving one clean node: "Time Ratio, slider,
           // 0.5x" with the increment/decrement actions intact. [accessibleName]
           // adds the disabled helper reason above; see the declaration.
+          //
+          // Flutter also paints [Slider.label] as the text of the floating value
+          // bubble. Because that label must be the NAME, the bubble would show a
+          // meaningless phrase like "Time Ratio (real:agent)" instead of the
+          // selected value (it appears on discrete sliders, i.e. `divisions !=
+          // null`). The value is now shown in the heading row above, so disable
+          // the misleading bubble rather than style a second, wrong value cue.
           SliderTheme(
             data: SliderTheme.of(context).copyWith(
               activeTrackColor: active,
               thumbColor: active,
               inactiveTrackColor: colors.surfaceContainerHighest,
               overlayColor: active.withValues(alpha: 0.12),
-              valueIndicatorColor: colors.primaryContainer,
-              valueIndicatorTextStyle: theme.textTheme.labelMedium?.copyWith(
-                color: colors.onPrimaryContainer,
-              ),
+              showValueIndicator: ShowValueIndicator.never,
               disabledThumbColor:
                   colors.onSurface.withValues(alpha: AppTheme.disabledContentAlpha),
               disabledActiveTrackColor: colors.onSurface.withValues(alpha: 0.12),
