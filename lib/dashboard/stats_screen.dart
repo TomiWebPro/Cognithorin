@@ -324,6 +324,63 @@ class _StatsScreenState extends State<StatsScreen> {
     return name is String && name.isNotEmpty ? name : fallback;
   }
 
+  /// Read a count from a raw backend JSON map without a build-time cast.
+  ///
+  /// [_jsonMap]/[_jsonName] guard the *shape* of a period payload, but the
+  /// values they hand to `PeriodTokenUsage.fromJson` / `TimingBreakdown.fromJson`
+  /// are still raw backend maps whose scalar fields those factories cast with
+  /// `as int?`. A frontend/backend version skew can encode a count as a JSON
+  /// float (`3.0`) or a string, and that cast then throws a TypeError. The
+  /// throw lands in `_load`'s catch, which parks a first-load Stats screen on
+  /// ErrorWithRetry — and its Retry reissues the exact same request against
+  /// the same unchanged payload, so the screen can never recover. Coerce an
+  /// int or an integer-valued double to int and default anything else to 0,
+  /// so a drifted scalar degrades to the card-level "No data" states instead
+  /// of a permanent full-screen error. Mirrors [_jsonMap]/[_jsonName]; no new
+  /// widget is involved.
+  static int _jsonInt(Map<String, dynamic> json, String key) {
+    final value = json[key];
+    if (value is int) return value;
+    if (value is double) return value.toInt();
+    return 0;
+  }
+
+  /// Read a duration/cost from a raw backend JSON map without a build-time
+  /// cast. Mirrors [_jsonInt] but accepts any [num] (the model factories cast
+  /// these fields with `as num?`, which throws on a string or bool) and
+  /// defaults to 0.0 so a drifted value cannot dead-end the first load.
+  static double _jsonNum(Map<String, dynamic> json, String key) {
+    final value = json[key];
+    return value is num ? value.toDouble() : 0.0;
+  }
+
+  /// Build one [PeriodTokenUsage] from a raw backend value, guarding both its
+  /// map shape and its scalar fields (see [_jsonMap], [_jsonInt], [_jsonNum]).
+  /// Used in place of `PeriodTokenUsage.fromJson(_jsonMap(...))` so a wrong-typed
+  /// scalar cannot throw out of the parse loop.
+  static PeriodTokenUsage _periodTokenUsage(Object? value) {
+    final json = _jsonMap(value);
+    return PeriodTokenUsage(
+      inputTokens: _jsonInt(json, 'input_tokens'),
+      outputTokens: _jsonInt(json, 'output_tokens'),
+      cost: _jsonNum(json, 'cost'),
+      runs: _jsonInt(json, 'runs'),
+    );
+  }
+
+  /// Build one [TimingBreakdown] from a raw backend value, guarding its map
+  /// shape and scalar fields exactly like [_periodTokenUsage].
+  static TimingBreakdown _timingBreakdown(Object? value) {
+    final json = _jsonMap(value);
+    return TimingBreakdown(
+      generatingMs: _jsonNum(json, 'generating_ms'),
+      harnessMs: _jsonNum(json, 'harness_ms'),
+      waitRequestedMs: _jsonNum(json, 'wait_requested_ms'),
+      totalMs: _jsonNum(json, 'total_ms'),
+      runs: _jsonInt(json, 'runs'),
+    );
+  }
+
   Future<void> _load({bool force = false}) async {
     if (_dataFullyLoaded && !force && _hasLoadedData()) {
       _applyPeriod();
@@ -403,15 +460,18 @@ class _StatsScreenState extends State<StatsScreen> {
 
       // These payloads come straight from the backend and are decoded from JSON
       // with no schema validation. A bare `as Map<String, dynamic>` (or
-      // `as String?` for `_name` below) throws a TypeError when a value is
-      // present but has the wrong shape — e.g. an agent whose id is numeric and
-      // has no recorded name gets a non-string `_name`, or a field changes from
-      // an object to a list. That throw lands in `_load`'s catch and parks the
-      // screen on ErrorWithRetry; its Retry reissues the *same* request against
-      // the *same* payload and fails identically, so the screen can never
-      // recover — a dead-end. Treat a wrong-typed value as absent so the
-      // existing per-card "No data" states render instead. Mirrors the
-      // dashboard's `_jsonString` guard for raw backend JSON values.
+      // `as String?` for `_name`, `as int?`/`as num?` for the metric fields)
+      // throws a TypeError when a value is present but has the wrong shape —
+      // e.g. an agent whose id is numeric and has no recorded name gets a
+      // non-string `_name`, a field changes from an object to a list, or a count
+      // arrives as a JSON float. That throw lands in `_load`'s catch and parks
+      // the screen on ErrorWithRetry; its Retry reissues the *same* request
+      // against the *same* payload and fails identically, so the screen can
+      // never recover — a dead-end. Treat a wrong-typed value as absent/default
+      // so the existing per-card "No data" states render instead. [_jsonMap]
+      // guards the shapes, [_jsonName] the labels, and [_periodTokenUsage]/
+      // [_timingBreakdown] the scalar fields. Mirrors the dashboard's
+      // `_jsonString` guard for raw backend JSON values.
       final tokPeriods = _jsonMap(tokRes['periods']);
       final timPeriods = _jsonMap(timRes['periods']);
       final agentMap = _jsonMap(agentRes['agents']);
@@ -423,12 +483,10 @@ class _StatsScreenState extends State<StatsScreen> {
 
       for (final period in _allPeriods) {
         if (tokPeriods[period] != null) {
-          tokenData[period] =
-              PeriodTokenUsage.fromJson(_jsonMap(tokPeriods[period]));
+          tokenData[period] = _periodTokenUsage(tokPeriods[period]);
         }
         if (timPeriods[period] != null) {
-          timingData[period] =
-              TimingBreakdown.fromJson(_jsonMap(timPeriods[period]));
+          timingData[period] = _timingBreakdown(timPeriods[period]);
         }
         agentData[period] = agentMap.entries.map((e) {
           final v = _jsonMap(e.value);
@@ -436,7 +494,7 @@ class _StatsScreenState extends State<StatsScreen> {
             name: _jsonName(v, e.key),
             agentId: e.key,
             tokenUsage: v[period] != null
-                ? PeriodTokenUsage.fromJson(_jsonMap(v[period]))
+                ? _periodTokenUsage(v[period])
                 : PeriodTokenUsage(),
           );
         }).toList()
@@ -448,7 +506,7 @@ class _StatsScreenState extends State<StatsScreen> {
           return _AgentTimingStat(
             name: _jsonName(v, e.key),
             agentId: e.key,
-            timing: TimingBreakdown.fromJson(_jsonMap(v[period])),
+            timing: _timingBreakdown(v[period]),
           );
         }).toList()
           ..sort((a, b) => b.timing.totalMs.compareTo(a.timing.totalMs));
