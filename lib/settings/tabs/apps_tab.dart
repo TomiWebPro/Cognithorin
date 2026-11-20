@@ -189,6 +189,30 @@ class _AppsTabState extends State<AppsTab> {
     return '$y-$mo-$d  $h:$mi';
   }
 
+  /// Reads one of an app manifest's list attributes defensively. GET /apps/all
+  /// proxies each app's `manifest` JSON blob verbatim (the router does no
+  /// validation), so a custom app — or a cached/stale record — can carry a
+  /// non-list `parameters`, `outputs` or `config_schema`. `as List<dynamic>?`
+  /// throws a TypeError on a wrong type rather than yielding null, and the
+  /// Details readers run synchronously in the button's onPressed with no
+  /// enclosing catch, so one malformed value takes down the whole Settings
+  /// screen. Return an empty list for anything that is not a real List.
+  static List<dynamic> _manifestList(dynamic value) =>
+      value is List ? value : const <dynamic>[];
+
+  /// Renders one entry of a manifest's parameters/outputs/config_schema list.
+  /// Its elements are unvalidated manifest JSON, so a non-Map entry must not
+  /// throw while the Details dialog builds — the existing [_schemaText] and
+  /// [_schemaRequired] helpers normalise every attribute through a `Map` check.
+  static String _manifestEntryLine(dynamic entry) {
+    final name = _schemaText(entry, 'name');
+    final type = _schemaText(entry, 'type');
+    final description = _schemaText(entry, 'description');
+    final required = _schemaRequired(entry) ? ' *' : '';
+    return '  $name ($type)$required'
+        '${description.isEmpty ? '' : ' — $description'}';
+  }
+
   void _showAppDetails(AppRecord app) {
     Map<String, dynamic> manifest = {};
     if (app.manifest != null && app.manifest!.isNotEmpty) {
@@ -196,9 +220,9 @@ class _AppsTabState extends State<AppsTab> {
         manifest = jsonDecode(app.manifest!) as Map<String, dynamic>;
       } catch (_) {}
     }
-    final params = manifest['parameters'] as List<dynamic>? ?? [];
-    final outputs = manifest['outputs'] as List<dynamic>? ?? [];
-    final configSchema = manifest['config_schema'] as List<dynamic>? ?? [];
+    final params = _manifestList(manifest['parameters']);
+    final outputs = _manifestList(manifest['outputs']);
+    final configSchema = _manifestList(manifest['config_schema']);
 
     showDialog(
       context: context,
@@ -230,7 +254,7 @@ class _AppsTabState extends State<AppsTab> {
                 Text('Parameters (${params.length})',
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                 ...params.map((p) => Text(
-                      '  ${p['name']} (${p['type']})${p['required'] == true ? ' *' : ''} \u2014 ${p['description'] ?? ''}',
+                      _manifestEntryLine(p),
                       style: const TextStyle(fontSize: 12),
                     )),
               ],
@@ -239,7 +263,7 @@ class _AppsTabState extends State<AppsTab> {
                 Text('Outputs (${outputs.length})',
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                 ...outputs.map((o) => Text(
-                      '  ${o['name']} (${o['type']}) \u2014 ${o['description'] ?? ''}',
+                      _manifestEntryLine(o),
                       style: const TextStyle(fontSize: 12),
                     )),
               ],
@@ -248,7 +272,7 @@ class _AppsTabState extends State<AppsTab> {
                 Text('Config Schema (${configSchema.length})',
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                 ...configSchema.map((c) => Text(
-                      '  ${c['name']} (${c['type']})${c['required'] == true ? ' *' : ''} \u2014 ${c['description'] ?? ''}',
+                      _manifestEntryLine(c),
                       style: const TextStyle(fontSize: 12),
                     )),
               ],
