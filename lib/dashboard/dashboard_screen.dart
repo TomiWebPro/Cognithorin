@@ -726,6 +726,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
           _runtimes[currentIdx].agent.status = oldStatus;
         });
       }
+      // Surface the failure, but never stack two "Operation Failed" dialogs.
+      // [_busyAgentIds] is per-agent on purpose, so status writes on different
+      // agents can be in flight at once; when two of them fail around the same
+      // time each catch would push its own modal route. Dismissing the top
+      // dialog then reveals an identical one still underneath, which the user
+      // must clear before the dashboard is usable again — a navigation loop
+      // from a single round of taps. The rollback above still runs for every
+      // failed change (so no card keeps an unconfirmed status); only the modal
+      // presentation is gated. Reuse the same single-modal guard as the card
+      // detail / context / Disconnect dialogs, clearing it when the route is
+      // popped so a later failure stays reportable.
+      if (_isDialogOpen) return;
+      _isDialogOpen = true;
       showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
@@ -740,7 +753,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
           ],
         ),
-      );
+      ).whenComplete(() {
+        // Clear on every outcome — OK tap, or a connection change that disposed
+        // this screen and popped the dialog route. Unconditional on purpose:
+        // safe on a disposed State, matching [_confirmDisconnect]/[_showAgentDetail].
+        _isDialogOpen = false;
+      });
     } finally {
       // Clear the busy flag on every outcome — success, failure, or a
       // disconnect that disposed this screen mid-request — so the card can
