@@ -142,6 +142,19 @@ class _ConnectContentState extends State<ConnectContent> {
   // already picked a different QR. The flag also gives the button the same
   // "Opening..." feedback the camera sibling has instead of looking inert.
   bool _isPickingFile = false;
+  // "Apply Passkey" is the one async action on this form with no re-entry guard.
+  // Its `onPressed` is evaluated at build time, and a successful apply clears the
+  // passkey controller *before* the probe starts. A second tap delivered in the
+  // same frame (before the rebuild swaps the button) therefore reads the now-
+  // empty field and writes "Enter a passkey to apply." over the form — a bogus
+  // error for a passkey that was accepted, which survives onto the "Backend
+  // Found" card (that card renders `_error` too) and makes the successful apply
+  // look like it failed. Hold a plain synchronous flag for the handler so a same-
+  // frame second tap is a no-op; like the camera/file/login guards, it lives only
+  // for the call and is cleared in `finally` so a later, deliberate paste still
+  // works. The probe itself is serialised by [_isConnectAttemptActive], so no
+  // longer-lived busy state is needed here. Uses no new widget.
+  bool _isApplyingPasskey = false;
   // A connect attempt — auto-detect or a manual/QR/passkey probe — can still
   // be in flight when a second tap on the same control is delivered before the
   // next frame rebuilds the form into its spinner. The camera, file-picker and
@@ -829,44 +842,55 @@ class _ConnectContentState extends State<ConnectContent> {
   }
 
   Future<void> _applyPasskey() async {
-    final text = _passkeyController.text.trim();
-    if (text.isEmpty) {
-      // "Apply Passkey" is always enabled once the paste field is revealed. An
-      // empty field used to hit a bare `return`, so tapping it produced no
-      // feedback at all: no probe, no banner, spinner unchanged — a dead-end
-      // with no explanation of why nothing happened. Surface it through the
-      // existing error banner (rendered beside the passkey field while it is
-      // revealed), keeping every recovery path reachable.
-      setState(() {
-        _errorFromPasskey = true;
-        _error = 'Enter a passkey to apply.';
-      });
-      return;
-    }
+    // Ignore a same-frame second tap (see [_isApplyingPasskey]). The first apply
+    // clears the controller, so an unguarded second tap reads an empty field and
+    // reports "Enter a passkey to apply." for a passkey that was just accepted —
+    // a bogus error that persists onto the "Backend Found" card. Plain field,
+    // released in `finally` on every outcome so a later, deliberate apply works.
+    if (_isApplyingPasskey) return;
+    _isApplyingPasskey = true;
+    try {
+      final text = _passkeyController.text.trim();
+      if (text.isEmpty) {
+        // "Apply Passkey" is always enabled once the paste field is revealed. An
+        // empty field used to hit a bare `return`, so tapping it produced no
+        // feedback at all: no probe, no banner, spinner unchanged — a dead-end
+        // with no explanation of why nothing happened. Surface it through the
+        // existing error banner (rendered beside the passkey field while it is
+        // revealed), keeping every recovery path reachable.
+        setState(() {
+          _errorFromPasskey = true;
+          _error = 'Enter a passkey to apply.';
+        });
+        return;
+      }
 
-    final passkey = OnboardingPasskey.decode(text);
-    if (passkey != null) {
-      // The base64 passkey decodes to the account's username *and password*
-      // (`OnboardingPasskey.fromJson`), so the pasted blob is itself a live
-      // credential. Once it has been decoded successfully, drop the raw text
-      // from the input immediately: leaving it there kept the effective secret
-      // visible on screen after the probe resolved back to manual entry (and
-      // on every later visit to this field), with no way to tell it was still
-      // there — a credential sitting in plain sight on the primary onboarding
-      // path. The decoded [_pendingPasskey] remains the durable source: it is
-      // what restores the username/password onto the "Backend Found" login
-      // card ([_runTestConnection]) and survives editing the Host/Port fields,
-      // so clearing this controller loses no secret the flow still needs.
-      // Only clear on success so an invalid passkey stays visible for the user
-      // to correct, with its existing "Invalid passkey format" banner.
-      _passkeyController.clear();
-      _processPasskey(passkey);
-    } else {
-      setState(() {
-        // Keep this beside the field the user is correcting (keyboard open).
-        _errorFromPasskey = true;
-        _error = 'Invalid passkey format';
-      });
+      final passkey = OnboardingPasskey.decode(text);
+      if (passkey != null) {
+        // The base64 passkey decodes to the account's username *and password*
+        // (`OnboardingPasskey.fromJson`), so the pasted blob is itself a live
+        // credential. Once it has been decoded successfully, drop the raw text
+        // from the input immediately: leaving it there kept the effective secret
+        // visible on screen after the probe resolved back to manual entry (and
+        // on every later visit to this field), with no way to tell it was still
+        // there — a credential sitting in plain sight on the primary onboarding
+        // path. The decoded [_pendingPasskey] remains the durable source: it is
+        // what restores the username/password onto the "Backend Found" login
+        // card ([_runTestConnection]) and survives editing the Host/Port fields,
+        // so clearing this controller loses no secret the flow still needs.
+        // Only clear on success so an invalid passkey stays visible for the user
+        // to correct, with its existing "Invalid passkey format" banner.
+        _passkeyController.clear();
+        _processPasskey(passkey);
+      } else {
+        setState(() {
+          // Keep this beside the field the user is correcting (keyboard open).
+          _errorFromPasskey = true;
+          _error = 'Invalid passkey format';
+        });
+      }
+    } finally {
+      _isApplyingPasskey = false;
     }
   }
 
