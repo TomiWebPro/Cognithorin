@@ -136,9 +136,24 @@ abstract final class AppErrorMessage {
         _ => 'The request could not be completed. Please try again.',
       };
 
-  /// Matches a leading exception type label such as `Exception: ` or
-  /// `FormatException: `, leaving the message that follows it.
-  static final RegExp _typeLabel = RegExp(r'^\w*Exception: ');
+  /// Matches a leading exception or error type label such as `Exception: `,
+  /// `FormatException: `, `TypeError: ` or `RangeError (index): `, leaving the
+  /// human-authored message that follows it.
+  ///
+  /// Dart has two parallel throwable hierarchies: `Exception` (e.g.
+  /// `FormatException`, `HttpException`) and `Error` (e.g. `TypeError`,
+  /// `RangeError`, `StateError`, `NoSuchMethodError`, `AssertionError`,
+  /// `ConcurrentModificationError`). Both reach `catch` blocks, and a bare
+  /// `Error` subclass's `toString()` begins with its own type name, so an
+  /// `Exception`-only pattern let that raw technical prefix leak straight
+  /// through this "friendly" surface — exactly what this helper exists to
+  /// remove. The optional `(scope)` group covers `RangeError`'s
+  /// `RangeError (index): …` / `RangeError (length): …` form; `\w*` is
+  /// zero-or-more so bare `Exception: ` / `Error: ` prefixes match too.
+  /// A message whose leading word merely ends in "Error"/"Exception" but has
+  /// no `: ` delimiter still does not match, so ordinary copy is untouched.
+  static final RegExp _typeLabel =
+      RegExp(r'^\w*(Error|Exception)(\s*\([^)]*\))?: ');
 
   static String _stripTypeLabel(String text) {
     final match = _typeLabel.firstMatch(text);
