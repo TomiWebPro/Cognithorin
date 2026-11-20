@@ -2561,3 +2561,21 @@ This is the alternating audit half of the cycle (pass 182 immediately before it 
 - `flutter analyze` → clean ("No issues found!").
 - `flutter test` → pass ("All tests passed!", 2 tests).
 - Only `UX-REVIEW.md` (this dept's findings tracker) was changed this run; no `lib/**` file was touched (all screen audits were read-only and no own-dir defect needed fixing), no `test/` file was added and no caller signature changed. The unrelated pre-existing `analysis_options.yaml` modification (analyzer `exclude:` entries) is another dept's work and was left untouched.
+
+---
+
+## Widget/system pass 184 — 2026-11-20 (no new changes, saturated)
+
+This is the alternating widget/system half of the cycle (pass 183 immediately before it was the read-only audit). Full focused re-read of this dept's exclusive ownership — all 35 `lib/reuseable_widgets/**` files and all 9 `lib/theme/**` files — plus the tracker and the read-only backend at `/home/tomi/Cognithor`. **No new, distinct, user-reachable or authorable-for-adoption defect was found and nothing needed a direct fix**, so no `lib/**` file was changed this run. Every interactive primitive still exposes a >=48dp target and a single, stable accessible name; every status/feedback colour still resolves through `StatusToneStyle`/`AppStatusColors` from the ambient `ColorScheme`; every progress/shimmer still routes through the shared `AppMotion` reduce-motion policy; every state view still centres/scrolls via `StateView`/`DialogScrollView`; and every formatter still degrades safely on malformed input.
+
+### Near-misses personally re-examined this pass (all rejected / already signed off)
+- `AppNumberFormat.duration` minutes branch has no `m -> h` promotion while the seconds branch promotes `"60.0s" -> "1.0m"` (same monotonicity family as the fixed s boundary). Rejected: the formatter documents only ms/s/m suffixes (matching `TimingBreakdown._fmtMs`), total minutes past an hour are intentional and readable (`"90.0m"`), and per-request timing data never approaches an hour — no user-reachable non-monotonic label.
+- `AppTimeFormat` class doc says "±HH:MM(?:SS) offset" but `_iso8601`'s offset group is `[+-]\d{2}:?\d{2}` (HHMM/HH:MM, no seconds). Rejected as unreachable: the backend emits Python `datetime.now(timezone.utc).isoformat()` (verified across `endpoint/`, `agents_service/`, `apps_service/`, `core/`, `log_service/`), which always yields `+00:00` with no offset seconds; offset/zone validation is already signed off (passes 103/176). Doc nit only — not worth a code change.
+- `PasswordField` reveal `IconButton` stays active when the field is `enabled: false` / `readOnly: true`. Rejected: revealing already-typed text on a disabled field is harmless and can be useful; no state is mutated.
+- `DialogScrollView` NaN `maxHeightFraction` resolves to `1.0` while its doc says "0.6 default for a nonsensical value" — already recorded latent / dropped pass 64 and NaN is not user-authorable.
+- `ShimmerWidget` clamped gradient stops, `AppSelectField.isExpanded`, `AppSlider` value-label/fomatters, ellipsis family, `AppErrorMessage` plugin/`TypeError` families, chip web `checked` (#144), `checkboxTheme.side`, `AsyncBusyBarrier` `StackFit.loose`, `AsyncActionDialog` success `pop()` under `PopScope.canPop:false`, and present-but-empty name/tooltip overrides were all re-verified intact against their signed-off rationale.
+
+### Verification
+- `flutter analyze` → clean ("No issues found!").
+- `flutter test` → pass ("All tests passed!", 2 tests).
+- Only `UX-REVIEW.md` (this dept's findings tracker) was changed this run; no `lib/**` file was touched, no `test/` file was added and no caller signature changed. The unrelated pre-existing `analysis_options.yaml` modification (analyzer `exclude:` entries) is another dept's work and was left untouched.
