@@ -989,7 +989,31 @@ class _ConnectContentState extends State<ConnectContent> {
     // different backend. Discard the *UI* hand-off for a card that is no longer
     // shown, but do not leave the side effects `tryConnect` already committed
     // behind (see the abandoned-success handling below).
-    if (!mounted) return;
+    //
+    // A successful login can also finish after this *whole screen* has been
+    // disposed: the pushed Settings → Reconnect route (connection_tab.dart) has
+    // an AppBar back button, so the user can leave while the credential
+    // exchange is in flight. `tryConnect` has already flipped the service to
+    // `connected` with a fresh URL/token, and main.dart deliberately does NOT
+    // repoint the ApiClient on an in-place reconnect (connected → connecting →
+    // connected is not a flip), so `onConnected()` below — the only place this
+    // path also sets the new base URL — never runs. Leaving it undone pairs the
+    // previous backend's base URL with the new token: every request 401s, and
+    // with this route gone there is no login form left to correct it.
+    // Reconcile from the authoritative service state *here*, before bailing
+    // out, so a late success still lands on one coherent session. This used to
+    // live in a second `!mounted` check further down, which this early return
+    // made unreachable. On the onboarding home it is redundant (main.dart's
+    // flip listener already set them), so it is harmless there.
+    if (!mounted) {
+      if (connected) {
+        final currentUrl = widget.backendService.currentUrl;
+        final token = widget.backendService.token;
+        if (currentUrl != null) widget.apiClient.setBaseUrl(currentUrl);
+        if (token != null) widget.apiClient.setToken(token);
+      }
+      return;
+    }
     final abandoned = _detectedUrl != url;
 
     if (connected) {
@@ -1039,26 +1063,6 @@ class _ConnectContentState extends State<ConnectContent> {
       }
       final token = widget.backendService.token;
       if (token != null) widget.apiClient.setToken(token);
-      // A successful login can finish after this screen has been disposed: the
-      // pushed Settings → Reconnect route (connection_tab.dart) has an AppBar
-      // back button, so the user can leave while the credential exchange is in
-      // flight. `tryConnect` has already flipped the service to `connected`
-      // with a fresh URL/token, and main.dart deliberately does NOT repoint the
-      // ApiClient on an in-place reconnect (connected → connecting → connected
-      // is not a flip), so `widget.onConnected()` below — the only place this
-      // path also sets the new base URL — never runs. That leaves the previous
-      // backend's base URL paired with the new token: every request 401s, and
-      // with this route gone there is no login form left to correct it. Read
-      // the authoritative URL/token from the service and reconcile the
-      // ApiClient here, exactly as the abandoned-route branch above does, so a
-      // late success always lands on one coherent session. On the onboarding
-      // home this is redundant (main.dart's flip listener already set them),
-      // so it is harmless there.
-      if (!mounted) {
-        final currentUrl = widget.backendService.currentUrl;
-        if (currentUrl != null) widget.apiClient.setBaseUrl(currentUrl);
-        return;
-      }
       // Hand the successful login off *before any await*. `tryConnect` has
       // already notified main.dart's connection listener and this builder's
       // ListenableBuilder with `connected`, so as soon as the token above is
