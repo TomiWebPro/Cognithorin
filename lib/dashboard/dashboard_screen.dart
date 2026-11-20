@@ -235,14 +235,41 @@ class _DashboardScreenState extends State<DashboardScreen> {
   /// raw list and parse it with tolerant readers that default wrong-typed
   /// values instead of throwing. No new widget: the existing shimmer/error/
   /// empty states render the recovered list as usual.
+  ///
+  /// The fallback itself can still throw. `ApiClient.getList` casts the decoded
+  /// response body to `List<dynamic>` (or to `Map<String, dynamic>` when an
+  /// encryption key is configured), so a top-level shape drift that the
+  /// field-level readers below cannot see — a 200 response whose body is an
+  /// object/error envelope, or a plaintext list while the client expects an
+  /// encrypted envelope — makes `getAllRuntimes` throw the *same* TypeError
+  /// the fallback then reissues. Left unguarded, the fallback rethrows and
+  /// `_load`'s Retry loops forever on the identical payload: a dead-end even
+  /// though recovery is possible by degrading to the refreshable empty state.
+  /// Catch only parse/shape errors from the re-issued call; a genuine API
+  /// failure (non-2xx ApiException) still propagates to `_load`'s error state.
   Future<List<AgentRuntime>> _fetchRuntimes() async {
     try {
       return await _runtimeService.getAllRuntimes().timeout(_loadTimeout);
     } on TypeError {
-      final raw = await widget.apiClient
-          .getList('/agents/runtime')
-          .timeout(_loadTimeout);
-      return raw.whereType<Map<String, dynamic>>().map(_guardedRuntime).toList();
+      try {
+        final raw = await widget.apiClient
+            .getList('/agents/runtime')
+            .timeout(_loadTimeout);
+        return raw
+            .whereType<Map<String, dynamic>>()
+            .map(_guardedRuntime)
+            .toList();
+      } on TypeError {
+        // The raw fetch cannot decode a list either (top-level shape drift).
+        // Returning no agents routes to the existing empty state, which has a
+        // Refresh button and pull-to-refresh — a reachable recovery path.
+        return <AgentRuntime>[];
+      } on FormatException {
+        // A malformed body is equally unrecoverable by retrying the same URL;
+        // degrade to the same refreshable empty state instead of an endless
+        // ErrorWithRetry loop.
+        return <AgentRuntime>[];
+      }
     }
   }
 
