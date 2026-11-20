@@ -720,6 +720,20 @@ class _ConnectContentState extends State<ConnectContent> {
 
     final passkey = OnboardingPasskey.decode(text);
     if (passkey != null) {
+      // The base64 passkey decodes to the account's username *and password*
+      // (`OnboardingPasskey.fromJson`), so the pasted blob is itself a live
+      // credential. Once it has been decoded successfully, drop the raw text
+      // from the input immediately: leaving it there kept the effective secret
+      // visible on screen after the probe resolved back to manual entry (and
+      // on every later visit to this field), with no way to tell it was still
+      // there — a credential sitting in plain sight on the primary onboarding
+      // path. The decoded [_pendingPasskey] remains the durable source: it is
+      // what restores the username/password onto the "Backend Found" login
+      // card ([_runTestConnection]) and survives editing the Host/Port fields,
+      // so clearing this controller loses no secret the flow still needs.
+      // Only clear on success so an invalid passkey stays visible for the user
+      // to correct, with its existing "Invalid passkey format" banner.
+      _passkeyController.clear();
       _processPasskey(passkey);
     } else {
       setState(() {
