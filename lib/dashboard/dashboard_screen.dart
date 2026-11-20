@@ -1174,6 +1174,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  /// Read a string value from a raw backend JSON map without a build-time cast.
+  ///
+  /// The `recent_actions`, `notes`, `alarms` and `open_tabs` maps are stored
+  /// verbatim from the runtime JSON (AgentRuntime.fromJson only checks that each
+  /// list *element* is a map, never the value types inside it). A bare
+  /// `json[key] as String?` throws a TypeError when a value is present but not
+  /// a String — e.g. a `created_at` that moved from an ISO string to a unix
+  /// epoch number, or an enum field that became an int. These reads run inside
+  /// `build` (via the detail dialog's `...map(_rowHelper)` spreads), outside any
+  /// try/catch, so one such value red-screened the entire app the moment the
+  /// user tapped an agent card — with no error state and no way back. Returning
+  /// null for a non-string value reuses the helpers' existing empty/absent
+  /// fallbacks ('' or a skipped timestamp), keeping the dialog renderable. The
+  /// typed model fields elsewhere on this screen are safe already; this only
+  /// guards the raw-map reads.
+  String? _jsonString(Map<String, dynamic> json, String key) {
+    final value = json[key];
+    return value is String ? value : null;
+  }
+
   /// Render one `recent_actions` entry from the backend. Both `summary` and
   /// `content` are unbounded strings from the server (content is pre-truncated
   /// to ~200 chars, summary is not), so keep them inside an `Expanded` column
@@ -1182,10 +1202,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
   /// same way the context dialog does so it reads as a plain date/time.
   Widget _activityRow(Map<String, dynamic> action) {
     final theme = Theme.of(context);
-    final role = action['role'] as String? ?? '';
-    final summary = (action['summary'] as String? ?? '').trim();
-    final content = (action['content'] as String? ?? '').trim();
-    final createdAt = action['created_at'] as String?;
+    final role = _jsonString(action, 'role') ?? '';
+    final summary = (_jsonString(action, 'summary') ?? '').trim();
+    final content = (_jsonString(action, 'content') ?? '').trim();
+    final createdAt = _jsonString(action, 'created_at');
     final roleLabel = _activityRoleLabel(role);
     // Prefer the human-readable summary as the headline; fall back to the
     // role label, then a generic label when the backend sends neither.
@@ -1249,9 +1269,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
   /// overflow the dialog — the same guard [_activityRow]/[_tabRow] apply.
   Widget _noteRow(Map<String, dynamic> note) {
     final theme = Theme.of(context);
-    final title = (note['title'] as String? ?? '').trim();
-    final content = (note['content'] as String? ?? '').trim();
-    final createdAt = note['created_at'] as String?;
+    final title = (_jsonString(note, 'title') ?? '').trim();
+    final content = (_jsonString(note, 'content') ?? '').trim();
+    final createdAt = _jsonString(note, 'created_at');
     // Prefer the title as the headline; fall back to the content, then a
     // generic label when the backend sends neither. Show the body only when it
     // actually adds information over the headline.
@@ -1314,10 +1334,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
   /// Fired alarms are shown in a muted style so pending ones stand out.
   Widget _alarmRow(Map<String, dynamic> alarm) {
     final theme = Theme.of(context);
-    final message = (alarm['message'] as String? ?? '').trim();
-    final alarmTime = (alarm['alarm_time'] as String? ?? '').trim();
-    final timeType = (alarm['time_type'] as String? ?? '').trim();
-    final createdAt = alarm['created_at'] as String?;
+    final message = (_jsonString(alarm, 'message') ?? '').trim();
+    final alarmTime = (_jsonString(alarm, 'alarm_time') ?? '').trim();
+    final timeType = (_jsonString(alarm, 'time_type') ?? '').trim();
+    final createdAt = _jsonString(alarm, 'created_at');
     final triggered = alarm['triggered'] == true;
     final headline = message.isNotEmpty ? message : 'Alarm';
     final timeLabel = alarmTime.isNotEmpty
@@ -1393,8 +1413,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
   /// without needing a (not-yet-exposed) persistence toggle.
   Widget _tabRow(Map<String, dynamic> tab) {
     final theme = Theme.of(context);
-    final label = (tab['label'] as String? ?? '').trim();
-    final appId = (tab['app_id'] as String? ?? '').trim();
+    final label = (_jsonString(tab, 'label') ?? '').trim();
+    final appId = (_jsonString(tab, 'app_id') ?? '').trim();
     final persistent = tab['persistent'] == true;
     final title = label.isNotEmpty ? label : (appId.isNotEmpty ? appId : 'Tab');
     return Padding(
