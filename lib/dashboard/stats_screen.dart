@@ -1273,9 +1273,32 @@ class _StatsScreenState extends State<StatsScreen> {
   }
 
   String _fmtTokens(int n) {
-    if (n >= 1000000) return '${(n / 1000000).toStringAsFixed(1)}M';
-    if (n >= 1000) return '${(n / 1000).toStringAsFixed(1)}K';
-    return '$n';
+    if (n < 1000) return '$n';
+    // Pick the unit from the *rounded* label, not the raw threshold. The old
+    // boundary checks (`n >= 1000` -> K, `n >= 1000000` -> M) ran before
+    // `toStringAsFixed(1)`, so a count just below a boundary rounded up past
+    // it while keeping the smaller unit: 999999 became "1000.0K" and
+    // 999999999 became "1000.0M". Those labels read as one unit larger than
+    // the value and contradicted the Input/Output/Total bars, which scale
+    // their lengths from the raw ints. Backend counts are unbounded ints
+    // (see _jsonInt), so both boundaries are reachable in normal use.
+    // Promote the unit whenever rounding to one decimal reaches 1000 at the
+    // current scale, and repeat for the larger units so the label never
+    // prints a 1000.0 at any step. Uses only this helper's existing formatter
+    // — no new widget or dependency.
+    var scaled = n / 1000;
+    var suffix = 'K';
+    while (double.parse(scaled.toStringAsFixed(1)) >= 1000) {
+      scaled /= 1000;
+      suffix = switch (suffix) {
+        'K' => 'M',
+        'M' => 'B',
+        'B' => 'T',
+        _ => 'T',
+      };
+      if (suffix == 'T') break;
+    }
+    return '${scaled.toStringAsFixed(1)}$suffix';
   }
 
   /// Idle duration consistent with [TimingBreakdown.idlePct]: the portion of
