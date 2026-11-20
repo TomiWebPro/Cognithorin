@@ -168,6 +168,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // Cancel (or a connection change that popped the dialog) still works. Uses
   // only the AlertDialog already built below — no new widget.
   bool _isDisconnectConfirmed = false;
+  // The dismiss actions of the three inline AlertDialogs below — "Operation
+  // Failed" OK, Disconnect Cancel, and the agent-detail Close — call
+  // `Navigator.pop(ctx)` directly from an `onPressed` evaluated at build time.
+  // The context dialog's close button needed the same guard (see
+  // [_AgentContextDialogState._close]): every one of these dialogs is pushed on
+  // top of this dashboard, which is the app's *home* route, so a same-frame
+  // second tap delivered before the first pop settles still reaches the
+  // still-mounted button. The second `Navigator.pop` then targets the route
+  // below the dialog — the dashboard itself — leaving the app on a blank screen
+  // with no way back (and, on a deactivating dialog context, asserting in debug).
+  // The `_isDialogOpen`/`_isErrorDialogOpen` flags guard *opening* a dialog, not
+  // the buttons inside it, so they stay set throughout this window and cannot
+  // help here. Hold a dedicated synchronous flag per button from the first tap
+  // until its dialog route closes; each is cleared on the dialog's completion
+  // path so a later dialog is still dismissable. Plain fields (no setState), so
+  // clearing them on a disposed State is safe. Uses only the buttons on screen.
+  bool _isErrorDialogClosing = false;
+  bool _isDisconnectCancelling = false;
+  bool _isDetailDialogClosing = false;
 
   // Identity (URL + authenticated token) of the session [_runtimes] describe.
   // A background token recovery (`_tryRecover`) swaps the token in place and
@@ -993,7 +1012,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             actions: [
               FilledButton(
-                onPressed: () => Navigator.pop(ctx),
+                onPressed: () {
+                  // Ignore a same-frame second tap on OK (see
+                  // [_isErrorDialogClosing]). The first pop is still settling,
+                  // so a second one targets the dashboard below this dialog.
+                  if (_isErrorDialogClosing) return;
+                  _isErrorDialogClosing = true;
+                  Navigator.pop(ctx);
+                },
                 child: const Text('OK'),
               ),
             ],
@@ -1003,9 +1029,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
           // this screen and popped the dialog route. Unconditional on purpose:
           // safe on a disposed State, matching the other dialog guards here.
           _isErrorDialogOpen = false;
+          _isErrorDialogClosing = false;
         });
       } catch (_) {
         _isErrorDialogOpen = false;
+        _isErrorDialogClosing = false;
       }
     } finally {
       // A genuine session swap can land while this PUT is in flight:
@@ -1185,7 +1213,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
               'Are you sure you want to disconnect from the backend?'),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(ctx),
+              onPressed: () {
+                // Ignore a same-frame second tap on Cancel (see
+                // [_isDisconnectCancelling]): the first pop is still settling,
+                // so a second one would target the dashboard below this dialog
+                // and leave the app on a blank screen. The flag is cleared in
+                // `finally` once the dialog route has closed.
+                if (_isDisconnectCancelling) return;
+                _isDisconnectCancelling = true;
+                Navigator.pop(ctx);
+              },
               child: const Text('Cancel'),
             ),
             FilledButton(
@@ -1211,6 +1248,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // usable. Unconditional on purpose: safe on a disposed State.
       _isDialogOpen = false;
       _isDisconnectConfirmed = false;
+      _isDisconnectCancelling = false;
     }
   }
 
@@ -1293,6 +1331,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // disposed this screen and popped the dialog route. Unconditional on
       // purpose: safe on a disposed State.
       _isDialogOpen = false;
+      _isDetailDialogClosing = false;
     }
   }
 
@@ -1493,7 +1532,16 @@ class _DashboardScreenState extends State<DashboardScreen> {
         ),
         actions: [
           FilledButton(
-            onPressed: () => Navigator.pop(ctx),
+            onPressed: () {
+              // Ignore a same-frame second tap on Close (see
+              // [_isDetailDialogClosing]): the first pop is still settling, so
+              // a second one would target the dashboard below this dialog and
+              // leave a blank screen. Cleared in [_showAgentDetail]'s finally
+              // once the dialog route has closed.
+              if (_isDetailDialogClosing) return;
+              _isDetailDialogClosing = true;
+              Navigator.pop(ctx);
+            },
             child: const Text('Close'),
           ),
         ],
