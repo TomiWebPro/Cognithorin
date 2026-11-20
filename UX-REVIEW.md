@@ -2308,3 +2308,29 @@ This is the alternating widget/system half of the cycle (pass 171 immediately be
 - `flutter analyze` → clean ("No issues found!").
 - `flutter test` → pass ("All tests passed!", 2 tests).
 - Only `lib/reuseable_widgets/app_icon_button.dart` and `UX-REVIEW.md` (both in this dept's ownership) were changed this run; no other `lib/**` file was touched, no `test/` file was added and no caller signature changed. The unrelated pre-existing `analysis_options.yaml` modification (analyzer `exclude:` entries) is another dept's work and was left untouched.
+
+---
+
+## Audit pass 173 — 2026-11-20 (read-only audit, no new findings)
+
+This is the alternating audit half of the cycle (pass 172 immediately before it was a widget/system pass that landed the `AppIconButton` empty-tooltip fallback fix). Read-only audit of `lib/main.dart`, both onboarding screens, the Settings shell and both full-screen edit forms, all ten `lib/settings/tabs/**` tabs and all `lib/dashboard/**` screens, plus this dept's own `lib/reuseable_widgets/**` (35 files) + `lib/theme/**` (9 files) from several fresh angles. Five independent fresh-eyes passes were run in parallel — (1) dashboard + main, (2) onboarding, (3) Settings shell + both full-screen forms, (4) all ten Settings tabs, (5) own dirs — each instructed to GREP and dedup every candidate against this 523-finding tracker and the read-only backend at `/home/tomi/Cognithor` before surfacing only a NEW, DISTINCT, USER-REACHABLE defect. **No new finding was filed and nothing was fixed directly this run**: every candidate mapped to an existing filing, was an explicitly documented non-defect / deliberate trade-off, or was disproved by dedup. `UX-REVIEW.md` is the only file changed by this dept.
+
+### Dashboard + main
+- Saturated — no new finding. Every candidate mapped to an existing filing: status dot/chip colour-only state and raw typography (#18/#24/#26/#31/#32), SnackBar/feedback colours (#3/#5), bare progress indicators and the silent async load→content swap (#60/#865/#446 + the `StateAnnouncer` family), empty-data cards (#49), and detail-row typography (#231). No screen file was touched.
+
+### Onboarding
+- Saturated — no new finding. Manual-entry tap targets/cramped action stack (#55/#214/#512), green success colour and colour-only status (#54/#57), heading/URL overflow (#138/#267/#388/#390/#604), live regions (#56/#61/#309), field UX — autofill/keyboard rewriting/textInputAction/reveal (#97/#405/#483/#486/#491/#294/#379/#70/#328) — and async/flow correctness (#420/#518/#204/#531/#293/#467) are all filed. `home_screen.dart`'s `HomeContent` remains unreachable dead code (#448). No screen file was touched.
+
+### Settings shell / forms
+- Saturated — no new finding. Sidebar collapse toggle + collapsed nav icon labels (fe-settings shell filing), dialog button targets (#214/#301/#302), non-scrolling-column overflow (#331, `DialogScrollView` authored) and keyboard wiring (#362), controller leaks (#330/#333), and success-SnackBar/feedback colours (#3/#5) are all filed. No explicit `FocusNode` is created in these files, so no disposal defect; focus restoration on route dismiss is handled by the navigator. No screen file was touched.
+
+### Settings tabs
+- Saturated — no new finding. ShrinkWrap switches and sub-48dp targets (agents/apps filings), colour-only status + badge tint contrast (#24/agents_tab filing), bare empty states (#49), bare spinners (#60), optimistic rows with no explanation (#304/#313), disconnected `_detailRow` nodes (#231), keyless `ExpansionTile` (rejected pass 163, #536 duplicate), and per-file colour/SnackBar/typography findings all map to existing entries. No screen file was touched.
+
+### Reusable widgets / theme (this dept) — pass 173 audit
+- Fresh-eyes audit of all 35 widget files and all 9 theme files from unusual angles (Semantics-tree structure and colour-only state, 48dp tap-target maths, dark-mode colour derivation, large-text-scale/short-viewport overflow, doc-vs-behaviour fidelity, async/busy-state robustness, formatter numeric/timezone/token edges): no new, distinct, user-reachable defect found; nothing needed a direct fix. Every candidate mapped to an existing filing or an explicitly signed-off non-defect — formatter boundaries (`AppTimeFormat`/`AppNumberFormat`), malformed-input error-heuristic family (passes 127/129/160/162/163/171), chip web `checked` mapping (#144), `AppSnackBar` action-node live region, `ErrorWithRetry` prefix, `checkboxTheme.side` (rejected pass 157), `AsyncBusyBarrier` `StackFit.loose`, `PasswordField` reveal-on-disabled and `CopyableValueField` clipboard echo. The pass 172 `AppIconButton` empty-tooltip fallback was re-verified for regressions. Raw-literal scan unchanged: the only `Colors.*` uses in code remain the `Colors.deepPurple` seed and `Colors.transparent`, and every `fontSize:` literal is a sanctioned M3 token in `app_typography.dart`. There remain **0 open `[ ] [fe-ux]` findings** (405 open / 523 total across the tracker).
+
+### Verification
+- `flutter analyze` → clean ("No issues found!").
+- `flutter test` → pass ("All tests passed!", 2 tests).
+- Only `UX-REVIEW.md` (this dept's findings tracker) was changed this run; no `lib/**` file was touched (all screen audits were read-only and no own-dir defect needed fixing), no `test/` file was added and no caller signature changed. The unrelated pre-existing `analysis_options.yaml` modification (analyzer `exclude:` entries) is another dept's work and was left untouched.
