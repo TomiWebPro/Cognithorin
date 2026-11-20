@@ -132,13 +132,29 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
     super.dispose();
   }
 
-  // Mirrors the backend's positive-int expectations for these routing knobs
-  // (timeout is clamped to >=1s there). Without this, a typo like "abc" or a
-  // negative value silently falls back to the default in _buildRecord(), or is
-  // persisted as an unusable value that breaks request routing.
+  // Mirrors the backend's positive-int expectations for these routing knobs.
+  // Without this, a typo like "abc" or a negative value silently falls back to
+  // the default in _buildRecord(), or is persisted as an unusable value that
+  // breaks request routing.
   static String? _validatePositiveInt(String? value) {
     final parsed = int.tryParse(value?.trim() ?? '');
     if (parsed == null || parsed < 1) return 'Enter a positive whole number';
+    return null;
+  }
+
+  // HttpProvider._resolved_timeout_seconds() clamps the stored value into
+  // [1, MAX_TIMEOUT_SECONDS] (120s in endpoint/providers.py). A larger number
+  // is accepted and stored but silently ignored at request time, so reject it
+  // here instead of letting the form report a successful save for a timeout
+  // the backend will never honour.
+  static const _maxTimeoutSeconds = 120;
+  static String? _validateTimeout(String? value) {
+    final error = _validatePositiveInt(value);
+    if (error != null) return error;
+    final parsed = int.parse(value!.trim());
+    if (parsed > _maxTimeoutSeconds) {
+      return 'Backend caps timeout at $_maxTimeoutSeconds seconds';
+    }
     return null;
   }
 
@@ -503,9 +519,10 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
                       controller: _timeoutCtrl,
                       decoration: const InputDecoration(
                         labelText: 'Timeout (sec)',
+                        helperText: '1–$_maxTimeoutSeconds seconds',
                       ),
                       keyboardType: TextInputType.number,
-                      validator: _validatePositiveInt,
+                      validator: _validateTimeout,
                     ),
                   ),
                   const SizedBox(width: 12),
