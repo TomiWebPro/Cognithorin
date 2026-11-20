@@ -711,6 +711,18 @@ matching the polymorphic-value handling in `AppParameter.default`/`enum`.
 `active_models` is compared with `== true` (the backend coerces those values to
 bool on read).
 
+The three maps themselves (`models`, `active_models`, `headers_template`) also
+go through `_coerceStringMap()` instead of a strict `as Map<String, dynamic>?`
+cast. The create/update routers echo these fields verbatim from the request
+payload with no validation, while the backend's own row converters (`_j`,
+`_jd`, `_jb` in `endpoint/database.py`) accept **either** a JSON object **or** a
+JSON-encoded string for the same columns. A write response can therefore carry
+a stringified (or otherwise scalar) map; without coercion a strict cast would
+throw a `TypeError` and take down provider create/update and list parsing. The
+helper accepts a real map, decodes a JSON-encoded string the same way the
+backend does, and falls back to an empty map for any other value — the existing
+per-field coercion then makes every encoding parse safely.
+
 The `max_retries`, `timeout_seconds` and `max_concurrent` fields are parsed
 through `_coerceInt()` (int / fractional num / numeric string) for the same
 reason: the create/update routers take these straight from the request dict

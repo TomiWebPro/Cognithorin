@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 /// Sentinel the backend returns in place of live secrets (Issue #153).
 ///
 /// `GET /settings`, `GET /providers` and their write responses replace secret
@@ -330,9 +332,12 @@ class ProviderRecord {
         // GET /providers (and every provider form) parsing. Coerce through
         // toString() like AppParameter.default/enum, preserving the string
         // values the backend normally sends while tolerating JSON scalars.
-        models: (json['models'] as Map<String, dynamic>?)
-                ?.map((k, v) => MapEntry(k, v.toString())) ??
-            {},
+        // The map itself goes through [_coerceStringMap]: the write routers echo
+        // it verbatim and the backend's own row converters accept a
+        // JSON-encoded string for these fields, so such an echo must not make
+        // the strict `as Map` cast throw.
+        models: _coerceStringMap(json['models'])
+            .map((k, v) => MapEntry(k, v.toString())),
         // The create/update provider routers echo `active_models` verbatim from
         // the request payload (`payload.get("active_models", {})`) — only the
         // GET path re-reads it from the store, where `_jb()` coerces every value
@@ -340,12 +345,10 @@ class ProviderRecord {
         // (e.g. 1 or "true") whose `v == true` check would wrongly report the
         // model as inactive. Coerce through [_coerceBool] so both the echoed and
         // the stored encodings produce the correct flag.
-        activeModels: (json['active_models'] as Map<String, dynamic>?)
-                ?.map((k, v) => MapEntry(k, _coerceBool(v))) ??
-            {},
-        headersTemplate: (json['headers_template'] as Map<String, dynamic>?)
-                ?.map((k, v) => MapEntry(k, v.toString())) ??
-            {},
+        activeModels: _coerceStringMap(json['active_models'])
+            .map((k, v) => MapEntry(k, _coerceBool(v))),
+        headersTemplate: _coerceStringMap(json['headers_template'])
+            .map((k, v) => MapEntry(k, v.toString())),
         authType: _coerceString(json['auth_type'], 'bearer'),
         authHeaderName: json['auth_header_name']?.toString(),
         bodyTemplate: _coerceString(json['body_template'], ''),
@@ -388,6 +391,32 @@ class ProviderRecord {
 /// models/headers_template/default fields. Returns [fallback] for a null value.
 String _coerceString(Object? value, String fallback) =>
     value?.toString() ?? fallback;
+
+/// Parse a map-valued provider field that the create/update routers echo
+/// verbatim from the request payload (`payload.get("models", {})`, etc.).
+///
+/// On the GET path the backend's own row converters (`_j`, `_jd`, `_jb` in
+/// `endpoint/database.py`) accept **either** a real JSON object **or** a
+/// JSON-encoded string (`json.loads(val)`) for these columns. A write response
+/// skips that conversion and echoes whatever the caller sent, so a
+/// string-encoded map — or any other scalar — can appear in the same field.
+/// A strict `as Map<String, dynamic>?` cast would throw a `TypeError` and take
+/// down GET /providers / provider create-update parsing. Accept the normal map,
+/// decode stringified JSON maps the same way the backend does, and fall back to
+/// an empty map for anything else. Values are left as raw JSON objects; the
+/// callers coerce them to String/bool as appropriate.
+Map<String, dynamic> _coerceStringMap(Object? value) {
+  if (value is Map<String, dynamic>) return value;
+  if (value is String && value.trim().isNotEmpty) {
+    try {
+      final decoded = jsonDecode(value);
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (_) {
+      // Fall through: a non-JSON string is not a usable map.
+    }
+  }
+  return {};
+}
 
 /// Parse an integer-valued backend field that may arrive as an int, a
 /// fractional num (SQLite REAL), or a numeric string. Returns [fallback] for
