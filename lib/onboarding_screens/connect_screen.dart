@@ -447,6 +447,17 @@ class _ConnectContentState extends State<ConnectContent> {
       // — talk to the same backend instead of a stale probe result.
       _hostController.text = uri.host;
       _portController.text = uri.hasPort ? uri.port.toString() : '';
+      // Auto-detect produces its own concrete URL (scheme + host + port), so
+      // the saved-URL snapshot this screen may have opened with no longer
+      // describes the target. Drop it just like the URL-only QR path does
+      // (see [_processQrText]) — otherwise, when the detected backend shares
+      // the saved URL's host/port (the common case on localhost), [_manualUrl]
+      // keeps returning that saved URL's scheme/path on every later
+      // "Test Connection" (e.g. after "Choose Different" discarded this card).
+      // The detected value is probed explicitly here; rebuilding from the
+      // fields (plain http://host:port) is the right fallback for a later test.
+      // Uses only existing state — no new widget.
+      _exactTargetUrl = null;
       // Repointing to a detected backend is a switch to a different backend,
       // exactly like editing the Host/Port fields, scanning a URL-only QR or
       // tapping "Choose Different" — all of which call _clearCredentials.
@@ -584,6 +595,11 @@ class _ConnectContentState extends State<ConnectContent> {
       _detectedInfo = null;
       _hostController.clear();
       _portController.text = passkey.port.toString();
+      // This passkey also retargets the connection (its host will be typed in
+      // below), so stop reusing the saved URL's exact scheme/path on a later
+      // "Test Connection" just as the real-host branch does. The passkey stays
+      // the durable source of the credentials in [_pendingPasskey].
+      _exactTargetUrl = null;
       // The backend encodes its *bind* address in the QR, and that defaults to
       // 0.0.0.0 — so this is the normal case for a phone scanning the onboarding
       // QR, not a corrupt passkey. The passkey still carries the real
@@ -618,6 +634,15 @@ class _ConnectContentState extends State<ConnectContent> {
 
     _hostController.text = host;
     _portController.text = passkey.port.toString();
+    // A passkey retargets the connection to its own host/port, so the saved-URL
+    // snapshot this screen may have opened with no longer describes the target.
+    // It carries no scheme/path of its own, so the correct fallback for a later
+    // "Test Connection" is rebuilding plain http://host:port from the fields.
+    // Without this clear, a passkey whose host/port match the saved URL (common
+    // on localhost) leaves [_manualUrl] silently reusing the saved URL's
+    // scheme/path — probing the wrong endpoint with no editable way to fix it.
+    // Mirrors the URL-only QR path (see [_processQrText]); no new widget.
+    _exactTargetUrl = null;
     _usernameController.text = passkey.username;
     _passwordController.text = passkey.password;
     _pendingPasskey = passkey;
