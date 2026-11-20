@@ -2091,9 +2091,19 @@ class _ConnectContentState extends State<ConnectContent> {
               width: 100,
               child: TextField(
                 controller: _portController,
+                // The backend's canonical default is 0.0.0.0:4464 (the
+                // README, api_service/database.py's `api_port`, and this
+                // app's own ApiClient base URL / first auto-detect URL all
+                // agree on 4464). The old '8000' hint sent first-time manual
+                // entrants to a port the default server does not listen on:
+                // "Test Connection" then produced only a generic reachability
+                // failure, with nothing pointing at the stale suggestion as
+                // the cause (UX-REVIEW #71). Auto-detect still probes both
+                // ports for non-default setups. Uses only this field's
+                // existing hint — no new widget.
                 decoration: const InputDecoration(
                   labelText: 'Port',
-                  hintText: '8000',
+                  hintText: '4464',
                   border: OutlineInputBorder(),
                   isDense: true,
                   contentPadding: EdgeInsets.symmetric(
