@@ -99,8 +99,10 @@ class AppIconButton extends StatelessWidget {
   /// several agents. Defaults to [label].
   final String? semanticLabel;
 
-  /// Overrides the visual tooltip text. Defaults to [label]. The tooltip is
-  /// visual-only here — the accessible name comes from the [Semantics] node.
+  /// Overrides the visual tooltip text. Defaults to [label] when omitted or
+  /// empty — a present-but-empty override must not strip the hover/long-press
+  /// hint from an icon-only action. The tooltip is visual-only here — the
+  /// accessible name comes from the [Semantics] node.
   final String? tooltip;
 
   /// Diameter of the glyph/busy spinner in logical pixels. Defaults to 24.
@@ -121,7 +123,14 @@ class AppIconButton extends StatelessWidget {
       // The tooltip is for sighted users (hover/long-press). It is wrapped in
       // ExcludeSemantics below, so the single outer node is the only thing
       // assistive technology announces — no duplicate "Close, button" read-out.
-      tooltip: tooltip ?? label,
+      // Resolve an empty tooltip override to [label], exactly as the spoken
+      // name below falls back from an empty [semanticLabel] to [label] and as
+      // the sibling InlineActionButton resolves its own tooltip. A present-
+      // but-empty [tooltip] would otherwise leave an icon-only action with no
+      // hover/long-press hint for sighted users — the very defect [label] and
+      // the tooltip exist to prevent. [label] is asserted non-empty, so the
+      // fallback can never yield an empty bubble.
+      tooltip: (tooltip?.isNotEmpty ?? false) ? tooltip! : label,
       onPressed: enabled ? onPressed : null,
       style: IconButton.styleFrom(
         foregroundColor: foreground,
