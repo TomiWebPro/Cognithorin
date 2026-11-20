@@ -583,6 +583,15 @@ class BackendConnectionService extends ChangeNotifier {
       final newToken = data['access_token'] as String?;
       if (newToken == null) return false;
 
+      // A supersession may have been latched by another in-flight authenticated
+      // call while loadCredentials()/POST /token were in flight (before this
+      // point the latch check only ran once, at _tryRecover entry). The latch is
+      // an absolute bar on minting/installing a JWT: installing this one would
+      // bump token_version and evict the session that legitimately replaced us,
+      // restarting the login ping-pong. Discard it and leave the disconnect
+      // _handleSupersession() already performed intact.
+      if (_superseded || _supersededDuringRecovery) return false;
+
       _token = newToken;
       _apiClient?.setToken(newToken);
 
@@ -591,6 +600,12 @@ class BackendConnectionService extends ChangeNotifier {
       } on ApiException {
         return false;
       }
+
+      // Re-check after the verification probe: a supersession can be latched by
+      // another still-in-flight call in the meantime. Never flip back to
+      // connected (or fire onReconnected) once a session has legitimately
+      // replaced this one.
+      if (_superseded || _supersededDuringRecovery) return false;
 
       _status = ConnectionStatus.connected;
       _error = null;
