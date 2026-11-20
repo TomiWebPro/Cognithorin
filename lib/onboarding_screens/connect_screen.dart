@@ -1286,6 +1286,17 @@ class _ConnectContentState extends State<ConnectContent> {
             isDense: true,
             contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
           ),
+          // A username is an exact credential, not prose. The default
+          // `TextCapitalization.sentence` capitalises the first character of a
+          // typed name (`admin` -> `Admin`) and autocorrect/suggestions can
+          // rewrite it, yet the only feedback is a generic "Login failed" with
+          // no hint that the keyboard changed what was sent. Keep it
+          // byte-for-byte as entered, matching the raw-password handling in
+          // [_runLogin]/[_runTestConnection]. Uses only this field's existing
+          // properties — no new widget needed.
+          autocorrect: false,
+          enableSuggestions: false,
+          textCapitalization: TextCapitalization.none,
           style: const TextStyle(fontSize: 14),
         ),
         const SizedBox(height: 8),
@@ -1378,6 +1389,21 @@ class _ConnectContentState extends State<ConnectContent> {
                     vertical: 12,
                   ),
                 ),
+                // A host is an exact address, not prose. With the default
+                // TextInputType.text the mobile keyboard (the intended client
+                // for QR onboarding) offers word suggestions and applies
+                // `TextCapitalization.sentence`, so a typed hostname such as
+                // `myhost.local` silently becomes `Myhost.local`. That mangled
+                // value flows into _buildUrl()/tryConnect and fails with only a
+                // generic "Could not reach the backend" banner, while the wrong
+                // address sits in the field looking plausible — an onboarding
+                // dead-end on the primary connect path. Use the URL keyboard and
+                // disable rewriting so the address reaches _buildUrl()
+                // byte-for-byte. Uses only this field's existing properties.
+                keyboardType: TextInputType.url,
+                autocorrect: false,
+                enableSuggestions: false,
+                textCapitalization: TextCapitalization.none,
                 // Editing the address targets a different backend. The manual
                 // form has no credential fields, so any username/password still
                 // in these controllers came from a passkey or the saved URL and
