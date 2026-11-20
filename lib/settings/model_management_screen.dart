@@ -111,6 +111,18 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
     setState(() => _entries.add(_ModelEntry(label: '', value: '')));
   }
 
+  @override
+  void dispose() {
+    // Each row owns two TextEditingControllers. They are plain Dart objects,
+    // but every add/remove in this editor creates a row that would otherwise
+    // stay reachable only through the widget tree until GC. Release them when
+    // the screen closes and when a row is deleted below.
+    for (final entry in _entries) {
+      entry.dispose();
+    }
+    super.dispose();
+  }
+
   void _remove(int index) {
     final removed = _entries[index];
     setState(() {
@@ -118,6 +130,11 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
       _activeModels.remove(removed.label);
       _testResults.remove(removed.label);
     });
+    // Defer until after the rebuild that drops this row: disposing while a
+    // TextField in the current frame still listens to the controller would
+    // notify a widget that is about to be unmounted.
+    WidgetsBinding.instance
+        .addPostFrameCallback((_) => removed.dispose());
   }
 
   /// Writes the backend's `active_models[model]` flag. The flag is persisted by
@@ -385,5 +402,10 @@ class _ModelEntry {
   _ModelEntry({required this.label, required this.value}) {
     labelCtrl = TextEditingController(text: label);
     valueCtrl = TextEditingController(text: value);
+  }
+
+  void dispose() {
+    labelCtrl.dispose();
+    valueCtrl.dispose();
   }
 }
