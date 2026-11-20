@@ -145,6 +145,23 @@ class ApiClient {
 
   Future<Map<String, dynamic>> _decryptResponse(http.Response response) async {
     if (_derivedKey == null || response.body.isEmpty) {
+      // An authenticated request can be in flight when the JWT is cleared
+      // mid-flight (logout, or supersession handling calling setToken(null)).
+      // The backend still answers that request with an AES envelope keyed to
+      // the token that was valid when it was sent, but with no key installed we
+      // cannot decrypt it. Plain/excluded routes and plain error bodies
+      // legitimately have no key, so they fall back to status handling — but an
+      // envelope must NOT: returning the raw {"iv","data"} map as a success
+      // would let every model parser read absent fields and silently produce
+      // empty/default records. Fail loudly, exactly as the decrypt-failure
+      // catch below does. (The list path's no-key branch cannot leak an
+      // envelope: _handleListResponse's `decoded is! List` guard rejects it.)
+      if (response.body.isNotEmpty && _isEnvelope(response.body)) {
+        throw ApiIntegrityException(
+          response.statusCode,
+          'No key available to decrypt encrypted response — token cleared mid-flight',
+        );
+      }
       return _handleResponse(response);
     }
     // Keep the decrypted payload's runtime type until after the status/shape
