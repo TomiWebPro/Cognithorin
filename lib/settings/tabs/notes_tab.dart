@@ -56,6 +56,20 @@ class _NotesTabState extends State<NotesTab> {
     return id is String && id.isNotEmpty ? id : null;
   }
 
+  /// A note is temporal memory with a lifetime: the backend counts it out once
+  /// `interaction_count` reaches `max_interactions` (notes_handler.py's
+  /// `_check_and_delete_expired` / `cleanup_expired`), after which it no longer
+  /// contributes to the agent. The list only showed a plain "N/M" count in the
+  /// detail dialog, so an exhausted note looked identical to a live one. Detect
+  /// it defensively here — a cached or older payload may stringify the numbers,
+  /// which must never throw in build — so the row can flag it and offer Extend.
+  static bool _isExhausted(Map<String, dynamic> note) {
+    final max = num.tryParse(note['max_interactions']?.toString() ?? '');
+    final count = num.tryParse(note['interaction_count']?.toString() ?? '');
+    if (max == null || count == null || max <= 0) return false;
+    return count >= max;
+  }
+
   /// GET /agents/{agent_id}/notes and GET /notes/{note_id} both return
   /// `created_at` / `updated_at`, but the note detail dialog used to drop them —
   /// the only backend fields with no surface anywhere in the Notes tab. Render
@@ -450,19 +464,54 @@ class _NotesTabState extends State<NotesTab> {
                             final note = _notes[index];
                             final noteId = _noteId(note);
                             final isTemp = noteId?.startsWith('__temp') ?? false;
+                            final exhausted = !isTemp && _isExhausted(note);
                             return Opacity(
                               opacity: isTemp ? 0.6 : 1.0,
                               child: Card(
                                 child: ListTile(
                                   title: Text(note['title'] as String? ?? '',
                                       style: const TextStyle(fontWeight: FontWeight.w600)),
-                                  subtitle: Text(
-                                    '${(note['content'] as String? ?? '').substring(0, ((note['content'] as String?)?.length ?? 0).clamp(0, 80))}${((note['content'] as String?)?.length ?? 0) > 80 ? '...' : ''}',
-                                    style: const TextStyle(fontSize: 12),
+                                  subtitle: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        '${(note['content'] as String? ?? '').substring(0, ((note['content'] as String?)?.length ?? 0).clamp(0, 80))}${((note['content'] as String?)?.length ?? 0) > 80 ? '...' : ''}',
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
+                                      // The backend retires a note once its
+                                      // interaction budget is spent. Make that
+                                      // state visible here instead of hiding it
+                                      // in the detail dialog's "N/M" line, and
+                                      // point at the one action that revives it.
+                                      if (exhausted)
+                                        Padding(
+                                          padding: const EdgeInsets.only(top: 2),
+                                          child: Text(
+                                            'Exhausted — no longer active; extend to renew',
+                                            style: TextStyle(
+                                                fontSize: 11,
+                                                color: Colors.orange.shade800),
+                                          ),
+                                        ),
+                                    ],
                                   ),
                                   trailing: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
+                                      // POST /notes/{id}/extend resets the
+                                      // counter and sets a new lifetime. Expose
+                                      // it on the exhausted row itself so the
+                                      // backend's renewal capability is reachable
+                                      // without opening the detail dialog first.
+                                      if (exhausted && noteId != null)
+                                        IconButton(
+                                          icon: Icon(Icons.update,
+                                              size: 18,
+                                              color: Colors.orange.shade800),
+                                          tooltip: 'Extend note lifetime',
+                                          onPressed: () =>
+                                              _showExtendDialog(noteId, note),
+                                        ),
                                       IconButton(
                                           icon: const Icon(Icons.edit, size: 18),
                                           onPressed: () => _viewNote(note)),
