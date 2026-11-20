@@ -97,6 +97,29 @@ class _NotesTabState extends State<NotesTab> {
     return '$y-$mo-$d  $h:$mi';
   }
 
+  /// Reads a note's `title`/`content` as text. Every other wire reader above
+  /// goes through toString()/num.tryParse so a cached or older payload carrying
+  /// a non-string value cannot throw, but the list rows and detail dialog still
+  /// used `as String?` — which throws a type error (it does not yield null) on a
+  /// non-String and runs inside build()/dialog construction, taking down the
+  /// whole Settings screen. Apply the same defensive rule here.
+  static String _noteText(Map<String, dynamic> note, String key) =>
+      note[key]?.toString() ?? '';
+
+  static String _noteTitle(Map<String, dynamic> note) {
+    final title = _noteText(note, 'title');
+    return title.isEmpty ? 'Note' : title;
+  }
+
+  /// First 80 characters of a note's content for the list row, with an ellipsis
+  /// when truncated. Reading through [_noteText] also keeps a non-string value
+  /// from throwing in build().
+  static String _notePreview(Map<String, dynamic> note) {
+    final content = _noteText(note, 'content');
+    if (content.length <= 80) return content;
+    return '${content.substring(0, 80)}...';
+  }
+
   @override
   void initState() {
     super.initState();
@@ -285,8 +308,8 @@ class _NotesTabState extends State<NotesTab> {
     if (noteId == null) return;
     // Backend PUT /notes/{note_id} accepts both `content` and `title`. Expose
     // title editing here so every writable field on the note is reachable.
-    final titleCtrl = TextEditingController(text: note['title'] as String? ?? '');
-    final contentCtrl = TextEditingController(text: note['content'] as String? ?? '');
+    final titleCtrl = TextEditingController(text: _noteText(note, 'title'));
+    final contentCtrl = TextEditingController(text: _noteText(note, 'content'));
     // A rejected PUT (e.g. the note was deleted elsewhere) or a network failure
     // used to dispose these controllers via an eager Navigator.pop, silently
     // discarding whatever the user had typed. Keep the dialog mounted until the
@@ -298,7 +321,7 @@ class _NotesTabState extends State<NotesTab> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: Text(note['title'] as String? ?? 'Note'),
+          title: Text(_noteTitle(note)),
           content: SizedBox(
             width: double.maxFinite,
             child: Column(
@@ -584,13 +607,13 @@ class _NotesTabState extends State<NotesTab> {
                               opacity: isTemp ? 0.6 : 1.0,
                               child: Card(
                                 child: ListTile(
-                                  title: Text(note['title'] as String? ?? '',
+                                  title: Text(_noteText(note, 'title'),
                                       style: const TextStyle(fontWeight: FontWeight.w600)),
                                   subtitle: Column(
                                     crossAxisAlignment: CrossAxisAlignment.start,
                                     children: [
                                       Text(
-                                        '${(note['content'] as String? ?? '').substring(0, ((note['content'] as String?)?.length ?? 0).clamp(0, 80))}${((note['content'] as String?)?.length ?? 0) > 80 ? '...' : ''}',
+                                        _notePreview(note),
                                         style: const TextStyle(fontSize: 12),
                                       ),
                                       // The backend retires a note once its
