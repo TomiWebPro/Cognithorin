@@ -333,7 +333,22 @@ class _StatsScreenState extends State<StatsScreen> {
       // Fetch into fresh locals and swap them in only once the whole request
       // succeeds, so a failed refresh can never discard the last good data (or
       // keep showing a period the backend no longer reports).
+      //
+      // The one exception is a force refresh started from the full-screen
+      // error state (the app-bar Refresh button — there is no RefreshIndicator
+      // over `ErrorWithRetry`). There is no content to keep mounted there, and
+      // `_error` was previously only cleared as a plain field assignment, so
+      // the stale error banner and its Retry button stayed on screen for the
+      // whole bounded load with no progress cue; a second tap on that Retry
+      // started a competing non-force load. Show the same skeleton the initial
+      // load uses so the in-flight refresh is visible and recoverable. Uses
+      // only [_buildLoading]/ShimmerWidget already on this screen — no new
+      // widget. A force refresh over existing data (pull-to-refresh or the
+      // app-bar button with data on screen) keeps the body mounted as before,
+      // so its RefreshIndicator can still complete.
+      final errorWasVisible = _error != null;
       _error = null;
+      if (errorWasVisible) setState(() => _loading = true);
     }
 
     final tokenData = <String, PeriodTokenUsage>{};
