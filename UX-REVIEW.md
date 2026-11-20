@@ -3141,3 +3141,20 @@ This is the alternating audit half of the cycle (pass 208 immediately before it 
 - Only `UX-REVIEW.md` (this dept's tracker) was changed this run; no `lib/**` file was touched, no `test/` file was added and no caller signature changed. The unrelated pre-existing `analysis_options.yaml` modification (analyzer `exclude:` entries for build/platform dirs) is another dept's work and was left untouched.
 
 ---
+
+## Widget/system pass 210 — 2026-11-20 (fresh-eyes review, saturated)
+
+This is the alternating widget/system half of the cycle (pass 209 immediately before it was a read-only UX audit that filed no new findings). A fresh-eyes re-read of a broad slice of the owned files — the theme tokens (`theme.dart`, `app_spacing`, `app_typography`, `app_motion`, `app_error_message`, `app_number_format`), the state/feedback widgets (`state_announcer`, `async_busy_barrier`, `app_snack_bar`, `loading_indicator`, `status_banner`, `detail_row`, `copyable_value_field`) — plus one independent fresh-eyes sub-agent pass over all 35 `lib/reuseable_widgets/**` and all 9 `lib/theme/**` files (checking real call-site behaviour, backend value formats, and spoken-vs-visible contradiction), each reading its full scope plus the tracker (122 closed `[fe-ux]`, 0 open) and GREP-deduping every candidate. **No new, distinct, user-reachable or authorable-for-adoption defect survived, so no `lib/**` file was changed.** Consistent with the saturated widget/system passes 182/184/188/190/192/194/196/198/200/202/206/208.
+
+### Near-misses (deduped / disproved)
+- **Formatters vs. real backend values** — the backend emits float ms durations and integer token counts; `AppNumberFormat` boundary promotions (`999.5ms→1.0s`, `59950ms→1.0m`, `999999→1.0M`) and `AppTimeFormat.serverTime` on real `datetime.now(timezone.utc).isoformat()` values are correct. Top-unit / hour-ceiling / `-0ms` / min-int / offset-seconds / year-zero edges are producerless signed-off latents (passes 96/98/103/127–206). `AppDisplayLabel` token tables byte-match the real dropdown strings; separator-only/empty `::` fallbacks fixed pass 156/#537.
+- **Reachable widgets at real call sites** — `ErrorWithRetry`, the three shimmer skeletons, `SetupDialog` and `QrScannerScreen` all keep their labelled live regions with `ExcludeSemantics` visual copies, ellipsis guards, viewport-safe `StateView` scaffold, 48dp actions, single-ticker + `AppMotion`, dialog route-scope flags, keyboard-inset deflation and exhaustive camera-error mapping — all signed off (passes 5/8/10/72/88/104/117/119/131/132/138/145/150, #338/#490/#510/#528/#522). `apps_tab`'s hand-rolled shimmer overflow is #522 with `ShimmerList` authored.
+- **Other signed-off latents re-confirmed** — `AppErrorMessage` producerless misattribution edges (#540/#541, passes 127–206), spoken frozen-progress mark vs. real value (intentional), `checkboxTheme.side` flat-disabled (rejected pass 157/125), `AppSnackBar` single-action omission + framework live region, `AppSelectableText.maxLines` doc nit, `DetailRow` label soft-wrap, present-but-empty name overrides, and keyboard activation on non-focusable `InkWell` (signed-off convention). Raw-literal scan unchanged: the only live `Colors.*` are `Colors.transparent` and the `Colors.deepPurple` seed; every `fontSize:` literal is an M3 token in `app_typography.dart`. There remain **0 open `[ ] [fe-ux]` findings**.
+
+### Verification
+- Fresh-eyes re-read of the owned files plus one independent sub-agent pass, each returning "NO NEW DEFECT" with an explicit dedup section.
+- `flutter analyze` → clean ("No issues found!", 2.3s).
+- `flutter test` → pass ("All tests passed!", 2 tests).
+- Only `UX-REVIEW.md` was changed this run; no `lib/**` file was touched, no `test/` file was added and no caller signature changed. The unrelated pre-existing `analysis_options.yaml` modification (analyzer `exclude:` entries for build/platform dirs) is another dept's work and was left untouched.
+
+---
