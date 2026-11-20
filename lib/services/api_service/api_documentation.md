@@ -272,6 +272,15 @@ authenticated AES-256-GCM, **A-plain** = authenticated but encryption-excluded
 (plain JSON / raw bytes). Keeping this matrix complete makes any future backend
 route addition or removal detectable as a drift in one place.
 
+> **Audit baseline — 2026-11-20.** Verified line-by-line against backend
+> `api_service/routers/*.py` at `c7e663c` (all 13 mounted routers, 65 routes).
+> Every route has a matching service method below: HTTP verb, path/query params,
+> request payload keys, response model and security tier all agree with the
+> backend, and the middleware exclusion list matches
+> `api_service/middleware.py`. No drift found. To re-audit, compare the backend
+> HEAD to this hash first; if it changed, re-check the routers before trusting
+> the matrix.
+
 | Tier | Method | Backend path | Service method |
 |---|---|---|---|
 | P | GET | `/` | `AuthService.getServerInfo()` / `BackendConnectionService.tryConnect()` |
@@ -500,6 +509,17 @@ registration body for `POST /apps`) parses `default` the same way — as a raw
 its declared defaults. `enum` values are coerced with `toString()` for the same
 reason.
 
+Both `AppConfigField` (returned by `GET /apps/{app_id}/config-schema`) and
+`AppParameter` parse their `required` flag through the shared `_coerceBool()`
+helper instead of a strict `as bool?` cast. The backend does no normalisation
+here: the config-schema route passes the stored manifest's `config_schema`
+array through verbatim, and `POST /apps` builds `AppParameter(**p)` straight
+from the request payload before dumping the manifest unchanged. A caller can
+therefore supply `required` as a JSON scalar (`1`, `"true"`, …); a strict cast
+would throw a `TypeError` and take down the whole config-schema / manifest
+response. Coercion keeps every manifest round-trip parseable, matching the
+other echoed manifest flags and the provider/app boolean fields.
+
 `AppManifest` is the typed request payload for `POST /apps`. Its `toJson()`
 emits the snake_case keys the backend's register route reads (`name`,
 `description`, `version`, `author`, `icon`, `parameters`, `outputs`,
@@ -721,8 +741,9 @@ accept it verbatim, so a header value may be a JSON number or bool (e.g.
 row and take down `GET /providers` (and the provider form). Coercion keeps the
 string values the backend normally sends while tolerating scalar headers,
 matching the polymorphic-value handling in `AppParameter.default`/`enum`.
-`active_models` is compared with `== true` (the backend coerces those values to
-bool on read).
+`active_models` values likewise go through `_coerceBool()` (described below)
+rather than a `== true` comparison, so a scalar echo (`1` / `"true"`) is not
+misreported as an inactive model.
 
 The three maps themselves (`models`, `active_models`, `headers_template`) also
 go through `_coerceStringMap()` instead of a strict `as Map<String, dynamic>?`
@@ -791,13 +812,21 @@ but the backend's `{model}` path parameter only matches a single URL segment.
 The shipped OpenRouter defaults include ids such as `openai/gpt-4o-mini` and
 `anthropic/claude-3.5-sonnet`; a `/` in the path (even percent-encoded — the
 ASGI server decodes `%2F` before FastAPI routes) makes that URL 404. For a model
-id containing `/` or `\` (or an empty id), the service instead calls the
+id containing `/` or `\`, the service instead calls the
 equivalent body-based `POST /providers/{name}/test` with `model` in the JSON
 body. Both backend routes call `endpoint_mgr.test_model(name, model)` and return
 the same `{provider, model, ...result}` shape, so the raw map and the typed
 `testModelStatus()` result are unchanged — only the URL used for such ids
 differs. This keeps the Models/“Test model” UI working for the default
 slash-containing provider models.
+
+An **empty** model id is deliberately not routed through that body-based
+fallback: the backend's `test_provider` route guards with `if model_name:`, so a
+falsy `model` is interpreted as "no model" and runs a provider-level status
+check, returning a different shape (no `model`/`output_tokens`). The path route
+cannot match an empty segment either, so no backend endpoint can test an empty
+id. `testModel()` therefore throws an `ArgumentError` for an empty id instead of
+silently returning a provider check mislabelled as a model test.
 
 ### Settings, users & security (authenticated, AES-256-GCM)
 
@@ -809,7 +838,7 @@ slash-containing provider models.
 | POST | `/settings/users` | `SettingsService.createUser(username, password)` / `SettingsService.createUserTyped(...)` | Password must be ≥8 chars with upper/lower/digit; ack `{username, created}` parsed to `UserCreateResult` by the typed variant |
 | PUT | `/settings/users/me/password` | `SettingsService.changePassword(old, new)` / `SettingsService.changePasswordTyped(...)` | Backend 403 if `old_password` is wrong; ack `{updated}` parsed to `PasswordChangeResult` by the typed variant |
 | GET | `/settings/security` | `SettingsService.getSecuritySettings()` | → TTL/encryption/keyring flags (raw map) |
-| PUT | `/settings/security` | `SettingsService.updateSecuritySettings(values)` / `SettingsService.updateSecuritySettingsTyped(values)` | Keys: `access_token_expire_minutes` (0.5–10), `database_encryption_enabled`; ack `{updated}` parsed to `SecuritySettingsUpdateResult` by the typed variant |
+| PUT | `/settings/security` | `SettingsService.updateSecuritySettings(values)` / `SettingsService.updateSecuritySettingsTyped(values)` | Keys: `access_token_expire_minutes` (0.5–10), `database_encryption_enabled`; ack `{updated}` parsed to `SecuritySettingsUpdateResult` by the typed variant. Use `SecuritySettings.toPartialUpdateBody()` to send only the intended key — the backend toggles DB encryption whenever `database_encryption_enabled` is present, even if unchanged |
 
 The flat config endpoints also have typed variants: `getSettingsTyped()` parses
 `GET /settings` into `AppSettings`, whose getters coerce the backend's
@@ -831,11 +860,31 @@ body expected by `PUT /settings/security`, where the encryption flag must be the
 literal string `"true"`/`"false"` (a Dart bool would be sent as a JSON boolean
 and rejected by the backend's `.lower()` check).
 
+The backend treats the **presence** of `database_encryption_enabled` in the PUT
+payload as an instruction to run `toggle_encryption` — it re-encrypts the
+companion log DB and holds an `encryption_in_progress` lock, rejecting any
+concurrent change with 409. Echoing an unchanged flag read from
+`GET /settings/security` on a TTL-only write would therefore trigger an
+unnecessary toggle (and can block a real one). `SecuritySettings.toPartialUpdateBody()`
+builds a payload containing only the fields the caller supplies — both keys are
+still emitted as strings — so a targeted update sends only the key it intends
+to change. `toUpdateBody()` remains for intentional full round-trips.
+
 Both user-data endpoints also have typed variants so every data response is
 parsed into a model: `AuthService.getUserInfoTyped()` parses `GET /users/me`
 into `UserInfo` (`username`), and `SettingsService.getUsersTyped()` parses each
 `GET /settings/users` row into `UserRecord` (`username`, `created_at`). The raw
 methods remain for callers that read individual keys.
+
+`POST /settings/users` echoes the submitted `username` verbatim from the
+request payload with no type validation (the router only checks truthiness and
+then stores it in a TEXT column), so a truthy non-string JSON value is returned
+unchanged in the immediate create acknowledgement — only a later GET sees it
+stringified by SQLite. `UserCreateResult.fromJson()` therefore parses that field
+through the shared `_coerceString()` helper rather than a strict `as String?`
+cast, so such an echo cannot throw a `TypeError` and break create-user response
+parsing. This matches the verbatim-echo handling for `ProviderRecord.name`,
+`NoteRecord`/`NoteUpdateResult` strings and `AlarmCreateResult.time`.
 
 The remaining raw settings write/refresh responses also have typed variants so
 every settings endpoint has a parsed result: `createUserTyped()` →

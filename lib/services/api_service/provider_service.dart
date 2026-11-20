@@ -61,8 +61,19 @@ class ProviderService {
   /// endpoint instead — the backend calls the same `endpoint_mgr.test_model`
   /// there and returns the same `{provider, model, ...result}` shape, so the
   /// raw map (and [testModelStatus]) are identical while every model id works.
+  ///
+  /// An empty [model] is rejected: the backend's body-based test route treats a
+  /// falsy `model` as "no model" and runs a **provider-level** status check
+  /// instead (`if model_name:`), which returns a different shape (no `model` /
+  /// `output_tokens`) and would silently misreport a provider check as a model
+  /// test. The path route cannot match an empty segment either, so no backend
+  /// endpoint can test an empty id — fail loudly rather than send a payload the
+  /// backend interprets as a different operation.
   Future<Map<String, dynamic>> testModel(String provider, String model) async {
-    if (model.isEmpty || model.contains('/') || model.contains('\\')) {
+    if (model.isEmpty) {
+      throw ArgumentError.value(model, 'model', 'model id must not be empty');
+    }
+    if (model.contains('/') || model.contains('\\')) {
       return testProvider(provider, model: model);
     }
     return _client.post('/providers/$provider/test-model/$model');

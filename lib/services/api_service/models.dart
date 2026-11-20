@@ -133,7 +133,15 @@ class UserCreateResult {
 
   factory UserCreateResult.fromJson(Map<String, dynamic> json) =>
       UserCreateResult(
-        username: json['username'] as String? ?? '',
+        // POST /settings/users echoes `username` straight from the request
+        // payload; the backend only checks truthiness (`if not username: 400`)
+        // and stores it in a TEXT column, so a truthy non-string JSON value is
+        // accepted and returned unchanged in the immediate create response
+        // (only GET re-reads it as text). A strict `as String?` cast would throw
+        // a TypeError and take down create-user response parsing for such a
+        // payload. Coerce through toString() like the other verbatim echoes
+        // (ProviderRecord.name, NoteRecord.title, AlarmCreateResult.time).
+        username: _coerceString(json['username'], ''),
         created: json['created'] as bool? ?? false,
       );
 }
@@ -950,7 +958,15 @@ class AppParameter {
         name: json['name'] as String? ?? '',
         type: json['type'] as String? ?? 'string',
         description: json['description'] as String? ?? '',
-        required: json['required'] as bool? ?? false,
+        // The backend stores a registered app's manifest verbatim: the
+        // `POST /apps` router builds `AppParameter(**p)` straight from the
+        // request payload with no validation, and `_manifest_to_json` dumps
+        // those values unchanged. A caller can therefore supply `required` as
+        // a JSON scalar (e.g. 1 or "true"), which a strict `as bool?` cast
+        // rejects with a TypeError. Coerce through [_coerceBool] so every
+        // manifest round-trip stays parseable, matching the other polymorphic
+        // manifest fields (default/enum).
+        required: _coerceBool(json['required']),
         defaultValue: json['default'],
         enumValues: (json['enum'] as List<dynamic>?)
                 ?.map((e) => e.toString())
@@ -1095,7 +1111,13 @@ class AppConfigField {
         type: json['type'] as String? ?? 'string',
         label: json['label'] as String? ?? '',
         description: json['description'] as String? ?? '',
-        required: json['required'] as bool? ?? false,
+        // `GET /apps/{app_id}/config-schema` passes the stored manifest's
+        // `config_schema` array through verbatim (no normalisation on the
+        // backend). A field whose `required` flag arrived as a JSON scalar
+        // would make a strict `as bool?` cast throw a TypeError and take down
+        // the whole schema response. Coerce through [_coerceBool] like the
+        // other echoed flags so one oddly-typed field cannot break parsing.
+        required: _coerceBool(json['required']),
         defaultValue: json['default'],
         enumValues: (json['enum'] as List<dynamic>?)
                 ?.map((e) => e.toString())
@@ -1685,9 +1707,35 @@ class SecuritySettings {
   /// Both keys must be strings: the backend parses the TTL with `float()` and
   /// the encryption flag with `.lower() in ("true", "1", "yes")`. Sending a
   /// Dart bool directly would send a JSON boolean and fail on the backend.
+  ///
+  /// This emits both fields, which is safe for an intentional full round-trip.
+  /// For a targeted write use [toPartialUpdateBody] instead: the backend
+  /// treats the *presence* of `database_encryption_enabled` as a request to
+  /// run `toggle_encryption`, so echoing an unchanged flag would trigger an
+  /// unnecessary toggle (and a 409 while another change is in progress).
   Map<String, String> toUpdateBody() => {
         'access_token_expire_minutes': accessTokenExpireMinutes.toString(),
         'database_encryption_enabled': databaseEncryptionEnabled.toString(),
+      };
+
+  /// Body for a partial `PUT /settings/security` that emits only the supplied
+  /// fields. The backend applies each present key and leaves the rest alone:
+  /// `access_token_expire_minutes` is parsed with `float()` and range-checked,
+  /// while the *presence* of `database_encryption_enabled` runs
+  /// `toggle_encryption` (which also re-encrypts the companion log DB and
+  /// holds an `encryption_in_progress` lock). Passing only the field being
+  /// changed therefore avoids toggling database encryption on a TTL-only
+  /// write. Both values are emitted as strings — a Dart bool would be sent as
+  /// a JSON boolean and rejected by the backend's `.lower()` check.
+  Map<String, String> toPartialUpdateBody({
+    double? accessTokenExpireMinutes,
+    bool? databaseEncryptionEnabled,
+  }) =>
+      <String, String>{
+        if (accessTokenExpireMinutes != null)
+          'access_token_expire_minutes': accessTokenExpireMinutes.toString(),
+        if (databaseEncryptionEnabled != null)
+          'database_encryption_enabled': databaseEncryptionEnabled.toString(),
       };
 }
 
