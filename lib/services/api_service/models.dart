@@ -400,6 +400,21 @@ class ProviderRecord {
 String _coerceString(Object? value, String fallback) =>
     value?.toString() ?? fallback;
 
+/// Parse a list-valued backend field that may arrive as a non-list JSON scalar.
+///
+/// The `POST /apps` router builds `AppParameter(**p)` straight from the request
+/// payload and stores the manifest verbatim, and `GET /apps/{app_id}/config-schema`
+/// passes the stored `config_schema` array through unchanged. A caller can
+/// therefore supply `enum` as a scalar (e.g. `"send"`), which a strict
+/// `as List<dynamic>?` cast rejects with a TypeError. Treat a scalar as a
+/// single-element list and preserve the per-element `toString()` coercion the
+/// models already apply, so one oddly-typed entry cannot break the response.
+List<String> _coerceStringList(Object? value) {
+  if (value is List) return value.map((e) => e.toString()).toList();
+  if (value == null) return const [];
+  return [value.toString()];
+}
+
 /// Parse a map-valued provider field that the create/update routers echo
 /// verbatim from the request payload (`payload.get("models", {})`, etc.).
 ///
@@ -955,23 +970,21 @@ class AppParameter {
   });
 
   factory AppParameter.fromJson(Map<String, dynamic> json) => AppParameter(
-        name: json['name'] as String? ?? '',
-        type: json['type'] as String? ?? 'string',
-        description: json['description'] as String? ?? '',
         // The backend stores a registered app's manifest verbatim: the
         // `POST /apps` router builds `AppParameter(**p)` straight from the
         // request payload with no validation, and `_manifest_to_json` dumps
-        // those values unchanged. A caller can therefore supply `required` as
-        // a JSON scalar (e.g. 1 or "true"), which a strict `as bool?` cast
-        // rejects with a TypeError. Coerce through [_coerceBool] so every
-        // manifest round-trip stays parseable, matching the other polymorphic
-        // manifest fields (default/enum).
+        // those values unchanged. A caller can therefore supply any of these
+        // fields as a JSON scalar (e.g. `{"name": 3, "enum": "send"}`). Strict
+        // `as String?` / `as List<dynamic>?` casts would throw a TypeError and
+        // take down the whole manifest / config-schema response. Coerce through
+        // [_coerceString]/[_coerceStringList] (as for the `required` flag below)
+        // so every verbatim echo stays parseable regardless of its JSON type.
+        name: _coerceString(json['name'], ''),
+        type: _coerceString(json['type'], 'string'),
+        description: _coerceString(json['description'], ''),
         required: _coerceBool(json['required']),
         defaultValue: json['default'],
-        enumValues: (json['enum'] as List<dynamic>?)
-                ?.map((e) => e.toString())
-                .toList() ??
-            const [],
+        enumValues: _coerceStringList(json['enum']),
       );
 
   Map<String, dynamic> toJson() => {
@@ -1107,22 +1120,20 @@ class AppConfigField {
   });
 
   factory AppConfigField.fromJson(Map<String, dynamic> json) => AppConfigField(
-        name: json['name'] as String? ?? '',
-        type: json['type'] as String? ?? 'string',
-        label: json['label'] as String? ?? '',
-        description: json['description'] as String? ?? '',
         // `GET /apps/{app_id}/config-schema` passes the stored manifest's
         // `config_schema` array through verbatim (no normalisation on the
-        // backend). A field whose `required` flag arrived as a JSON scalar
-        // would make a strict `as bool?` cast throw a TypeError and take down
-        // the whole schema response. Coerce through [_coerceBool] like the
-        // other echoed flags so one oddly-typed field cannot break parsing.
+        // backend), and `POST /apps` stores caller-supplied entries unchanged.
+        // Any of these fields can therefore arrive as a JSON scalar. Strict
+        // casts would throw a TypeError and take down the whole schema
+        // response, so coerce the strings/enum list and the flag (below) the
+        // same way every other verbatim echoed field is handled.
+        name: _coerceString(json['name'], ''),
+        type: _coerceString(json['type'], 'string'),
+        label: _coerceString(json['label'], ''),
+        description: _coerceString(json['description'], ''),
         required: _coerceBool(json['required']),
         defaultValue: json['default'],
-        enumValues: (json['enum'] as List<dynamic>?)
-                ?.map((e) => e.toString())
-                .toList() ??
-            const [],
+        enumValues: _coerceStringList(json['enum']),
       );
 }
 

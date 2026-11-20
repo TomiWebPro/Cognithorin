@@ -520,6 +520,20 @@ would throw a `TypeError` and take down the whole config-schema / manifest
 response. Coercion keeps every manifest round-trip parseable, matching the
 other echoed manifest flags and the provider/app boolean fields.
 
+The same verbatim echo applies to the string and enum fields of both models:
+`AppParameter` coerces `name`/`type`/`description` and `AppConfigField` coerces
+`name`/`type`/`label`/`description` through the shared `_coerceString()` helper
+instead of strict `as String?` casts, and both parse `enum` through the new
+`_coerceStringList()` helper instead of a strict `as List<dynamic>?` cast (a
+scalar is wrapped as a single-element list). Since `POST /apps` builds
+`AppParameter(**p)` straight from the request payload with no validation and
+stores the manifest unchanged — and the config-schema route passes its array
+through verbatim — a caller can supply any of these fields as a JSON scalar
+(e.g. `{"name": 3}` or `{"enum": "send"}`). A strict cast would throw a
+`TypeError` and take down the whole manifest / config-schema response; coercion
+keeps every echo parseable, extending the same handling already applied to the
+`required` flag and the polymorphic `default` value.
+
 `AppManifest` is the typed request payload for `POST /apps`. Its `toJson()`
 emits the snake_case keys the backend's register route reads (`name`,
 `description`, `version`, `author`, `icon`, `parameters`, `outputs`,
