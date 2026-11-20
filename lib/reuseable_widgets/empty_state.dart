@@ -59,6 +59,11 @@ class EmptyState extends StatelessWidget {
                 Text(
                   title,
                   textAlign: TextAlign.center,
+                  // Keep a long title inside the viewport at narrow widths /
+                  // large OS text scaling instead of letting an unbreakable
+                  // token paint off-screen. The full title is still the single
+                  // spoken label above, and multi-line titles still wrap.
+                  overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleMedium?.copyWith(
                     color: colors.onSurface,
                   ),
@@ -68,6 +73,10 @@ class EmptyState extends StatelessWidget {
                   Text(
                     msg,
                     textAlign: TextAlign.center,
+                    // Same guard for a long message: the combined "title. msg"
+                    // remains the one live-region label, so ellipsising the
+                    // visual copy hides nothing from assistive technology.
+                    overflow: TextOverflow.ellipsis,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: colors.onSurfaceVariant,
                     ),

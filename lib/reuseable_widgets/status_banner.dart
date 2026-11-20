@@ -121,6 +121,16 @@ class StatusBanner extends StatelessWidget {
               Expanded(
                 child: Text(
                   message,
+                  // Banners carry dynamic backend text — often an unbreakable
+                  // URL or host:port. With the default `TextOverflow.clip` a
+                  // single token wider than the banner's box paints outside
+                  // its tinted, rounded surface (no clip is applied because a
+                  // soft-wrapped paragraph reports no width overflow), so at a
+                  // narrow width / large OS text scale the most important part
+                  // of an error bleeds off-screen. Ellipsise the visual copy;
+                  // the full message stays the one spoken live-region label
+                  // above, and multi-word messages still wrap normally.
+                  overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: style.foreground,
                   ),

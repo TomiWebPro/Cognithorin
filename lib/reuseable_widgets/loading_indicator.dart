@@ -149,6 +149,12 @@ class LoadingIndicator extends StatelessWidget {
                 Text(
                   message!,
                   textAlign: TextAlign.center,
+                  // A caller can pass an unbreakable caption (a URL or an id);
+                  // ellipsise it so it cannot bleed past the viewport at large
+                  // OS text scaling. The full caption is not lost: the semantic
+                  // label above is unchanged (and callers pass their own spoken
+                  // label via [label] for anything longer than a short phrase).
+                  overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: colors.onSurfaceVariant,
                   ),

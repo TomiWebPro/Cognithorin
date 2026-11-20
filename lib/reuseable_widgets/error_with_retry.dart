@@ -43,6 +43,12 @@ class ErrorWithRetry extends StatelessWidget {
                 Text(
                   message,
                   textAlign: TextAlign.center,
+                  // A backend error can be a single long token (a URL, a host
+                  // or a stack fragment). Without an ellipsis that token paints
+                  // past the viewport at large OS text scaling; the full string
+                  // remains the labelled live region above, so sighted users
+                  // see a bounded line and screen readers still hear it all.
+                  overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.titleMedium?.copyWith(
                     color: colors.onSurface,
                   ),
