@@ -85,6 +85,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // the guard simply makes an already-running refresh a no-op.
   bool _isRefreshing = false;
 
+  // The app-bar Stats/Settings buttons push routes asynchronously: the await
+  // spans the entire lifetime of the pushed route, so a second tap delivered
+  // before the next frame rebuilds the button (onPressed is evaluated at build
+  // time, exactly like the connect/login paths guarded in connect_screen.dart)
+  // pushes a *second* copy of the same route. Popping then reveals an identical
+  // Settings/Stats screen still stacked underneath — a navigation loop the user
+  // has to unwind tap by tap. Worse for Settings: each pushed route's return
+  // runs the post-pop cleanup below, so two returns invalidate
+  // `dashboard:runtimes` twice and start two `_load()` fetches, each of which
+  // can raise its own refresh-failure SnackBar and race over the same list.
+  // A single synchronous flag keeps one pushed route in flight at a time; the
+  // per-route cleanup is deliberately left outside the flag's try/finally so
+  // the route that *is* open always gets its monitoring restart and refetch.
+  bool _isNavigating = false;
+
   // Identity (URL + authenticated token) of the session [_runtimes] describe.
   // A background token recovery (`_tryRecover`) swaps the token in place and
   // notifies listeners without ever leaving `connected`, so main.dart's home
@@ -666,15 +681,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _openStats() async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => StatsScreen(
-          apiClient: widget.apiClient,
-          backendService: widget.backendService,
+    // Ignore a same-frame second tap while a pushed route is already pending
+    // (see [_isNavigating]). The route stays reachable from the app bar as soon
+    // as it is popped; this only prevents duplicate copies stacking up.
+    if (_isNavigating) return;
+    _isNavigating = true;
+    try {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => StatsScreen(
+            apiClient: widget.apiClient,
+            backendService: widget.backendService,
+          ),
         ),
-      ),
-    );
+      );
+    } finally {
+      // Clear on every outcome — a normal pop, or a disconnect that disposed
+      // this screen while the route was up — so navigation is never left
+      // permanently disabled. Guard-free on purpose: this is a plain field,
+      // safe to write on a disposed State.
+      _isNavigating = false;
+    }
   }
 
   void _confirmDisconnect() {
@@ -712,16 +740,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _openSettings() async {
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => SettingsScreen(
-          apiClient: widget.apiClient,
-          backendService: widget.backendService,
-          onDisconnect: widget.onDisconnect,
+    // Ignore a same-frame second tap while a pushed route is already pending
+    // (see [_isNavigating]). Beyond stacking duplicate Settings screens, two
+    // returns would each run the cleanup below — double cache invalidation and
+    // two racing `_load()` fetches with their own failure SnackBars.
+    if (_isNavigating) return;
+    _isNavigating = true;
+    try {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => SettingsScreen(
+            apiClient: widget.apiClient,
+            backendService: widget.backendService,
+            onDisconnect: widget.onDisconnect,
+          ),
         ),
-      ),
-    );
+      );
+    } finally {
+      // Clear on every outcome so the app-bar button is usable again. The
+      // post-pop cleanup below runs after this, for the one route that opened.
+      _isNavigating = false;
+    }
     // The Connection tab starts the health monitor on entry but stops it again
     // on dispose. That stop cancels the monitor this screen (or main.dart)
     // started, so simply visiting Settings and coming back leaves the app with
