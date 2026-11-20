@@ -341,7 +341,15 @@ class _StatsScreenState extends State<StatsScreen> {
   static int _jsonInt(Map<String, dynamic> json, String key) {
     final value = json[key];
     if (value is int) return value;
-    if (value is double) return value.toInt();
+    // A drifted backend can send a valid JSON number that decodes to a
+    // non-finite double — `1e999` (or an oversized integer literal) parses to
+    // `double.infinity`. `double.toInt()` throws UnsupportedError on Infinity
+    // and NaN, so the unguarded cast here reintroduced the very first-load
+    // dead-end these helpers exist to prevent: the throw lands in `_load`'s
+    // catch and Retry reissues the same payload forever. Default a non-finite
+    // value to 0 like any other unusable scalar so the card-level "No data"
+    // states render instead.
+    if (value is double && value.isFinite) return value.toInt();
     return 0;
   }
 
@@ -351,7 +359,18 @@ class _StatsScreenState extends State<StatsScreen> {
   /// defaults to 0.0 so a drifted value cannot dead-end the first load.
   static double _jsonNum(Map<String, dynamic> json, String key) {
     final value = json[key];
-    return value is num ? value.toDouble() : 0.0;
+    // `value is num` alone still lets non-finite doubles through: a drifted
+    // `1e999` decodes to `double.infinity`, and an oversized JSON integer can
+    // round to infinity on `toDouble()`. Those values flow into the timing
+    // painters, where e.g. `inf / inf` produces NaN; NaN defeats the
+    // `total <= 0` / `frac <= 0` checks in `_TimingStackPainter` and reaches
+    // `Rect.fromLTWH` as a NaN width. Coerce after conversion and default a
+    // non-finite result to 0.0 so the existing card-level states render.
+    if (value is num) {
+      final result = value.toDouble();
+      return result.isFinite ? result : 0.0;
+    }
+    return 0.0;
   }
 
   /// Build one [PeriodTokenUsage] from a raw backend value, guarding both its
