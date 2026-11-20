@@ -1377,6 +1377,24 @@ class _ConnectContentState extends State<ConnectContent> {
           if (currentUrl != null) widget.apiClient.setBaseUrl(currentUrl);
           if (token != null) widget.apiClient.setToken(token);
         }
+      } else if (success) {
+        // A successful *unauthenticated* probe that is being superseded by a
+        // queued QR/passkey probe still left tryConnect's merely-tested URL in
+        // the service: tryConnect repoints currentUrl to the candidate before
+        // it probes, and a reachability check carries no credentials to hand
+        // off as a new session. Without restoring the live URL here the health
+        // monitor keeps probing the tested host with this session's still-valid
+        // token until the queued probe settles — a 401 there runs unauthorized
+        // recovery, which can drop an otherwise healthy session or silently
+        // move the app onto a backend that shares the credentials, with no
+        // login form left to correct it. The normal success path restores the
+        // URL for exactly this case (see the `creds == null` branch below); the
+        // abandoned path must do the same so both outcomes agree. No-op on the
+        // onboarding home (no live token) and when the URL is unchanged.
+        // Best-effort like every other persistence write here: a prefs failure
+        // must not escape as an unhandled async exception from this path. Uses
+        // only the existing helper — no new widget.
+        _restoreLiveServiceUrl();
       }
       return;
     }
