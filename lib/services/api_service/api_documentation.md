@@ -308,6 +308,17 @@ route addition or removal detectable as a drift in one place.
 > changes the *contents* of `GET /apps` but not the endpoint contract. To
 > re-audit, compare the backend HEAD to this hash first; if it changed,
 > re-check the routers before trusting the matrix.
+>
+> A follow-up audit on 2026-11-20 (backend HEAD still `f823563`, tree clean;
+> all 13 mounted routers swept) re-checked every one of the 65 routes against
+> its service method and re-parsed each response shape against the backend's
+> actual dict builders/dataclasses — including the agent/app registries'
+> normalize-on-write behaviour, the partial-row backfills in `NotesService`,
+> and the runtime alarm-backfill workaround. It also compared the AES-256-GCM
+> wire format byte-for-byte against `api_service/encryption.py` and
+> `api_service/middleware.py` (SHA-256 key, 12-byte IV, 128-bit tag, no AAD,
+> base64 `iv`/`data`, 2xx+3xx encryption and the exact exclusion set). No drift
+> found; `flutter analyze` and `flutter test` both clean; no code change needed.
 
 | Tier | Method | Backend path | Service method |
 |---|---|---|---|
