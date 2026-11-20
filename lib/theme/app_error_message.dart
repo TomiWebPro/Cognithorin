@@ -115,6 +115,28 @@ abstract final class AppErrorMessage {
           'again.';
     }
 
+    // A bare connection URL such as `http://host:404/path` or
+    // `http://host:443/path` ends in a 3-digit number in the 4xx/5xx range that
+    // is a *port*, not an HTTP response status. This family's own doc above
+    // cites exactly this form (`... http://host:404/path`) as a malformed value
+    // that must never be reported as a server fault, but passes 129/160 only
+    // taught it to recognise a *prefix* (`Invalid URL …`, `Invalid port …`,
+    // `Invalid host …`). A URL with no such prefix matched none of the needles
+    // above, fell through to `_httpStatus`, and was given a response-code wording
+    // ("The requested item could not be found." / "The server had a problem.")
+    // for what is really a mistyped address — the opposite of this helper's
+    // "malformed user input is never a server fault" contract. Port 443 is a
+    // valid HTTPS port, so the false attribution also hit a correct URL. Detect
+    // the scheme + status-looking-port form here so the format token wins
+    // regardless of a prefix. Genuine HTTP exceptions are excluded by the
+    // helper below: they name a real `statusCode` and may include a request URI
+    // with a numeric port, and must keep their real status wording byte-for-
+    // byte (the status branch further down).
+    if (_hasStatusLookingUrlPort(lower)) {
+      return 'A value was not in the expected format. Please check it and try '
+          'again.';
+    }
+
     // A real Dart `TypeError` (a cast/type mismatch, e.g. `note['id'] as
     // String` where the key is null — see the tracker's #501) renders as
     // `type 'Null' is not a subtype of type 'String' in type cast`. It has NO
@@ -162,6 +184,23 @@ abstract final class AppErrorMessage {
       if (value.contains(needle)) return true;
     }
     return false;
+  }
+
+  /// Whether [lower] contains a URL whose authority ends in a 3-digit number in
+  /// the 4xx/5xx range — a mistaken address/port, not an HTTP response status.
+  ///
+  /// The regex requires a URL scheme and a `:` followed by exactly three digits
+  /// ending the authority (`/` or whitespace/end after it), so ordinary 4-digit
+  /// ports (`5000`, `8443`) and non-URL copy never match. A genuine HTTP error
+  /// is excluded: it names a real `statusCode` (and may carry a request URI with
+  /// its own numeric port), so it must reach the status branch unchanged rather
+  /// than be reworded as malformed user input. Checking the lower-cased text
+  /// keeps this independent of `dart:io` types and identical on every platform.
+  static bool _hasStatusLookingUrlPort(String lower) {
+    if (lower.contains('httpexception') || lower.contains('statuscode')) {
+      return false;
+    }
+    return RegExp(r'https?://[^\s/?]*:[45][0-9]{2}(?:/|\s|$)').hasMatch(lower);
   }
 
   /// The first standalone 3-digit 4xx/5xx code in [text], if any.
