@@ -85,6 +85,22 @@ abstract final class AppErrorMessage {
     // "malformed user input is never a server fault" rule actually holds for
     // them; the returned message is the existing format token below, so no
     // genuine HTTP-status wording changes.
+    //
+    // The port/host case needs the same treatment even with *no* type prefix.
+    // This family's own doc above names "a port" as malformed user input and
+    // illustrates it with `FormatException: Invalid port 500` — but the leading
+    // `FormatException:` is doing all the matching there. A hand-rolled
+    // validation error rendered as a bare `Invalid port 500` (or passed as a
+    // plain `String`/`Exception('Invalid port 500')`, which this helper also
+    // accepts — see the class doc) matches none of the needles below, falls
+    // through to `_httpStatus`, and is wrongly reported as "The server had a
+    // problem" for what is really the user's mistyped port. `Invalid host …`
+    // is the same class (a malformed connection field, often carrying an
+    // address that happens to contain a 4xx/5xx-looking number). Match the two
+    // bare phrasings here so the guarantee holds regardless of whether the
+    // producer wrapped the detail in a typed exception. The returned message
+    // is the existing format token, so genuine HTTP-status wording is
+    // unchanged (a real `HttpException: … 500` has none of these phrases).
     if (_containsAny(lower, const <String>[
       'formatexception',
       'jsondecoder',
@@ -92,6 +108,8 @@ abstract final class AppErrorMessage {
       'unexpected character',
       'invalid argument',
       'invalid url',
+      'invalid port',
+      'invalid host',
     ])) {
       return 'A value was not in the expected format. Please check it and try '
           'again.';
