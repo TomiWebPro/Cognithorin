@@ -1,10 +1,16 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cognithor_frontend/onboarding_screens/connect_screen.dart';
+import 'package:cognithor_frontend/reuseable_widgets/qr_scanner_screen.dart';
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
 import 'package:cognithor_frontend/services/backend_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+import 'package:mobile_scanner/src/mobile_scanner_view_attributes.dart'
+    show MobileScannerViewAttributes;
+import 'package:mobile_scanner/src/objects/start_options.dart' show StartOptions;
 
 /// The onboarding QR paths (camera result handling) had zero coverage. These
 /// tests simulate the QrScannerScreen route returning a scan result by popping
@@ -66,6 +72,63 @@ class _FakeBackend extends BackendConnectionService {
   @override
   Future<void> saveCredentials(String username, String password) async =>
       savedCredentials.add((username, password));
+}
+
+/// Minimal in-memory platform so the real [QrScannerScreen] route can be built
+/// during widget tests without touching a camera or method channel.
+class _FakeScannerPlatform extends MobileScannerPlatform {
+  final StreamController<BarcodeCapture?> _barcodes =
+      StreamController<BarcodeCapture?>.broadcast();
+  final StreamController<TorchState> _torch =
+      StreamController<TorchState>.broadcast();
+  final StreamController<double> _zoom = StreamController<double>.broadcast();
+
+  @override
+  Stream<BarcodeCapture?> get barcodesStream => _barcodes.stream;
+
+  @override
+  Stream<TorchState> get torchStateStream => _torch.stream;
+
+  @override
+  Stream<double> get zoomScaleStateStream => _zoom.stream;
+
+  @override
+  Widget buildCameraView() => const SizedBox();
+
+  @override
+  Future<MobileScannerViewAttributes> start(StartOptions startOptions) async =>
+      MobileScannerViewAttributes(
+        currentTorchMode: TorchState.off,
+        numberOfCameras: 1,
+        size: const Size(200, 200),
+      );
+
+  @override
+  Future<void> stop() async {}
+
+  @override
+  Future<void> pause() async {}
+
+  @override
+  Future<void> toggleTorch() async {}
+
+  @override
+  Future<void> resetZoomScale() async {}
+
+  @override
+  Future<void> setZoomScale(double zoomScale) async {}
+
+  @override
+  Future<void> updateScanWindow(Rect? window) async {}
+
+  @override
+  Future<void> dispose() async {}
+
+  void close() {
+    _barcodes.close();
+    _torch.close();
+    _zoom.close();
+  }
 }
 
 void main() {
@@ -212,5 +275,67 @@ void main() {
     expect(backend.savedUrls, isEmpty);
     expect(connectedCalls, 0);
     expect(find.text('Manual Entry'), findsOneWidget);
+  });
+
+  testWidgets('a malformed http QR payload throws and leaves no connection '
+      'side effects', (tester) async {
+    await pumpConnect(tester);
+
+    // The FormatException escapes the async scan callback after the pop, so it
+    // is not available via takeException(); capture it in a nested zone the
+    // same way apps_tab_load_failure_test.dart captures its escaping error.
+    final captured = <Object>[];
+    await runZonedGuarded(
+      () async {
+        await tester.tap(find.widgetWithText(TextButton, 'Scan with Camera'));
+        final navigator =
+            Navigator.of(tester.element(find.byType(ConnectContent)));
+        navigator.pop('http://[');
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+      },
+      (error, _) => captured.add(error),
+    );
+
+    // Tripwire: _processQrText only checks the http(s) prefix before calling
+    // Uri.parse, with no try/catch. A string that starts with http:// but is
+    // not a valid URI crashes onboarding instead of showing the invalid-QR
+    // error. Filed in UX-REVIEW.md; once guarded, expect the error text here.
+    expect(captured, [isA<FormatException>()]);
+    expect(backend.tries, isEmpty);
+    expect(backend.savedUrls, isEmpty);
+    expect(connectedCalls, 0);
+    expect(find.text('Manual Entry'), findsOneWidget);
+  });
+
+  testWidgets('Scan with Camera opens the real scanner route and a detected '
+      'URL flows back into the connect probe', (tester) async {
+    final originalPlatform = MobileScannerPlatform.instance;
+    final platform = _FakeScannerPlatform();
+    MobileScannerPlatform.instance = platform;
+    addTearDown(() {
+      MobileScannerPlatform.instance = originalPlatform;
+      platform.close();
+    });
+
+    await pumpConnect(tester);
+
+    await tester.tap(find.widgetWithText(TextButton, 'Scan with Camera'));
+    await tester.pumpAndSettle();
+
+    // The button must push QrScannerScreen itself, not a stand-in route.
+    expect(find.byType(QrScannerScreen), findsOneWidget);
+    expect(find.text('Scan QR Code'), findsOneWidget);
+
+    // Popping the built scanner with a URL drives the same connect contract
+    // the route-pop simulations in the other tests assert.
+    Navigator.of(tester.element(find.byType(QrScannerScreen)))
+        .pop('http://192.168.7.7:9002');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(backend.tries, [('http://192.168.7.7:9002', null, null)]);
+    expect(find.text('Backend Found'), findsOneWidget);
+    expect(connectedCalls, 0);
   });
 }

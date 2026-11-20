@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:cognithor_frontend/onboarding_screens/connect_screen.dart';
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
 import 'package:cognithor_frontend/services/backend_service.dart';
+import 'package:cognithor_frontend/services/encryption_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -319,6 +320,39 @@ void main() {
       expect(find.text('Manual Entry'), findsOneWidget);
       expect(connectedCalls, 0);
       expect(backend.savedUrls, isEmpty);
+    });
+
+    testWidgets('a passkey carrying encryption_available=false still '
+        'connects with an encrypted client', (tester) async {
+      final passkey = base64.encode(utf8.encode(jsonEncode({
+        'host': '10.0.0.9',
+        'port': 4464,
+        'username': 'enc-user',
+        'password': 'pw',
+        'encryption_available': false,
+      })));
+
+      await pumpConnect(tester, initialUrl: 'http://unreachable.invalid:1');
+      await tester.tap(find.widgetWithText(TextButton, 'Paste Passkey'));
+      await tester.pump();
+      await tester.enterText(fieldByLabel('Paste passkey here'), passkey);
+      await tapApplyPasskey(tester);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      // OnboardingPasskey parses the flag, but _processPasskey/_testConnection
+      // ignore it: a successful probe always installs the token and ApiClient
+      // derives an AES key from it. Lock that interop contract here.
+      expect(backend.tryConnectCalls, 1);
+      expect(backend.lastTryUrl, 'http://10.0.0.9:4464');
+      expect(backend.lastTryUsername, 'enc-user');
+      expect(connectedCalls, 1);
+      expect(apiClient.token, 'connected-token');
+      expect(apiClient.derivedKey, isNotNull);
+      expect(
+        apiClient.derivedKey,
+        EncryptionService.deriveKey('connected-token'),
+      );
     });
   });
 

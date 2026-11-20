@@ -4,6 +4,34 @@ Findings observed while writing hermetic tests under `test/`. These are app
 behaviours the test dept cannot fix (lib/** is read-only for this dept).
 Tests lock the current, observable behaviour and reference entries here.
 
+## 2026-11-20 — A malformed `http://` QR crashes onboarding with an uncaught FormatException
+
+**Severity:** medium  
+**Location:** `lib/onboarding_screens/connect_screen.dart` — `_processQrText`
+(lines 90-97), reached from `_scanWithCamera` (lines 121-130) and
+`_pickAndScanQr` (lines 132-151).
+
+**Observed:** `_processQrText` decides a scan is a URL purely on the `http://` /
+`https://` prefix, then calls `Uri.parse(text)` with no `try/catch`. A QR (or
+picked image) that starts with `http://` but is not a valid URI — e.g.
+`http://[` — throws a `FormatException` inside the async scan callback. No
+error message is shown and no connection is attempted; the exception escapes
+the zone and surfaces as an unhandled async error, leaving the user on the
+manual-entry screen with no explanation. The ordinary non-URL path is guarded
+(`OnboardingPasskey.decode` catches), and a non-decodable image is guarded, but
+this prefix-but-malformed case is not.
+
+**Expected:** Guard the `Uri.parse` call (or validate with `Uri.tryParse`) and
+fall through to the same "Scanned QR does not contain a valid URL or passkey"
+error used for unrecognised payloads, so a bad QR is reported rather than
+crashing onboarding.
+
+**Test impact:** `test/widget/connect_screen_qr_test.dart` "a malformed http QR
+payload throws and leaves no connection side effects" locks the current contract
+via a nested `runZonedGuarded`: exactly one `FormatException` escapes, no probe
+or persistence happens, and manual entry stays visible. Once fixed, drop the
+captured-error expectation and assert the friendly error text instead.
+
 ## 2026-11-20 — Switching a provider off "Custom Header" leaves a stale auth header name
 
 **Severity:** low  
