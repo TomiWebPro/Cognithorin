@@ -700,10 +700,31 @@ class _AppsTabState extends State<AppsTab> {
                                   ),
                                   const SizedBox(width: 8),
                                   Expanded(
-                                    child: Text('${agent.name} (${agent.agentId})',
-                                        style: TextStyle(
-                                            fontSize: 12,
-                                            fontWeight: installed != null ? FontWeight.w600 : null)),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text('${agent.name} (${agent.agentId})',
+                                            style: TextStyle(
+                                                fontSize: 12,
+                                                fontWeight: installed != null ? FontWeight.w600 : null)),
+                                        // GET /agents/{id}/apps returns installed_at
+                                        // and updated_at on every installation record,
+                                        // and enable/disable/config bump updated_at.
+                                        // The model parses both but no view rendered
+                                        // them; surface the last remaining timestamp
+                                        // here. A null value (the optimistic placeholder
+                                        // created at install time) renders as a dash.
+                                        if (installed != null)
+                                          Text(
+                                            'Installed ${_formatTimestamp(installed.installedAt)}  ·  '
+                                            'Updated ${_formatTimestamp(installed.updatedAt)}',
+                                            style: const TextStyle(
+                                                fontSize: 10, color: Colors.grey),
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                      ],
+                                    ),
                                   ),
                                   if (installed != null) ...[
                                     SizedBox(
@@ -1392,7 +1413,8 @@ class _EnabledAppsSectionState extends State<_EnabledAppsSection> {
                     leading: const Icon(Icons.extension, size: 18),
                     title: Text(_appName(installed.appId),
                         style: const TextStyle(fontSize: 13)),
-                    subtitle: Text(installed.appId,
+                    subtitle: Text(
+                        '${installed.appId}  ·  Updated ${_AppsTabState._formatTimestamp(installed.updatedAt)}',
                         style: const TextStyle(
                             fontSize: 11, color: Colors.grey)),
                     trailing: installed.config != null &&
