@@ -4,6 +4,67 @@ Findings observed while writing hermetic tests under `test/`. These are app
 behaviours the test dept cannot fix (lib/** is read-only for this dept).
 Tests lock the current, observable behaviour and reference entries here.
 
+## 2026-11-20 — Non-object encrypted bodies leak the AES envelope to callers
+
+**Severity:** medium  
+**Location:** `lib/services/api_service/api_client.dart` — `_decryptResponse`
+(lines 51-60), used by `get`, `post`, `postForm`, `put` and `delete`.
+
+**Observed:** The plaintext is cast to `Map<String, dynamic>` inside the same
+`try` that decrypts it. If a single-object endpoint ever answers with a JSON
+array, scalar or `null` (a backend shape change, or a 3xx whose encrypted body
+is not an object), that cast throws. Control falls into the decrypt-failure
+branch, where the raw body is still a valid `{"iv","data"}` envelope — so
+`_handleResponse` decodes the *envelope* and returns it as if it were the
+entity. Model parsers then silently decode it into empty/default records
+(e.g. `AgentRecord.fromJson(envelope)` yields `agentId == ''`, `name == ''`)
+with no exception or log. This is the single-object counterpart of the
+list-shape bug; `getList` at least wraps a non-list into a list, but the map
+path replaces the real payload with the transport wrapper.
+
+**Expected:** Decrypt first, keep the plaintext's runtime type, then validate
+its shape *after* the status gate — throw a plain `ApiException` if a 2xx
+single-object body is not a `Map`, instead of misreporting a backend contract
+change as a decrypt/integrity failure. A fix exists on the sibling
+`build/fe-api` branch (commit `1046461`, "report decrypted non-object bodies as
+shape errors") and is awaiting merge into this branch.
+
+**Test impact:** `test/unit/api_client_single_object_response_edges_test.dart`
+locks the current contract: an encrypted array/string/null body makes `get`
+return the raw iv/data map; all five single-object verbs share the fallback;
+and the leaked envelope silently parses into a default `AgentRecord`. Once the
+fix lands, invert those expectations to a clear `ApiException` with a
+shape-error message.
+
+## 2026-11-20 — Encrypted error statuses are accepted as data on the map path
+
+**Severity:** high  
+**Location:** `lib/services/api_service/api_client.dart` — `_decryptResponse`
+(lines 51-60), contrast `getList` and `_handleResponse`.
+
+**Observed:** `_decryptResponse` never checks `statusCode` after a successful
+decryption. If an error response *is* a valid AES envelope with an object
+plaintext (e.g. a 401/500 carrying `{"detail": ...}`), the decrypted map is
+returned to the caller as ordinary data: no `ApiException`, no
+`onUnauthorized`, and therefore no silent token recovery. This narrows the
+older "Authenticated `getList` drops errors and disables 401 recovery" entry,
+which states that the map path is safe because of its try/catch fallback —
+that is true only for the *plaintext* error bodies the backend ships today,
+not for an encrypted error envelope.
+
+**Expected:** Run the status gate after decryption on the single-object path
+too: a non-2xx body must throw `ApiException` (surfacing the decrypted
+`detail`) and a 401 must fire `onUnauthorized`, regardless of whether the body
+was encrypted. The status-gate work on the sibling `build/fe-api` branch
+addresses this and is awaiting merge into this branch.
+
+**Test impact:** `test/unit/api_client_single_object_response_edges_test.dart`
+locks the current contract: encrypted 401/500 object bodies come back as data
+with `onUnauthorized` never called, while a plaintext 401 still throws and
+fires the callback. Once fixed, flip the two encrypted-error cases to expect
+`ApiException` + one `onUnauthorized` call and keep the plaintext contrast as a
+regression anchor.
+
 ## 2026-11-20 — Group invalidation misses the settings cache keys
 
 **Severity:** medium  
