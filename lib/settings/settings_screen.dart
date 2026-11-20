@@ -1505,18 +1505,31 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// the Models tab. Reuses the full-record PUT in [_updateProviderModels]
   /// (the backend has no dedicated activation route) and refreshes from the
   /// server so the Models row mirrors the persisted state.
+  ///
+  /// That PUT serialises every provider field, so seed it from the authoritative
+  /// GET /providers/{name} record first — exactly like the list's `is_active` /
+  /// `is_streaming` toggles and the model/provider editors. The cached list row
+  /// was captured at load time; persisting it here would silently clobber any
+  /// model set or routing flag changed since then from another session (or by
+  /// the backend's own test-model route, which rewrites `active_models` and
+  /// `is_active`).
   Future<void> _toggleModelActive(
       String providerName, String modelName, bool active) async {
     final idx = _providers.indexWhere((p) => p.name == providerName);
     if (idx < 0) return;
-    final provider = _providers[idx];
-    final activeModels = Map<String, bool>.from(provider.activeModels);
+    // [_freshProviderForEdit] folds the authoritative record into
+    // _providers[idx], so the full-record PUT below — which reads the other
+    // fields back from that same list entry — preserves everything the user
+    // did not touch. Best-effort: a failed lookup leaves the cached row usable.
+    final fresh = await _freshProviderForEdit(_providers[idx]);
+    if (!mounted) return;
+    final activeModels = Map<String, bool>.from(fresh.activeModels);
     if (active) {
       activeModels[modelName] = true;
     } else {
       activeModels.remove(modelName);
     }
-    await _updateProviderModels(providerName, provider.models, activeModels);
+    await _updateProviderModels(providerName, fresh.models, activeModels);
     await _loadProviders();
   }
 
