@@ -1213,6 +1213,18 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
+  /// Reads one of the nested maps in a `GET /stats/*/by-agent` response
+  /// defensively. The router proxies the tracker's nested dicts verbatim with
+  /// no validation, so a stale/cached payload (or a hand-edited stats row) can
+  /// carry a non-map `agents` or a non-map per-agent entry. `as Map<String,
+  /// dynamic>?` throws a TypeError on a wrong type rather than yielding null —
+  /// and because the whole fetch sits inside a single try/catch, one malformed
+  /// agent would discard the timing/token data for every *other* valid agent
+  /// in that window. Skip malformed values so every valid agent still surfaces,
+  /// matching the agent-data list readers in the individual tabs.
+  static Map<String, dynamic> _statsAgentMap(dynamic value) =>
+      value is Map<String, dynamic> ? value : const <String, dynamic>{};
+
   /// Fetches the per-agent timing and token breakdowns for one stats window.
   /// GET /stats/timing/by-agent and GET /stats/tokens/by-agent return
   /// `{"agents": {<id>: {<period>: {...}}}}`. Both are best-effort: a stats
@@ -1221,10 +1233,9 @@ class _SettingsScreenState extends State<SettingsScreen>
     final timing = <String, TimingBreakdown>{};
     try {
       final stats = await _statsService.getTimingByAgent(periods: [period]);
-      final agents = stats['agents'] as Map<String, dynamic>? ?? {};
+      final agents = _statsAgentMap(stats['agents']);
       for (final entry in agents.entries) {
-        final windows = entry.value as Map<String, dynamic>?;
-        final breakdown = windows?[period];
+        final breakdown = _statsAgentMap(entry.value)[period];
         if (breakdown is Map<String, dynamic>) {
           timing[entry.key] = TimingBreakdown.fromJson(breakdown);
         }
@@ -1234,10 +1245,9 @@ class _SettingsScreenState extends State<SettingsScreen>
     final tokens = <String, PeriodTokenUsage>{};
     try {
       final stats = await _statsService.getTokenUsageByAgent(periods: [period]);
-      final agents = stats['agents'] as Map<String, dynamic>? ?? {};
+      final agents = _statsAgentMap(stats['agents']);
       for (final entry in agents.entries) {
-        final windows = entry.value as Map<String, dynamic>?;
-        final breakdown = windows?[period];
+        final breakdown = _statsAgentMap(entry.value)[period];
         if (breakdown is Map<String, dynamic>) {
           tokens[entry.key] = PeriodTokenUsage.fromJson(breakdown);
         }
