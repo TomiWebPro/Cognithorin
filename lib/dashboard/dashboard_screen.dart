@@ -760,11 +760,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
         _isDialogOpen = false;
       });
     } finally {
+      // A session swap can land while this PUT is in flight: `_onBackendChanged`
+      // clears both status-tracking maps on a swap (see above), and a fresh
+      // status change for the same agent can repopulate them before this now-
+      // stale request settles. Removing unconditionally here would clear the
+      // *new* session's busy flag — re-enabling a card whose PUT is still in
+      // flight — and drop its optimistic override, letting a late pre-change
+      // refresh revert the card with no explanation. The success/failure
+      // hand-offs above already bail on a changed fingerprint; apply the same
+      // identity check to the cleanup so a stale attempt can only ever touch
+      // its own session's maps. On a genuine Disconnect this screen is already
+      // disposed and the listener cleared the maps, so skipping is correct too.
+      final sameSession = fingerprint == _sessionFingerprint();
       // Clear the busy flag on every outcome — success, failure, or a
       // disconnect that disposed this screen mid-request — so the card can
       // never keep a stuck spinner and a later retry stays possible. Guard
       // setState because the early `!mounted` returns above still run this.
-      if (mounted) {
+      if (mounted && sameSession) {
         setState(() => _busyAgentIds.remove(agentId));
       }
       // Keep the override for a *confirmed* change: a refresh GET that started
@@ -774,7 +786,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // a fetch that started after the change lands. A failed/unconfirmed
       // change drops its override here so the rollback in the catch (or a later
       // refresh) is not masked by a stale target.
-      if (!statusConfirmed) _pendingStatuses.remove(agentId);
+      if (sameSession && !statusConfirmed) _pendingStatuses.remove(agentId);
     }
   }
 
