@@ -68,6 +68,18 @@ void main() {
       expect(timing.remainingMs, 1200.0);
     });
 
+    test('component percentages are not clamped, unlike idlePct', () {
+      // generatingPct/harnessPct/waitPct are raw component/total ratios with
+      // no clamp; only idlePct is clamped. A negative backend component thus
+      // renders a negative percentage in the stats legend. Pin the asymmetry
+      // so a blanket clamp on all four getters cannot slip in silently.
+      final timing = TimingBreakdown(generatingMs: -200, totalMs: 1000);
+      expect(timing.generatingPct, -20.0);
+      expect(timing.harnessPct, 0.0);
+      expect(timing.waitPct, 0.0);
+      expect(timing.idlePct, 100);
+    });
+
     test('a non-positive total yields 0 percent for every derived field', () {
       final zero = TimingBreakdown.fromJson({});
       expect(zero.idlePct, 0);
