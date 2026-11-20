@@ -104,6 +104,30 @@ class _MyAppState extends State<MyApp> {
     }
     final connected = _backendService.isConnected;
 
+    // Only a genuine connection flip may push a new session's URL/token into
+    // the ApiClient from this listener. Every other route into `connected`
+    // already performs its own authoritative hand-off: the onboarding login
+    // and startup restore arrive as a flip (and `_init`'s `if (ok)` branch sets
+    // the same values), a Settings → Reconnect uses the pushed ConnectContent's
+    // own `onConnected` (connection_tab.dart) which sets the base URL/token and
+    // saves the URL, and a background `_tryRecover` sets the ApiClient token
+    // itself before it notifies.
+    //
+    // Doing it on a *no-flip* notification is unsafe:
+    // `BackendConnectionService.tryConnect` mutates shared state, and its
+    // source future is deliberately left un-cancelled when the host bounds it
+    // with `.timeout`. A saved-session restore whose `/token` POST stalls and
+    // then answers minutes later can complete long after the user abandoned it
+    // and connected to a different backend. That late `connected` still writes
+    // the stale attempt's token into the service, and repointing the ApiClient
+    // from it here would silently move the live dashboard onto the rejected
+    // backend, where every request 401s with no login form to correct it. Let
+    // only real flips through so the ApiClient stays on the session the user
+    // actually chose. The fingerprint check below is intentionally outside
+    // this guard: an in-place token change still invalidates the cache so the
+    // data screens refetch from the current session.
+    final isFlip = connected != _wasConnected;
+
     // A `connected` notification that arrives while the host is in
     // manual-connect mode did NOT come from the connect screen's explicit
     // hand-off (`onConnected` clears this flag before it opens the gate). The
@@ -134,32 +158,30 @@ class _MyAppState extends State<MyApp> {
     // flip path below still covers disconnects, where there is no new token to
     // compare against.
     if (connected) {
-      // Make this listener the single authority for handing an authenticated
-      // session to the ApiClient and starting health checks. There are paths
-      // into `connected` that bypass both explicit hand-off sites:
-      //   * `_init` bounds the restore with `.timeout(_authTimeout, ...)`, but
-      //     `Future.timeout` does not cancel its source. A backend that answers
-      //     the root probe then stalls on POST /token makes `_init` time out
-      //     and fall through to the connect screen; when that same tryConnect
-      //     finally succeeds it flips the service to `connected` with a fresh
-      //     token long after `_init`'s `if (ok)` branch (the only place that
-      //     set the ApiClient token and called startMonitoring) was skipped.
-      //   * a background `_tryRecover` can restore `connected` in place.
-      // Previously such a late `connected` was treated as a genuine flip
-      // below (_wasConnected = true, plus a stray popUntil), yet the ApiClient
-      // still had no token — so the home gate stayed on the connect screen
-      // while the service claimed a live, unmonitored session. The only escape
-      // was re-authenticating from scratch. Syncing here closes both gaps: the
-      // gate sees the token and health checks become active for every route
-      // into `connected`. The redundant sets in `_init`/`_onConnected` are
-      // harmless; this also keeps a recovered/superseded token consistent with
-      // the service's current one.
       final url = _backendService.currentUrl;
-      if (url != null) _apiClient.setBaseUrl(url);
       final token = _backendService.token;
-      if (token != null) _apiClient.setToken(token);
-      _backendService.startMonitoring();
+      // Push the service's URL/token into the ApiClient and (re)start health
+      // checks only on a real flip. This still closes the two gaps the old
+      // unconditional sync handled: a late restore that becomes the *first*
+      // authenticated session is a flip (false → true), so the gate sees its
+      // token and monitoring starts, and a health-monitor restore after a drop
+      // is likewise a flip. A background recovery or a Settings → Reconnect
+      // keeps `connected` true across the change and is handed off by its own
+      // code path (see the comment above), so neither needs — nor must — be
+      // re-pointed here.
+      if (isFlip) {
+        if (url != null) _apiClient.setBaseUrl(url);
+        if (token != null) _apiClient.setToken(token);
+        _backendService.startMonitoring();
+      }
 
+      // Invalidate on any session identity change, flip or not. A token swapped
+      // in place by an unauthorized recovery changes the fingerprint with no
+      // flip, and the mounted data screens must drop their snapshots so they
+      // refetch with the new token. Keep this outside the `isFlip` guard: a
+      // late stale attempt changes the service token too, and the resulting
+      // refetch simply reloads the *current* session's data from the
+      // still-correct ApiClient — a harmless extra fetch rather than a hijack.
       final fingerprint = '$url|$token';
       if (fingerprint != _sessionFingerprint) {
         _sessionFingerprint = fingerprint;
@@ -167,7 +189,7 @@ class _MyAppState extends State<MyApp> {
       }
     }
 
-    if (connected == _wasConnected) return;
+    if (!isFlip) return;
     _wasConnected = connected;
     if (!connected) {
       // Only the explicit Disconnect action (via _onDisconnect -> disconnect())
