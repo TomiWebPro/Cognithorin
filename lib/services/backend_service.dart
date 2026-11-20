@@ -224,6 +224,17 @@ class BackendConnectionService extends ChangeNotifier {
   /// background 401 after the disconnect can never silently re-login.
   bool _superseded = false;
 
+  /// Monotonic session generation, advanced by every explicit session transition
+  /// ([disconnect], [tryConnect], [login]). A silent recovery captures it at
+  /// entry and re-checks after each await: an explicit disconnect/reconnect that
+  /// happens while the recovery's awaits are in flight must abort it without any
+  /// state writes. Otherwise a recovery whose `POST /token` or `/users/me`
+  /// verification straddles a `disconnect()` would reinstall the freshly minted
+  /// JWT (bumping the backend's `token_version`) and flip the status back to
+  /// connected — undoing the user's explicit disconnect while monitoring has
+  /// already stopped and credentials have already been cleared.
+  int _sessionGeneration = 0;
+
   String? get savedUrl => _savedUrl;
   String? get currentUrl => _currentUrl;
   ConnectionStatus get status => _status;
@@ -280,7 +291,13 @@ class BackendConnectionService extends ChangeNotifier {
       // user explicitly reconnects, the session that replaced this one owns
       // the account and must not be evicted by a background 401's recovery.
       if (_isRecovering || _superseded) return;
+      // Capture the generation at the moment recovery starts. If an explicit
+      // session transition happens while it is in flight, the recovery aborts
+      // without touching state and this handler must not write a stale
+      // "Authentication failed" disconnect over the new session either.
+      final generation = _sessionGeneration;
       _tryRecover().then((recovered) {
+        if (generation != _sessionGeneration) return;
         if (!recovered && !_supersededDuringRecovery) {
           _status = ConnectionStatus.disconnected;
           _error = 'Authentication failed';
@@ -317,7 +334,10 @@ class BackendConnectionService extends ChangeNotifier {
 
   Future<bool> tryConnect(String url, {String? username, String? password}) async {
     // An explicit (re)connect is the only thing that clears a supersession
-    // latch: a fresh login legitimately becomes the newest session.
+    // latch: a fresh login legitimately becomes the newest session. Advancing
+    // the generation also invalidates any silent recovery still in flight, so
+    // this new connection cannot be clobbered by that recovery's stale result.
+    _sessionGeneration++;
     _superseded = false;
     final base = _normalizeBaseUrl(url);
     _status = ConnectionStatus.connecting;
@@ -540,7 +560,12 @@ class BackendConnectionService extends ChangeNotifier {
           // recovery with the now-cleared token, and don't overwrite that
           // reason with a generic authentication failure.
           if (_superseded) return;
+          // Track the generation across recovery: an explicit disconnect while
+          // it is in flight invalidates its result, so this probe must not write
+          // a stale "Authentication lost" over the new session state.
+          final generation = _sessionGeneration;
           final recovered = await _tryRecover();
+          if (generation != _sessionGeneration) return;
           // A supersession handled by onUnauthorized during recovery has
           // already cleared the token and disconnected with the specific
           // reason; don't overwrite it with a generic message here.
@@ -588,16 +613,23 @@ class BackendConnectionService extends ChangeNotifier {
     if (_isRecovering) return false;
     _isRecovering = true;
     _supersededDuringRecovery = false;
+    final generation = _sessionGeneration;
     try {
-      return await _recoverSession();
+      return await _recoverSession(generation);
     } finally {
       _isRecovering = false;
     }
   }
 
   /// Actual recovery work, run under the [_isRecovering] guard by [_tryRecover].
-  Future<bool> _recoverSession() async {
+  ///
+  /// [generation] is the session generation captured at entry. An explicit
+  /// disconnect/reconnect advanced it at any await below; that ends this
+  /// recovery immediately, without installing a JWT or changing connection
+  /// state, so the user's explicit action stays authoritative.
+  Future<bool> _recoverSession(int generation) async {
     final creds = await loadCredentials();
+    if (generation != _sessionGeneration) return false;
     final username = creds.$1;
     final password = creds.$2;
     if (username == null || password == null || _currentUrl == null) {
@@ -612,6 +644,7 @@ class BackendConnectionService extends ChangeNotifier {
         body: jsonEncode({'username': username, 'password': password}),
       ).timeout(const Duration(seconds: 5));
 
+      if (generation != _sessionGeneration) return false;
       if (response.statusCode != 200) return false;
 
       final data = jsonDecode(response.body) as Map<String, dynamic>;
@@ -626,6 +659,9 @@ class BackendConnectionService extends ChangeNotifier {
       // restarting the login ping-pong. Discard it and leave the disconnect
       // _handleSupersession() already performed intact.
       if (_superseded || _supersededDuringRecovery) return false;
+      // An explicit disconnect/reconnect during the login POST must win: never
+      // reinstall the just-minted JWT onto a client that was told to clear it.
+      if (generation != _sessionGeneration) return false;
 
       _token = newToken;
       _apiClient?.setToken(newToken);
@@ -652,6 +688,9 @@ class BackendConnectionService extends ChangeNotifier {
       // connected (or fire onReconnected) once a session has legitimately
       // replaced this one.
       if (_superseded || _supersededDuringRecovery) return false;
+      // Likewise after the verification probe: an explicit disconnect while it
+      // was in flight must not be undone by flipping back to connected.
+      if (generation != _sessionGeneration) return false;
 
       _status = ConnectionStatus.connected;
       _error = null;
@@ -672,6 +711,9 @@ class BackendConnectionService extends ChangeNotifier {
     if (_currentUrl == null) return null;
     // Explicit user login clears a prior supersession latch. Silent recovery
     // (which POSTs /token directly in _recoverSession) never reaches here.
+    // Advancing the generation also aborts any recovery still in flight, so its
+    // stale result cannot overwrite this newly established session.
+    _sessionGeneration++;
     _superseded = false;
     try {
       final body = <String, dynamic>{'username': username, 'password': password};
@@ -711,6 +753,11 @@ class BackendConnectionService extends ChangeNotifier {
   }
 
   void disconnect() {
+    // Invalidate any silent recovery whose awaits are still in flight: without
+    // this generation bump, a recovery whose POST /token or /users/me probe
+    // completes after the disconnect would reinstall a JWT and flip the status
+    // back to connected, while monitoring is stopped and credentials cleared.
+    _sessionGeneration++;
     stopMonitoring();
     clearCredentials();
     _superseded = false;
