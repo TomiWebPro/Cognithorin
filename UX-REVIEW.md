@@ -1148,3 +1148,14 @@ expect a `TimeoutException` result (null token) and update that claim.
 **Expected:** Clamp every legend percentage to 0–100 and treat non-finite inputs as 0; guard `_fmtMs` against non-finite durations so the idle row shows a finite value.
 
 **Test impact:** `test/unit/timing_nonfinite_drift_tripwires_test.dart` locks the model-layer outputs (200%, `Infinity%`, `NaNms`, `Infinitym`) and `test/widget/stats_drifted_timing_legend_test.dart` locks the rendered over-100% / negative idle label. Once the fixes land, invert these to the clamped/finite values. A fix for the legend percentages exists on the sibling `build/fe-flow` branch (commit `2c0437d`) and one for the idle duration at `93d9a99`, both awaiting merge into this branch.
+
+## 2026-11-20 — A failing dashboard pause PUT settled after disposal calls setState on an unmounted screen
+
+**Severity:** medium  
+**Location:** `lib/dashboard/dashboard_screen.dart` — `DashboardScreen._togglePause` (catch block at lines 115-135).
+
+**Observed:** The pause/resume action optimistically flips the agent status, awaits `AgentService.updateAgent`, and on failure rolls the status back with an unguarded `setState(() => _runtimes[idx].agent.status = oldStatus)` **before** its `if (!mounted) return;` check (line 119). The success path is correctly guarded (line 108), but the error path is not. If the user leaves the dashboard while a PUT is in flight and the backend then rejects it (e.g. a slow 500), the rollback runs against a disposed `State`: Flutter reports `"setState() called after dispose(): _DashboardScreenState ... (lifecycle state: defunct, not mounted)"` as a late async error. The rollback is pointless (the widget is gone) and the error is logged, so the failure is both harmless and noisy — but it indicates the async action is not torn down with its screen, exactly the class of bug the onboarding disposal guards already prevent.
+
+**Expected:** Move the `if (!mounted) return;` check to the very top of the catch block (before the rollback `setState`), matching the success path. The optimistic mutation lives only in this widget, so there is nothing to roll back once it is disposed.
+
+**Test impact:** `test/widget/dashboard_toggle_dispose_test.dart` locks the current contract as a tripwire: with the PUT gated, the dashboard is disposed while the request is in flight, then the gate completes with a 500. A guarded `Zone` captures the resulting `"setState() called after dispose()"` error so the tripwire can assert it happened without failing the suite; the control asserts a successful PUT settled after disposal produces no error. Once the guard is fixed, invert the tripwire to `expect(errors, isEmpty)` (and drop the reason string).
