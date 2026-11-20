@@ -124,8 +124,10 @@ class OnboardingService {
   /// `GET /onboarding/passkey` — returns the passkey string and its PNG QR.
   ///
   /// This route needs a JWT Bearer token but is excluded from the backend's
-  /// encryption middleware, so its JSON body is plain. Use [ApiClient.getPlain]
-  /// (not [ApiClient.get], which would try to AES-decrypt the plain response).
+  /// encryption middleware, so its JSON body is plain. It goes through
+  /// [ApiClient.getPlain] to make the plain-authenticated tier explicit
+  /// ([ApiClient.get] also honours the exclusion set, but reads as the
+  /// encrypted default at the call site).
   Future<OnboardingPasskeyBundle> getPasskey() async =>
       OnboardingPasskeyBundle.fromJson(
         await _client.getPlain('/onboarding/passkey'),

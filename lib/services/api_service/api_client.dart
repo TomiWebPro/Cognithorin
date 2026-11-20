@@ -234,9 +234,10 @@ class ApiClient {
   /// Use this for endpoints that require a JWT Bearer token but are excluded
   /// from the encryption middleware (e.g. `/onboarding/passkey`), whose bodies
   /// are plain JSON rather than an `{"iv","data"}` envelope. [ApiClient.get]
-  /// would try to decrypt such a response and only succeed through its
-  /// decrypt-failure fallback; this method makes the plain-authenticated tier
-  /// explicit so it cannot silently break if that fallback is tightened.
+  /// already short-circuits excluded paths via [_isEncryptionExcluded] and
+  /// returns their plain body; this method makes the plain-authenticated tier
+  /// explicit at the call site so a caller cannot accidentally route such a
+  /// response through a decrypt path in a future refactor.
   Future<Map<String, dynamic>> getPlain(
     String path, {
     Map<String, String>? queryParams,
