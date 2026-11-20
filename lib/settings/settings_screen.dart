@@ -1248,36 +1248,68 @@ class _SettingsScreenState extends State<SettingsScreen>
   static Map<String, dynamic> _statsAgentMap(dynamic value) =>
       value is Map<String, dynamic> ? value : const <String, dynamic>{};
 
-  /// Fetches the per-agent timing and token breakdowns for one stats window.
-  /// GET /stats/timing/by-agent and GET /stats/tokens/by-agent return
-  /// `{"agents": {<id>: {<period>: {...}}}}`. Both are best-effort: a stats
-  /// outage leaves that breakdown empty without hiding the runtime overview.
-  Future<_FleetStats> _loadFleetStats(String period) async {
+  /// Fetches the per-agent timing and token breakdowns. GET
+  /// /stats/timing/by-agent and GET /stats/tokens/by-agent return
+  /// `{"agents": {<id>: {<period>: {...}}}}` and accept a comma-separated
+  /// `periods` list: every requested window comes back in the same call. The
+  /// overview used to request only one window, leaving that backend capability
+  /// with no surface here (the global FleetStatsDialog already exposes it).
+  /// [compare] asks for every default window in one call per endpoint and keeps
+  /// the results keyed by agent id and period. Both paths are best-effort: a
+  /// stats outage leaves that breakdown empty without hiding the overview.
+  Future<_FleetStats> _loadFleetStats(String period,
+      {bool compare = false}) async {
+    final periods = compare ? _fleetStatPeriods : [period];
     final timing = <String, TimingBreakdown>{};
+    final timingByPeriod = <String, Map<String, TimingBreakdown>>{};
     try {
-      final stats = await _statsService.getTimingByAgent(periods: [period]);
+      final stats = await _statsService.getTimingByAgent(periods: periods);
       final agents = _statsAgentMap(stats['agents']);
       for (final entry in agents.entries) {
-        final breakdown = _statsAgentMap(entry.value)[period];
-        if (breakdown is Map<String, dynamic>) {
-          timing[entry.key] = TimingBreakdown.fromJson(breakdown);
+        final byPeriod = _statsAgentMap(entry.value);
+        if (compare) {
+          timingByPeriod[entry.key] = {
+            for (final p in periods)
+              if (byPeriod[p] is Map<String, dynamic>)
+                p: TimingBreakdown.fromJson(byPeriod[p] as Map<String, dynamic>),
+          };
+        } else {
+          final breakdown = byPeriod[period];
+          if (breakdown is Map<String, dynamic>) {
+            timing[entry.key] = TimingBreakdown.fromJson(breakdown);
+          }
         }
       }
     } catch (_) {}
 
     final tokens = <String, PeriodTokenUsage>{};
+    final tokensByPeriod = <String, Map<String, PeriodTokenUsage>>{};
     try {
-      final stats = await _statsService.getTokenUsageByAgent(periods: [period]);
+      final stats = await _statsService.getTokenUsageByAgent(periods: periods);
       final agents = _statsAgentMap(stats['agents']);
       for (final entry in agents.entries) {
-        final breakdown = _statsAgentMap(entry.value)[period];
-        if (breakdown is Map<String, dynamic>) {
-          tokens[entry.key] = PeriodTokenUsage.fromJson(breakdown);
+        final byPeriod = _statsAgentMap(entry.value);
+        if (compare) {
+          tokensByPeriod[entry.key] = {
+            for (final p in periods)
+              if (byPeriod[p] is Map<String, dynamic>)
+                p: PeriodTokenUsage.fromJson(byPeriod[p] as Map<String, dynamic>),
+          };
+        } else {
+          final breakdown = byPeriod[period];
+          if (breakdown is Map<String, dynamic>) {
+            tokens[entry.key] = PeriodTokenUsage.fromJson(breakdown);
+          }
         }
       }
     } catch (_) {}
 
-    return _FleetStats(timing: timing, tokens: tokens);
+    return _FleetStats(
+      timing: timing,
+      tokens: tokens,
+      timingByPeriod: timingByPeriod,
+      tokensByPeriod: tokensByPeriod,
+    );
   }
 
   Widget _runtimeSection(String title, List<Widget> children) {
@@ -1738,11 +1770,21 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 }
 
-/// Per-agent stats for one window, keyed by agent id.
+/// Per-agent stats, keyed by agent id. [timing]/[tokens] hold the single
+/// selected window; the [timingByPeriod]/[tokensByPeriod] maps (agent id →
+/// window) hold every window returned when compare mode asks the backend for
+/// all default periods in one call.
 class _FleetStats {
   final Map<String, TimingBreakdown> timing;
   final Map<String, PeriodTokenUsage> tokens;
-  const _FleetStats({required this.timing, required this.tokens});
+  final Map<String, Map<String, TimingBreakdown>> timingByPeriod;
+  final Map<String, Map<String, PeriodTokenUsage>> tokensByPeriod;
+  const _FleetStats({
+    required this.timing,
+    required this.tokens,
+    this.timingByPeriod = const {},
+    this.tokensByPeriod = const {},
+  });
 }
 
 /// Windows offered by the backend stats routers on the by-agent endpoints.
@@ -1751,14 +1793,16 @@ const _fleetStatPeriods = <String>['1h', '3h', '12h', '24h', '7d', 'all'];
 /// Fleet runtime dialog with a live period selector. The runtime rows are
 /// fetched once by the parent; changing the window refetches only the two
 /// best-effort stats breakdowns so the user can compare short and long views
-/// without leaving the overview.
+/// without leaving the overview. "Compare all periods" asks those same endpoints
+/// for every backend default window in a single call each and shows all of them
+/// side by side, instead of reopening the dialog once per window.
 class _FleetRuntimeDialog extends StatefulWidget {
   final List<AgentRuntime> runtimes;
   /// Working alarm counts keyed by agent id. The payload's alarms_count is
   /// always 0 (backend reads the wrong app.state service name), so the parent
   /// fetches these from GET /agents/{id}/alarms before opening the dialog.
   final Map<String, int> alarmCounts;
-  final Future<_FleetStats> Function(String period) loadStats;
+  final Future<_FleetStats> Function(String period, {bool compare}) loadStats;
   final void Function(AgentRecord agent) onSelectAgent;
 
   const _FleetRuntimeDialog({
@@ -1777,6 +1821,9 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
   final _customPeriodCtrl = TextEditingController();
   bool _customOpen = false;
   String? _customError;
+  /// Mirrors the global FleetStatsDialog's compare mode: request every backend
+  /// default window in one call per endpoint and show them side by side.
+  bool _compare = false;
   _FleetStats? _stats;
   bool _loadingStats = false;
 
@@ -1794,15 +1841,40 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
 
   Future<void> _fetchStats() async {
     final requestedPeriod = _period;
+    final compare = _compare;
     setState(() => _loadingStats = true);
-    final stats = await widget.loadStats(requestedPeriod);
-    // A faster response for a newer window must not overwrite this one.
-    if (!mounted || _period != requestedPeriod) return;
+    final stats = await widget.loadStats(requestedPeriod, compare: compare);
+    // A faster response for a newer window/mode must not overwrite this one.
+    if (!mounted || _period != requestedPeriod || _compare != compare) return;
     setState(() {
       _stats = stats;
       _loadingStats = false;
     });
   }
+
+  void _toggleCompare(bool? value) {
+    if (value == null || value == _compare) return;
+    setState(() => _compare = value);
+    _fetchStats();
+  }
+
+  /// One timing row. Extracted so normal and compare mode share the exact same
+  /// labels (including the backend's per-window `runs` count and the explicit
+  /// "no data" for agents absent from a window).
+  String _timingLine(String period, TimingBreakdown? timing) => timing == null
+      ? '$period timing: no data'
+      : '$period timing  ·  gen ${timing.generatingLabel}'
+          '  ·  harness ${timing.harnessLabel}'
+          '  ·  wait ${timing.waitLabel}'
+          '  ·  idle ${timing.idlePct.toStringAsFixed(0)}%'
+          '  ·  ${timing.runs} runs';
+
+  String _tokenLine(String period, PeriodTokenUsage? tokens) => tokens == null
+      ? '$period tokens: no data'
+      : '$period tokens  ·  in ${tokens.inputTokens}'
+          '  ·  out ${tokens.outputTokens}'
+          '  ·  ${tokens.runs} runs'
+          '  ·  cost \$${tokens.cost.toStringAsFixed(4)}';
 
   void _changePeriod(String? value) {
     if (value == null) return;
@@ -1876,6 +1948,26 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
                 ],
               ],
             ),
+            // The by-agent routers accept a comma-separated `periods` list and
+            // return every window in one response. This toggle exposes that
+            // capability instead of forcing one dialog per window (the global
+            // stats dialog already offers the same comparison).
+            Row(
+              children: [
+                SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: Checkbox(
+                    value: _compare,
+                    onChanged: _toggleCompare,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                const Text('Compare all periods',
+                    style: TextStyle(fontSize: 11)),
+              ],
+            ),
             if (_customOpen)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -1910,28 +2002,23 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
                   itemCount: widget.runtimes.length,
                   itemBuilder: (ctx, i) {
                     final r = widget.runtimes[i];
-                    final timing = stats?.timing[r.agent.agentId];
-                    // The backend groups stats by agent id. Agents with no
-                    // recorded runs in the selected window are absent, so show
-                    // an explicit "no data" instead of a misleading 0 row.
-                    final timingLine = timing == null
-                        ? '$_period timing: no data'
-                        : '$_period timing  ·  gen ${timing.generatingLabel}'
-                            '  ·  harness ${timing.harnessLabel}'
-                            '  ·  wait ${timing.waitLabel}'
-                            '  ·  idle ${timing.idlePct.toStringAsFixed(0)}%'
-                            // GET /stats/timing/by-agent includes `runs` with
-                            // each window's totals. TimingBreakdown parses it,
-                            // but this row used to show only the four duration
-                            // figures, leaving the backend's run count hidden.
-                            '  ·  ${timing.runs} runs';
-                    final tokens = stats?.tokens[r.agent.agentId];
-                    final tokenLine = tokens == null
-                        ? '$_period tokens: no data'
-                        : '$_period tokens  ·  in ${tokens.inputTokens}'
-                            '  ·  out ${tokens.outputTokens}'
-                            '  ·  ${tokens.runs} runs'
-                            '  ·  cost \$${tokens.cost.toStringAsFixed(4)}';
+                    final agentId = r.agent.agentId;
+                    // Compare mode reads every window from the single per-agent
+                    // response; normal mode reads only the selected window.
+                    // Agents with no recorded runs in a window are absent from
+                    // it, so each row shows an explicit "no data" rather than a
+                    // misleading 0.
+                    final statLines = <String>[
+                      if (_compare)
+                        for (final p in _fleetStatPeriods) ...[
+                          _timingLine(p, stats?.timingByPeriod[agentId]?[p]),
+                          _tokenLine(p, stats?.tokensByPeriod[agentId]?[p]),
+                        ]
+                      else ...[
+                        _timingLine(_period, stats?.timing[agentId]),
+                        _tokenLine(_period, stats?.tokens[agentId]),
+                      ],
+                    ];
                     // GET /agents/runtime returns `latest_diary` (the most
                     // recent entry's content, truncated to 200 chars by the
                     // router) alongside each agent's diary count. The per-agent
@@ -1976,8 +2063,7 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
                             'Apps ${r.enabledAppsCount}/${r.installedAppsCount} enabled  ·  '
                             'Tabs ${r.openTabs.length}  ·  Actions ${r.recentActions.length}',
                             ?diaryLine,
-                            timingLine,
-                            tokenLine,
+                            ...statLines,
                           ].join('\n'),
                           style: const TextStyle(fontSize: 11),
                         ),
