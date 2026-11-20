@@ -539,6 +539,17 @@ missing.
 | PUT | `/agents/{agent_id}/apps/{app_id}/disable` | `AppService.disableApp(agentId, appId)` | Disable installed app |
 | PUT | `/agents/{agent_id}/apps/{app_id}/config` | `AppService.setAppConfig(agentId, appId, config)` | Set app config (JSON map) |
 
+All dynamic path segments in `AppService` (`agent_id`, `app_id`, `tab_id`) are
+passed through `Uri.encodeComponent` before interpolation, mirroring
+`ProviderService._pathSegment`. This matters most for `app_id`: the backend's
+`POST /apps` accepts any non-empty user-supplied `app_id` without URL-safety
+validation (defaulting it from the app name only when omitted), so an id with
+spaces, `?`, `#` or `%` would otherwise be truncated or mis-parsed by
+`Uri.parse` and make every `/apps/{app_id}` and
+`/agents/{agent_id}/apps/{app_id}` route look up the wrong app. Encoding keeps
+the exact id in the single path segment (a `/` remains a backend routing
+limitation). `installApp` sends `app_id` in the body, so it needs no encoding.
+
 `AppConfigSchema` holds `appId` plus a `List<AppConfigField>`. Each field
 parses `name`, `type`, `label`, `description`, `required`, the raw `default`
 value (which may be a string, int or bool depending on the app manifest) and

@@ -1,6 +1,20 @@
 import 'api_client.dart';
 import 'models.dart';
 
+/// Percent-encode a value that occupies a single path segment.
+///
+/// Mirrors `ProviderService._pathSegment`. The backend accepts any non-empty
+/// string as a custom app `app_id` (its register route only defaults it from
+/// the name — `apps_router.register_app`), so an id may contain spaces, `?`,
+/// `#`, `%` or non-ASCII characters. Interpolating such an id raw into
+/// `'/apps/$appId'` lets [Uri.parse] treat `?`/`#` as URL delimiters (truncating
+/// the path) and `%` as an escape, so the backend looks up the wrong app and
+/// returns 404. Encoding the segment keeps the exact id in the path so the
+/// `{app_id}` route parameter matches. A `/` cannot be matched by the
+/// single-segment route even when encoded — that is a backend routing
+/// limitation, not a client one.
+String _pathSegment(String value) => Uri.encodeComponent(value);
+
 class AppService {
   final ApiClient _client;
 
@@ -15,14 +29,14 @@ class AppService {
   }
 
   Future<AppRecord> getApp(String appId) async {
-    final data = await _client.get('/apps/$appId');
+    final data = await _client.get('/apps/${_pathSegment(appId)}');
     return AppRecord.fromJson(data);
   }
 
   /// `GET /apps/{app_id}/config-schema` — config fields declared by the app's
   /// manifest. Authenticated, AES-256-GCM encrypted.
   Future<AppConfigSchema> getAppConfigSchema(String appId) async {
-    final data = await _client.get('/apps/$appId/config-schema');
+    final data = await _client.get('/apps/${_pathSegment(appId)}/config-schema');
     return AppConfigSchema.fromJson(data);
   }
 
@@ -41,11 +55,11 @@ class AppService {
       registerApp(manifest.toJson());
 
   /// `DELETE /apps/{app_id}` → `{"deleted": true}`.
-  Future<DeleteResult> unregisterApp(String appId) async =>
-      DeleteResult.fromJson(await _client.delete('/apps/$appId'));
+  Future<DeleteResult> unregisterApp(String appId) async => DeleteResult.fromJson(
+      await _client.delete('/apps/${_pathSegment(appId)}'));
 
   Future<AppRecord> updateApp(String appId, Map<String, dynamic> body) async {
-    final data = await _client.put('/apps/$appId', body: body);
+    final data = await _client.put('/apps/${_pathSegment(appId)}', body: body);
     return AppRecord.fromJson(data);
   }
 
@@ -61,9 +75,10 @@ class AppService {
 
   Future<List<AgentAppRecord>> getAgentApps(String agentId,
       {bool enabledOnly = false}) async {
+    final aid = _pathSegment(agentId);
     final path = enabledOnly
-        ? '/agents/$agentId/apps/enabled'
-        : '/agents/$agentId/apps';
+        ? '/agents/$aid/apps/enabled'
+        : '/agents/$aid/apps';
     final list = await _client.getList(path);
     return list
         .map((e) => AgentAppRecord.fromJson(e as Map<String, dynamic>))
@@ -76,7 +91,7 @@ class AppService {
     String? config,
   }) async {
     final data = await _client.post(
-      '/agents/$agentId/apps',
+      '/agents/${_pathSegment(agentId)}/apps',
       body: {
         'app_id': appId,
         'config': config,
@@ -86,24 +101,25 @@ class AppService {
   }
 
   Future<AgentAppRecord> getAgentApp(String agentId, String appId) async {
-    final data = await _client.get('/agents/$agentId/apps/$appId');
+    final data = await _client
+        .get('/agents/${_pathSegment(agentId)}/apps/${_pathSegment(appId)}');
     return AgentAppRecord.fromJson(data);
   }
 
   /// `DELETE /agents/{agent_id}/apps/{app_id}` → `{"deleted": true}`.
   Future<DeleteResult> uninstallApp(String agentId, String appId) async =>
-      DeleteResult.fromJson(
-          await _client.delete('/agents/$agentId/apps/$appId'));
+      DeleteResult.fromJson(await _client.delete(
+          '/agents/${_pathSegment(agentId)}/apps/${_pathSegment(appId)}'));
 
   Future<AgentAppRecord> enableApp(String agentId, String appId) async {
-    final data =
-        await _client.put('/agents/$agentId/apps/$appId/enable');
+    final data = await _client
+        .put('/agents/${_pathSegment(agentId)}/apps/${_pathSegment(appId)}/enable');
     return AgentAppRecord.fromJson(data);
   }
 
   Future<AgentAppRecord> disableApp(String agentId, String appId) async {
-    final data =
-        await _client.put('/agents/$agentId/apps/$appId/disable');
+    final data = await _client
+        .put('/agents/${_pathSegment(agentId)}/apps/${_pathSegment(appId)}/disable');
     return AgentAppRecord.fromJson(data);
   }
 
@@ -113,7 +129,7 @@ class AppService {
     Map<String, dynamic> config,
   ) async {
     final data = await _client.put(
-      '/agents/$agentId/apps/$appId/config',
+      '/agents/${_pathSegment(agentId)}/apps/${_pathSegment(appId)}/config',
       body: {'config': config},
     );
     return AgentAppRecord.fromJson(data);
@@ -133,7 +149,7 @@ class AppService {
 
   /// `GET /agents/{agent_id}/tabs` — list open app tabs for the agent.
   Future<List<TabRecord>> getAgentTabs(String agentId) async {
-    final list = await _client.getList('/agents/$agentId/tabs');
+    final list = await _client.getList('/agents/${_pathSegment(agentId)}/tabs');
     return list
         .map((e) => TabRecord.fromJson(e as Map<String, dynamic>))
         .toList();
@@ -145,7 +161,7 @@ class AppService {
     bool persistent = true,
   }) async {
     final data = await _client.patch(
-      '/tabs/$tabId/persist',
+      '/tabs/${_pathSegment(tabId)}/persist',
       body: {'persistent': persistent},
     );
     return TabPersistenceResult.fromJson(data);
