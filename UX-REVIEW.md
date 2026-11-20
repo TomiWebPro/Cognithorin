@@ -1115,3 +1115,36 @@ no token persisted. The doc comment of
 `test/unit/backend_service_timeout_contracts_test.dart` currently claims every
 call in the service is bounded; once the fix lands, invert the gap test to
 expect a `TimeoutException` result (null token) and update that claim.
+
+## 2026-11-20 — Scalar `config_schema` crashes the AppsTab detail/config dialogs
+
+**Severity:** medium  
+**Location:** `lib/settings/tabs/apps_tab.dart` — `_showAppDetails` (lines 114-117) and `_configureApp` (line 195).
+
+**Observed:** Both dialogs cast `manifest['parameters']`, `['outputs']` and `['config_schema']` straight to `List<dynamic>? ?? []`. The backend normally ships lists, but a hand-edited/cached manifest with a scalar or string in any of those fields makes the cast throw a `TypeError` synchronously from the Details / Configure button's `onPressed` (it is outside the `jsonDecode` try/catch). The tap produces no dialog, no snackbar and no explanation — the splash is the only feedback.
+
+**Expected:** Read these fields through a defensive list reader (accept a real `List`, fall back to `[]` for any other shape), so a malformed manifest opens the dialog with the base rows / a "no configurable settings" message instead of throwing.
+
+**Test impact:** `test/widget/settings_malformed_payload_tripwires_test.dart` locks the current throw: a scalar `config_schema` produces a captured `TypeError` and opens neither the Details nor the Configure dialog, while a real boolean alarm flag is asserted as the contrast. Once the fix is merged, invert those to expect the fallback rows/message. A fix exists on the sibling `build/fe-settings` branch (commit `7825198`) and is awaiting merge into this branch.
+
+## 2026-11-20 — Stringified alarm `triggered` flag renders a fired alarm as pending
+
+**Severity:** low  
+**Location:** `lib/settings/tabs/alarms_tab.dart` — the alarm row builder (line 190).
+
+**Observed:** The fired state is computed as `alarm['triggered'] == true`. A cached or hand-edited payload that spells the flag as `"true"` or `1` compares false, so a fired alarm is rendered with the orange pending icon, no "Triggered" label, and a Cancel action that the backend will reject (the alarm has already fired).
+
+**Expected:** Parse the flag defensively (bool, plus the string/int spellings the backend and caches can produce) before choosing the icon, label and action.
+
+**Test impact:** `test/widget/settings_malformed_payload_tripwires_test.dart` locks the current contract: a string `"true"` renders the pending icon and Cancel action with no "Triggered" text, while a boolean `true` still renders the triggered state. Once the fix is merged, invert the string case to expect the fired rendering. A fix exists on the sibling `build/fe-settings` branch (commit `8bdc007`) and is awaiting merge into this branch.
+
+## 2026-11-20 — Drifted timing payloads overflow the legend percentages and idle label
+
+**Severity:** low  
+**Location:** `lib/services/api_service/models.dart` — `TimingBreakdown` getters (lines 481-503); rendered by `lib/dashboard/stats_screen.dart` — `_timingLegend` (line 324) and `_timingCard` (line 291).
+
+**Observed:** `generatingPct` / `harnessPct` / `waitPct` are `component / total * 100` with no clamp, so a component larger than the total renders e.g. `"200.0%"` in the legend (while the bar painter coerces the segment to full — the two contradict). An overflowing JSON number such as `1e400` decodes to `double.infinity`, yielding `"Infinity%"` and labels like `"NaNms"` / `"-Infinityms"`. `idlePct` is clamped and stays finite, but `idleLabel` (`_fmtMs(total - generating - harness)`) is not. In the infinite case the unbounded pct also breaks `_TimingStackPainter` before the legend can render.
+
+**Expected:** Clamp every legend percentage to 0–100 and treat non-finite inputs as 0; guard `_fmtMs` against non-finite durations so the idle row shows a finite value.
+
+**Test impact:** `test/unit/timing_nonfinite_drift_tripwires_test.dart` locks the model-layer outputs (200%, `Infinity%`, `NaNms`, `Infinitym`) and `test/widget/stats_drifted_timing_legend_test.dart` locks the rendered over-100% / negative idle label. Once the fixes land, invert these to the clamped/finite values. A fix for the legend percentages exists on the sibling `build/fe-flow` branch (commit `2c0437d`) and one for the idle duration at `93d9a99`, both awaiting merge into this branch.
