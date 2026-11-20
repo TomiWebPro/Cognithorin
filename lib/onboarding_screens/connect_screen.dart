@@ -1122,6 +1122,24 @@ class _ConnectContentState extends State<ConnectContent> {
         // Manual reachability check: keep the host/port fields (and the error
         // banner they own) mounted and drive the button's busy state instead.
         _isManualTestActive = true;
+        // This probe deliberately does NOT use the full-form spinner, so clear
+        // any spinner state left behind by a form-swapping probe it superseded.
+        // A manual "Test Connection" can be queued behind a form-swapping probe
+        // (a saved-URL/QR/passkey probe that set [_isDetecting]) when the button
+        // is tapped in the frame before that probe's spinner rebuilds the form.
+        // When the superseded probe then discovers [_hasQueuedProbe], its early
+        // return skips the setState that normally clears [_isDetecting], and
+        // [_releaseProbeGuard] replays this queued probe with keepFormMounted —
+        // which drives only the button spinner. Without clearing here, the
+        // replay finishes with [_isDetecting] still true and build keeps showing
+        // the full-form "Connecting..." spinner: no manual entry, no error
+        // banner, and no way to reach auto-detect, QR or passkey again — a
+        // dead-end on the primary onboarding path. This setState runs in the
+        // same synchronous replay chain as the superseded probe's early return,
+        // so no intermediate frame shows a stale spinner. Uses only existing
+        // state — no new widget.
+        _isDetecting = false;
+        _detectStatus = '';
       } else {
         _isDetecting = true;
         _detectStatus = 'Connecting...';
