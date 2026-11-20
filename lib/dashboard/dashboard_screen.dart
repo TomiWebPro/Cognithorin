@@ -1716,6 +1716,25 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
     _load();
   }
 
+  /// Read a string from the raw backend context map without a build-time cast.
+  ///
+  /// `GET /agents/{id}/context` is decoded straight from JSON, and these values
+  /// are backend-controlled. A bare `data[key] as String?` throws a TypeError
+  /// when a key is present but not a String — e.g. `last_updated` moving from an
+  /// ISO-8601 string to a unix-epoch number, or `context` becoming a structured
+  /// object. That throw landed in [_load]'s catch and parked the dialog on its
+  /// error state; because the error-state Retry re-issues the *same* request
+  /// against the same payload, it could never recover — a permanent dead-end
+  /// whose only escape was dismissing the dialog and losing the context view.
+  /// Treat a non-string value as absent so the existing empty/absent fallbacks
+  /// keep the dialog renderable. Mirrors the dashboard detail dialog's
+  /// `_jsonString` guard; this State is a separate class, so it carries its own
+  /// copy. No new widget is needed.
+  static String? _jsonString(Map<String, dynamic> json, String key) {
+    final value = json[key];
+    return value is String ? value : null;
+  }
+
   Future<void> _load() async {
     try {
       // Each call starts a new request, so the error-state Retry actually
@@ -1726,8 +1745,8 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
       final data = await widget.load().timeout(_loadTimeout);
       if (!mounted) return;
       setState(() {
-        _content = data['context'] as String? ?? '';
-        _lastUpdated = data['last_updated'] as String?;
+        _content = _jsonString(data, 'context') ?? '';
+        _lastUpdated = _jsonString(data, 'last_updated');
         _loading = false;
       });
     } catch (e) {
