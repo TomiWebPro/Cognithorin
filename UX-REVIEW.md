@@ -4,6 +4,34 @@ Findings observed while writing hermetic tests under `test/`. These are app
 behaviours the test dept cannot fix (lib/** is read-only for this dept).
 Tests lock the current, observable behaviour and reference entries here.
 
+## 2026-11-20 — Password-type app config fields render unmasked
+
+**Severity:** low  
+**Location:** `lib/settings/tabs/apps_tab.dart` — `_configureApp` (lines
+225-262), the config-dialog field builder.
+
+**Observed:** The dialog special-cases only two `config_schema` types:
+`boolean` becomes a `CheckboxListTile` and `integer` opts into the numeric
+keyboard. Every other type — including `password` — falls through to a plain
+`TextField` with no `obscureText`. The backend's data-driven apps declare real
+`password` config fields (e.g. the `notify` app's `api_key`,
+`apps/notify/manifest.py`), so any bearer token/secret typed there is shown in
+cleartext on screen and in screenshots. `number`, `float`, `list` and `object`
+fields are likewise plain text and are saved back as raw strings; that part is
+benign because the handlers coerce them (`_float`, json parsing), but it means
+the dialog does no client-side type validation for those fields.
+
+**Expected:** Use `obscureText: ftype == 'password'` (ideally with a reveal
+toggle) so secrets are masked, and avoid echoing an existing secret back into
+the field in cleartext.
+
+**Test impact:** `test/widget/apps_tab_config_types_test.dart` locks the real
+behaviour: only `boolean` renders a checkbox, numeric keyboard is used only
+for `integer`, a `password` field has `obscureText == false`, and
+`number`/`list`/`object`/`password` values are saved as raw strings while
+`integer`/`boolean` are typed. Once masked, invert the `obscureText`
+expectation.
+
 ## 2026-11-20 — Non-object encrypted bodies leak the AES envelope to callers
 
 **Severity:** medium  
