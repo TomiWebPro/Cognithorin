@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../services/api_service/api_client.dart';
 import '../../services/api_service/settings_service.dart';
 import '../../services/backend_service.dart';
+import '../test_result_format.dart';
 
 class SecurityTab extends StatefulWidget {
   final SettingsService settingsService;
@@ -544,9 +545,16 @@ class _SecurityTabState extends State<SecurityTab> {
   Widget build(BuildContext context) {
     if (_loading) return const Center(child: CircularProgressIndicator());
 
-    final dbEncrypted = _securityData['database_encryption_enabled'] == true;
-    final dbCipherAvail = _securityData['database_encryption_available'] == true;
-    final keyringAvail = _securityData['keyring_available'] == true;
+    // GET /settings/security returns real JSON booleans, but a cached or
+    // proxied payload can stringify them ("true"/"1"). A bare `== true` would
+    // then read every capability as false: the Encryption Enabled switch
+    // renders OFF while encryption is actually on, `dbCipherAvail` disables
+    // that switch (blocking a legitimate toggle), and Keyring Available shows
+    // "No". Parse through the shared wire reader the other settings views use
+    // so the backend's real capability state is what the user sees.
+    final dbEncrypted = parseBoolFlag(_securityData['database_encryption_enabled']);
+    final dbCipherAvail = parseBoolFlag(_securityData['database_encryption_available']);
+    final keyringAvail = parseBoolFlag(_securityData['keyring_available']);
     final keyringService = _securityData['keyring_service_name'] ?? 'Cognithor';
     final keyringKey = _securityData['keyring_key_name'] ?? 'db_key';
 
