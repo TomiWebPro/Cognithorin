@@ -1038,6 +1038,18 @@ class _StatsScreenState extends State<StatsScreen> {
   Widget _agentTimingTile(_AgentTimingStat agent) {
     final t = agent.timing;
     return Padding(
+      // Key the tile by the agent's stable id so its internal expansion state
+      // follows the *agent*, not its row position. `_agentTimings` is re-sorted
+      // by total time on every load and reassigned from
+      // `_allAgentTimingData[_selectedPeriod]` on each period switch, so which
+      // agent occupies a given row changes. ExpansionTile is stateful and these
+      // tiles are otherwise keyless siblings, so Flutter reuses the element at
+      // each index and carries its `_expanded` flag onto whichever agent now
+      // sits there: an agent the user never expanded appeared expanded with
+      // another agent's timing numbers, and the one they did expand collapsed
+      // — easy to misread as the wrong agent's data. A ValueKey keeps each
+      // agent bound to its own tile across re-sorts. Mirrors _agentTile.
+      key: ValueKey(agent.agentId),
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: ExpansionTile(
         tilePadding: const EdgeInsets.symmetric(horizontal: 0),
@@ -1080,6 +1092,17 @@ class _StatsScreenState extends State<StatsScreen> {
 
   Widget _agentTile(_AgentStat agent) {
     return Padding(
+      // Key by the agent's stable id so expansion state follows the agent
+      // across period switches. `_agents` is re-sorted by token total on every
+      // load and replaced from `_allAgentData[_selectedPeriod]` in
+      // `_applyPeriod`, so row positions change between periods. Without a key
+      // Flutter reuses each stateless Padding (and its stateful ExpansionTile
+      // child) by position, leaving the old `_expanded` flag attached to a
+      // different agent — expanding Alpha in 24h then switching to 7d could
+      // show Beta expanded (with Beta's Input/Output/Cost/Runs) while Alpha
+      // appeared collapsed, so the user could readily read the wrong agent's
+      // breakdown. ValueKey binds the state to the agent, not the row.
+      key: ValueKey(agent.agentId),
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: ExpansionTile(
         tilePadding: const EdgeInsets.symmetric(horizontal: 0),
