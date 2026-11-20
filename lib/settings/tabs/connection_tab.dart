@@ -128,7 +128,20 @@ class _ConnectionTabState extends State<ConnectionTab> {
       Map<String, dynamic>? decoded;
       if (passkeyStr != null) {
         try {
-          final raw = utf8.decode(base64.decode(passkeyStr));
+          // onboarding_router.py builds this with base64.urlsafe_b64encode,
+          // whose '-'/'_' alphabet Dart's standard base64 decoder rejects
+          // (FormatException). Decode URL-safe first, then fall back to the
+          // standard alphabet for any legacy passkeys, so the derived
+          // Host/Username/Password/Encryption card never silently vanishes
+          // just because the generated password produced a '-' or '_'.
+          // The PNG `qr_code` below is plain base64.b64encode and stays as-is.
+          late final Uint8List bytes;
+          try {
+            bytes = base64Url.decode(passkeyStr);
+          } on FormatException {
+            bytes = base64.decode(passkeyStr);
+          }
+          final raw = utf8.decode(bytes);
           decoded = jsonDecode(raw) as Map<String, dynamic>;
         } catch (_) {}
       }
