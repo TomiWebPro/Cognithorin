@@ -809,7 +809,7 @@ slash-containing provider models.
 | POST | `/settings/users` | `SettingsService.createUser(username, password)` / `SettingsService.createUserTyped(...)` | Password must be ≥8 chars with upper/lower/digit; ack `{username, created}` parsed to `UserCreateResult` by the typed variant |
 | PUT | `/settings/users/me/password` | `SettingsService.changePassword(old, new)` / `SettingsService.changePasswordTyped(...)` | Backend 403 if `old_password` is wrong; ack `{updated}` parsed to `PasswordChangeResult` by the typed variant |
 | GET | `/settings/security` | `SettingsService.getSecuritySettings()` | → TTL/encryption/keyring flags (raw map) |
-| PUT | `/settings/security` | `SettingsService.updateSecuritySettings(values)` / `SettingsService.updateSecuritySettingsTyped(values)` | Keys: `access_token_expire_minutes` (0.5–10), `database_encryption_enabled`; ack `{updated}` parsed to `SecuritySettingsUpdateResult` by the typed variant |
+| PUT | `/settings/security` | `SettingsService.updateSecuritySettings(values)` / `SettingsService.updateSecuritySettingsTyped(values)` | Keys: `access_token_expire_minutes` (0.5–10), `database_encryption_enabled`; ack `{updated}` parsed to `SecuritySettingsUpdateResult` by the typed variant. Use `SecuritySettings.toPartialUpdateBody()` to send only the intended key — the backend toggles DB encryption whenever `database_encryption_enabled` is present, even if unchanged |
 
 The flat config endpoints also have typed variants: `getSettingsTyped()` parses
 `GET /settings` into `AppSettings`, whose getters coerce the backend's
@@ -830,6 +830,16 @@ its correct Dart type. `SecuritySettings.toUpdateBody()` builds the string-value
 body expected by `PUT /settings/security`, where the encryption flag must be the
 literal string `"true"`/`"false"` (a Dart bool would be sent as a JSON boolean
 and rejected by the backend's `.lower()` check).
+
+The backend treats the **presence** of `database_encryption_enabled` in the PUT
+payload as an instruction to run `toggle_encryption` — it re-encrypts the
+companion log DB and holds an `encryption_in_progress` lock, rejecting any
+concurrent change with 409. Echoing an unchanged flag read from
+`GET /settings/security` on a TTL-only write would therefore trigger an
+unnecessary toggle (and can block a real one). `SecuritySettings.toPartialUpdateBody()`
+builds a payload containing only the fields the caller supplies — both keys are
+still emitted as strings — so a targeted update sends only the key it intends
+to change. `toUpdateBody()` remains for intentional full round-trips.
 
 Both user-data endpoints also have typed variants so every data response is
 parsed into a model: `AuthService.getUserInfoTyped()` parses `GET /users/me`

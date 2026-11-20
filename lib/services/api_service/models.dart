@@ -1685,9 +1685,35 @@ class SecuritySettings {
   /// Both keys must be strings: the backend parses the TTL with `float()` and
   /// the encryption flag with `.lower() in ("true", "1", "yes")`. Sending a
   /// Dart bool directly would send a JSON boolean and fail on the backend.
+  ///
+  /// This emits both fields, which is safe for an intentional full round-trip.
+  /// For a targeted write use [toPartialUpdateBody] instead: the backend
+  /// treats the *presence* of `database_encryption_enabled` as a request to
+  /// run `toggle_encryption`, so echoing an unchanged flag would trigger an
+  /// unnecessary toggle (and a 409 while another change is in progress).
   Map<String, String> toUpdateBody() => {
         'access_token_expire_minutes': accessTokenExpireMinutes.toString(),
         'database_encryption_enabled': databaseEncryptionEnabled.toString(),
+      };
+
+  /// Body for a partial `PUT /settings/security` that emits only the supplied
+  /// fields. The backend applies each present key and leaves the rest alone:
+  /// `access_token_expire_minutes` is parsed with `float()` and range-checked,
+  /// while the *presence* of `database_encryption_enabled` runs
+  /// `toggle_encryption` (which also re-encrypts the companion log DB and
+  /// holds an `encryption_in_progress` lock). Passing only the field being
+  /// changed therefore avoids toggling database encryption on a TTL-only
+  /// write. Both values are emitted as strings — a Dart bool would be sent as
+  /// a JSON boolean and rejected by the backend's `.lower()` check.
+  Map<String, String> toPartialUpdateBody({
+    double? accessTokenExpireMinutes,
+    bool? databaseEncryptionEnabled,
+  }) =>
+      <String, String>{
+        if (accessTokenExpireMinutes != null)
+          'access_token_expire_minutes': accessTokenExpireMinutes.toString(),
+        if (databaseEncryptionEnabled != null)
+          'database_encryption_enabled': databaseEncryptionEnabled.toString(),
       };
 }
 
