@@ -307,11 +307,32 @@ class _AppsTabState extends State<AppsTab> {
   /// Backend config-schema fields can carry an `enum` of allowed values (e.g.
   /// an app's `op` or `mode`). Expose those choices as a dropdown instead of a
   /// free-text box so the UI cannot offer values the backend will reject.
+  /// GET /apps/{app_id}/config-schema returns an app manifest's schema verbatim
+  /// (the router does no validation), so a malformed custom-app manifest can
+  /// carry a non-list `enum`. `as` throws a type error on a wrong type rather
+  /// than yielding null, so check with `is` before reading the values.
   static List<String> _enumValues(dynamic field) {
-    final raw = (field is Map ? field['enum'] : null) as List<dynamic>?;
-    if (raw == null) return const <String>[];
+    final raw = field is Map ? field['enum'] : null;
+    if (raw is! List) return const <String>[];
     return raw.map((e) => e.toString()).toList();
   }
+
+  /// Reads a text attribute of a config-schema field defensively. These fields
+  /// come straight from GET /apps/{app_id}/config-schema, which proxies the app
+  /// manifest without validating it — a custom app registered outside this UI
+  /// can carry e.g. a numeric `name` or `type`. `as String?` throws a TypeError
+  /// (it does not yield null) on a non-string, and these readers run in dialog
+  /// build()/validator/save code, so one such value used to take down the whole
+  /// Settings screen. Normalise through toString() like the other wire readers
+  /// in this feature, falling back only when the value is absent.
+  static String _schemaText(dynamic field, String key, [String fallback = '']) {
+    if (field is! Map) return fallback;
+    final value = field[key];
+    return value == null ? fallback : value.toString();
+  }
+
+  static bool _schemaRequired(dynamic field) =>
+      field is Map && field['required'] == true;
 
   /// Config-schema fields whose value is a structured JSON document rather
   /// than a scalar. The backend stores config as a JSON object and many apps
@@ -335,9 +356,9 @@ class _AppsTabState extends State<AppsTab> {
   /// Inline validation mirroring the backend config-schema types so bad input
   /// is reported here instead of persisting a value of the wrong shape (which
   /// an app only discovers at runtime).
-  static String? _validateConfigField(Map<String, dynamic> field, String text) {
-    final ftype = field['type'] as String? ?? 'string';
-    final required = field['required'] == true;
+  static String? _validateConfigField(dynamic field, String text) {
+    final ftype = _schemaText(field, 'type', 'string');
+    final required = _schemaRequired(field);
     final value = text.trim();
     if (value.isEmpty) return required ? 'Required' : null;
     switch (ftype) {
@@ -414,9 +435,9 @@ class _AppsTabState extends State<AppsTab> {
     // instead of being rendered in cleartext in this dialog.
     final obscured = <String, bool>{};
     for (final field in configSchema) {
-      final fname = field['name'] as String? ?? '';
-      final ftype = field['type'] as String? ?? 'string';
-      final fdefault = field['default'];
+      final fname = _schemaText(field, 'name');
+      final ftype = _schemaText(field, 'type', 'string');
+      final fdefault = field is Map ? field['default'] : null;
       final current = currentConfig[fname] ?? fdefault;
       var initial = _initialConfigText(ftype, current);
       final enumValues = _enumValues(field);
@@ -456,11 +477,11 @@ class _AppsTabState extends State<AppsTab> {
               shrinkWrap: true,
               children: [
                 ...configSchema.map<Widget>((field) {
-                final fname = field['name'] as String? ?? '';
-                final ftype = field['type'] as String? ?? 'string';
-                final flabel = field['label'] as String? ?? fname;
-                final fdesc = field['description'] as String? ?? '';
-                final freq = field['required'] == true;
+                final fname = _schemaText(field, 'name');
+                final ftype = _schemaText(field, 'type', 'string');
+                final flabel = _schemaText(field, 'label', fname);
+                final fdesc = _schemaText(field, 'description');
+                final freq = _schemaRequired(field);
                 final ctrl = controllers[fname]!;
                 final enumValues = _enumValues(field);
 
@@ -592,8 +613,8 @@ class _AppsTabState extends State<AppsTab> {
                       // so even untouched fields must be sent — and typed correctly.
                       final values = <String, dynamic>{};
                       for (final field in configSchema) {
-                        final fname = field['name'] as String? ?? '';
-                        final ftype = field['type'] as String? ?? 'string';
+                        final fname = _schemaText(field, 'name');
+                        final ftype = _schemaText(field, 'type', 'string');
                         values[fname] = _parseConfigValue(ftype, controllers[fname]!.text);
                       }
                       saving.value = true;
