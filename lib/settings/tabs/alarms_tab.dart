@@ -255,19 +255,28 @@ class _AlarmsTabState extends State<AlarmsTab> {
                           border: OutlineInputBorder(), isDense: true),
                       autofocus: true,
                       // POST /agents/{id}/alarms parses `time` with
-                      // datetime.fromisoformat and rejects a value in the past
-                      // with 422. Reject empty, unparseable and past times here
-                      // against the same clock the backend uses so bad input
-                      // gets inline feedback instead of a failed round-trip.
+                      // datetime.fromisoformat. Reject empty and unparseable
+                      // values here so bad input gets inline feedback instead of
+                      // a failed round-trip. The backend only rejects a *past*
+                      // time for agent-type alarms — see the validator below.
                       validator: (v) {
                         final value = v?.trim() ?? '';
                         if (value.isEmpty) return 'Required';
                         final parsed = DateTime.tryParse(value);
                         if (parsed == null) return 'Use an ISO date-time';
-                        if (!parsed.isAfter(_nowForTimeType(timeType))) {
-                          return timeType == 'agent'
-                              ? 'Time must be in the future (agent time)'
-                              : 'Time must be in the future';
+                        // core/time/alarm_service.py::set_alarm only returns
+                        // None (which POST surfaces as 422 "Alarm time is in
+                        // the past") in its `agent` branch, where alarm_dt is
+                        // compared to the agent clock. For `real` it merely
+                        // converts the real-time delta — including a negative
+                        // one — to agent time and stores the alarm, so the
+                        // backend accepts a past real time with a 200. Applying
+                        // the future check to both types rejected input the
+                        // router accepts and showed a misleading inline error.
+                        // Scope it to agent time so the form mirrors the router.
+                        if (timeType == 'agent' &&
+                            !parsed.isAfter(_nowForTimeType(timeType))) {
+                          return 'Time must be in the future (agent time)';
                         }
                         return null;
                       }),
