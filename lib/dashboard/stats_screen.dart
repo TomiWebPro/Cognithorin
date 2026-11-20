@@ -253,8 +253,24 @@ class _StatsScreenState extends State<StatsScreen> {
     return (tokRes, timRes, agentRes, agentTimingRes);
   }
 
+  /// Whether any stats payload is available to render. The [_load] fast path
+  /// (and the graceful-degradation check in its catch) must not treat a
+  /// completed-but-empty load as usable data: a backend that legitimately
+  /// reports no data for any period still sets `_dataFullyLoaded`, and a later
+  /// failed refresh then shows ErrorWithRetry with a Retry button. That Retry
+  /// calls [_load] with `force: false`, so without this check the fast path
+  /// would just re-apply the empty period and clear the error — Retry silently
+  /// did nothing, leaving the app-bar Refresh button as the only way to
+  /// actually refetch. Requiring real data here makes Retry issue a fresh
+  /// request whenever there is nothing on screen.
+  bool _hasLoadedData() =>
+      _allTokenData.isNotEmpty ||
+      _allTimingData.isNotEmpty ||
+      _allAgentData.isNotEmpty ||
+      _allAgentTimingData.isNotEmpty;
+
   Future<void> _load({bool force = false}) async {
-    if (_dataFullyLoaded && !force) {
+    if (_dataFullyLoaded && !force && _hasLoadedData()) {
       _applyPeriod();
       return;
     }
@@ -390,10 +406,7 @@ class _StatsScreenState extends State<StatsScreen> {
       // no-data case, mirroring the dashboard's graceful degradation. For a
       // refresh, surface the failure in a SnackBar so the user knows the data
       // is stale rather than silently unchanged.
-      if (_allTokenData.isNotEmpty ||
-          _allTimingData.isNotEmpty ||
-          _allAgentData.isNotEmpty ||
-          _allAgentTimingData.isNotEmpty) {
+      if (_hasLoadedData()) {
         _error = null;
         if (force) {
           ScaffoldMessenger.of(context).showSnackBar(
