@@ -77,7 +77,11 @@ class AppSlider extends StatelessWidget {
   final String? valueLabel;
 
   /// Optional secondary line, e.g. 'Higher values speed up the agent clock'.
-  /// Muted and excluded from semantics (it is decorative guidance).
+  /// Muted and excluded from semantics while the slider is enabled (it is
+  /// decorative guidance). When [onChanged] is null, this text is the reason
+  /// the control is unavailable, so it is folded into the focusable slider
+  /// node's label — otherwise assistive technology would announce only a
+  /// disabled slider with no explanation (see the class doc).
   final String? helperText;
 
   /// Lowest allowed value. Defaults to 0.
@@ -103,6 +107,15 @@ class AppSlider extends StatelessWidget {
     final colors = theme.colorScheme;
     final enabled = onChanged != null;
     final active = activeColor ?? colors.primary;
+    // A disabled slider cannot explain itself through the visually-muted,
+    // ExcludeSemantics-wrapped helper below, so append that reason to the
+    // focusable node's name (Slider owns that node and sets isSemanticBoundary,
+    // so a separate Semantics/hint wrapper would only create a second,
+    // non-actionable node). Enabled sliders keep the bare label, preserving the
+    // signed-off "helper is decorative" exclusion.
+    final accessibleName = !enabled && helperText != null
+        ? '$label. $helperText'
+        : label;
 
     return Padding(
       padding: padding,
@@ -127,7 +140,8 @@ class AppSlider extends StatelessWidget {
           // the focused slider announces only its value ("0.5x, slider, 50%").
           // [semanticFormatterCallback] then supplies the human-readable value
           // as the slider's value, giving one clean node: "Time Ratio, slider,
-          // 0.5x" with the increment/decrement actions intact.
+          // 0.5x" with the increment/decrement actions intact. [accessibleName]
+          // adds the disabled helper reason above; see the declaration.
           SliderTheme(
             data: SliderTheme.of(context).copyWith(
               activeTrackColor: active,
@@ -150,7 +164,7 @@ class AppSlider extends StatelessWidget {
               min: min,
               max: max,
               divisions: divisions,
-              label: label,
+              label: accessibleName,
               semanticFormatterCallback: (double v) =>
                   v == value ? (valueLabel ?? _percent(v)) : _percent(v),
             ),
