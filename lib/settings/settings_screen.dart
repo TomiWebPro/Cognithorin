@@ -825,13 +825,17 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   Future<void> _viewContext(AgentRecord agent) async {
     try {
-      final data = await _runtimeService.getAgentContext(agent.agentId);
-      // GET /agents/{id}/context normally returns strings, but a stale/cached
-      // payload can carry a non-string value (e.g. a structured context blob or
-      // a numeric timestamp). `as String?` throws a TypeError on a non-string —
-      // it does not yield null — which would take down the whole Settings screen
-      // the moment the Context dialog opens. Every other agent-data wire reader
-      // in this feature goes through toString(); apply the same rule here.
+      // Read GET /agents/{id}/context directly instead of going through
+      // RuntimeService.getAgentContext. That service re-casts both fields with
+      // `as String?`, which throws a TypeError on a non-string before this
+      // method ever sees the data — so the defensive toString() reads below
+      // (and the guard they replace) would never actually run. A stale/cached
+      // payload can carry a structured context blob or a numeric timestamp;
+      // reading the raw response here lets every field be coerced safely, the
+      // same way the two runtime views below read their agent-data endpoints.
+      final data = await widget.apiClient.get(
+        '/agents/${Uri.encodeComponent(agent.agentId)}/context',
+      );
       final contextText = data['context']?.toString() ?? '';
       final lastUpdated = data['last_updated']?.toString();
       if (!mounted) return;
