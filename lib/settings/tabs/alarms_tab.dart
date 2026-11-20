@@ -63,6 +63,15 @@ class _AlarmsTabState extends State<AlarmsTab> {
     return id is String && id.isNotEmpty ? id : null;
   }
 
+  /// Reads an alarm's text fields (`message`, `time_type`) as strings. The list
+  /// rows feed these straight into build(), and `as String?` throws a type error
+  /// — it does not yield null — on a non-String, so a stale or cached payload
+  /// carrying e.g. a number would take down the whole Settings screen. Every
+  /// other wire reader in this tab already goes through toString()/tryParse;
+  /// apply the same rule here, matching the Notes tab's title/content readers.
+  static String _alarmText(Map<String, dynamic> alarm, String key) =>
+      alarm[key]?.toString() ?? '';
+
   /// GET /agents/{agent_id}/alarms returns `created_at` on every alarm (the
   /// rows are ordered by it), but the Alarms tab used to drop that field — the
   /// only backend timestamp with no surface here. Render it defensively: a
@@ -418,6 +427,8 @@ class _AlarmsTabState extends State<AlarmsTab> {
                           itemBuilder: (context, index) {
                             final alarm = _alarms[index];
                             final alarmId = _alarmId(alarm);
+                            final message = _alarmText(alarm, 'message');
+                            final timeType = _alarmText(alarm, 'time_type');
                             final triggered = alarm['triggered'] == true;
                             final isTemp = alarmId?.startsWith('__temp') ?? false;
                             return Opacity(
@@ -428,13 +439,13 @@ class _AlarmsTabState extends State<AlarmsTab> {
                                   triggered ? Icons.alarm_off : Icons.alarm,
                                   color: triggered ? Colors.grey : Colors.orange,
                                 ),
-                                title: Text(alarm['message'] as String? ?? '',
+                                title: Text(message,
                                     style: const TextStyle(fontWeight: FontWeight.w600)),
                                 subtitle: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
                                     Text(
-                                      '${alarm['alarm_time'] ?? alarm['time'] ?? ''}  |  ${alarm['time_type'] ?? 'agent'}',
+                                      '${alarm['alarm_time'] ?? alarm['time'] ?? ''}  |  ${timeType.isEmpty ? 'agent' : timeType}',
                                       style: const TextStyle(fontSize: 12),
                                     ),
                                     Text(
