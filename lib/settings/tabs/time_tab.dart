@@ -10,7 +10,18 @@ class TimeTab extends StatefulWidget {
   /// cache the clock (notably Alarms) can re-read it before validating input.
   final VoidCallback? onClockChanged;
 
-  const TimeTab({super.key, required this.apiClient, this.onClockChanged});
+  /// Opens the Alarms tab. Agent-time alarms are validated and fired against
+  /// the clock configured here, and the Alarms tab already links back here via
+  /// its "Configure time" shortcut — without the reverse link, changing the
+  /// clock left no direct way to review or create the alarms it governs.
+  final VoidCallback? onOpenAlarms;
+
+  const TimeTab({
+    super.key,
+    required this.apiClient,
+    this.onClockChanged,
+    this.onOpenAlarms,
+  });
 
   @override
   State<TimeTab> createState() => _TimeTabState();
@@ -371,6 +382,32 @@ class _TimeTabState extends State<TimeTab> {
                     child: const Text('Reset to Defaults'),
                   ),
                 ),
+                // The Alarms tab links here ("Configure time") because agent
+                // alarms are checked against this clock; offer the return trip
+                // so a clock change can be followed straight to the alarms it
+                // governs instead of a sidebar hunt.
+                if (widget.onOpenAlarms != null) ...[
+                  const SizedBox(height: 16),
+                  const Divider(height: 1),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      const Icon(Icons.alarm, size: 14, color: Colors.grey),
+                      const SizedBox(width: 6),
+                      const Expanded(
+                        child: Text(
+                          'Agent-time alarms fire against this clock',
+                          style: TextStyle(fontSize: 11, color: Colors.grey),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: widget.onOpenAlarms,
+                        child: const Text('View alarms',
+                            style: TextStyle(fontSize: 12)),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),

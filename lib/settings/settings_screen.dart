@@ -1456,6 +1456,11 @@ class _SettingsScreenState extends State<SettingsScreen>
                             onClockChanged: () {
                               if (mounted) setState(() => _clockVersion++);
                             },
+                            // Alarms link here to configure the clock its
+                            // times are validated against; complete the round
+                            // trip so a clock change leads straight back to
+                            // the alarms it governs.
+                            onOpenAlarms: () => _tabController.animateTo(7),
                           ),
                           SecurityTab(
                             settingsService: _settingsService,
