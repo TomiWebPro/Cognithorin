@@ -630,6 +630,16 @@ class _ConnectContentState extends State<ConnectContent> {
 
   Future<void> _scanWithCamera() async {
     if (_isScanning) return;
+    // A camera scan is a new action with its own failure surface: the
+    // top-of-form banner, beside the button the user actually tapped. It is NOT
+    // a passkey-field action, so clear that source before probing. Otherwise a
+    // scanner/platform error (the catch below) inherits a stale
+    // [_errorFromPasskey] from an earlier invalid paste and is rendered beside
+    // the passkey field — last on the form, scrolled out of view under the
+    // keyboard — where the tap reads as a no-op: the exact dead-end
+    // [_errorFromPasskey] exists to prevent. A successful scan resets this too
+    // via [_processQrText]. Uses only the existing [_errorBanner].
+    _errorFromPasskey = false;
     setState(() => _isScanning = true);
 
     String? result;
@@ -671,6 +681,15 @@ class _ConnectContentState extends State<ConnectContent> {
 
   Future<void> _pickAndScanQr() async {
     if (_isPickingFile) return;
+    // Mirror the camera-scan path: a file-QR pick is a new action, so every
+    // failure it produces (plugin/platform error, unreadable file path, or an
+    // undecodable image) belongs at the top of the form next to the button the
+    // user tapped — not beside the passkey field. That field may be revealed
+    // and, with the keyboard open, scrolled out of view; leaving a stale
+    // passkey-error placement here would hide the pick's error and make the tap
+    // look inert. A successful decode resets this via [_processQrText]. Uses
+    // only the existing [_errorBanner].
+    _errorFromPasskey = false;
     setState(() => _isPickingFile = true);
 
     try {
