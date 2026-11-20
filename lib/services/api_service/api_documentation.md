@@ -306,6 +306,7 @@ route addition or removal detectable as a drift in one place.
 > | 2026-11-20 | `f823563` | Mechanical (verb, path) set diff: scraped routes vs. matrix | 65 = 65, zero missing/extra/duplicate; all 13 routers accounted for |
 > | 2026-11-20 | `1fff956` | Fresh 13-router scrape + middleware/exclusion/wire-format re-check | 65 = 65; no drift; no code change |
 > | 2026-11-20 | `1fff956` | Independent slice audits (apps/tabs, providers/settings/security, agents/runtime/stats) plus the connection/onboarding layer | No discrepancies in any slice; no code change needed |
+> | 2026-11-20 | `1fff956` | Fresh field-by-field re-check of every backend response builder against its `fromJson()` across all 13 routers, an empirical parse probe of every typed model, and a stale-doc sweep of all 88 documented service-method references | 65 = 65; every model parses every emitted field; no drift; no code change needed |
 
 | Tier | Method | Backend path | Service method |
 |---|---|---|---|
