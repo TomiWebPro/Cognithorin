@@ -163,6 +163,7 @@ void main() {
         );
         await pumpSettled(tester);
         expect(find.text('Reset Time Config'), findsOneWidget);
+        expect(find.text('Reset time configuration to defaults?'), findsOneWidget);
         await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
         await tester.pumpAndSettle();
       });
@@ -186,6 +187,38 @@ void main() {
 
       expect(fake.callCount('PUT', '/time/config'), 1);
       expect(find.textContaining('Failed: ApiException(500)'), findsOneWidget);
+    });
+
+    /// `_resetToDefaults` cancels the pending auto-save timer before issuing
+    /// the default PUT. A slider change followed immediately by a reset must
+    /// therefore produce exactly one write (the reset), never the slider's
+    /// ratio a few seconds later. The timer cancellation is executed by the
+    /// existing tests but its effect was never observed.
+    testWidgets('resetting cancels a pending slider auto-save', (tester) async {
+      fake.jsonGet('/time/config', config());
+      fake.jsonPut('/time/config', <String, dynamic>{});
+
+      await withFakeHttp(fake, () async {
+        await pumpTime(tester);
+
+        tester.widget<Slider>(find.byType(Slider)).onChanged!(0.75);
+        await pumpSettled(tester);
+        expect(fake.callCount('PUT', '/time/config'), 0);
+
+        await confirmReset(tester);
+        // Pump well past the original 3-second debounce window.
+        await tester.pump(const Duration(seconds: 4));
+        await pumpSettled(tester);
+      });
+
+      expect(fake.callCount('PUT', '/time/config'), 1);
+      final request =
+          fake.requests.firstWhere((r) => r.method == 'PUT') as http.Request;
+      expect(jsonDecode(request.body) as Map<String, dynamic>, {
+        'real_epoch': '1970-01-01T00:00:00+00:00',
+        'agent_epoch': '1970-01-01T00:00:00+00:00',
+        'ratio': 1.0,
+      });
     });
   });
 
@@ -365,6 +398,79 @@ void main() {
       // Only the picked field changed; the other field and ratio are carried.
       expect(body['agent_epoch'], '2026-07-08T09:10:11Z');
       expect(body['ratio'], 1.0);
+    });
+
+    /// The second picker writes the *agent* controller. Every existing picker
+    /// test drives only 'Real Epoch', so the invariant that picking an agent
+    /// epoch leaves the real epoch untouched in the PUT body was never locked.
+    testWidgets('picking an agent epoch auto-saves only the agent field',
+        (tester) async {
+      fake.jsonGet('/time/config', config());
+      fake.jsonPut('/time/config', <String, dynamic>{});
+
+      await withFakeHttp(fake, () async {
+        await pumpTime(tester);
+        expect(find.text('2026-07-08  09:10:11 UTC'), findsOneWidget);
+
+        await openEpoch(tester, 'Agent Epoch');
+        expect(find.text('OK'), findsOneWidget);
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+        expect(find.text('OK'), findsOneWidget);
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+
+        expect(fake.callCount('PUT', '/time/config'), 0);
+        await tester.pump(const Duration(seconds: 3));
+        await pumpSettled(tester);
+      });
+
+      expect(fake.callCount('PUT', '/time/config'), 1);
+      final request =
+          fake.requests.firstWhere((r) => r.method == 'PUT') as http.Request;
+      final body = jsonDecode(request.body) as Map<String, dynamic>;
+      // Seconds are dropped by the picker and the UTC ISO gains milliseconds,
+      // so a successfully picked value differs from the loaded one.
+      expect(body['agent_epoch'], isA<String>());
+      expect(DateTime.tryParse(body['agent_epoch'] as String), isNotNull);
+      expect(body['agent_epoch'], isNot('2026-07-08T09:10:11Z'));
+      // Only the picked field changed; the real epoch and ratio are carried.
+      expect(body['real_epoch'], '2026-01-02T03:04:05Z');
+      expect(body['ratio'], 1.0);
+    });
+
+    testWidgets('cancelling the agent date picker issues no write',
+        (tester) async {
+      fake.jsonGet('/time/config', config());
+
+      await withFakeHttp(fake, () async {
+        await pumpTime(tester);
+        await openEpoch(tester, 'Agent Epoch');
+        await tester.tap(find.text('Cancel'));
+        await tester.pumpAndSettle();
+      });
+
+      expect(fake.callCount('PUT', '/time/config'), 0);
+      expect(find.text('2026-07-08  09:10:11 UTC'), findsOneWidget);
+      expect(find.text('2026-01-02  03:04:05 UTC'), findsOneWidget);
+    });
+
+    testWidgets('cancelling the agent time picker after a date issues no write',
+        (tester) async {
+      fake.jsonGet('/time/config', config());
+
+      await withFakeHttp(fake, () async {
+        await pumpTime(tester);
+        await openEpoch(tester, 'Agent Epoch');
+        await tester.tap(find.text('OK')); // accept the date
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Cancel')); // abort the time picker
+        await tester.pumpAndSettle();
+      });
+
+      expect(fake.callCount('PUT', '/time/config'), 0);
+      expect(find.text('2026-07-08  09:10:11 UTC'), findsOneWidget);
+      expect(find.text('2026-01-02  03:04:05 UTC'), findsOneWidget);
     });
 
     testWidgets('cancelling the date picker issues no write', (tester) async {
