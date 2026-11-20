@@ -28,6 +28,11 @@ class AppsTab extends StatefulWidget {
   /// so without it there is no way to reach an agent's other sections from here
   /// without bouncing back through Agents first.
   final void Function(String agentId, String section)? onOpenAgentSection;
+  /// Jumps to the Agents tab (index 3 in SettingsScreen). Apps are installed
+  /// per agent, but the registry is global so this tab still has content with
+  /// no agents. The per-app "No agents to install on" hint used to be a dead
+  /// end — like Notes/Diary/Alarms, offer a direct way to create one.
+  final VoidCallback? onOpenAgents;
 
   const AppsTab({
     super.key,
@@ -38,6 +43,7 @@ class AppsTab extends StatefulWidget {
     this.initialAgentId,
     this.focusToken = 0,
     this.onOpenAgentSection,
+    this.onOpenAgents,
   });
 
   @override
@@ -787,6 +793,38 @@ class _AppsTabState extends State<AppsTab> {
                       agentId: _selectedAgentId!,
                       current: 'apps',
                       onOpen: widget.onOpenAgentSection!,
+                    ),
+                  // The global registry below stays useful with no agents, so
+                  // this tab cannot early-return like Notes/Diary/Alarms do.
+                  // Surface the same "Go to Agents" escape hatch here so the
+                  // per-app "No agents to install on" hint is no longer a dead
+                  // end: the only place an agent can be created is Agents.
+                  if (widget.agents.isEmpty && widget.onOpenAgents != null)
+                    Card(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Row(
+                          children: [
+                            Icon(Icons.person_off,
+                                size: 20,
+                                color: Theme.of(context).colorScheme.primary),
+                            const SizedBox(width: 8),
+                            const Expanded(
+                              child: Text(
+                                'No agents to install apps on',
+                                style: TextStyle(fontSize: 13),
+                              ),
+                            ),
+                            TextButton.icon(
+                              onPressed: widget.onOpenAgents,
+                              icon: const Icon(Icons.person_add, size: 16),
+                              label: const Text('Go to Agents',
+                                  style: TextStyle(fontSize: 12)),
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   _OpenTabsSection(
                     apiClient: widget.apiClient,

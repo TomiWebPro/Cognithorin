@@ -1577,6 +1577,11 @@ class _SettingsScreenState extends State<SettingsScreen>
                             initialAgentId: _focusedAgentId,
                             focusToken: _focusToken,
                             onOpenAgentSection: _openAgentSection,
+                            // Apps are installed per agent, so an empty agent
+                            // list leaves the install hints dead ends. Link to
+                            // Agents (index 3), matching the other agent-data
+                            // tabs, so one can be created right here.
+                            onOpenAgents: () => _tabController.animateTo(3),
                           ),
                           NotesTab(
                             apiClient: widget.apiClient,
