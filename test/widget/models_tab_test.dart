@@ -159,6 +159,29 @@ void main() {
       expect(find.byIcon(Icons.check_circle), findsOneWidget);
     });
 
+    /// The result dialog also identifies *which* provider/model was probed.
+    /// Every other test in this group uses the same OpenAI/gpt-4 fixture, so
+    /// the identity rows (`Provider:` and `Model: name (id)`) could be swapped
+    /// or dropped without a single assertion failing. Use a distinct provider
+    /// and model id here so both rows are locked unambiguously.
+    testWidgets('the result dialog names the provider and model id',
+        (tester) async {
+      service.result = {'available': true, 'latency_ms': 9};
+      await pumpModels(tester, [
+        provider(
+          name: 'Anthropic',
+          models: {'claude-3': 'Claude 3 Opus'},
+        ),
+      ]);
+
+      await tester.tap(find.byIcon(Icons.wifi_find));
+      await pumpSettled(tester);
+
+      expect(service.tested, ['Anthropic/claude-3']);
+      expect(find.text('Provider: Anthropic'), findsOneWidget);
+      expect(find.text('Model: claude-3 (Claude 3 Opus)'), findsOneWidget);
+    });
+
     testWidgets('an unavailable model deactivates and shows the error',
         (tester) async {
       service.result = {'available': false, 'error': 'quota exceeded'};

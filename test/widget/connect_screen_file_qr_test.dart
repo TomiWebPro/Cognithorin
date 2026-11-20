@@ -257,4 +257,25 @@ void main() {
       expect(find.text('Manual Entry'), findsOneWidget);
     });
   });
+
+  testWidgets('a picked QR with non-URL text shows the invalid-scan error and '
+      'never connects', (tester) async {
+    // A *decodable* QR whose payload is neither a URL nor a passkey reaches
+    // _processQrText's fallback. The camera path locks that error, but the
+    // file path — a distinct entry point into the same method — had no test
+    // for it, so its error wiring could silently diverge.
+    await withQrFiles(files, () async {
+      await pumpConnect(tester);
+      await pickPickedQr(tester, qr_fixture.makeQrPngBytes('hello world'));
+
+      expect(
+        find.text('Scanned QR does not contain a valid URL or passkey'),
+        findsOneWidget,
+      );
+      expect(backend.tries, isEmpty);
+      expect(backend.savedUrls, isEmpty);
+      expect(connectedCalls, 0);
+      expect(find.text('Manual Entry'), findsOneWidget);
+    });
+  });
 }

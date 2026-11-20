@@ -266,6 +266,32 @@ void main() {
     expect(connectedCalls, 0);
   });
 
+  testWidgets('a valid scan after an invalid one clears the error banner',
+      (tester) async {
+    await pumpConnect(tester);
+
+    await simulateScan(tester, 'not a url or passkey');
+    expect(
+      find.text('Scanned QR does not contain a valid URL or passkey'),
+      findsOneWidget,
+    );
+
+    // A second, valid scan must reset `_error` and drive the normal connect
+    // contract. No test previously sequenced two scans, so the banner's
+    // disappearance after recovery was never observed.
+    await simulateScan(tester, 'http://192.168.5.7:9001');
+
+    expect(
+      find.text('Scanned QR does not contain a valid URL or passkey'),
+      findsNothing,
+    );
+    expect(find.text('Backend Found'), findsOneWidget);
+    expect(backend.tries, [
+      ('http://192.168.5.7:9001', null, null),
+    ]);
+    expect(connectedCalls, 0);
+  });
+
   testWidgets('cancelling the scanner does nothing', (tester) async {
     await pumpConnect(tester);
 
