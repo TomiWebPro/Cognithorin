@@ -612,7 +612,18 @@ class BackendConnectionService extends ChangeNotifier {
       try {
         await _apiClient!.get('/users/me');
       } on ApiException {
+        // A real auth rejection (including a supersession, handled through
+        // onUnauthorized) means the freshly minted token was refused — this
+        // recovery genuinely failed.
         return false;
+      } catch (_) {
+        // A transport-level failure (timeout / socket error) on the verification
+        // probe is inconclusive, not a rejection: `POST /token` just succeeded
+        // above and the new token is already installed, so it is valid. Treating
+        // it as a failed recovery would disconnect with "Authentication failed"
+        // / "Authentication lost" while holding a working token, until the next
+        // 5s /users/me probe reconnects — a spurious disconnect flash with a
+        // misleading reason. Let the health monitor do the real verification.
       }
 
       // Re-check after the verification probe: a supersession can be latched by
