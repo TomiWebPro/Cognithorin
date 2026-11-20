@@ -4,6 +4,41 @@ Findings observed while writing hermetic tests under `test/`. These are app
 behaviours the test dept cannot fix (lib/** is read-only for this dept).
 Tests lock the current, observable behaviour and reference entries here.
 
+## 2026-11-20 — Group invalidation misses the settings cache keys
+
+**Severity:** medium  
+**Location:** `lib/services/cache_service.dart` — `DataCache.invalidateGroup`
+(lines 55-58), with call sites in `lib/settings/settings_screen.dart`
+(lines 186, 264, 307, 470, 483, 487) and
+`lib/services/data_preloader.dart` (lines 37, 44, 51).
+
+**Observed:** Settings lists are cached under the fixed keys `settings:agents`,
+`settings:providers` and `settings:apps`, each tagged with the short group name
+`agents` / `providers` / `apps`. After an agent delete, provider save or app
+change the shell calls `invalidateGroup('agents')` / `('providers')` expecting
+the stale list to be evicted. `invalidateGroup` instead matches the literal key
+prefix `'$group:'`, which none of the `settings:*` keys have, so the call is a
+no-op and the stale rows stay cached for the full TTL (30 s). A freshly mounted
+`SettingsScreen` then hydrates those stale rows in `_tryLoadFromCache` before
+its own refresh resolves — e.g. a deleted agent briefly reappears. The same
+mismatch affects `dashboard:runtimes` (group `runtimes`), which also does not
+start with `runtimes:`. Today only `invalidateAll()` reliably clears these keys;
+the prefix match does accidentally work for `apps:all` (group `apps`), which is
+why the AppsTab's own key is not affected.
+
+**Expected:** Store the group on each `CacheEntry` at write time and evict by
+that value, so invalidation is unambiguous regardless of the key's shape. A fix
+already exists on the sibling `build/fe-api` branch (commit `b9522e7`, "fix
+DataCache group invalidation for endpoint data", merged into `build/frontend`)
+and is awaiting merge into this branch.
+
+**Test impact:** `test/unit/cache_group_invalidation_test.dart` locks the
+current contract: a `settings:agents` / `settings:providers` / `settings:apps`
+entry tagged with its short group survives every `invalidateGroup` call the
+shell issues, while a `agents:*`-prefixed key is evicted and `invalidateAll()`
+clears everything. Once the fix is merged, invert the "survives" expectations
+to assert the settings keys are evicted by their own group invalidation.
+
 ## 2026-11-20 — A failed post-toggle encryption reload still reports success
 
 **Severity:** medium  
