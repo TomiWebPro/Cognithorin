@@ -290,6 +290,14 @@ route addition or removal detectable as a drift in one place.
 > endpoint-tracker token/timing/idle maps) likewise found every `fromJson()`
 > key and payload builder consistent with what the routers emit.
 >
+> An independent fresh-eyes re-audit on 2026-11-20 confirmed the above at the
+> same backend HEAD `f823563` (backend working tree clean, no router/middleware
+> drift): all 65 routes have a matching service method with the correct verb,
+> path/query params and payload keys; every response model was re-checked
+> against the backend's actual dataclasses/dict builders (not just this doc);
+> and the exclusion list and AES-256-GCM wire format still match the middleware.
+> `flutter analyze` and `flutter test` are both clean. No code change was needed.
+>
 > The backend HEAD has advanced from the original baseline `c7e663c` → `c517b82`
 > → `f823563`. The `c517b82` commit (preflight-cluster merge) touched only
 > `apps/`, `proposals/` and `tests/`; the latest `f823563` commit touched only
