@@ -1509,6 +1509,50 @@ class _SettingsScreenState extends State<SettingsScreen>
     await _loadProviders();
   }
 
+  /// Flips the backend's `is_active` router flag from the Providers tab list.
+  /// There is no dedicated activation route — PUT /providers/{name} takes the
+  /// whole record — so read the authoritative record first (the list is cached
+  /// and may be stale), change only `is_active`, and PUT it back so every other
+  /// field is preserved. Reload afterwards so the card's resolved active router
+  /// and the row's flag reflect what the backend actually persisted.
+  ///
+  /// Note the flag is a *fallback*: get_active_provider() prefers the first
+  /// provider (by name) with a truthy active_models entry, so `is_active` only
+  /// decides the router while no model is individually activated. The Providers
+  /// info card explains that rule; this action just exposes the flag directly.
+  Future<void> _toggleProviderActive(
+      ProviderRecord provider, bool active) async {
+    final fresh = await _freshProviderForEdit(provider);
+    final updated = ProviderRecord(
+      id: fresh.id,
+      name: fresh.name,
+      apiKey: fresh.apiKey,
+      baseUrl: fresh.baseUrl,
+      endpointPath: fresh.endpointPath,
+      models: fresh.models,
+      activeModels: fresh.activeModels,
+      headersTemplate: fresh.headersTemplate,
+      authType: fresh.authType,
+      authHeaderName: fresh.authHeaderName,
+      bodyTemplate: fresh.bodyTemplate,
+      responseContentPath: fresh.responseContentPath,
+      responseUsageInputPath: fresh.responseUsageInputPath,
+      responseUsageOutputPath: fresh.responseUsageOutputPath,
+      responseUsageCostPath: fresh.responseUsageCostPath,
+      isStreaming: fresh.isStreaming,
+      isActive: active,
+      maxRetries: fresh.maxRetries,
+      timeoutSeconds: fresh.timeoutSeconds,
+      maxConcurrent: fresh.maxConcurrent,
+    );
+    try {
+      await _providerService.updateProvider(fresh.name, updated);
+    } catch (e) {
+      _showError('Could not update active router: $e');
+    }
+    await _loadProviders();
+  }
+
   /// Reads the authoritative provider record from the backend's single-entity
   /// capability (GET /providers/{name}) before an edit form is seeded from it.
   /// The providers list is loaded once per session and cached, so a provider
@@ -1599,6 +1643,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                             onEdit: (p) => _openProviderForm(p),
                             onAdd: () => _openProviderForm(null),
                             onManageModels: _manageModels,
+                            onToggleActive: _toggleProviderActive,
                           ),
                           ModelsTab(
                             providers: _providers,

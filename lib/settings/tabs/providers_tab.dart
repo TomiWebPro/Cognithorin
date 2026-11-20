@@ -9,6 +9,12 @@ class ProvidersTab extends StatelessWidget {
   final void Function(ProviderRecord) onEdit;
   final VoidCallback onAdd;
   final void Function(ProviderRecord) onManageModels;
+  /// Flips the backend's `is_active` router flag on a provider record. The flag
+  /// used to be reachable only by opening the full Edit form, leaving the list
+  /// (which already explains the backend's routing rule) with no way to act on
+  /// it. See [_toggleProviderActive] in SettingsScreen for the persisted write.
+  final Future<void> Function(ProviderRecord provider, bool active)?
+      onToggleActive;
   final ProviderService? providerService;
 
   const ProvidersTab({
@@ -18,6 +24,7 @@ class ProvidersTab extends StatelessWidget {
     required this.onEdit,
     required this.onAdd,
     required this.onManageModels,
+    this.onToggleActive,
     this.providerService,
   });
 
@@ -188,6 +195,8 @@ class ProvidersTab extends StatelessWidget {
                         onManageModels(p);
                       case 'test':
                         _testProvider(context, p);
+                      case 'toggle-active':
+                        onToggleActive?.call(p, !p.isActive);
                       case 'delete':
                         _confirmDelete(context, p.name);
                     }
@@ -196,6 +205,12 @@ class ProvidersTab extends StatelessWidget {
                     const PopupMenuItem(value: 'edit', child: Text('Edit')),
                     const PopupMenuItem(value: 'models', child: Text('Manage Models')),
                     const PopupMenuItem(value: 'test', child: Text('Test')),
+                    PopupMenuItem(
+                      value: 'toggle-active',
+                      child: Text(p.isActive
+                          ? 'Clear active flag'
+                          : 'Mark as active router'),
+                    ),
                     const PopupMenuItem(value: 'delete', child: Text('Delete')),
                   ],
                 ),
