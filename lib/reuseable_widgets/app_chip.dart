@@ -30,6 +30,10 @@ import 'status_indicator.dart';
 ///    ([semanticLabel], defaulting to the visible [label]); the icon and text
 ///    are excluded so nothing is announced twice, and a null [onPressed] yields
 ///    a visually muted, disabled chip whose optional [disabledHint] is spoken.
+///    At least one of [label]/[semanticLabel] must be non-empty, and a
+///    present-but-empty override is ignored: a chip can never render as an
+///    unnamed button (the same contract `InlineActionButton`/`AppIconButton`
+///    enforce — WCAG 4.1.2).
 ///
 /// Pass a null [onPressed] for a disabled action. This is a compact inline
 /// action, not a primary call-to-action — use `LoadingButton` for busy
@@ -43,7 +47,11 @@ class AppActionChip extends StatelessWidget {
     this.tone,
     this.semanticLabel,
     this.disabledHint,
-  });
+  }) : assert(
+          label != '' || (semanticLabel != null && semanticLabel != ''),
+          'Provide a non-empty label or semanticLabel so the chip has an '
+          'accessible name',
+        );
 
   /// The visible text, e.g. 'CW' or 'Delete'.
   final String label;
@@ -77,9 +85,16 @@ class AppActionChip extends StatelessWidget {
     final enabled = onPressed != null;
     final style = tone?.style(colors);
 
+    // Prefer the first non-empty name source. The constructor assert guarantees
+    // one exists, but resolving here (rather than `semanticLabel ?? label`)
+    // protects release builds where asserts are stripped: a present-but-empty
+    // override can never turn this chip into an unnamed button.
+    final String name =
+        (semanticLabel?.isNotEmpty ?? false) ? semanticLabel! : label;
+
     return _ThemedChip(
       label: label,
-      semanticLabel: semanticLabel ?? label,
+      semanticLabel: name,
       onTap: onPressed,
       icon: icon,
       // A disabled chip is visually muted so a dead affordance is obvious at
@@ -117,7 +132,10 @@ class AppActionChip extends StatelessWidget {
 ///
 /// [AppFilterChip] fixes these in one place: a >= 48dp target, `labelLarge`
 /// typography, theme-derived selected/unselected colours, and a single labelled
-/// semantics node so the selected state is spoken. That node emits `selected`
+/// semantics node so the selected state is spoken. At least one of
+/// [label]/[semanticLabel] must be non-empty, and a present-but-empty override
+/// is ignored, so the chip can never render as an unnamed button (WCAG 4.1.2).
+/// That node emits `selected`
 /// on native and `checked` on web (mirroring Material's own chip): on a button
 /// node the web engine maps `selected` to `aria-current`, which assistive tech
 /// does not announce as a selection, so `checked` (aria-checked) is required
@@ -135,7 +153,11 @@ class AppFilterChip extends StatelessWidget {
     this.onSelected,
     this.semanticLabel,
     this.disabledHint,
-  });
+  }) : assert(
+          label != '' || (semanticLabel != null && semanticLabel != ''),
+          'Provide a non-empty label or semanticLabel so the chip has an '
+          'accessible name',
+        );
 
   /// The visible text, e.g. '24H' or '7D'.
   final String label;
@@ -160,9 +182,15 @@ class AppFilterChip extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final enabled = onSelected != null;
 
+    // Prefer the first non-empty name source (see AppActionChip.build): a
+    // present-but-empty override can never turn this into an unnamed button,
+    // including in release builds where asserts are stripped.
+    final String name =
+        (semanticLabel?.isNotEmpty ?? false) ? semanticLabel! : label;
+
     return _ThemedChip(
       label: label,
-      semanticLabel: semanticLabel ?? label,
+      semanticLabel: name,
       onTap: enabled ? () => onSelected!(!selected) : null,
       // Disabled chips are muted rather than retaining the selected tint, so
       // they no longer look tappable; the selected state is still announced.
@@ -208,7 +236,10 @@ class _ThemedChip extends StatelessWidget {
     this.showCheckmark = false,
     this.announcedTone,
     this.disabledHint,
-  });
+  }) : assert(
+          semanticLabel != '',
+          'semanticLabel must not be empty; the chip needs an accessible name',
+        );
 
   final String label;
   final String semanticLabel;
