@@ -265,9 +265,15 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
       responseContentPath: _contentPathCtrl.text.trim(),
       responseUsageInputPath: _usageInputPathCtrl.text.trim(),
       responseUsageOutputPath: _usageOutputPathCtrl.text.trim(),
-      responseUsageCostPath: _usageCostPathCtrl.text.trim().isEmpty
-          ? null
-          : _usageCostPathCtrl.text.trim(),
+      // A cleared cost path must be sent as '' rather than omitted. The
+      // backend's PUT /providers/{name} reads
+      // payload.get("response_usage_cost_path", existing.response_usage_cost_path),
+      // so an absent key silently keeps the previous path — clearing this
+      // field looked editable but never persisted. An explicit '' is safe:
+      // the backend only extracts a cost when the path is truthy
+      // (endpoint/providers.py: `if self.record.response_usage_cost_path`), so
+      // no cost is read, and toJson() includes the key whenever it is non-null.
+      responseUsageCostPath: _usageCostPathCtrl.text.trim(),
       isStreaming: _isStreaming,
       isActive: _isActive,
       maxRetries: int.tryParse(_maxRetriesCtrl.text) ?? 3,
