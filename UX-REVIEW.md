@@ -2507,3 +2507,30 @@ This is the alternating audit half of the cycle (pass 180 immediately before it 
 - `flutter analyze` → clean ("No issues found!").
 - `flutter test` → pass ("All tests passed!", 2 tests).
 - Only `UX-REVIEW.md` (this dept's findings tracker) was changed this run; no `lib/**` file was touched (all screen audits were read-only and no own-dir defect needed fixing), no `test/` file was added and no caller signature changed. The unrelated pre-existing `analysis_options.yaml` modification (analyzer `exclude:` entries) is another dept's work and was left untouched.
+
+---
+
+## Widget/system pass 182 — 2026-11-20 (read-only fresh-eyes widget/theme audit, no new changes)
+
+This is the alternating widget/system half of the cycle (pass 181 immediately before it was a read-only audit that filed nothing). A focused, fresh-eyes pass over all 35 files in `lib/reuseable_widgets/**` and all 9 files in `lib/theme/**` — plus verification of framework assumptions against the installed Flutter 3.47.6 `packages/flutter/lib/src/` source — surfaced **no new, distinct, user-reachable or authorable-for-adoption defect**. Nothing was fixed directly this run because no qualifying own-dir defect exists. `UX-REVIEW.md` is the only file changed by this dept. There remain **0 open `[ ] [fe-ux]` findings**.
+
+### Scope and method
+- Independent fresh-eyes re-read of the full owned scope (Semantics-tree structure / live regions, colour-only state, 48dp tap-target maths, dark-mode derivation, text-scaling and short-viewport overflow, async/busy robustness, doc-vs-behaviour fidelity, and formatter boundary correctness), deduped against the tracker's 405 open / 119 closed fe-ux entries before any candidate was accepted.
+- Framework claims re-verified from source rather than assumed: `IconTheme` is an `InheritedTheme` so `AppIcon`'s `dependOnInheritedWidgetOfExactType<IconTheme>()` fallback lookup is valid (`icon_theme.dart:24`, `icon.dart:265,294`); Flutter's `SnackBar.build` already wraps its content in `Semantics(container: true, liveRegion: true, …)` (`snack_bar.dart:828-830`), confirming that `AppSnackBar`'s explicit node is a label de-duplicator, not a missing live region; Flutter version confirmed 3.47.6.
+
+### Near-misses deduped (no qualifying new finding)
+Every candidate mapped to an existing filing, an explicitly signed-off non-defect / deliberate trade-off / recorded latent, or was disproved by reachability:
+- `AppSelectableText.maxLines` doc says "ellipsise" but `SelectableText` clips — real doc inaccuracy, but a recorded latent with zero in-tree `maxLines` callers (tracker lines 1910/2260/2417); not reachable, and prior passes deliberately left it.
+- `ShimmerWidget` gradient-stop `clamp(0,1)` monotonicity / all-stops-equal frames — signed-off clamping family (lines 2347/2390/2433).
+- `AppNumberFormat` top-unit / `>60m` / `-0` / min-int edges and `AppTimeFormat` offset/zone validation — signed-off boundaries (passes 103/176).
+- `DialogScrollView` `maxHeightFraction` NaN clamp and `viewInsets` — recorded latent / dropped pass 64.
+- `checkboxTheme.side` flat for disabled — personally re-examined and rejected passes 157/125.
+- Chip `kIsWeb` `checked`/`selected` split (#144) and whole-row `InkWell` single-fire — recorded.
+- `AppSnackBar` action target, `PasswordField` reveal-on-disabled, `AsyncBusyBarrier` `StackFit.loose`, `AsyncActionDialog` success `pop()` under `PopScope.canPop:false`, `ResultDialog` dead `SizedBox`, `AppSlider` formatter equality / ellipsis, label/message ellipsis family, `LoadingButton` busy row, shimmer single-ticker / `AppMotion`, and present-but-empty name/tooltip overrides — all on the signed-off lists.
+- `AppErrorMessage` malformed-input / plugin-exception / `TypeError` families (#540, passes 127–180) — fixed or signed off; the pass-180 plugin fix was re-checked against `PlatformException.toString()` (`message_codec.dart:192`) and its `', null, null)'` tail extraction is correct for the `PlatformException(code, message, null, null)` shape.
+- Raw-literal scan unchanged: the only `Colors.*` uses in code remain `Colors.transparent` and the `Colors.deepPurple` theme seed, and every `fontSize:` literal is a sanctioned M3 token in `app_typography.dart`. `TODO/FIXME/HACK` scan: only the known false positive inside `toDouble`.
+
+### Verification
+- `flutter analyze` → clean ("No issues found!").
+- `flutter test` → pass ("All tests passed!", 2 tests).
+- Only `UX-REVIEW.md` (this dept's findings tracker) was changed this run; no `lib/**` file was touched, no `test/` file was added and no caller signature changed. The unrelated pre-existing `analysis_options.yaml` modification (analyzer `exclude:` entries) is another dept's work and was left untouched.
