@@ -471,6 +471,18 @@ bool _coerceBool(Object? value) {
   return false;
 }
 
+/// Nullable-string counterpart of [_coerceString]: keeps an absent/null field
+/// null (for optional fields such as `model_ref`) but stringifies any echoed
+/// scalar so a write response cannot throw a TypeError.
+String? _coerceStringOrNull(Object? value) => value?.toString();
+
+/// Like [_coerceBool], but preserves the caller's default when the field is
+/// absent. Used by `AgentRecord` flags whose backend default is `true`
+/// (`show_context_window`, `show_notes`, `show_diary`, `show_time`) — feeding a
+/// null through [_coerceBool] directly would yield `false` instead.
+bool _coerceBoolOrDefault(Object? value, bool fallback) =>
+    value == null ? fallback : _coerceBool(value);
+
 /// Typed request payload for `POST /agents` and `PUT /agents/{agent_id}`.
 ///
 /// Mirrors exactly the keys the backend's `create_agent`/`update_agent` routers
@@ -586,25 +598,35 @@ class AgentRecord {
         'status': status,
       };
 
+  /// The write routers echo `name`/`model_ref`/`backup_model_ref`, the
+  /// `agent_can_change_max_past_actions`/`show_time` flags and `status`
+  /// verbatim from the request body (no validation), and SQLite INTEGER
+  /// columns can read back as fractional nums. Strict `as` casts here were the
+  /// only ones left in the record models, so one oddly-typed echoed field
+  /// threw a TypeError and took down the whole agents list / runtime parse.
+  /// Coerce every field through the shared helpers exactly like
+  /// [ProviderRecord] / [AppRecord] / [NoteRecord] already do.
   factory AgentRecord.fromJson(Map<String, dynamic> json) => AgentRecord(
-        id: json['id'] as int?,
-        agentId: json['agent_id'] as String? ?? '',
-        name: json['name'] as String? ?? '',
-        contextWindow: json['context_window'] as int? ?? 4096,
-        modelRef: json['model_ref'] as String?,
-        backupModelRef: json['backup_model_ref'] as String?,
-        maxPastActions: json['max_past_actions'] as int? ?? 15,
-        agentCanChangeMaxPastActions:
-            json['agent_can_change_max_past_actions'] as bool? ?? false,
-        showContextWindow: json['show_context_window'] as bool? ?? true,
-        showNotes: json['show_notes'] as bool? ?? true,
-        showDiary: json['show_diary'] as bool? ?? true,
-        showTime: json['show_time'] as bool? ?? true,
-        status: json['status'] as String? ?? 'active',
-        lastContext: json['last_context'] as String?,
-        lastContextUpdatedAt: json['last_context_updated_at'] as String?,
-        createdAt: json['created_at'] as String?,
-        updatedAt: json['updated_at'] as String?,
+        id: json['id'] == null ? null : _coerceInt(json['id'], 0),
+        agentId: _coerceString(json['agent_id'], ''),
+        name: _coerceString(json['name'], ''),
+        contextWindow: _coerceInt(json['context_window'], 4096),
+        modelRef: _coerceStringOrNull(json['model_ref']),
+        backupModelRef: _coerceStringOrNull(json['backup_model_ref']),
+        maxPastActions: _coerceInt(json['max_past_actions'], 15),
+        agentCanChangeMaxPastActions: _coerceBoolOrDefault(
+            json['agent_can_change_max_past_actions'], false),
+        showContextWindow:
+            _coerceBoolOrDefault(json['show_context_window'], true),
+        showNotes: _coerceBoolOrDefault(json['show_notes'], true),
+        showDiary: _coerceBoolOrDefault(json['show_diary'], true),
+        showTime: _coerceBoolOrDefault(json['show_time'], true),
+        status: _coerceString(json['status'], 'active'),
+        lastContext: _coerceStringOrNull(json['last_context']),
+        lastContextUpdatedAt:
+            _coerceStringOrNull(json['last_context_updated_at']),
+        createdAt: _coerceStringOrNull(json['created_at']),
+        updatedAt: _coerceStringOrNull(json['updated_at']),
       );
 }
 
