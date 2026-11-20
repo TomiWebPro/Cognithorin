@@ -44,11 +44,9 @@ class _ShimmerAnimationState extends State<ShimmerAnimation>
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1500),
+      duration: AppMotion.shimmerDuration,
     );
-    _animation = Tween<double>(begin: -1.0, end: 2.0).animate(
-      CurvedAnimation(parent: _controller, curve: Curves.easeInOutSine),
-    );
+    _animation = AppMotion.shimmerAnimation(_controller);
   }
 
   @override
@@ -122,13 +120,11 @@ class _ShimmerWidgetState extends State<ShimmerWidget>
 
   AnimationController get _controller => _ownController ??= AnimationController(
     vsync: this,
-    duration: const Duration(milliseconds: 1500),
+    duration: AppMotion.shimmerDuration,
   );
 
-  Animation<double> get _animation => _ownAnimation ??= Tween<double>(
-    begin: -1.0,
-    end: 2.0,
-  ).animate(CurvedAnimation(parent: _controller, curve: Curves.easeInOutSine));
+  Animation<double> get _animation =>
+      _ownAnimation ??= AppMotion.shimmerAnimation(_controller);
 
   @override
   void didChangeDependencies() {
