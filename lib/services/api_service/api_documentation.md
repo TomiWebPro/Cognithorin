@@ -272,14 +272,21 @@ authenticated AES-256-GCM, **A-plain** = authenticated but encryption-excluded
 (plain JSON / raw bytes). Keeping this matrix complete makes any future backend
 route addition or removal detectable as a drift in one place.
 
-> **Audit baseline — 2026-11-20.** Verified line-by-line against backend
-> `api_service/routers/*.py` at `c7e663c` (all 13 mounted routers, 65 routes).
-> Every route has a matching service method below: HTTP verb, path/query params,
-> request payload keys, response model and security tier all agree with the
-> backend, and the middleware exclusion list matches
-> `api_service/middleware.py`. No drift found. To re-audit, compare the backend
-> HEAD to this hash first; if it changed, re-check the routers before trusting
-> the matrix.
+> **Audit baseline — 2026-11-20 (re-verified at backend `c517b82`).** Verified
+> line-by-line against backend `api_service/routers/*.py` (all 13 mounted routers,
+> 65 routes). Every route has a matching service method below: HTTP verb,
+> path/query params, request payload keys, response model and security tier all
+> agree with the backend, and the middleware exclusion list matches
+> `api_service/middleware.py`. No drift found.
+>
+> The backend HEAD has since advanced from the original baseline `c7e663c` to
+> `c517b82`. The intervening commit (`c517b82`, preflight-cluster merge) touches
+> only `apps/`, `proposals/` and `tests/` — no API router or middleware files
+> changed — so the 65-route matrix below remains accurate. App catalogue churn
+> (adding `launch_decision`, removing `change_scorecard`/`goal_gate`) changes the
+> *contents* of `GET /apps` but not the endpoint contract. To re-audit, compare
+> the backend HEAD to this hash first; if it changed, re-check the routers before
+> trusting the matrix.
 
 | Tier | Method | Backend path | Service method |
 |---|---|---|---|
