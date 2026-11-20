@@ -56,6 +56,15 @@ class _NotesTabState extends State<NotesTab> {
     return id is String && id.isNotEmpty ? id : null;
   }
 
+  /// Reads one of a note's lifetime counters as a number, tolerating a cached
+  /// or older payload that stringified it. `as int?` throws on a String (it does
+  /// not yield null), so it must never be used on wire data: the Extend dialog
+  /// used to crash the whole Settings screen when `max_interactions` arrived as
+  /// e.g. `"10"`. Returns null when the value is absent or not numeric so every
+  /// caller has a safe fallback.
+  static num? _lifetimeCount(Map<String, dynamic> note, String key) =>
+      num.tryParse(note[key]?.toString() ?? '');
+
   /// A note is temporal memory with a lifetime: the backend counts it out once
   /// `interaction_count` reaches `max_interactions` (notes_handler.py's
   /// `_check_and_delete_expired` / `cleanup_expired`), after which it no longer
@@ -64,8 +73,8 @@ class _NotesTabState extends State<NotesTab> {
   /// it defensively here — a cached or older payload may stringify the numbers,
   /// which must never throw in build — so the row can flag it and offer Extend.
   static bool _isExhausted(Map<String, dynamic> note) {
-    final max = num.tryParse(note['max_interactions']?.toString() ?? '');
-    final count = num.tryParse(note['interaction_count']?.toString() ?? '');
+    final max = _lifetimeCount(note, 'max_interactions');
+    final count = _lifetimeCount(note, 'interaction_count');
     if (max == null || count == null || max <= 0) return false;
     return count >= max;
   }
@@ -331,7 +340,12 @@ class _NotesTabState extends State<NotesTab> {
     // value verbatim, so validate it in the form: the old `tryParse` check
     // silently did nothing on bad input and a value < 1 created a note that is
     // expired the moment it is renewed.
-    final currentMax = note['max_interactions'] as int? ?? 0;
+    // Seed from the note's current lifetime using the same defensive reader as
+    // the exhausted-row detection. A stale/cached payload may carry the counter
+    // as a string; the old `as int?` cast threw a type error and took down the
+    // Settings screen, and even a non-throwing fallback of 0 would silently
+    // offer "10" instead of the correct "current + 10" renewal value.
+    final currentMax = _lifetimeCount(note, 'max_interactions')?.toInt() ?? 0;
     final maxCtrl = TextEditingController(text: (currentMax + 10).toString());
     final formKey = GlobalKey<FormState>();
     showDialog(
