@@ -57,6 +57,12 @@ class ConfirmDialog extends StatelessWidget {
   /// Optional decorative leading icon. It is excluded from the semantics tree
   /// so it cannot be announced as a stray graphic. When [destructive] is true
   /// and no icon is supplied, a themed warning icon is shown.
+  ///
+  /// The glyph is tinted with the theme's error role **only** for a destructive
+  /// dialog. On a benign confirmation a caller-supplied icon (e.g. an info or
+  /// app glyph) keeps a neutral `onSurfaceVariant` tint so it never falsely
+  /// signals danger — state is carried by [destructive]'s spoken "Warning" cue,
+  /// not by an always-red icon.
   final IconData? icon;
 
   /// Called on confirm. Defaults to popping the dialog with `true`.
@@ -106,6 +112,11 @@ class ConfirmDialog extends StatelessWidget {
     final colors = theme.colorScheme;
     final leadingIcon =
         icon ?? (destructive ? Icons.warning_amber_rounded : null);
+    // A destructive dialog's glyph is the error-toned warning mark; a benign
+    // dialog's optional custom glyph is a neutral, theme-derived decoration.
+    // Tinting every icon `error` (the old behaviour) made a non-destructive
+    // confirmation look like a failure/warning in both themes.
+    final iconColor = destructive ? colors.error : colors.onSurfaceVariant;
     // A non-colour cue for screen readers: destructive dialogs are named
     // "Warning: …" so their consequence is never conveyed by button colour.
     final announcement = destructive ? 'Warning: $title' : title;
@@ -121,7 +132,7 @@ class ConfirmDialog extends StatelessWidget {
           child: Row(
             children: [
               if (leadingIcon != null) ...[
-                Icon(leadingIcon, size: 24, color: colors.error),
+                Icon(leadingIcon, size: 24, color: iconColor),
                 const SizedBox(width: AppSpacing.xs),
               ],
               Expanded(
