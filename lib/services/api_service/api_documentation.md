@@ -272,7 +272,7 @@ authenticated AES-256-GCM, **A-plain** = authenticated but encryption-excluded
 (plain JSON / raw bytes). Keeping this matrix complete makes any future backend
 route addition or removal detectable as a drift in one place.
 
-> **Audit baseline — 2026-11-20 (re-verified at backend `f823563`).** Verified
+> **Audit baseline — 2026-11-20 (re-verified at backend `1fff956`).** Verified
 > line-by-line against backend `api_service/routers/*.py` (all 13 mounted routers,
 > 65 routes). Every route has a matching service method below: HTTP verb,
 > path/query params, request payload keys, response model and security tier all
@@ -299,12 +299,13 @@ route addition or removal detectable as a drift in one place.
 > `flutter analyze` and `flutter test` are both clean. No code change was needed.
 >
 > The backend HEAD has advanced from the original baseline `c7e663c` → `c517b82`
-> → `f823563`. The `c517b82` commit (preflight-cluster merge) touched only
-> `apps/`, `proposals/` and `tests/`; the latest `f823563` commit touched only
-> `README.md`, `BATCH-QUEUE.md` and `queues/media.md`. Neither changed an API
-> router or middleware file, so the 65-route matrix below remains accurate, and
-> the backend HEAD is still `f823563` at this re-verification. App catalogue
-> churn (adding `launch_decision`, removing `change_scorecard`/`goal_gate`)
+> → `f823563` → `1fff956`. The `c517b82` commit (preflight-cluster merge) and the
+> latest `1fff956` commit (SPLIT B — plan_rehearsal survivor) touched only
+> `apps/`, `proposals/` and `tests/`; `f823563` touched only `README.md`,
+> `BATCH-QUEUE.md` and `queues/media.md`. None changed an API router or
+> middleware file (`git diff f823563..HEAD -- api_service/` is empty), so the
+> 65-route matrix below remains accurate. App catalogue churn (adding
+> `launch_decision`/`plan_rehearsal`, removing `change_scorecard`/`goal_gate`)
 > changes the *contents* of `GET /apps` but not the endpoint contract. To
 > re-audit, compare the backend HEAD to this hash first; if it changed,
 > re-check the routers before trusting the matrix.
@@ -331,6 +332,16 @@ route addition or removal detectable as a drift in one place.
 > type; the middleware's `EXACT_EXCLUDED`/`EXCLUDED_PREFIXES` still match
 > `ApiClient._isEncryptionExcluded` byte-for-byte. `flutter analyze` clean,
 > `flutter test` pass (2 tests); no code change needed.
+>
+> A 2026-11-20 re-audit found the backend HEAD had advanced to `1fff956`.
+> `git diff f823563..HEAD -- api_service/` is empty — the new commit changed
+> only `apps/`, `proposals/` and `tests/` — so no router or middleware drift is
+> possible. A fresh scrape of all 13 mounted routers still yields 65 (verb, path)
+> pairs, a 1:1 set match with the matrix below (zero missing/extra/duplicate),
+> and the middleware's `EXACT_EXCLUDED`/`EXCLUDED_PREFIXES` and AES-256-GCM wire
+> format (SHA-256 key, 12-byte IV, 128-bit tag, no AAD, base64 `iv`/`data`,
+> 2xx+3xx encryption) still match `ApiClient` byte-for-byte. `flutter analyze`
+> clean, `flutter test` pass (2 tests); no code change needed.
 
 | Tier | Method | Backend path | Service method |
 |---|---|---|---|
