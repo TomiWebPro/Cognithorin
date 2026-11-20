@@ -1159,3 +1159,43 @@ expect a `TimeoutException` result (null token) and update that claim.
 **Expected:** Move the `if (!mounted) return;` check to the very top of the catch block (before the rollback `setState`), matching the success path. The optimistic mutation lives only in this widget, so there is nothing to roll back once it is disposed.
 
 **Test impact:** `test/widget/dashboard_toggle_dispose_test.dart` locks the current contract as a tripwire: with the PUT gated, the dashboard is disposed while the request is in flight, then the gate completes with a 500. A guarded `Zone` captures the resulting `"setState() called after dispose()"` error so the tripwire can assert it happened without failing the suite; the control asserts a successful PUT settled after disposal produces no error. Once the guard is fixed, invert the tripwire to `expect(errors, isEmpty)` (and drop the reason string).
+
+## 2026-11-20 — Malformed probe results crash or raw-error the four settings Test dialogs
+
+**Severity:** medium  
+**Location:** the provider/model "Test connection" result dialogs:
+`lib/settings/tabs/models_tab.dart` (`_test`, casts at lines 99 and 122),
+`lib/settings/tabs/providers_tab.dart` (`_testProvider`, lines 117 and 139),
+`lib/settings/provider_form_screen.dart` (`_test`, lines 181 and 199), and
+`lib/settings/model_management_screen.dart` (`_testModel`/`_showTestResult`,
+lines 86 and 115).
+
+**Observed:** These four widgets cast the probe response fields with strict
+`result['available'] as bool? ?? false` and `(result['latency_ms'] as num)`.
+The model-layer readers have strict-cast tripwires, but the widget layer had
+none. A self-hosted backend that echoes a string (`"true"` / `"42"`) in either
+field produces two distinct failures:
+
+- A string `latency_ms` is cast **inside the `showDialog` builder**, i.e. on a
+  later frame and outside the surrounding `try/catch`. The `TypeError` escapes
+  as a framework error, the result dialog never renders its rows, and the user
+  is left without a result (the probe's optimistic active-state change has
+  already been applied in three of the four widgets).
+- A string `available` hits the cast **inside** the `try`, so it is caught, but
+  the only feedback is a raw `TypeError` snackbar (`"type 'String' is not a
+  subtype of type 'bool?' in type cast"`), with no friendly message and no
+  result dialog.
+
+**Expected:** Read both fields through defensive readers (accept the expected
+type, fall back for any other shape) and surface a human-authored failure
+message with a usable result row, instead of escaping a `TypeError` or showing
+its raw text.
+
+**Test impact:** `test/widget/probe_result_cast_tripwires_test.dart` locks the
+current widget-layer contract for all four dialogs with an in-memory
+`ProviderService` fake: a string `latency_ms` reports a captured `TypeError`
+and renders no result rows, while a string `available` is caught and surfaces
+a snackbar (no framework error, no result dialog). These are tripwires, not an
+endorsement; when a coercion/hardening fix lands, invert the latency cases to
+expect a rendered (coerced or zeroed) latency row and the available cases to
+expect a friendly message.
