@@ -183,11 +183,22 @@ abstract final class AppTheme {
               : colorScheme.surfaceContainerHighest;
         }),
         // A selected track's outline matches its fill so no stray ring appears;
-        // an unselected one takes a visible scheme outline in both schemes.
-        trackOutlineColor: WidgetStateProperty.resolveWith<Color?>((states) =>
-            states.contains(WidgetState.selected)
-                ? colorScheme.primary
-                : colorScheme.outline),
+        // an unselected one takes a visible scheme outline in both schemes. A
+        // disabled control mirrors the disabled branch of thumbColor/trackColor
+        // below: its outline is muted to the same 12% track fill, so a disabled
+        // *selected* switch no longer keeps a full-strength `primary` ring around
+        // a near-invisible track (only WidgetState.selected was checked before,
+        // and it resolved identically in the enabled case — a vivid ring that
+        // read as "active" and contradicted "unmistakably muted" above). Enabled
+        // switches resolve byte-for-byte as before.
+        trackOutlineColor: WidgetStateProperty.resolveWith<Color?>((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return colorScheme.onSurface.withValues(alpha: 0.12);
+          }
+          return states.contains(WidgetState.selected)
+              ? colorScheme.primary
+              : colorScheme.outline;
+        }),
         overlayColor:
             WidgetStatePropertyAll(colorScheme.primary.withValues(alpha: 0.12)),
       ),
