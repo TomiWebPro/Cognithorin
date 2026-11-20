@@ -390,6 +390,13 @@ class _AppsTabState extends State<AppsTab> {
     }
 
     final formKey = GlobalKey<FormState>();
+    // A rejected write (bad value, network blip, app removed elsewhere) used
+    // to pop this dialog before awaiting, disposing every controller and
+    // losing the configuration the user just typed. Keep it mounted until the
+    // write succeeds and report failures inline so the values stay editable
+    // for a retry — the same pattern the Create/Save/Extend dialogs use.
+    final saving = ValueNotifier<bool>(false);
+    final failure = ValueNotifier<String?>(null);
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -400,7 +407,8 @@ class _AppsTabState extends State<AppsTab> {
             key: formKey,
             child: ListView(
               shrinkWrap: true,
-              children: configSchema.map<Widget>((field) {
+              children: [
+                ...configSchema.map<Widget>((field) {
                 final fname = field['name'] as String? ?? '';
                 final ftype = field['type'] as String? ?? 'string';
                 final flabel = field['label'] as String? ?? fname;
@@ -498,42 +506,81 @@ class _AppsTabState extends State<AppsTab> {
                                   style: const TextStyle(fontSize: 13),
                                 ),
                 );
-              }).toList(),
+                }),
+                // Inline failure keeps the values the user entered editable
+                // for a retry instead of losing them when the dialog closes.
+                ValueListenableBuilder(
+                  valueListenable: failure,
+                  builder: (ctx, message, _) => message == null
+                      ? const SizedBox.shrink()
+                      : Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: Text('Failed to save: $message',
+                              style: TextStyle(
+                                  fontSize: 12,
+                                  color: Theme.of(ctx).colorScheme.error)),
+                        ),
+                ),
+              ],
             ),
           ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () async {
-              if (!formKey.currentState!.validate()) return;
-              // Persist every field with the type its schema declares. The
-              // backend stores the whole config object on both PUT and install,
-              // so even untouched fields must be sent — and typed correctly.
-              final values = <String, dynamic>{};
-              for (final field in configSchema) {
-                final fname = field['name'] as String? ?? '';
-                final ftype = field['type'] as String? ?? 'string';
-                values[fname] = _parseConfigValue(ftype, controllers[fname]!.text);
-              }
-              Navigator.pop(ctx);
-              try {
-                // The default path edits an existing installation. An install
-                // hands an `onSave` callback that persists the same values
-                // atomically with POST /agents/{id}/apps instead.
-                if (onSave != null) {
-                  // The install callback reports success and refreshes itself.
-                  await onSave(values);
-                } else {
-                  await widget.appService.setAppConfig(agent.agentId, app.appId, values);
-                  _showSuccess('Configuration saved');
-                  _backgroundRefresh();
-                }
-              } catch (e) {
-                _showError(e.toString());
-              }
-            },
-            child: Text(saveLabel ?? 'Save'),
+          ValueListenableBuilder(
+            valueListenable: saving,
+            builder: (ctx, busy, _) => TextButton(
+              onPressed: busy ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
+          ),
+          ValueListenableBuilder(
+            valueListenable: saving,
+            builder: (ctx, busy, _) => FilledButton(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      if (!formKey.currentState!.validate()) return;
+                      // Persist every field with the type its schema declares. The
+                      // backend stores the whole config object on both PUT and install,
+                      // so even untouched fields must be sent — and typed correctly.
+                      final values = <String, dynamic>{};
+                      for (final field in configSchema) {
+                        final fname = field['name'] as String? ?? '';
+                        final ftype = field['type'] as String? ?? 'string';
+                        values[fname] = _parseConfigValue(ftype, controllers[fname]!.text);
+                      }
+                      saving.value = true;
+                      failure.value = null;
+                      String? failureMessage;
+                      try {
+                        // The default path edits an existing installation. An
+                        // install hands an `onSave` callback that persists the
+                        // values atomically with POST /agents/{id}/apps instead.
+                        if (onSave != null) {
+                          await onSave(values);
+                        } else {
+                          await widget.appService.setAppConfig(agent.agentId, app.appId, values);
+                          _showSuccess('Configuration saved');
+                          _backgroundRefresh();
+                        }
+                      } catch (e) {
+                        failureMessage = e.toString();
+                      }
+                      if (!ctx.mounted) return;
+                      if (failureMessage == null) {
+                        Navigator.pop(ctx);
+                      } else {
+                        saving.value = false;
+                        failure.value = failureMessage;
+                      }
+                    },
+              child: busy
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : Text(saveLabel ?? 'Save'),
+            ),
           ),
         ],
       ),
@@ -839,7 +886,12 @@ class _AppsTabState extends State<AppsTab> {
     }
     if (!mounted) return;
     if (configSchema.isEmpty) {
-      return _installApp(agent.agentId, app.appId);
+      try {
+        await _installApp(agent.agentId, app.appId);
+      } catch (e) {
+        _showError(e.toString());
+      }
+      return;
     }
     // A placeholder installation with no saved config makes the dialog seed
     // each field from its schema default instead of an edit-time value.
@@ -855,22 +907,22 @@ class _AppsTabState extends State<AppsTab> {
     );
   }
 
+  /// Installs an app, optionally with the configuration collected in the
+  /// Configure dialog. Failures are rethrown so the caller decides how to
+  /// report them: the dialog keeps itself open with an inline error (values
+  /// stay editable), while a schema-less direct install shows a snackbar.
   Future<void> _installApp(
     String agentId,
     String appId, {
     Map<String, dynamic>? config,
   }) async {
-    try {
-      await widget.appService.installApp(
-        agentId,
-        appId,
-        config: config != null ? jsonEncode(config) : null,
-      );
-      _showSuccess('App installed');
-      _backgroundRefresh();
-    } catch (e) {
-      _showError(e.toString());
-    }
+    await widget.appService.installApp(
+      agentId,
+      appId,
+      config: config != null ? jsonEncode(config) : null,
+    );
+    _showSuccess('App installed');
+    _backgroundRefresh();
   }
 
   Future<void> _uninstallApp(String agentId, String appId) async {
