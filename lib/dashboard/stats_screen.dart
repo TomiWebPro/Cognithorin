@@ -258,6 +258,37 @@ class _StatsScreenState extends State<StatsScreen> {
     });
   }
 
+  /// Fetch one core stats payload, degrading a wrong-shaped 200 response to an
+  /// empty map instead of throwing.
+  ///
+  /// `ApiClient.get` decodes the whole body with
+  /// `jsonDecode(response.body) as Map<String, dynamic>`, so a version-skewed
+  /// backend — or a proxy/error page served with a 200 — that answers one of
+  /// the three core endpoints with a JSON list, a different envelope or a
+  /// malformed body throws a TypeError/FormatException *before* this screen's
+  /// field guards ([_jsonMap], [_jsonInt], [_jsonNum]) ever run. That throw
+  /// lands in `_load`'s catch with `_hasLoadedData()` false, and its Retry
+  /// reissues the identical request against the identical payload — throwing
+  /// identically forever, a permanent dead-end with no stats ever rendered.
+  /// Treat an undecodable body as "no data" so the existing per-card empty
+  /// states (inside the always-scrollable RefreshIndicator) and the app-bar
+  /// Refresh stay reachable. Catch only parse/shape errors: a genuine API
+  /// failure (non-2xx ApiException, timeout, unreachable host) must still
+  /// propagate to `_load`'s Retry-backed error state. Mirrors
+  /// `DashboardScreen._fetchRuntimes` and the agent-context dialog's loader;
+  /// no new widget.
+  Future<Map<String, dynamic>> _fetchStatsPayload(
+    Future<Map<String, dynamic>> Function() fetch,
+  ) async {
+    try {
+      return await fetch();
+    } on TypeError {
+      return <String, dynamic>{};
+    } on FormatException {
+      return <String, dynamic>{};
+    }
+  }
+
   /// Fetch all three stats payloads in sequence. Kept as a single future so
   /// `_load` can bound the whole load with `.timeout` — a stall on any one
   /// endpoint then resolves the entire load into the catch's retryable error
@@ -268,10 +299,12 @@ class _StatsScreenState extends State<StatsScreen> {
     Map<String, dynamic>,
     Map<String, dynamic>
   )> _fetchStats() async {
-    final tokRes = await _statsService.getTokenUsage(periods: _allPeriods);
-    final timRes = await _statsService.getTiming(periods: _allPeriods);
-    final agentRes =
-        await _statsService.getTokenUsageByAgent(periods: _allPeriods);
+    final tokRes = await _fetchStatsPayload(
+        () => _statsService.getTokenUsage(periods: _allPeriods));
+    final timRes = await _fetchStatsPayload(
+        () => _statsService.getTiming(periods: _allPeriods));
+    final agentRes = await _fetchStatsPayload(
+        () => _statsService.getTokenUsageByAgent(periods: _allPeriods));
     // Timing-by-agent is best-effort: swallow a failure (e.g. a backend that
     // predates `/stats/timing/by-agent`, or a transient error on that one
     // endpoint) so it never costs the user the three core stats payloads. Bound
