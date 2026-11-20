@@ -16,6 +16,7 @@ import 'provider_form_screen.dart';
 import 'model_management_screen.dart';
 import 'model_test_provider_service.dart';
 import 'fleet_stats_dialog.dart';
+import 'test_result_format.dart';
 import 'agent_section_nav.dart';
 import 'tabs/connection_tab.dart';
 import 'tabs/providers_tab.dart';
@@ -1308,7 +1309,12 @@ class _SettingsScreenState extends State<SettingsScreen>
     final tabId = _runtimeField(tab, const ['tab_id']);
     final name = label.isNotEmpty ? label : (appId.isNotEmpty ? appId : tabId);
     final parts = <String>[name, if (appId.isNotEmpty) appId];
-    if (tab['is_persistent'] == true || tab['persistent'] == true) {
+    // Both routers emit real booleans, but a cached/hand-edited payload can
+    // carry them as strings. `== true` then misses the marker entirely, so a
+    // persisted tab renders as transient. Parse through the shared boolean
+    // wire reader used by the other routers' flags.
+    if (parseBoolFlag(tab['is_persistent']) ||
+        parseBoolFlag(tab['persistent'])) {
       parts.add('persistent');
     }
     return parts.join('  ·  ');

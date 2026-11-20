@@ -11,6 +11,7 @@ import '../../services/cache_service.dart';
 import '../../reuseable_widgets/shimmer_widget.dart';
 import '../agent_section_nav.dart';
 import '../app_form_screen.dart';
+import '../test_result_format.dart';
 
 class AppsTab extends StatefulWidget {
   final ApiClient apiClient;
@@ -1305,7 +1306,14 @@ class _OpenTabsSectionState extends State<_OpenTabsSection> {
       final enc = jsonDecode(response.body) as Map<String, dynamic>;
       final plain = EncryptionService.decrypt(enc, key);
       final result = jsonDecode(plain) as Map<String, dynamic>;
-      return result['is_persistent'] as bool?;
+      // The router returns a real bool, but a cached/hand-edited payload can
+      // carry "true"/"0" as a string. `as bool?` throws on a String, which the
+      // enclosing catch turns into `null` — silently dropping the confirmed
+      // value and leaving the optimistic switch unverified. Parse defensively
+      // while keeping "field absent" as null (caller keeps its optimistic
+      // value), matching how other boolean wire flags are read.
+      if (!result.containsKey('is_persistent')) return null;
+      return parseBoolFlag(result['is_persistent']);
     } catch (_) {
       return null;
     }
@@ -1390,7 +1398,7 @@ class _OpenTabsSectionState extends State<_OpenTabsSection> {
                 final label = rawLabel.isNotEmpty
                     ? rawLabel
                     : (appId.isNotEmpty ? appId : tabId);
-                final persistent = tab['is_persistent'] == true;
+                final persistent = parseBoolFlag(tab['is_persistent']);
                 final busy = _toggling.contains(tabId);
                 return ListTile(
                   dense: true,

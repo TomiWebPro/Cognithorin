@@ -23,7 +23,17 @@ String? formatLatencyMs(dynamic value) {
 /// a misleading "failed to test" message. Parse the common spellings through
 /// toString() and treat anything unrecognised as unavailable, so the dialog
 /// still renders with the rest of the diagnostic data.
-bool parseAvailableFlag(dynamic value) {
+bool parseAvailableFlag(dynamic value) => parseBoolFlag(value);
+
+/// Reads a boolean wire flag defensively. Every backend router returns real
+/// JSON booleans, but a cached/hand-edited payload (or a proxy that stringifies
+/// scalars) can carry "true"/"false" or "1"/"0" instead. `as bool?` throws a
+/// TypeError on a String — it does not yield null — so one stringified flag in
+/// a dialog `build()` or a switch's `value` takes down the whole view. Parse
+/// the common spellings through toString(); anything unrecognised is false.
+/// Shared by the provider-test readers above and the tab-persistence readers
+/// (PATCH /tabs/{id}/persist, runtime `open_tabs`).
+bool parseBoolFlag(dynamic value) {
   if (value is bool) return value;
   final raw = value?.toString().trim().toLowerCase();
   return raw == 'true' || raw == '1' || raw == 'yes';
