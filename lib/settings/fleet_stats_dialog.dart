@@ -213,6 +213,13 @@ class _FleetStatsDialogState extends State<FleetStatsDialog> {
                           _row('Wait requested', _timing!.waitLabel),
                           _row('Idle', _timing!.idleLabel),
                           _row('Total', _timing!.totalLabel),
+                          // GET /stats/timing includes `runs` (the number of
+                          // runs aggregated into these totals), and Dart's
+                          // TimingBreakdown already parses it — but the Timing
+                          // section never rendered it, so the value was dead.
+                          // Show it alongside the other timing figures, just as
+                          // the Tokens section shows the token-stats run count.
+                          _row('Runs', _timing!.runs.toString()),
                           if (_idle != null) ...[
                             const Divider(height: 12),
                             _row('Idle gap', _formatMs(_idle!['idle_ms'])),

@@ -1438,7 +1438,12 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
                         : '$_period timing  ·  gen ${timing.generatingLabel}'
                             '  ·  harness ${timing.harnessLabel}'
                             '  ·  wait ${timing.waitLabel}'
-                            '  ·  idle ${timing.idlePct.toStringAsFixed(0)}%';
+                            '  ·  idle ${timing.idlePct.toStringAsFixed(0)}%'
+                            // GET /stats/timing/by-agent includes `runs` with
+                            // each window's totals. TimingBreakdown parses it,
+                            // but this row used to show only the four duration
+                            // figures, leaving the backend's run count hidden.
+                            '  ·  ${timing.runs} runs';
                     final tokens = stats?.tokens[r.agent.agentId];
                     final tokenLine = tokens == null
                         ? '$_period tokens: no data'
