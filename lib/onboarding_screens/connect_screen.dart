@@ -824,7 +824,30 @@ class _ConnectContentState extends State<ConnectContent> {
       thrownError = e.toString();
     }
 
-    if (!mounted) return;
+    // A late success can finish after this *whole screen* has been disposed:
+    // the pushed Settings → Reconnect route (connection_tab.dart) has an AppBar
+    // back button, so the user can leave while the credential exchange is in
+    // flight. `tryConnect` has already flipped the service to `connected` with
+    // a fresh URL/token, but because the app was already connected that is an
+    // in-place reconnect (connected → connecting → connected, not a flip), so
+    // main.dart deliberately does NOT repoint the ApiClient from its listener.
+    // The pushed route's own `onConnected` — the only other code that sets the
+    // new base URL here — is skipped by this early return, leaving the previous
+    // backend's base URL paired with the new token: every request 401s, and
+    // with the route gone there is no login form left to correct it. Reconcile
+    // from the authoritative service state before returning, exactly as the
+    // sibling `_runLogin` path does (see its equivalent `!mounted` block).
+    // Harmless on the onboarding home, where main.dart's flip listener already
+    // set both values.
+    if (!mounted) {
+      if (success) {
+        final currentUrl = widget.backendService.currentUrl;
+        final token = widget.backendService.token;
+        if (currentUrl != null) widget.apiClient.setBaseUrl(currentUrl);
+        if (token != null) widget.apiClient.setToken(token);
+      }
+      return;
+    }
 
     // A QR/paste result can land while this probe is in flight and be parked by
     // [_requestProbe]. Its target is the user's *latest* choice, so this probe's
