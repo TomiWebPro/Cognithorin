@@ -19,6 +19,13 @@ class _TimeTabState extends State<TimeTab> {
   Timer? _autoSaveTimer;
   final _realEpochCtrl = TextEditingController();
   final _agentEpochCtrl = TextEditingController();
+  /// Exact ratio entered by the user. GET /time/config accepts any positive
+  /// float (core/time/time_service.py only rejects ratio <= 0), but the slider
+  /// below spans just 0.01–100. Keep the typed value as the source of truth so
+  /// ratios outside that window (e.g. 0.001 or 500) are reachable and are not
+  /// silently rewritten to a slider-derived approximation on the next save.
+  final _ratioCtrl = TextEditingController(text: '1.0');
+  final _ratioFormKey = GlobalKey<FormState>();
   double _ratioSliderValue = 0.5;
 
   @override
@@ -32,7 +39,21 @@ class _TimeTabState extends State<TimeTab> {
     _autoSaveTimer?.cancel();
     _realEpochCtrl.dispose();
     _agentEpochCtrl.dispose();
+    _ratioCtrl.dispose();
     super.dispose();
+  }
+
+  /// Mirrors core/time/time_service.set_config, which rejects a non-positive
+  /// ratio with ValueError (surfaced as 422 by PUT /time/config). Validate here
+  /// so a half-typed or invalid value is never autosaved back to the backend.
+  static String? _validateRatio(String? value) {
+    final parsed = double.tryParse(value?.trim() ?? '');
+    if (parsed == null) return 'Enter a number';
+    // double.tryParse accepts "NaN"/"Infinity"; those would serialise to
+    // invalid JSON and are not valid ratios for the backend either.
+    if (parsed.isNaN || parsed.isInfinite) return 'Enter a finite number';
+    if (parsed <= 0) return 'Ratio must be greater than 0';
+    return null;
   }
 
   Future<void> _loadConfig() async {
@@ -45,6 +66,9 @@ class _TimeTabState extends State<TimeTab> {
         _agentEpochCtrl.text = data['agent_epoch']?.toString() ?? '';
         final ratio = (data['ratio'] as num?)?.toDouble() ?? 1.0;
         _ratioSliderValue = ((log(ratio) / ln10) + 2) / 4;
+        // The exact backend value, even when it sits outside the slider's
+        // 0.01–100 window (the slider is clamped for display only).
+        _ratioCtrl.text = ratio.toString();
         _loading = false;
         _initialized = true;
       });
@@ -67,6 +91,15 @@ class _TimeTabState extends State<TimeTab> {
   }
 
   Future<void> _saveConfig({bool showSnack = true}) async {
+    // The numeric field is the source of truth: the slider only spans 0.01–100
+    // while the backend accepts any positive float. Validate the whole form so
+    // an invalid value shows inline and is never persisted on autosave.
+    final ratioText = _ratioCtrl.text.trim();
+    final ratioError = _validateRatio(ratioText);
+    if (ratioError != null) {
+      _ratioFormKey.currentState?.validate();
+      return;
+    }
     setState(() => _saving = true);
     try {
       final body = <String, dynamic>{};
@@ -76,7 +109,7 @@ class _TimeTabState extends State<TimeTab> {
       if (_agentEpochCtrl.text.trim().isNotEmpty) {
         body['agent_epoch'] = _agentEpochCtrl.text.trim();
       }
-      body['ratio'] = pow(10, (_ratioSliderValue * 4) - 2).toDouble();
+      body['ratio'] = double.parse(ratioText);
       await widget.apiClient.put('/time/config', body: body);
       if (!mounted) return;
       if (showSnack) {
@@ -106,6 +139,9 @@ class _TimeTabState extends State<TimeTab> {
         _agentEpochCtrl.text = data['agent_epoch']?.toString() ?? '';
         final ratio = (data['ratio'] as num?)?.toDouble() ?? 1.0;
         _ratioSliderValue = ((log(ratio) / ln10) + 2) / 4;
+        // The exact backend value, even when it sits outside the slider's
+        // 0.01–100 window (the slider is clamped for display only).
+        _ratioCtrl.text = ratio.toString();
       });
     } catch (_) {}
   }
@@ -206,39 +242,69 @@ class _TimeTabState extends State<TimeTab> {
 
   Widget _buildRatioSlider() {
     final ratio = pow(10, (_ratioSliderValue * 4) - 2).toDouble();
+    // The label reflects the exact value being saved, not just the slider's
+    // 0.01–100 approximation (which can differ when a ratio was typed).
+    final displayRatio = double.tryParse(_ratioCtrl.text.trim()) ?? ratio;
     String label;
-    if (ratio < 0.99) {
-      label = '${ratio.toStringAsFixed(2)}× slower';
-    } else if (ratio > 1.01) {
-      label = '${ratio.toStringAsFixed(2)}× faster';
+    if (displayRatio < 0.99) {
+      label = '${displayRatio.toStringAsFixed(3)}× slower';
+    } else if (displayRatio > 1.01) {
+      label = '${displayRatio.toStringAsFixed(3)}× faster';
     } else {
       label = '1.0× normal';
     }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Time Ratio (real:agent)', style: Theme.of(context).textTheme.labelLarge),
-        const SizedBox(height: 4),
-        Row(
-          children: [
-            const Text('0.01', style: TextStyle(fontSize: 11)),
-            Expanded(
-              child: Slider(
-                value: _ratioSliderValue.clamp(0.0, 1.0),
-                min: 0.0,
-                max: 1.0,
-                divisions: 200,
-                onChanged: (v) {
-                  setState(() => _ratioSliderValue = v);
-                  _scheduleAutoSave();
-                },
+    return Form(
+      key: _ratioFormKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Time Ratio (real:agent)', style: Theme.of(context).textTheme.labelLarge),
+          const SizedBox(height: 4),
+          Row(
+            children: [
+              const Text('0.01', style: TextStyle(fontSize: 11)),
+              Expanded(
+                child: Slider(
+                  value: _ratioSliderValue.clamp(0.0, 1.0),
+                  min: 0.0,
+                  max: 1.0,
+                  divisions: 200,
+                  onChanged: (v) {
+                    // Keep the exact field in sync with the quick selector so
+                    // _saveConfig persists precisely what the slider displays.
+                    final exact = pow(10, (v * 4) - 2).toDouble();
+                    setState(() {
+                      _ratioSliderValue = v;
+                      _ratioCtrl.text = exact.toString();
+                    });
+                    _scheduleAutoSave();
+                  },
+                ),
               ),
+              const Text('100', style: TextStyle(fontSize: 11)),
+            ],
+          ),
+          Center(child: Text(label, style: const TextStyle(fontSize: 13))),
+          const SizedBox(height: 8),
+          TextFormField(
+            controller: _ratioCtrl,
+            decoration: const InputDecoration(
+              labelText: 'Exact ratio',
+              helperText: 'Any positive number (e.g. 0.001 or 500)',
+              border: OutlineInputBorder(),
+              isDense: true,
             ),
-            const Text('100', style: TextStyle(fontSize: 11)),
-          ],
-        ),
-        Center(child: Text(label, style: const TextStyle(fontSize: 13))),
-      ],
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            autovalidateMode: AutovalidateMode.onUserInteraction,
+            validator: _validateRatio,
+            onChanged: (_) {
+              // Autosave valid values; invalid ones stay put with an inline
+              // error instead of being silently clamped or dropped.
+              if (_validateRatio(_ratioCtrl.text) == null) _scheduleAutoSave();
+            },
+          ),
+        ],
+      ),
     );
   }
 
