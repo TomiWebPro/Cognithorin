@@ -190,15 +190,19 @@ class _AppsTabState extends State<AppsTab> {
     return '$y-$mo-$d  $h:$mi';
   }
 
-  /// Reads one of an app manifest's list attributes defensively. GET /apps/all
-  /// proxies each app's `manifest` JSON blob verbatim (the router does no
-  /// validation), so a custom app — or a cached/stale record — can carry a
-  /// non-list `parameters`, `outputs` or `config_schema`. `as List<dynamic>?`
-  /// throws a TypeError on a wrong type rather than yielding null, and the
-  /// Details readers run synchronously in the button's onPressed with no
-  /// enclosing catch, so one malformed value takes down the whole Settings
-  /// screen. Return an empty list for anything that is not a real List.
-  static List<dynamic> _manifestList(dynamic value) =>
+  /// Reads a config-schema / manifest list attribute defensively. Both GET
+  /// /apps/all (each app's `manifest` JSON blob) and GET
+  /// /apps/{app_id}/config-schema proxy the manifest's `config_schema` verbatim
+  /// — the routers do no validation — so a custom app — or a cached/stale
+  /// record — can carry a non-list `parameters`, `outputs` or `config_schema`.
+  /// `as List<dynamic>?` throws a TypeError on a wrong type rather than
+  /// yielding null: in the Details dialog that runs synchronously in the
+  /// button's onPressed with no enclosing catch and takes down the whole
+  /// Settings screen, while in the fresh-read callers a thrown TypeError was
+  /// swallowed by a broad catch and silently fell back to the *stale* cached
+  /// manifest, defeating the authoritative read. Return an empty list for
+  /// anything that is not a real List.
+  static List<dynamic> _schemaList(dynamic value) =>
       value is List ? value : const <dynamic>[];
 
   /// Renders one entry of a manifest's parameters/outputs/config_schema list.
@@ -221,9 +225,9 @@ class _AppsTabState extends State<AppsTab> {
         manifest = jsonDecode(app.manifest!) as Map<String, dynamic>;
       } catch (_) {}
     }
-    final params = _manifestList(manifest['parameters']);
-    final outputs = _manifestList(manifest['outputs']);
-    final configSchema = _manifestList(manifest['config_schema']);
+    final params = _schemaList(manifest['parameters']);
+    final outputs = _schemaList(manifest['outputs']);
+    final configSchema = _schemaList(manifest['config_schema']);
 
     showDialog(
       context: context,
@@ -342,8 +346,12 @@ class _AppsTabState extends State<AppsTab> {
     try {
       final data =
           await widget.apiClient.get('/apps/${app.appId}/config-schema');
-      final fetched = data['config_schema'] as List<dynamic>?;
-      if (fetched != null && fetched.isNotEmpty) configSchema = fetched;
+      // The router returns the manifest's `config_schema` unvalidated. Read it
+      // through [_schemaList] so a malformed (non-list) value cannot throw a
+      // TypeError that the broad catch would swallow, silently leaving the
+      // stale manifest-derived schema in place of the authoritative one.
+      final fetched = _schemaList(data['config_schema']);
+      if (fetched.isNotEmpty) configSchema = fetched;
     } catch (_) {
       // Keep the manifest-derived schema as fallback.
     }
@@ -354,8 +362,9 @@ class _AppsTabState extends State<AppsTab> {
   List<dynamic> _manifestConfigSchema(AppRecord app) {
     if (app.manifest == null || app.manifest!.isEmpty) return const [];
     try {
-      final manifest = jsonDecode(app.manifest!) as Map<String, dynamic>;
-      return manifest['config_schema'] as List<dynamic>? ?? const [];
+      final manifest = jsonDecode(app.manifest!);
+      if (manifest is! Map) return const [];
+      return _schemaList(manifest['config_schema']);
     } catch (_) {
       return const [];
     }
@@ -1005,8 +1014,12 @@ class _AppsTabState extends State<AppsTab> {
     try {
       final data =
           await widget.apiClient.get('/apps/${app.appId}/config-schema');
-      final fetched = data['config_schema'] as List<dynamic>?;
-      if (fetched != null && fetched.isNotEmpty) configSchema = fetched;
+      // Read the router's unvalidated `config_schema` defensively (see
+      // [_schemaList]) so a malformed value does not throw and get swallowed by
+      // the catch below, which would fall back to the stale cached manifest on
+      // this install-with-config path too.
+      final fetched = _schemaList(data['config_schema']);
+      if (fetched.isNotEmpty) configSchema = fetched;
     } catch (_) {
       // Keep the manifest-derived schema as fallback.
     }
