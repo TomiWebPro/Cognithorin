@@ -264,6 +264,25 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
     return null;
   }
 
+  // `_parseHeaders()` below silently skips any non-empty line that is not
+  // "Name: value" (no colon, or an empty name before the colon). Without an
+  // inline check, a typo like `X-Api-Key Bearer abc` is accepted, the form
+  // reports "saved", and the header quietly never reaches the backend — leaving
+  // a provider that fails authentication on every chat request, long after the
+  // form reported success. Mirror the parser's rule here so a malformed line is
+  // rejected before save, like base_url / endpoint_path / body_template and the
+  // response paths already are.
+  static String? _validateHeaders(String? value) {
+    for (final line in (value ?? '').split('\n')) {
+      final trimmed = line.trim();
+      if (trimmed.isEmpty) continue;
+      if (trimmed.indexOf(':') <= 0) {
+        return 'One "Name: value" per line — "$trimmed" has no header name';
+      }
+    }
+    return null;
+  }
+
   Map<String, String> _parseHeaders() {
     final result = <String, String>{};
     for (final line in _headerTemplateCtrl.text.split('\n')) {
@@ -529,6 +548,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
                 ),
                 maxLines: 3,
                 keyboardType: TextInputType.multiline,
+                validator: _validateHeaders,
               ),
             ]),
 
