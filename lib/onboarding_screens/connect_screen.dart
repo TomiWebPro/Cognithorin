@@ -797,30 +797,39 @@ class _ConnectContentState extends State<ConnectContent> {
     }
   }
 
-  /// Release the shared connect-probe guard and run any QR/paste probe that
-  /// arrived while it was held. Clear the flag *before* starting the queued
-  /// probe so it is not rejected by its own guard; clear the queue first so a
-  /// failed queued probe cannot be retried forever.
+  /// Release the shared connect-probe guard and replay any explicit probe
+  /// requests that arrived while it was held. Clear the flag *before* starting
+  /// a queued action so it is not rejected by its own guard; clear that action's
+  /// queue entry first so a failed probe cannot be retried forever.
   void _releaseProbeGuard() {
     _isConnectAttemptActive = false;
     if (!mounted) return;
-    // Snapshot and clear *both* queued actions before starting either one: the
-    // action we start re-acquires the guard itself, so leaving the other flag
-    // set would make it re-queue here on the next release and run forever. A
-    // queued QR/passkey probe wins over a queued auto-detect — it is the more
-    // specific, latest user intent — but either is replayed so no explicit tap
-    // is silently lost. If the screen was disposed mid-probe (e.g. a successful
-    // login swapped the home), there is nothing left to drive, and both flags
-    // die with the State.
+    // Snapshot both queued actions. A queued QR/passkey probe wins over a queued
+    // auto-detect — it is the more specific, latest user intent — and runs
+    // first. Clear its queue entry before starting it so the replay is not
+    // rejected by the guard it re-acquires, and so a failed probe cannot be
+    // retried forever.
     final queuedUrl = _queuedProbeUrl;
     final hasProbe = _hasQueuedProbe;
     final hasAutoDetect = _hasQueuedAutoDetect;
     _hasQueuedProbe = false;
     _queuedProbeUrl = null;
-    _hasQueuedAutoDetect = false;
     if (hasProbe) {
+      // Leave the auto-detect request queued. Starting the scan here would just
+      // hit the guard [queuedUrl]'s probe is about to re-acquire, and clearing
+      // the flag would silently drop the explicit "Retry Auto-Detect" tap —
+      // no scan, no feedback — when both taps landed during the same probe.
+      // That probe's own `finally` calls this method again once it settles,
+      // replaying the scan whatever the probe's outcome, so no explicit tap is
+      // lost. If the screen was disposed mid-probe (a successful login swapped
+      // the home), the flag dies with the State and the early `!mounted` return
+      // above skips the replay — there is nothing left to drive.
       _testConnection(url: queuedUrl);
-    } else if (hasAutoDetect) {
+      return;
+    }
+    // No probe to run first: clear and replay the auto-detect request now.
+    _hasQueuedAutoDetect = false;
+    if (hasAutoDetect) {
       _autoDetect();
     }
   }
