@@ -1357,12 +1357,42 @@ class _SettingsScreenState extends State<SettingsScreen>
     await _loadProviders();
   }
 
+  /// Reads the authoritative provider record from the backend's single-entity
+  /// capability (GET /providers/{name}) before an edit form is seeded from it.
+  /// The providers list is loaded once per session and cached, so a provider
+  /// changed in another session left the cached row stale — opening the form
+  /// showed the old values and saving PUT them straight back, silently
+  /// clobbering the newer record. Refresh first, capture the fresh record for
+  /// the form, and fold it into the in-memory list so both agree. Best-effort:
+  /// a failed lookup keeps the cached row as a usable fallback (the form still
+  /// works offline / during a backend blip). The name is read-only on edit, so
+  /// `existing.name` is a stable key; encode it in case of unusual names.
+  Future<ProviderRecord> _freshProviderForEdit(ProviderRecord cached) async {
+    try {
+      final data = await widget.apiClient.get(
+        '/providers/${Uri.encodeComponent(cached.name)}',
+      );
+      final fresh = ProviderRecord.fromJson(data);
+      if (mounted) {
+        final idx = _providers.indexWhere((p) => p.name == cached.name);
+        if (idx >= 0) setState(() => _providers[idx] = fresh);
+      }
+      return fresh;
+    } catch (_) {
+      return cached;
+    }
+  }
+
   Future<void> _openProviderForm(ProviderRecord? existing) async {
+    // Seed the edit form from the backend's live record, not the cached list
+    // row (see [_freshProviderForEdit]). Adds are unaffected.
+    final seed = existing == null ? null : await _freshProviderForEdit(existing);
+    if (existing != null && !mounted) return;
     final result = await Navigator.push<ProviderRecord>(
       context,
       MaterialPageRoute(
         builder: (_) => ProviderFormScreen(
-          existing: existing,
+          existing: seed,
           providerService: _providerService,
         ),
       ),
