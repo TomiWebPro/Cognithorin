@@ -1820,3 +1820,26 @@ Read-only audit of `lib/main.dart`, both onboarding screens, all `lib/dashboard/
 - `flutter analyze` → "No issues found!" (clean).
 - `flutter test` → "All tests passed!" (2 tests).
 - Only `lib/reuseable_widgets/app_slider.dart` (in this dept's ownership) and `UX-REVIEW.md` were changed this run; no `test/` file was added and no caller signature changed. The unrelated pre-existing `analysis_options.yaml` modification (analyzer `exclude:` entries) is another dept's work and was left untouched.
+
+---
+
+## Audit pass 147 — 2026-11-20 (new findings)
+
+Read-only audit of `lib/main.dart`, both onboarding screens, all `lib/dashboard/**` screens, the Settings shell, all ten `lib/settings/tabs/**` tabs and both full-screen edit forms, cross-checked against the 528 already-filed findings and the read-only backend at `/home/tomi/Cognithor`. Four independent fresh-eyes passes were run — (1) dashboard, (2) onboarding, (3) Settings shell + both forms, (4) all ten Settings tabs — followed by a strict de-duplication pass that grepped the tracker for every candidate before filing. The dashboard and onboarding passes were saturated (every candidate mapped to an existing filing — the chart/token/tap-target/state-swap/boot/race and connect-screen credential/dead-affordance families are all already tracked). Two new, distinct, reachable defects survived — one in the provider form and one in the Connection tab — both filed `[ ]` for `fe-settings` below. No finding landed inside this dept's ownership this pass, so nothing was fixed directly (see the own-dirs audit note).
+
+### Settings shell / screens
+- [ ] [medium] [fe-settings] provider_form_screen.dart 291-298,134-136 (#529): selecting Auth Type "Custom Header" reveals the "Auth Header Name" `TextFormField`, but that field has no `validator` and is not marked required (unlike "Name *" / "Base URL *"), so `_save()`'s `Form.validate()` passes with it blank and `_buildRecord()` persists `authType: 'header'` with `authHeaderName: null` — a silently misconfigured provider with no inline error and only a cryptic failure on first use -> add a conditional validator (non-empty when `_authType == 'header'`), label it "Auth Header Name *", and block Save until valid. DISTINCT FROM #444 (a name typed then abandoned when switching *away* from 'header', persisting stale config) and #491 (keyboard rewriting of this field); neither covers the missing required-value validation while 'header' is active.
+
+### Settings tabs
+- [ ] [low] [fe-settings] connection_tab.dart 121-127 (#530): `_copyToClipboard` calls `Clipboard.setData(...)` fire-and-forget and then unconditionally shows a green "`<label>` copied to clipboard" toast; `Clipboard.setData` is an async platform call that can reject (e.g. Android 10+ denies clipboard access while the app is backgrounded, or a platform implementation is missing), so the user gets a confident success confirmation even when nothing was copied (plus an unhandled async exception) -> make the handler `async`, `await` the write inside a `try/catch` with a `context.mounted` guard, emit an error/neutral message on failure and show success only after the write resolves (mirroring the fix pass 123 applied to the shared `CopyableValueField`). DISTINCT FROM #317 (the empty-text false toast) and pass 123 (which fixed the authored primitive's own handler and explicitly left this screen's hand-rolled call site untouched).
+
+### Dashboard / Onboarding
+- No new findings this pass — both areas saturated against the existing filings.
+
+### Reusable widgets / theme (this dept) — pass 147 audit
+- Fresh-eyes audit of all 35 files under `lib/reuseable_widgets/**` and all nine under `lib/theme/**`, cross-checked against the 528 findings: no new issues and nothing needed a direct fix. Regression checks all PASS: `AppChip._ThemedChip` still emits `selected: kIsWeb ? null : selected` / `checked: kIsWeb ? selected : null` (pass 144); `SettingsSwitch`/`SettingsCheckbox` whole-row `InkWell` inside `MergeSemantics` intact (pass 142); `AppSlider` keeps `showValueIndicator: ShowValueIndicator.never` plus its visible themed value label (pass 146, last commit). Every labelled `Semantics` node remains a `container`, every live region `container: true` with excluded visuals, every interactive control keeps a >= 48 dp target and `AppMotion`-aware busy glyph, and every colour/typography/spacing value derives from `AppTheme`/`AppTypography`/`AppSpacing`/`AppMotion`. No open `[ ] [fe-ux]` finding remains.
+
+### Verification
+- `flutter analyze` → "No issues found!" (clean).
+- `flutter test` → "All tests passed!" (2 tests).
+- Only `UX-REVIEW.md` was changed by this dept this run; no `lib/**` file was touched, no `test/` file was added and no caller signature changed. The unrelated pre-existing `analysis_options.yaml` modification (analyzer `exclude:` entries) is another dept's work and was left untouched.
