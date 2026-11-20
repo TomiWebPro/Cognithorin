@@ -28,6 +28,14 @@ class LiveConnectionBackend extends BackendConnectionService {
   String? lastTryUrl;
   final List<String> savedUrls = [];
 
+  /// Flip to false to drive the rejected-reconnect path. `url` is left
+  /// untouched here so these tests isolate ConnectionTab's `onConnected`
+  /// callback contract (what a *committed* reconnect reconfigures). The real
+  /// service's candidate-URL mutation on failure is locked separately in
+  /// `test/unit/backend_service_rejected_reconnect_url_test.dart`.
+  bool connectOk = true;
+  String? rejectMessage = 'Connection failed';
+
   @override
   bool get isConnected => connected;
 
@@ -66,6 +74,10 @@ class LiveConnectionBackend extends BackendConnectionService {
   }) async {
     tryConnectCalls++;
     lastTryUrl = url;
+    if (!connectOk) {
+      err = rejectMessage;
+      return false;
+    }
     info = kInfo;
     tokenValue ??= 'connected-token';
     err = null;
@@ -295,6 +307,120 @@ void main() {
       expect(backend.savedUrls, isEmpty);
       expect(apiClient.setBaseUrls, isEmpty);
       expect(apiClient.setTokens, isEmpty);
+      expect(find.text('Disconnected'), findsOneWidget);
+    });
+  });
+
+  /// A reconnect that the backend rejects is a real, reachable state: the
+  /// candidate is refused and no new session is committed. The success/cancel
+  /// cases above never drive it, so a regression in the
+  /// failure branch could silently reconfigure the ApiClient (or pop the
+  /// route) on a connection that never happened. These tests lock the
+  /// observable contract at the ConnectionTab boundary: the backend's error is
+  /// surfaced, nothing is committed, and the same screen can retry into a
+  /// successful reconnect.
+  group('ConnectionTab rejected reconnect and retry', () {
+    Future<void> startRejectedReconnect(WidgetTester tester) async {
+      backend.url = 'http://10.0.0.2:4464';
+      backend.info = LiveConnectionBackend.kInfo;
+      backend.tokenValue = 'tok-existing';
+      backend.connectOk = false;
+      backend.rejectMessage = 'backend refused the candidate';
+
+      await pumpConnection(tester);
+      expect(backend.monitorStarts, 1);
+
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Reconnect'));
+      await tester.pumpAndSettle();
+      // Reconnect opens on manual entry pre-filled from the current URL. Its
+      // initial "Could not reach" banner is replaced by the probe result.
+      expect(find.text('Manual Entry'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(TextButton, 'Paste Passkey'));
+      await tester.pumpAndSettle();
+      await tester.enterText(fieldByLabel('Paste passkey here'), passkey());
+      await tapApplyPasskey(tester);
+      await pumpSettled(tester);
+    }
+
+    testWidgets('a rejected reconnect surfaces the backend error and commits '
+        'no URL, token, save or monitoring change', (tester) async {
+      await startRejectedReconnect(tester);
+
+      expect(backend.tryConnectCalls, 1);
+      expect(backend.lastTryUrl, 'http://10.0.0.2:4464');
+      expect(find.text('backend refused the candidate'), findsOneWidget);
+      expect(find.text('Could not reach http://10.0.0.2:4464'), findsNothing);
+
+      // onConnected never fires: the live client and service keep the old
+      // session's URL/token, nothing is persisted, monitoring is not restarted
+      // and the reconnect screen stays open for another attempt.
+      expect(apiClient.setBaseUrls, isEmpty);
+      expect(apiClient.setTokens, isEmpty);
+      expect(backend.savedUrls, isEmpty);
+      expect(backend.monitorStarts, 1);
+      expect(backend.tokenValue, 'tok-existing');
+      expect(backend.url, 'http://10.0.0.2:4464');
+      expect(find.text('Manual Entry'), findsOneWidget);
+    });
+
+    testWidgets('a rejected reconnect with no backend message shows the '
+        '"Connection failed" fallback', (tester) async {
+      backend.url = 'http://10.0.0.2:4464';
+      backend.connectOk = false;
+      backend.rejectMessage = null;
+
+      await pumpConnection(tester);
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Reconnect'));
+      await tester.pumpAndSettle();
+      expect(find.text('Could not reach http://10.0.0.2:4464'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(TextButton, 'Paste Passkey'));
+      await tester.pumpAndSettle();
+      await tester.enterText(fieldByLabel('Paste passkey here'), passkey());
+      await tapApplyPasskey(tester);
+      await pumpSettled(tester);
+
+      expect(backend.tryConnectCalls, 1);
+      expect(find.text('Connection failed'), findsOneWidget);
+      expect(find.text('Could not reach http://10.0.0.2:4464'), findsNothing);
+      expect(backend.savedUrls, isEmpty);
+      expect(apiClient.setBaseUrls, isEmpty);
+      expect(apiClient.setTokens, isEmpty);
+    });
+
+    testWidgets('a retry from the same reconnect screen completes once the '
+        'backend accepts the candidate', (tester) async {
+      await startRejectedReconnect(tester);
+      expect(find.text('backend refused the candidate'), findsOneWidget);
+
+      // The rejected probe left the host/port/credentials in the manual form,
+      // so "Test Connection" re-issues the same attempt without re-entering a
+      // passkey. Flipping the fake models the backend coming back up.
+      backend.connectOk = true;
+      await tester.tap(find.widgetWithText(OutlinedButton, 'Test Connection'));
+      await pumpSettled(tester);
+
+      expect(backend.tryConnectCalls, 2);
+      expect(backend.lastTryUrl, 'http://10.0.0.2:4464');
+      // Both the ConnectContent and ConnectionTab's onConnected callback apply
+      // the winning URL/token exactly once each, and monitoring restarts.
+      expect(apiClient.setBaseUrls, [
+        'http://10.0.0.2:4464',
+        'http://10.0.0.2:4464',
+      ]);
+      // The existing token is retained across a reconnect to the same
+      // backend; tryConnect does not mint a new one when one is present.
+      expect(apiClient.setTokens, ['tok-existing', 'tok-existing']);
+      expect(backend.savedUrls, [
+        'http://10.0.0.2:4464',
+        'http://10.0.0.2:4464',
+      ]);
+      expect(backend.monitorStarts, 2);
+
+      // The reconnect route was popped on success; the error banner is gone.
+      expect(find.text('Manual Entry'), findsNothing);
+      expect(find.text('backend refused the candidate'), findsNothing);
       expect(find.text('Disconnected'), findsOneWidget);
     });
   });

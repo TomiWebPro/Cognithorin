@@ -1018,3 +1018,39 @@ contract: one `StateError` escapes to the test zone (captured with
 no spinner, Refresh/FAB re-issue `getApps`, cached rows survive a failed
 reload, and a later successful retry renders the list. Once fixed, drop the
 captured-error assertion and assert the visible error/retry affordance instead.
+
+## 2026-11-20 — A rejected reconnect leaves `currentUrl` at the refused candidate
+
+**Severity:** medium  
+**Location:** `lib/services/backend_service.dart` — `tryConnect` (lines
+156-214), especially the unconditional `_currentUrl = url` at line 158.
+
+**Observed:** `tryConnect` repoints `_currentUrl` at the candidate URL before
+the first probe and never restores the previously committed URL on any failure
+branch (non-200 root, malformed body, failed token request, failed `/users/me`,
+or a thrown transport error). A Settings → Reconnect that the backend refuses
+therefore returns `false` with `status == failed` while `currentUrl` now names
+the *rejected* backend and `isConnected` is false. The previous session's
+`_backendInfo` is also never cleared, so the old "Connected" card details
+remain. Every consumer that reads `currentUrl` — the UI's reconnect field
+prefill, `_checkHealth`'s `/health` and `/users/me` probes, and the 401
+`_tryRecover` chain — now targets a backend that was never committed, with no
+notification that the session swap failed. This is the same shared-state
+repointing pattern as the `autoDetect` entry above, but reachable through a
+single deliberate reconnect rather than a concurrent probe race.
+
+**Expected:** Keep the candidate local to the attempt and assign `_currentUrl`
+(and `_backendInfo`) only on success, or restore the committed values on every
+failure branch. A fix already exists on the sibling `build/fe-flow` branch
+(commit `db9c582`, "recover status hand-off after a rejected reconnect") and is
+awaiting merge into this branch.
+
+**Test impact:** `test/unit/backend_service_rejected_reconnect_url_test.dart`
+locks the current state: a refused root probe and a refused authenticated
+channel both leave `currentUrl` at the rejected candidate with `status ==
+failed`, `isConnected == false` and the stale `BackendInfo` retained. Once the
+fix is merged, invert those to expect the previously committed URL and a
+cleared `backendInfo`. `test/widget/connection_tab_live_test.dart` separately
+locks the ConnectionTab contract that a rejected reconnect fires no
+`onConnected` (so no ApiClient reconfiguration, persistence or monitoring
+restart) and can be retried from the same screen.
