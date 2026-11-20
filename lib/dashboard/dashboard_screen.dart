@@ -1710,6 +1710,21 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
   String? _lastUpdated;
   String? _error;
   bool _loading = true;
+  // The error-state Retry and empty-state Refresh buttons are built into the
+  // dialog tree, so their `onPressed` is evaluated at build time. `_retry` sets
+  // `_loading`/`_error` via setState, which schedules a rebuild but does NOT
+  // swap the already-built button: a second tap delivered before the next frame
+  // still calls `_retry` and starts a second overlapping context request. Two
+  // loads then race over the same State, and whichever answers last writes its
+  // snapshot (or its error) over the other — the user can land on a stale or
+  // wrongly-failed context view with no way to tell. Hold a synchronous guard
+  // from the first tap until the load settles (the same pattern used by every
+  // other dialog/navigation entry point in this screen), so a same-frame second
+  // tap is a no-op. The generation counter additionally drops any response that
+  // is no longer the latest one. Uses no new widget — the existing spinner,
+  // error and empty states stay exactly as they are.
+  bool _isLoadActive = false;
+  int _loadGeneration = 0;
 
   @override
   void initState() {
@@ -1720,8 +1735,10 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
   /// Start a fresh context request, resetting the result/error first so both
   /// the error-state Retry and the empty-state Refresh issue a new request
   /// instead of re-reading an already-completed (failed or empty) future.
+  /// Ignores a same-frame second tap while a load is already in flight (see
+  /// [_isLoadActive]); the visible button is disabled only on the next frame.
   void _retry() {
-    if (!mounted) return;
+    if (!mounted || _isLoadActive) return;
     setState(() {
       _loading = true;
       _error = null;
@@ -1749,6 +1766,19 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
   }
 
   Future<void> _load() async {
+    // Guard the entry point synchronously: `onPressed` on the Retry/Refresh
+    // buttons is evaluated at build time, so a same-frame second tap reaches
+    // here even after `_retry`'s setState scheduled the spinner. The flag is
+    // set before the first await and cleared in `finally`, so exactly one load
+    // is ever in flight for this dialog. This is a plain field (not a
+    // setState-driven busy flag), so clearing it in `finally` needs no
+    // `mounted` check — a connection change can dispose this dialog mid-load.
+    if (_isLoadActive) return;
+    _isLoadActive = true;
+    // Stamp this load so a response from a superseded request cannot write its
+    // snapshot/error over a newer one (mirrors the `_fetchGeneration` guards
+    // on the dashboard and stats loads). Only `_load` bumps the counter.
+    final generation = ++_loadGeneration;
     try {
       // Each call starts a new request, so the error-state Retry actually
       // re-fetches instead of re-reading an already-failed future. Bound the
@@ -1756,18 +1786,20 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
       // catch's retryable error instead of holding the spinner open until
       // ApiClient's own 60s timeout fires with no in-place recovery.
       final data = await widget.load().timeout(_loadTimeout);
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _content = _jsonString(data, 'context') ?? '';
         _lastUpdated = _jsonString(data, 'last_updated');
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _error = friendlyFetchError(e);
         _loading = false;
       });
+    } finally {
+      _isLoadActive = false;
     }
   }
 
