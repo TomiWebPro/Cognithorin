@@ -12,6 +12,11 @@ class ModelsTab extends StatelessWidget {
   /// itself the control instead of forcing a detour through Manage Models.
   final Future<void> Function(String providerName, String modelName, bool active)
       onToggleActive;
+  /// Jumps to the Providers tab so a user with no providers can act on the
+  /// "add a provider first" hint instead of hitting a dead end: Manage Models
+  /// cannot open until a provider record exists (the backend owns models on
+  /// the provider record).
+  final VoidCallback onOpenProviders;
 
   const ModelsTab({
     super.key,
@@ -20,6 +25,7 @@ class ModelsTab extends StatelessWidget {
     required this.onReload,
     required this.onManageModels,
     required this.onToggleActive,
+    required this.onOpenProviders,
   });
 
   @override
@@ -45,21 +51,30 @@ class ModelsTab extends StatelessWidget {
     }
 
     if (modelEntries.isEmpty) {
+      // With no providers at all, "Manage models" is a dead end — it can only
+      // show a snackbar. Offer a direct route to the Providers tab instead so
+      // the user can create the record models live on.
+      final noProviders = providers.isEmpty;
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             const Icon(Icons.smart_toy, size: 48, color: Colors.grey),
             const SizedBox(height: 12),
-            const Text('No models configured'),
+            Text(noProviders ? 'No providers configured' : 'No models configured'),
             const SizedBox(height: 4),
-            const Text('Add models from a provider',
-                style: TextStyle(fontSize: 13, color: Colors.grey)),
+            Text(
+              noProviders
+                  ? 'Add a provider, then manage its models'
+                  : 'Add models from a provider',
+              style: const TextStyle(fontSize: 13, color: Colors.grey),
+            ),
             const SizedBox(height: 16),
             FilledButton.icon(
-              icon: const Icon(Icons.tune, size: 18),
-              label: const Text('Manage models'),
-              onPressed: () => _pickProvider(context),
+              icon: Icon(noProviders ? Icons.add : Icons.tune, size: 18),
+              label: Text(noProviders ? 'Add Provider' : 'Manage models'),
+              onPressed: () =>
+                  noProviders ? onOpenProviders() : _pickProvider(context),
             ),
           ],
         ),
@@ -92,9 +107,10 @@ class ModelsTab extends StatelessWidget {
   /// tab instead of forcing a detour through Providers -> Manage Models.
   void _pickProvider(BuildContext context) {
     if (providers.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Add a provider first')),
-      );
+      // The FAB is still reachable while models exist on a stale cache but the
+      // provider list came back empty. Take the user where they can fix it
+      // rather than leaving them stranded with a snackbar.
+      onOpenProviders();
       return;
     }
     if (providers.length == 1) {

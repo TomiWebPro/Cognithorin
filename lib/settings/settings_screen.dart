@@ -1204,6 +1204,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                             onReload: _loadProviders,
                             onManageModels: _manageModels,
                             onToggleActive: _toggleModelActive,
+                            // No models live on a provider record until one
+                            // exists. Send users to the Providers tab (index 1)
+                            // from the Models empty state instead of a dead end.
+                            onOpenProviders: () => _tabController.animateTo(1),
                           ),
                           AgentsTab(
                             agents: _agents,
