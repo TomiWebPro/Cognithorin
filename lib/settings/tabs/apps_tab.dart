@@ -1061,12 +1061,39 @@ class _AppsTabState extends State<AppsTab> {
     }
   }
 
+  /// Reads the authoritative app record from the backend's single-entity
+  /// capability (GET /apps/{app_id}) before the edit form is seeded from it.
+  /// The registry list is loaded once per session and cached, so an app changed
+  /// in another session left the cached row stale — the edit form showed the old
+  /// values (including an old manifest's parameters/outputs) and saving PUT them
+  /// straight back, silently clobbering the newer record. Refresh first, use the
+  /// fresh record for the form, and fold it into the in-memory list so both
+  /// agree. Best-effort: a failed lookup keeps the cached row as a usable
+  /// fallback (the form still works offline / during a backend blip). The app id
+  /// is read-only on edit, so `cached.appId` is a stable key.
+  Future<AppRecord> _freshAppForEdit(AppRecord cached) async {
+    try {
+      final fresh = await widget.appService.getApp(cached.appId);
+      if (mounted) {
+        final idx = _apps.indexWhere((a) => a.appId == cached.appId);
+        if (idx >= 0) setState(() => _apps[idx] = fresh);
+      }
+      return fresh;
+    } catch (_) {
+      return cached;
+    }
+  }
+
   Future<void> _openAppForm(AppRecord? existing) async {
+    // Seed the edit form from the backend's live record, not the cached list
+    // row (see [_freshAppForEdit]). Adds are unaffected.
+    final seed = existing == null ? null : await _freshAppForEdit(existing);
+    if (existing != null && !mounted) return;
     final changed = await Navigator.push<bool>(
       context,
       MaterialPageRoute(
         builder: (_) => AppFormScreen(
-          existing: existing,
+          existing: seed,
           appService: widget.appService,
         ),
       ),
