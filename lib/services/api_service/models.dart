@@ -917,13 +917,23 @@ class AlarmRecord {
   });
 
   factory AlarmRecord.fromJson(Map<String, dynamic> json) => AlarmRecord(
-        id: (json['id'] ?? json['alarm_id']) as String? ?? '',
-        agentId: json['agent_id'] as String? ?? '',
-        alarmTime: (json['alarm_time'] ?? json['time']) as String? ?? '',
-        timeType: json['time_type'] as String? ?? 'agent',
-        message: json['message'] as String? ?? '',
-        triggered: json['triggered'] as bool? ?? false,
-        createdAt: json['created_at'] as String?,
+        // The list/batch rows use `id`/`alarm_time`, while the create
+        // acknowledgement uses `alarm_id`/`time` — and `POST
+        // /agents/{agent_id}/alarms` echoes `time`/`message` straight from the
+        // request with no validation beyond truthiness. Coerce every field
+        // through the shared helpers exactly like AgentRecord/NoteRecord/
+        // AppRecord, so a scalar encoding in any response (or in RuntimeService's
+        // alarm backfill) cannot throw a TypeError and take down the parse.
+        id: _coerceString(json['id'] ?? json['alarm_id'], ''),
+        agentId: _coerceString(json['agent_id'], ''),
+        alarmTime: _coerceString(json['alarm_time'] ?? json['time'], ''),
+        timeType: _coerceString(json['time_type'], 'agent'),
+        message: _coerceString(json['message'], ''),
+        // `triggered` is `bool()` on the backend list/batch rows, but an echoed
+        // or forwarded flag may be stringified ("true"/"1"); _coerceBool accepts
+        // the same spellings the backend's config parser does.
+        triggered: _coerceBool(json['triggered']),
+        createdAt: _coerceStringOrNull(json['created_at']),
       );
 }
 
