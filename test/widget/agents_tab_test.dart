@@ -148,6 +148,34 @@ void main() {
       expect(icons[1].color, Colors.red);
       expect(icons[2].color, Colors.orange);
     });
+
+    // _statusColor is a map lookup with a `?? Colors.grey` fallback. The three
+    // known statuses are locked above; an unrecognised one (a status added on
+    // the backend before the frontend map is updated) must degrade to grey in
+    // all three places the colour is used, never to a transparent/default chip.
+    testWidgets('unknown status falls back to grey for icon and chip',
+        (tester) async {
+      await pumpAgents(tester, [agent(status: 'maintenance')]);
+
+      // Raw status string is shown verbatim for unknowns (no friendly label).
+      expect(find.text('maintenance'), findsOneWidget);
+
+      final icon = tester.widget<Icon>(find.byIcon(Icons.person));
+      expect(icon.color, Colors.grey);
+
+      final chipText = tester.widget<Text>(find.text('maintenance'));
+      expect(chipText.style!.color, Colors.grey);
+
+      final chipBox = tester.widget<DecoratedBox>(
+        find
+            .ancestor(of: find.text('maintenance'), matching: find.byType(DecoratedBox))
+            .first,
+      );
+      expect(
+        (chipBox.decoration as BoxDecoration).color,
+        Colors.grey.withValues(alpha: 0.15),
+      );
+    });
   });
 
   group('AgentsTab details and toggles', () {
@@ -166,6 +194,39 @@ void main() {
       expect(tester.widget<Switch>(toggleFinder('CW Tab')).value, isTrue);
       expect(tester.widget<Switch>(toggleFinder('Diary Tab')).value, isTrue);
       expect(tester.widget<Switch>(toggleFinder('Time Tab')).value, isTrue);
+    });
+
+    // Both model slots use `?? '(none)'` when the record carries no ref. The
+    // existing field test only covers a populated primary and an absent backup,
+    // so a regression that drops the primary fallback would go unnoticed.
+    testWidgets('null model refs show (none) for primary and backup',
+        (tester) async {
+      await pumpAgents(tester, [agent(modelRef: null)]);
+      await expandFirst(tester);
+
+      expect(fieldValue(tester, 'Primary Model'), '(none)');
+      expect(fieldValue(tester, 'Backup Model'), '(none)');
+    });
+
+    // The pause/resume switch's leading icon is colour-coded by desired state:
+    // orange pause icon while active, green play icon while paused. The
+    // activeTrackColor/activeThumbColor are constant, so they cannot tell the
+    // two states apart — the icon colour is the only state-dependent signal.
+    testWidgets('pause/resume icon is orange when active and green when paused',
+        (tester) async {
+      await pumpAgents(tester, [agent(status: 'active')]);
+      await expandFirst(tester);
+      expect(
+        tester.widget<Icon>(find.byIcon(Icons.pause_rounded)).color,
+        Colors.orange,
+      );
+
+      await pumpAgents(tester, [agent(status: 'paused')]);
+      await expandFirst(tester);
+      expect(
+        tester.widget<Icon>(find.byIcon(Icons.play_arrow_rounded)).color,
+        Colors.green,
+      );
     });
 
     testWidgets('a feature toggle sends the matching API field', (tester) async {
