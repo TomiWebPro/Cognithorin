@@ -489,6 +489,20 @@ class BackendConnectionService extends ChangeNotifier {
           },
         ).timeout(const Duration(seconds: 3));
 
+        // The [_isRecovering] bail above only covers a recovery already in
+        // flight when this probe started. Another in-flight authenticated call
+        // can hit a 401 and start one *while* this /users/me request is awaited;
+        // recovery then mints a new JWT (bumping token_version), so this probe's
+        // Bearer header — built from the old _token before the await — gets a
+        // 401. _tryRecover() would return false on its re-entrancy guard, and
+        // this probe would then overwrite the recovering call's state with
+        // "Authentication lost" until recovery flips back to connected — a
+        // disconnect flash (and, on a concurrent supersession, a wrong reason).
+        // Recovery owns connection state until it finishes and a supersession
+        // has already disconnected with the specific reason, so leave both
+        // alone and let the owner resolve the state.
+        if (_isRecovering || _superseded) return;
+
         if (authResponse.statusCode == 200) {
           if (_status != ConnectionStatus.connected) {
             _status = ConnectionStatus.connected;
