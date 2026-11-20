@@ -937,6 +937,41 @@ class _ConnectContentState extends State<ConnectContent> {
     return null;
   }
 
+  /// Show a pre-flight probe failure and guarantee the branch `build` renders
+  /// can actually display it.
+  ///
+  /// Both callers bail out of [_runTestConnection] before its main setState
+  /// (which clears the spinner flags and builds the "Backend Found" card). The
+  /// error banner they set lives in the manual-entry form, never in `build`'s
+  /// full-form "Connecting..." spinner, so these paths must also clear any
+  /// spinner state left over from a probe they superseded or replaced.
+  ///
+  /// The reachable dead-end this closes: a full-form probe (saved-URL restore,
+  /// QR/passkey) is in flight with [_isDetecting] set, and the user taps
+  /// "Test Connection" with an empty Host field in the frame before that
+  /// probe's spinner rebuilds the form. [_requestProbe]/[_testConnection]
+  /// queue the probe with an empty target URL; the in-flight probe then bails
+  /// at its [_hasQueuedProbe] check without clearing [_isDetecting] (only the
+  /// `keepFormMounted` case is cleared there), and [_releaseProbeGuard] replays
+  /// the queued probe. The replay reaches one of these early returns, which
+  /// used to set only [_error] — leaving [_isDetecting] true forever. `build`
+  /// then kept rendering the "Connecting..." spinner with the error banner (and
+  /// every recovery path: manual entry, Retry Auto-Detect, camera/file QR,
+  /// paste-passkey) off-screen, a permanent dead-end with no way to recover.
+  /// Clearing the spinner flags here restores the manual form so the error and
+  /// all its recovery paths are visible. Mirrors the full-form spinner clear in
+  /// the main setState below; uses only existing state and the existing
+  /// [_errorBanner] — no new widget.
+  void _abortProbeWithError(String message) {
+    if (!mounted) return;
+    setState(() {
+      _error = message;
+      _isDetecting = false;
+      _detectStatus = '';
+      _isManualTestActive = false;
+    });
+  }
+
   /// Start [url] (or, with [useFields], a probe of the current manual fields)
   /// now, or queue it until any in-flight connect attempt releases its guard.
   /// Keeping the exact URL for the QR path preserves an https scheme/path that
@@ -1096,7 +1131,7 @@ class _ConnectContentState extends State<ConnectContent> {
     if (url == null) {
       final addressError = _validateManualAddress();
       if (addressError != null) {
-        setState(() => _error = addressError);
+        _abortProbeWithError(addressError);
         return;
       }
     }
@@ -1111,9 +1146,8 @@ class _ConnectContentState extends State<ConnectContent> {
       // staring at an unchanged form with no idea why nothing happened. Surface
       // it through the existing error banner, keeping manual entry, Retry
       // Auto-Detect, camera/file QR and paste-passkey all reachable.
-      setState(() {
-        _error = 'Enter a backend address (IP / host) or scan/paste a passkey.';
-      });
+      _abortProbeWithError(
+          'Enter a backend address (IP / host) or scan/paste a passkey.');
       return;
     }
 
