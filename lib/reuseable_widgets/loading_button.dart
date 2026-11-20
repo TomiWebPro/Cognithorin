@@ -26,6 +26,12 @@ enum LoadingButtonVariant { filled, outlined, text }
 ///    variant in light and dark schemes — an enabled-foreground spinner would
 ///    vanish on a disabled, recoloured filled button — and is excluded from
 ///    the semantics tree to avoid a duplicate/unnamed node;
+///  * the busy spinner is separated from the label by the same [AppSpacing.xs]
+///    gutter the idle icon uses (no cramped, flush-against-the-arc label), and
+///    the label is [Flexible] with a single-line ellipsis so a long [busyLabel]
+///    in a width-constrained (e.g. full-width) button shrinks cleanly instead of
+///    throwing a `RenderFlex` overflow — the full string remains the button's
+///    accessible name;
 ///  * every variant keeps a 48dp minimum tap target.
 class LoadingButton extends StatelessWidget {
   const LoadingButton({
@@ -105,13 +111,27 @@ class LoadingButton extends StatelessWidget {
     );
 
     final children = <Widget>[
-      if (busy)
-        spinner
-      else if (icon != null) ...[
+      if (busy) ...[
+        spinner,
+        // The idle icon path spaces its glyph from the label with AppSpacing.xs;
+        // the busy spinner must get the same gutter or "Saving…" renders cramped
+        // flush against the arc (a bare [spinner, Text] Row has zero gap).
+        const SizedBox(width: AppSpacing.xs),
+      ] else if (icon != null) ...[
         Icon(icon, size: 18),
         const SizedBox(width: AppSpacing.xs),
       ],
-      Text(resolvedLabel),
+      // Keep a long busyLabel inside a width-constrained (e.g. full-width)
+      // button: a non-flexible Text in a mainAxisSize.min Row throws a
+      // RenderFlex overflow. Flexible + single-line ellipsis lets it shrink,
+      // while the full string stays the button's accessible name.
+      Flexible(
+        child: Text(
+          resolvedLabel,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+      ),
     ];
 
     final Widget button = switch (variant) {
