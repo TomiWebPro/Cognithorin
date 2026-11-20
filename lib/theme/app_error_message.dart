@@ -97,6 +97,23 @@ abstract final class AppErrorMessage {
           'again.';
     }
 
+    // A real Dart `TypeError` (a cast/type mismatch, e.g. `note['id'] as
+    // String` where the key is null — see the tracker's #501) renders as
+    // `type 'Null' is not a subtype of type 'String' in type cast`. It has NO
+    // `TypeError: ` prefix, so pass 153's `_typeLabel` regex — which needs a
+    // `SomeError: ` label followed by `: ` — cannot match it, and the raw
+    // technical string leaked verbatim through this "friendly" surface. That
+    // synthetic `TypeError: …` form was what pass 153's probe covered; this is
+    // the actual runtime form. It carries no human-authored, safe-to-show
+    // message (the whole text is framework-generated), so degrade to the
+    // neutral [generic] wording rather than blaming the user's input or the
+    // server. Matching the signature in [text] also covers callers that pass
+    // `e.toString()` rather than the throwable itself. Distinct from the
+    // malformed-input family above: that one maps a recognisable *format*
+    // problem to actionable wording; this is an unrecognisable internal type
+    // fault with no recovery the user can act on.
+    if (text.contains('is not a subtype of type')) return generic;
+
     // A 4xx/5xx status embedded in the text gets stable, non-technical wording.
     // Reached only for errors that are not already identified as malformed
     // input above, so a port/status number in a FormatException is not mistaken
