@@ -30,13 +30,13 @@ class ProvidersTab extends StatelessWidget {
   /// the real selection so the routing state the backend exposes is not
   /// misrepresented — including the "several marked active" case, where the
   /// first name silently wins.
-  static String? _activeRouterName(List<ProviderRecord> providers) {
+  static ProviderRecord? _activeRouterProvider(List<ProviderRecord> providers) {
     final byName = [...providers]..sort((a, b) => a.name.compareTo(b.name));
     for (final p in byName) {
-      if (p.activeModels.values.any((v) => v)) return p.name;
+      if (p.activeModels.values.any((v) => v)) return p;
     }
     for (final p in byName) {
-      if (p.isActive) return p.name;
+      if (p.isActive) return p;
     }
     return null;
   }
@@ -59,7 +59,23 @@ class ProvidersTab extends StatelessWidget {
         ),
       );
     }
-    final activeRouter = _activeRouterName(providers);
+    final activeRouterProvider = _activeRouterProvider(providers);
+    final activeRouter = activeRouterProvider?.name;
+    // The info card explains the backend's routing rule but used to be a dead
+    // end: it named the active router without offering any way to change it,
+    // so the user had to hunt for the Models editor on some other tab. Reuse
+    // the screen's existing onManageModels callback to make the capability
+    // reachable right here. When nothing is active, target the first provider
+    // so the user can activate a model and thereby set the router at all.
+    final routerTarget = activeRouterProvider ?? providers.first;
+    // get_active_provider() selects the provider because one of its
+    // active_models is set. Name that model too — without it the card says
+    // which provider routes but not which of its models actually wins.
+    final activeModelNames = activeRouterProvider?.activeModels.entries
+            .where((e) => e.value)
+            .map((e) => e.key)
+            .toList() ??
+        const <String>[];
     return Stack(
       children: [
         ListView.builder(
@@ -78,14 +94,43 @@ class ProvidersTab extends StatelessWidget {
                           size: 18, color: Theme.of(context).colorScheme.primary),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: Text(
-                          activeRouter == null
-                              ? 'No active router — agent requests fall back '
-                                  'to the first provider in the backend list.'
-                              : 'Active router: $activeRouter. The backend '
-                                  'routes through the first provider with an '
-                                  'active model (or marked active), by name.',
-                          style: const TextStyle(fontSize: 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              activeRouter == null
+                                  ? 'No active router — agent requests fall '
+                                      'back to the first provider in the '
+                                      'backend list.'
+                                  : 'Active router: $activeRouter. The backend '
+                                      'routes through the first provider with '
+                                      'an active model (or marked active), by '
+                                      'name.',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            if (activeModelNames.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 6),
+                                child: Text(
+                                  'Active model'
+                                  '${activeModelNames.length == 1 ? '' : 's'}: '
+                                  '${activeModelNames.join(', ')}',
+                                  style: const TextStyle(
+                                      fontSize: 11,
+                                      color: Colors.green),
+                                ),
+                              ),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: TextButton.icon(
+                                onPressed: () => onManageModels(routerTarget),
+                                icon: const Icon(Icons.tune, size: 16),
+                                label: Text(activeRouter == null
+                                    ? 'Choose a model'
+                                    : 'Manage routing'),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                     ],
