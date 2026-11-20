@@ -4,6 +4,47 @@ Findings observed while writing hermetic tests under `test/`. These are app
 behaviours the test dept cannot fix (lib/** is read-only for this dept).
 Tests lock the current, observable behaviour and reference entries here.
 
+## 2026-11-20 — Malformed auth response bodies have inconsistent cast edges
+
+**Severity:** medium  
+**Location:** `lib/services/api_service/auth_service.dart` — `login` (line 17)
+and `getUserInfo` (line 36); `lib/services/backend_service.dart` —
+`BackendConnectionService.login` (lines 380-388);
+`lib/services/api_service/api_client.dart` — `_handleResponse` (line 222).
+
+**Observed:** A 200 auth response that is well-formed JSON but the wrong
+shape/type is handled three different ways, none of which is the documented
+failure value:
+
+- `AuthService.login` does `response['access_token'] as String?` but only
+  catches `ApiException`. A numeric/boolean/list/object `access_token` (e.g. a
+  backend regression or a proxy that returns an error object) throws a
+  `TypeError` that escapes `login()` entirely — during onboarding
+  `ConnectContent._login` awaits it with no try/catch, so it surfaces as an
+  unhandled async error instead of "Login failed".
+- `AuthService.getUserInfo` likewise only catches `ApiException`, so a 200 body
+  that is a JSON array/number/string makes `ApiClient.get`'s
+  `jsonDecode(...) as Map<String, dynamic>` cast throw a `TypeError` out of the
+  identity probe instead of returning `null`. (An HTTP 401 with such a body is
+  still collapsed to `null`, because `onUnauthorized` fires before the cast and
+  the resulting `ApiException` is caught.)
+- `BackendConnectionService.login` performs the same token cast inside a broad
+  `catch (_)`, so the identical malformed payload is silently swallowed into a
+  `null` return with no token persisted and no error surfaced to onboarding.
+
+**Expected:** Validate the token's runtime type (or use `is String`) and return
+the documented failure values — `false` from `AuthService.login`, `null` from
+`getUserInfo` and `BackendConnectionService.login` — for *any* malformed body,
+rather than leaking an `Error` or silently hiding it.
+
+**Test impact:** `test/unit/auth_malformed_response_edges_test.dart` locks all
+three current contracts plus two contrasts (a null token still returns `false`;
+an HTTP 401 identity body still returns `null` and fires `onUnauthorized`), and
+one test asserts the same `access_token: 123` payload throws from `AuthService`
+but is swallowed by `BackendConnectionService`. Once fixed, flip the `throwsA`
+expectations to `isFalse`/`isNull` and make the backend-login case assert an
+observable error instead of a silent `null`.
+
 ## 2026-11-20 — Notes list rows are keyed by `note_id`; the tab reads `id`
 
 **Severity:** high  
