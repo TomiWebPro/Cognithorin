@@ -601,7 +601,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // Only bump when content is mounted: during the initial shimmer an in-flight
     // `_load` owns the visible state and must still clear `_loading` when it
     // resolves — bumping here would strand the shimmer with no data applied.
-    final generation = _loading ? _fetchGeneration : ++_fetchGeneration;
+    // That shared generation means a refresh which wins the race against the
+    // shimmer-owning load must retire that load on *success* (below), otherwise
+    // the older response lands afterwards and clobbers these fresher results.
+    final shimmerOwnedByLoad = _loading;
+    final generation =
+        shimmerOwnedByLoad ? _fetchGeneration : ++_fetchGeneration;
     final fingerprint = _sessionFingerprint();
     final fetchTick = _statusTick;
     try {
@@ -638,17 +643,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
         // this fetch can land before the shimmer-owning `_load` resolves. Its
         // fresh data was assigned above but the shimmer was still on screen
         // (`_loading` true), so build kept rendering DashboardShimmer over the
-        // new list until the older load happened to settle — up to
-        // [_loadTimeout] later, and with a misleading "Could not refresh"
-        // SnackBar if that older load then failed. Clearing the shimmer here
-        // shows the freshly fetched agents as soon as they arrive. This does
-        // NOT supersede the in-flight `_load` (the generation is deliberately
-        // left alone during shimmer — see above): that load still clears
-        // `_loading` (now a no-op) and owns the state if *this* refresh fails,
-        // so a failed refresh cannot strand the shimmer with no data applied.
+        // new list until the older load happened to settle. Clearing the
+        // shimmer here shows the freshly fetched agents as soon as they arrive.
         _loading = false;
         _error = null;
       });
+      // The shimmer-owning `_load` is still using this generation (it was shared
+      // at the top because the load must stay the fallback while the shimmer is
+      // up). Now that this refresh has applied newer data and cleared the
+      // shimmer, retire that load so its older response cannot land afterwards
+      // and overwrite these results — or post a misleading "Could not refresh"
+      // SnackBar over them. Only on success: on failure the generation stays
+      // untouched so the load still owns clearing the shimmer. No await between
+      // this and the `_isFetchCurrent` check above, so the generation is still
+      // ours to supersede.
+      if (shimmerOwnedByLoad) ++_fetchGeneration;
     } catch (e) {
       if (!mounted) return;
       // A superseded refresh must not raise a failure SnackBar over a newer
