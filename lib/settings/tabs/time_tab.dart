@@ -64,7 +64,9 @@ class _TimeTabState extends State<TimeTab> {
       setState(() {
         _realEpochCtrl.text = data['real_epoch']?.toString() ?? '';
         _agentEpochCtrl.text = data['agent_epoch']?.toString() ?? '';
-        final ratio = (data['ratio'] as num?)?.toDouble() ?? 1.0;
+        // Tolerate a stringified ratio from a cached/older payload: `as num?`
+        // throws on a String, which would crash before the tab can render.
+        final ratio = num.tryParse(data['ratio']?.toString() ?? '')?.toDouble() ?? 1.0;
         _ratioSliderValue = ((log(ratio) / ln10) + 2) / 4;
         // The exact backend value, even when it sits outside the slider's
         // 0.01–100 window (the slider is clamped for display only).
@@ -137,7 +139,9 @@ class _TimeTabState extends State<TimeTab> {
       setState(() {
         _realEpochCtrl.text = data['real_epoch']?.toString() ?? '';
         _agentEpochCtrl.text = data['agent_epoch']?.toString() ?? '';
-        final ratio = (data['ratio'] as num?)?.toDouble() ?? 1.0;
+        // Tolerate a stringified ratio from a cached/older payload: `as num?`
+        // throws on a String, which would crash before the tab can render.
+        final ratio = num.tryParse(data['ratio']?.toString() ?? '')?.toDouble() ?? 1.0;
         _ratioSliderValue = ((log(ratio) / ln10) + 2) / 4;
         // The exact backend value, even when it sits outside the slider's
         // 0.01–100 window (the slider is clamped for display only).

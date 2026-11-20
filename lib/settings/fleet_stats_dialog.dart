@@ -276,7 +276,11 @@ class _FleetStatsDialogState extends State<FleetStatsDialog> {
       style: TextStyle(fontSize: 12, color: Colors.grey));
 
   static String _formatMs(dynamic value) {
-    final ms = (value as num?)?.toDouble();
+    // A cached or older payload can carry an idle duration as a string. `as
+    // num?` throws a type error on a String (it does not yield null), and this
+    // helper runs inside build() — a bad value would take down the whole stats
+    // dialog. Parse through toString() like the note-counter readers do.
+    final ms = num.tryParse(value?.toString() ?? '')?.toDouble();
     if (ms == null) return '-';
     if (ms >= 60000) return '${(ms / 60000).toStringAsFixed(1)}m';
     if (ms >= 1000) return '${(ms / 1000).toStringAsFixed(1)}s';

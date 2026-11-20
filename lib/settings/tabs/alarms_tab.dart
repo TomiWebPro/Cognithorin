@@ -101,7 +101,10 @@ class _AlarmsTabState extends State<AlarmsTab> {
     if (timeType == 'real' || _timeConfig == null) return realNow;
     final realEpoch = DateTime.tryParse(_timeConfig!['real_epoch']?.toString() ?? '');
     final agentEpoch = DateTime.tryParse(_timeConfig!['agent_epoch']?.toString() ?? '');
-    final ratio = (_timeConfig!['ratio'] as num?)?.toDouble();
+    // Tolerate a stringified ratio from a cached/older /time/config payload:
+    // `as num?` throws on a String, which would crash alarm-time validation
+    // before the user can create anything. Parse through toString() instead.
+    final ratio = num.tryParse(_timeConfig!['ratio']?.toString() ?? '')?.toDouble();
     if (realEpoch == null || agentEpoch == null || ratio == null) return realNow;
     final elapsedMicros = realNow.difference(realEpoch).inMicroseconds;
     return agentEpoch.add(Duration(microseconds: (elapsedMicros * ratio).round()));
