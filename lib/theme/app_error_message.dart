@@ -72,11 +72,26 @@ abstract final class AppErrorMessage {
     // still get the "value not in expected format" wording. The old ordering
     // sent those straight to the status branch and told the user the *server*
     // had a problem when really they had mistyped a port/URL.
+    //
+    // Detection must cover every way such an error is actually spelled, not just
+    // `FormatException`/JSON errors. `ArgumentError.toString()` renders as
+    // `Invalid argument(s): <detail>` (e.g. a port `443 out of range`) and a
+    // hand-authored URL validation error is commonly `Invalid URL http://…`
+    // — neither carries a `FormatException:` marker, so the original four
+    // needles let them fall through to the status number below (`...:404` ->
+    // "not found", `port 500` -> "server problem"), blaming the server for the
+    // user's own typo, and let a bare `Invalid argument(s): …` leak through the
+    // generic path verbatim. Match these two forms here so the documented
+    // "malformed user input is never a server fault" rule actually holds for
+    // them; the returned message is the existing format token below, so no
+    // genuine HTTP-status wording changes.
     if (_containsAny(lower, const <String>[
       'formatexception',
       'jsondecoder',
       '_jsonexception',
       'unexpected character',
+      'invalid argument',
+      'invalid url',
     ])) {
       return 'A value was not in the expected format. Please check it and try '
           'again.';
