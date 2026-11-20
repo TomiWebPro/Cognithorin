@@ -154,6 +154,24 @@ abstract final class AppErrorMessage {
     // fault with no recovery the user can act on.
     if (text.contains('is not a subtype of type')) return generic;
 
+    // Flutter's plugin exceptions stringify as `Name(args…)` — a bare name and
+    // a comma-separated argument list with NO `': '` delimiter
+    // (`PlatformException.toString()` is `PlatformException(code, message,
+    // details, stacktrace)` and `MissingPluginException.toString()` is
+    // `MissingPluginException(message)` — see message_codec.dart:192,214).
+    // `_typeLabel` cannot strip that shape, so the raw native code, details and
+    // stacktrace currently leak verbatim through this "friendly" surface; worse,
+    // a numeric detail (e.g. an HTTP status inside a plugin message) falls into
+    // the `_httpStatus` branch below and wrongly blames the server. Handle the
+    // shape here, before that branch, keeping only a clean human-authored
+    // message when one can be isolated unambiguously and degrading to [generic]
+    // otherwise. This covers callers passing either the throwable or its
+    // `toString()`, consistent with the rest of this string-only helper.
+    if (text.startsWith('PlatformException(') ||
+        text.startsWith('MissingPluginException(')) {
+      return _friendlyPluginException(text);
+    }
+
     // A 4xx/5xx status embedded in the text gets stable, non-technical wording.
     // Reached only for errors that are not already identified as malformed
     // input above, so a port/status number in a FormatException is not mistaken
@@ -247,5 +265,31 @@ abstract final class AppErrorMessage {
     final stripped = match == null ? text : text.substring(match.end);
     final result = stripped.trim();
     return result.isEmpty ? generic : result;
+  }
+
+  /// Best-effort extraction of a plugin exception's human-authored message.
+  ///
+  /// `MissingPluginException`'s text is framework-generated ("No implementation
+  /// found for method … on channel …") with no safe human copy, so it degrades
+  /// to [generic]. For `PlatformException(code, message, details, stacktrace)`
+  /// the message is kept only for the overwhelmingly common shape where details
+  /// and stacktrace are both `null` (file_picker / secure_storage / shared_prefs
+  /// normally throw exactly that); a non-null technical payload makes the
+  /// comma-separated fields ambiguous, so that case also degrades to [generic]
+  /// rather than risk leaking code/details/stacktrace verbatim.
+  static String _friendlyPluginException(String text) {
+    if (text.startsWith('MissingPluginException(')) return generic;
+
+    const prefix = 'PlatformException(';
+    const nullTail = ', null, null)';
+    if (!text.endsWith(nullTail)) return generic;
+
+    final inner = text.substring(prefix.length, text.length - nullTail.length);
+    final comma = inner.indexOf(', ');
+    if (comma < 0) return generic;
+
+    final message = inner.substring(comma + 2).trim();
+    if (message.isEmpty || message.toLowerCase() == 'null') return generic;
+    return message;
   }
 }
