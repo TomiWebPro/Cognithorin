@@ -2263,7 +2263,30 @@ class _ConnectContentState extends State<ConnectContent> {
     // service's short messages ("Server returned status 404", "API error: 500",
     // "Authentication failed", "Connection lost") do not, so they fall through
     // unchanged.
-    if (lower.contains('exception')) {
+    //
+    // A raw Dart `Error` is not an `Exception`, so its `toString()` never
+    // carries the word "Exception" and the check below alone cannot translate
+    // it. `BackendConnectionService.tryConnect` decodes the root probe with
+    // `jsonDecode(response.body) as Map<String, dynamic>` and calls
+    // `notifyListeners()` outside its own try/catch, so a reverse proxy or a
+    // version-skewed backend that answers 200 with a JSON list (or a throwing
+    // listener) throws a TypeError/StateError whose text was written verbatim
+    // into this banner: "type 'List<dynamic>' is not a subtype of type
+    // 'Map<String, dynamic>' in type cast", "Bad state: ...", etc. — framework
+    // jargon that reads like a crash on the primary first-launch path, with
+    // no hint that the manual-entry/QR/passkey recovery paths are still on
+    // screen. The dashboard, stats and context dialogs already translate these
+    // same shapes (see `friendlyFetchError`), and that helper's string
+    // patterns cover the already-stringified value this banner receives here.
+    // Match them so every connect failure stays actionable. Short backend
+    // messages carry none of these markers and still pass through unchanged.
+    // Uses only the existing [_errorBanner] — no new widget or string in the
+    // common path.
+    if (lower.contains('exception') ||
+        lower.contains('is not a subtype of type') ||
+        RegExp(r'(bad state:|rangeerror:|nosuchmethoderror:|unsupported operation:|'
+                r'invalid argument\(s\)|assertion failed:|concurrent modification)')
+            .hasMatch(lower)) {
       return 'Connection failed. Check the address and try again.';
     }
     return message;
