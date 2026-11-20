@@ -97,6 +97,18 @@ class _NotesTabState extends State<NotesTab> {
     return '$y-$mo-$d  $h:$mi';
   }
 
+  /// GET /agents/{id}/notes returns `notes` as a list. A stale or hand-edited
+  /// payload can carry a non-list value, or a single non-map element, and a bare
+  /// `as List<dynamic>?` / `as Map<String, dynamic>` throws a TypeError on either
+  /// (it does not yield null). Both casts run in [_loadNotes]' try/catch, so one
+  /// bad row used to discard the *whole* refresh and leave the list showing
+  /// stale data. Skip malformed entries so every valid note still surfaces,
+  /// matching the `_alarmRecords` helper and the Apps tab's open-tabs reader.
+  static List<Map<String, dynamic>>? _noteRecords(dynamic value) {
+    if (value is! List) return null;
+    return value.whereType<Map<String, dynamic>>().toList();
+  }
+
   /// Reads a note's `title`/`content` as text. Every other wire reader above
   /// goes through toString()/num.tryParse so a cached or older payload carrying
   /// a non-string value cannot throw, but the list rows and detail dialog still
@@ -171,10 +183,7 @@ class _NotesTabState extends State<NotesTab> {
         '/agents/$_selectedAgentId/notes',
         cancelToken: _cancelToken,
       );
-      final notes = (data['notes'] as List<dynamic>?)
-              ?.map((e) => e as Map<String, dynamic>)
-              .toList() ??
-          [];
+      final notes = _noteRecords(data['notes']) ?? [];
       if (!mounted) return;
       setState(() {
         _notes = notes;

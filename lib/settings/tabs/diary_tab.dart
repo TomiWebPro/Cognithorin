@@ -58,6 +58,19 @@ class _DiaryTabState extends State<DiaryTab> {
     return null;
   }
 
+  /// GET /agents/{id}/diary returns `entries` as a list. A stale or hand-edited
+  /// payload can carry a non-list value, or a single non-map element, and a bare
+  /// `as List<dynamic>?` / `as Map<String, dynamic>` throws a TypeError on either
+  /// (it does not yield null). Both casts run in [_loadEntries]' try/catch, so
+  /// one bad row used to discard the *whole* refresh and leave the list showing
+  /// stale data. Skip malformed entries so every valid entry still surfaces,
+  /// matching the Notes/Alarms tab readers and the settings screen's
+  /// `_alarmRecords` helper.
+  static List<Map<String, dynamic>>? _entryRecords(dynamic value) {
+    if (value is! List) return null;
+    return value.whereType<Map<String, dynamic>>().toList();
+  }
+
   /// GET /agents/{id}/diary returns both `created_at` and `updated_at` on every
   /// entry, but the Diary tab used to render only `updated_at` — and that raw
   /// — leaving the creation timestamp with no surface anywhere in the UI. The
@@ -254,9 +267,8 @@ class _DiaryTabState extends State<DiaryTab> {
         path += '?date=${Uri.encodeQueryComponent(dateFilter)}';
       }
       final data = await widget.apiClient.get(path, cancelToken: _cancelToken);
-      final entries =
-          (data['entries'] as List<dynamic>?)
-              ?.map((e) => DiaryEntry.fromJson(e as Map<String, dynamic>))
+      final entries = _entryRecords(data['entries'])
+              ?.map((e) => DiaryEntry.fromJson(e))
               .toList() ??
           [];
       if (!mounted) return;

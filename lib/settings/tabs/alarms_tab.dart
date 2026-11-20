@@ -63,6 +63,18 @@ class _AlarmsTabState extends State<AlarmsTab> {
     return id is String && id.isNotEmpty ? id : null;
   }
 
+  /// GET /agents/{id}/alarms returns `alarms` as a list. A stale or hand-edited
+  /// payload can carry a non-list value, or a single non-map element, and a bare
+  /// `as List<dynamic>?` / `as Map<String, dynamic>` throws a TypeError on either
+  /// (it does not yield null). Both casts run in [_loadAlarms]' try/catch, so one
+  /// bad row used to discard the *whole* refresh and leave the list showing
+  /// stale data. Skip malformed entries so every valid alarm still surfaces,
+  /// matching the settings screen's `_alarmRecords` helper.
+  static List<Map<String, dynamic>>? _alarmRecords(dynamic value) {
+    if (value is! List) return null;
+    return value.whereType<Map<String, dynamic>>().toList();
+  }
+
   /// Reads an alarm's text fields (`message`, `time_type`) as strings. The list
   /// rows feed these straight into build(), and `as String?` throws a type error
   /// — it does not yield null — on a non-String, so a stale or cached payload
@@ -182,10 +194,7 @@ class _AlarmsTabState extends State<AlarmsTab> {
         '/agents/$_selectedAgentId/alarms',
         cancelToken: _cancelToken,
       );
-      final alarms = (data['alarms'] as List<dynamic>?)
-              ?.map((e) => e as Map<String, dynamic>)
-              .toList() ??
-          [];
+      final alarms = _alarmRecords(data['alarms']) ?? [];
       if (!mounted) return;
       setState(() {
         _alarms = alarms;
