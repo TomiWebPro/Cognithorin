@@ -137,17 +137,21 @@ class _ConnectContentState extends State<ConnectContent> {
   OnboardingPasskey? _pendingPasskey;
   bool _showPasskeyInput = false;
   String _detectStatus = '';
-  // The exact saved URL this screen was opened with. initState pre-fills only
-  // its host/port into the editable fields (there is no scheme/path field on
-  // the manual form), so a manual "Test Connection" that rebuilt the URL from
-  // those fields forced `http://` and dropped any path. That made a backend
-  // saved from an https QR — or hosted under a path — impossible to reconnect
-  // to manually after an explicit Disconnect, because that path deliberately
-  // disables the auto-probe which does use the exact URL. Remember the exact
-  // URL and reuse it while the fields still hold what initState pre-filled;
-  // as soon as the address is retargeted (user edit, QR/passkey, auto-detect)
-  // the fields no longer match and the normal build path takes over.
-  String? _savedExactUrl;
+  // The exact URL of the most recent explicit target: the saved URL this
+  // screen was opened with, or a URL-only QR that was scanned/pasted. The
+  // manual form has only host/port fields (no scheme/path), so a "Test
+  // Connection" that rebuilds the URL from those fields forces `http://` and
+  // drops any path. Remember the exact URL and reuse it in [_manualUrl] while
+  // the fields still hold what was pre-filled from it. Without this, a backend
+  // reached via an https QR (or hosted under a path) became unreachable from
+  // the manual form after "Choose Different" discarded the connected card:
+  // re-testing rebuilt `http://host` and failed with a confusing reachability
+  // error, with no way to recover the scanned scheme/path — a dead-end on the
+  // primary onboarding path. The saved-URL case is the same fix for an explicit
+  // Disconnect (whose auto-probe is deliberately suppressed). As soon as the
+  // address is retargeted (user edit, a different QR/passkey, auto-detect) the
+  // fields no longer match and the normal build path takes over.
+  String? _exactTargetUrl;
 
   @override
   void initState() {
@@ -220,7 +224,7 @@ class _ConnectContentState extends State<ConnectContent> {
     // Keep the exact URL so a manual "Test Connection" can preserve its scheme
     // and path while the fields still hold these pre-filled values (see
     // [_manualUrl]). The auto-probe below also uses it verbatim.
-    _savedExactUrl = widget.initialUrl;
+    _exactTargetUrl = widget.initialUrl;
     // A known URL means a previous session reached this backend. Reuse that
     // session's stored credentials so the reconnect can finish the
     // authenticated hand-off and go straight back to the dashboard — unless
@@ -426,6 +430,11 @@ class _ConnectContentState extends State<ConnectContent> {
       _clearCredentials();
       _hostController.text = uri.host;
       _portController.text = uri.hasPort ? uri.port.toString() : '';
+      // Remember the exact address so a later "Test Connection" from the
+      // manual form (e.g. after "Choose Different" discarded this card)
+      // preserves the scanned scheme/path instead of rebuilding plain
+      // `http://host` from the host/port fields (see [_manualUrl]).
+      _exactTargetUrl = scanned;
       _error = null;
       setState(() => _pendingPasskey = null);
       // Probe the exact scanned URL. If another connect attempt is still in
@@ -634,17 +643,18 @@ class _ConnectContentState extends State<ConnectContent> {
 
   /// URL used by the manual "Test Connection" path.
   ///
-  /// When this screen was opened with a saved URL, initState pre-filled only
-  /// its host/port — there is no field for the scheme or path — so rebuilding
-  /// from those fields ([_buildUrl]) would force `http://` and drop any path.
-  /// Reuse the exact saved URL while the fields still hold the pre-filled
-  /// values, so a backend reached previously via https (or under a path) can
-  /// still be reconnected manually after an explicit Disconnect. Any retarget
-  /// — a user edit of Host/Port (which also fires _clearCredentials), a QR
-  /// scan, a passkey or auto-detect — changes those fields and falls through
-  /// to [_buildUrl], which handles the freshly entered address.
+  /// Both the saved URL (pre-filled by initState) and a URL-only QR populate
+  /// only the host/port fields — there is no field for the scheme or path — so
+  /// rebuilding from those fields ([_buildUrl]) would force `http://` and drop
+  /// any path. Reuse the exact target URL while the fields still hold the
+  /// values pre-filled from it, so a backend reached via https (or under a
+  /// path) stays reachable from the manual form after an explicit Disconnect
+  /// or after "Choose Different" discarded its connected card. Any retarget
+  /// — a user edit of Host/Port (which also fires _clearCredentials), a
+  /// different QR/passkey or auto-detect — changes those fields and falls
+  /// through to [_buildUrl], which handles the freshly entered address.
   String _manualUrl() {
-    final saved = _savedExactUrl;
+    final saved = _exactTargetUrl;
     if (saved != null) {
       final uri = Uri.tryParse(saved);
       if (uri != null &&
@@ -668,8 +678,8 @@ class _ConnectContentState extends State<ConnectContent> {
     // sitting in the field. Strip the leading scheme so the manual path always
     // probes the host the user actually entered. Preserve an explicit `https`
     // scheme though: forcing `http` here made a TLS backend that was entered
-    // as a full "https://host" URL (or pre-filled from a saved https URL whose
-    // fields no longer match [_savedExactUrl]) unreachable from manual entry,
+    // as a full "https://host" URL (or pre-filled from an https target whose
+    // fields no longer match [_exactTargetUrl]) unreachable from manual entry,
     // with only a generic "Could not reach the backend" banner to explain it.
     var scheme = 'http';
     final schemeMatch =
