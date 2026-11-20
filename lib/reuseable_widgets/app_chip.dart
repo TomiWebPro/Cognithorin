@@ -24,8 +24,11 @@ import 'status_indicator.dart';
 ///  * a [ConstrainedBox] guarantees a >= 48dp target in both dimensions;
 ///  * typography is a `textTheme.labelLarge` token and spacing uses [AppSpacing];
 ///  * colours come from the ambient [ColorScheme]; pass a [tone] (e.g.
-///    [StatusTone.danger] for "Delete") for a guaranteed-contrast tinted chip
-///    whose state is also spoken, never conveyed by colour alone;
+///    [StatusTone.danger] for "Delete") for a guaranteed-contrast tinted chip.
+///    A cautionary tone ([StatusTone.danger] / [StatusTone.warning]) also
+///    speaks a "Warning" cue so a destructive action is never conveyed by
+///    colour alone; decorative tones keep the bare action name
+///    (see [_actionToneCue]);
 ///  * one labelled `Semantics(button: true)` node is the chip's accessible name
 ///    ([semanticLabel], defaulting to the visible [label]); the icon and text
 ///    are excluded so nothing is announced twice, and a null [onPressed] yields
@@ -65,9 +68,11 @@ class AppActionChip extends StatelessWidget {
   final IconData? icon;
 
   /// Optional semantic role that tints the chip with a guaranteed-contrast
-  /// container/foreground pair from the ambient [ColorScheme] and prefixes the
-  /// announcement, e.g. [StatusTone.danger] for a destructive "Delete" chip.
-  /// When omitted the chip uses the neutral, outline-toned styling.
+  /// container/foreground pair from the ambient [ColorScheme], e.g.
+  /// [StatusTone.danger] for a destructive "Delete" chip. A cautionary tone
+  /// also speaks a "Warning" cue; decorative tones do not alter the spoken
+  /// name (see [_actionToneCue]). When omitted the chip uses the neutral,
+  /// outline-toned styling.
   final StatusTone? tone;
 
   /// Overrides the default announcement ([semanticLabel] ?? [label]), e.g.
@@ -111,11 +116,42 @@ class AppActionChip extends StatelessWidget {
           : style == null
           ? BorderSide(color: colors.outline)
           : BorderSide.none,
-      announcedTone: tone?.announcedTone,
+      // A tone on an *action* styles the action; it is not a state that has
+      // already happened. Using StatusTone.announcedTone here spoke false
+      // states ("Error: Delete…", "Success: Resume…", "Info: Details"). Only
+      // the cautionary tones carry a meaning worth hearing before acting,
+      // and they use the same "Warning" cue as ConfirmDialog (see helper).
+      announcedTone: _actionToneCue(tone),
       disabledHint: disabledHint,
     );
   }
 }
+
+/// The spoken, non-colour cue for a toned *action* chip, or null to keep the
+/// bare action name.
+///
+/// [StatusTone.announcedTone] describes a **state** ("Success"/"Error"/
+/// "Info") for the status widgets that use it — `StatusChip`, `StatusBanner`
+/// and `ResultDialog`, where the tone reports something that has already
+/// happened. An [AppActionChip] is different: its [AppActionChip.tone] is only
+/// a visual style for an action the user is *about* to take. Announcing the
+/// state word there was factually wrong — the documented danger-toned
+/// "Delete agent Aurora" chip read as "Error: Delete agent Aurora" (nothing
+/// had errored), a success-toned action claimed "Success" before it ran, and
+/// an info-toned one added a meaningless "Info:" prefix. Those words also
+/// contradicted this design system's own destructive-action cue,
+/// `ConfirmDialog`'s "Warning: …".
+///
+/// Only the two cautionary tones carry meaning the user should hear before
+/// committing the action, and both use "Warning" (matching ConfirmDialog).
+/// Decorative tones prefix nothing: the action's own name (e.g. "Delete
+/// agent Aurora", "Resume Agent") already says what it does, so no meaning is
+/// lost by dropping the false state word and nothing is conveyed by colour
+/// alone.
+String? _actionToneCue(StatusTone? tone) => switch (tone) {
+      StatusTone.danger || StatusTone.warning => 'Warning',
+      _ => null,
+    };
 
 /// A themed, accessible filter/selection chip (the "toggle-like" chip).
 ///
