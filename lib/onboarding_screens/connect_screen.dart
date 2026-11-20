@@ -927,6 +927,24 @@ class _ConnectContentState extends State<ConnectContent> {
         final token = widget.backendService.token;
         if (currentUrl != null) widget.apiClient.setBaseUrl(currentUrl);
         if (token != null) widget.apiClient.setToken(token);
+        // Leaving the reconnect route mid-attempt also skips that route's own
+        // `onConnected`, which is the normal place that persists the new
+        // session's URL/credentials. Reconciling the in-memory ApiClient above
+        // keeps the *current* session usable, but without these writes the
+        // successful reconnect is forgotten on restart: startup restore reads
+        // the pre-reconnect URL from SharedPreferences and drops the user back
+        // onto the backend they just switched away from, with no explanation.
+        // Persist the authoritative session from the service (the same values
+        // the hand-off path writes) so leaving mid-attempt behaves like a
+        // completed reconnect. Best-effort like every other persistence write
+        // here: a prefs/secure-storage failure must not escape as an unhandled
+        // async exception from this disposed State.
+        if (currentUrl != null) {
+          widget.backendService.saveUrl(currentUrl).catchError((_) {});
+          widget.backendService
+              .saveCredentials(creds.$1, creds.$2)
+              .catchError((_) {});
+        }
       }
       return;
     }
@@ -1166,6 +1184,21 @@ class _ConnectContentState extends State<ConnectContent> {
         final token = widget.backendService.token;
         if (currentUrl != null) widget.apiClient.setBaseUrl(currentUrl);
         if (token != null) widget.apiClient.setToken(token);
+        // The normal success path persists credentials/URL only after this
+        // early return, and the pushed reconnect route's `onConnected` is
+        // skipped when this State was disposed mid-login (e.g. the user backed
+        // out while the credential exchange was in flight). A successful login
+        // whose widget is gone would then survive only in memory: the next
+        // launch restores the pre-login backend. Persist the authoritative
+        // session here so leaving the route mid-login still sticks. Best-effort
+        // like the persistence in the normal path — a storage failure must not
+        // surface as an unhandled async exception from a disposed State.
+        if (currentUrl != null) {
+          widget.backendService.saveUrl(currentUrl).catchError((_) {});
+          widget.backendService
+              .saveCredentials(username, password)
+              .catchError((_) {});
+        }
       }
       return;
     }
