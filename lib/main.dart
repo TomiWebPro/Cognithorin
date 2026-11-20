@@ -125,6 +125,33 @@ class _MyAppState extends State<MyApp> {
       // token: a 401 recovery can then drop an otherwise healthy session, and a
       // shared password can silently move the app onto the rejected backend.
       _restoreUrlAfterFailedAttempt();
+
+      // A failed *authenticated* probe can leave an orphaned token in the
+      // service with no live session to own it. `BackendConnectionService.tryConnect`
+      // commits its token as soon as POST /token succeeds, then still checks
+      // GET /users/me; a non-200 there (a transient backend error, a redirect,
+      // an endpoint that is not up yet) marks the attempt `failed` but leaves
+      // the freshly minted token in the service. The same happens when the
+      // host-bounded attempt times out *after* /token answered — the source
+      // future keeps running and commits the token later. Onboarding's failed
+      // login path only clears its spinner and shows an error; it does not roll
+      // the service back. A later reachability-only probe ("Test Connection",
+      // Retry Auto-Detect, a URL-only QR) carries no credentials, so tryConnect
+      // leaves that orphaned token in place and reaches `connected` with it.
+      // When that is a genuine false→true flip (no live session was ever opened
+      // — e.g. a passkey was the very first probe), the flip handler below reads
+      // the service token, copies it into the ApiClient and sets `_wasConnected`,
+      // so the home gate swaps the connect screen for a DashboardScreen pointed
+      // at a backend the user never signed into. Every request 401s, and the
+      // unauthorized recovery bounces back to connect with no login form for
+      // that backend — a loop the user cannot escape. Drop the orphaned token
+      // here so a token-less probe can never turn it into a session. Guard on a
+      // missing ApiClient token so a rejected Settings → Reconnect (which keeps
+      // the original live session in the ApiClient) is left untouched — that
+      // path deliberately preserves its still-valid token (see above). This is
+      // the same token-clearing a genuine disconnect already does at the bottom
+      // of this handler, applied to the no-session failure case.
+      if (_apiClient.token == null) _backendService.setToken(null);
       return;
     }
     final connected = _backendService.isConnected;
