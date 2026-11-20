@@ -38,8 +38,11 @@ import 'inline_action_button.dart';
 ///    use [AppTypography.monospaceFamilies], which resolves to a real fixed-
 ///    width font on every platform (a bare `fontFamily: 'monospace'` silently
 ///    renders as sans-serif on iOS/macOS/Windows);
-///  * copying shows themed success feedback through [AppSnackBar] and never
-///    fires for an empty value.
+///  * copying shows themed success feedback through [AppSnackBar] only once
+///    the platform clipboard confirms the write. A rejected write (e.g.
+///    clipboard access denied while the app is backgrounded) shows an
+///    actionable [copyErrorMessage] instead of a false "copied" confirmation,
+///    and an empty value never fires at all.
 ///
 /// Pass a [semanticLabel] when the value is a secret and should not be echoed
 /// aloud (e.g. `'Passkey, available to copy'`). Per-screen adoption remains
@@ -55,6 +58,7 @@ class CopyableValueField extends StatelessWidget {
     this.actionLabel = 'Copy',
     this.copiedMessage,
     this.emptyHint = 'Nothing to copy',
+    this.copyErrorMessage = 'Could not copy — select the value to copy it manually',
   }) : assert(label != '', 'label must not be empty');
 
   /// The visible field name, e.g. 'Password' or 'Passkey'. It also names the
@@ -87,9 +91,28 @@ class CopyableValueField extends StatelessWidget {
   /// Spoken hint exposed when the value is empty and Copy is disabled.
   final String emptyHint;
 
-  void _copy(BuildContext context) {
+  /// Friendly, actionable message shown when the platform clipboard rejects
+  /// the write (e.g. access denied). The value stays [SelectableText], so
+  /// telling the user they can still select it offers a real recovery path.
+  final String copyErrorMessage;
+
+  Future<void> _copy(BuildContext context) async {
     if (value.isEmpty) return; // Never confirm a copy that did nothing.
-    Clipboard.setData(ClipboardData(text: value));
+    try {
+      // Clipboard.setData is a platform call and can fail (e.g. Android 10+
+      // denies clipboard access while the app is in the background). Awaiting
+      // it means a rejected write is never reported as a success.
+      await Clipboard.setData(ClipboardData(text: value));
+    } catch (_) {
+      if (!context.mounted) return;
+      AppSnackBar.show(
+        context,
+        message: copyErrorMessage,
+        kind: AppFeedback.error,
+      );
+      return;
+    }
+    if (!context.mounted) return;
     AppSnackBar.show(
       context,
       message: copiedMessage ?? '$label copied to clipboard',
