@@ -1213,9 +1213,17 @@ class _SettingsScreenState extends State<SettingsScreen>
   void _viewFleetStats() {
     showDialog(
       context: context,
-      builder: (_) => FleetStatsDialog(
+      builder: (ctx) => FleetStatsDialog(
         statsService: _statsService,
         agents: _agents,
+        // Filtering the global stats to one agent makes the dialog an
+        // agent-data view. Offer the same section jump bar every other such
+        // view has; pop this dialog first so the destination (a tab or the
+        // Context/Runtime dialog) is not opened behind it.
+        onOpenAgentSection: (agentId, section) {
+          Navigator.of(ctx).pop();
+          _openAgentSection(agentId, section);
+        },
       ),
     );
   }

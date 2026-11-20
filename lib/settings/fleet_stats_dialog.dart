@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../services/api_service/models.dart';
 import '../services/api_service/stats_service.dart';
+import 'agent_section_nav.dart';
 
 /// Windows offered by the backend stats routers (DEFAULT_PERIODS in
 /// api_service/routers/stats_router.py).
@@ -41,11 +42,19 @@ bool isValidStatsPeriod(String value) {
 class FleetStatsDialog extends StatefulWidget {
   final StatsService statsService;
   final List<AgentRecord> agents;
+  /// When an agent is selected, the stats dialog is effectively an agent-data
+  /// view. Every other such view (the Apps/Notes/Diary/Alarms tabs and the
+  /// Context/Runtime dialogs) offers [AgentSectionNav]; without this callback
+  /// the stats view was a navigation dead end — a user who spotted a spike for
+  /// one agent had no way to reach that agent's notes, diary, alarms or runtime
+  /// without closing the dialog and hunting back through the Agents tab.
+  final void Function(String agentId, String section)? onOpenAgentSection;
 
   const FleetStatsDialog({
     super.key,
     required this.statsService,
     required this.agents,
+    this.onOpenAgentSection,
   });
 
   @override
@@ -343,6 +352,20 @@ class _FleetStatsDialogState extends State<FleetStatsDialog> {
                 ),
               ],
             ),
+            // A single-agent filter turns this into an agent-data view, so
+            // offer the same section jump bar the other agent views do — the
+            // stats only say *which* agent is busy; the nav reaches *why*.
+            // Guard on the agent still existing: a background reload can drop
+            // it while the dialog is open, and navigating to a deleted agent
+            // would leave the destination tab pointing at a stale id.
+            if (_agentId != null &&
+                widget.onOpenAgentSection != null &&
+                widget.agents.any((a) => a.agentId == _agentId))
+              AgentSectionNav(
+                agentId: _agentId!,
+                current: 'stats',
+                onOpen: widget.onOpenAgentSection!,
+              ),
             Align(
               alignment: Alignment.centerLeft,
               child: FilterChip(
