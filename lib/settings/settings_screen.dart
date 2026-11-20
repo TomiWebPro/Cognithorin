@@ -1427,6 +1427,9 @@ class _FleetRuntimeDialog extends StatefulWidget {
 
 class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
   String _period = '24h';
+  final _customPeriodCtrl = TextEditingController();
+  bool _customOpen = false;
+  String? _customError;
   _FleetStats? _stats;
   bool _loadingStats = false;
 
@@ -1434,6 +1437,12 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
   void initState() {
     super.initState();
     _fetchStats();
+  }
+
+  @override
+  void dispose() {
+    _customPeriodCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _fetchStats() async {
@@ -1449,9 +1458,37 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
   }
 
   void _changePeriod(String? value) {
-    if (value == null || value == _period) return;
-    setState(() => _period = value);
-    _fetchStats();
+    if (value == null) return;
+    if (value == customStatsPeriod) {
+      setState(() {
+        _customOpen = true;
+        _customPeriodCtrl.text =
+            _fleetStatPeriods.contains(_period) ? '' : _period;
+        _customError = null;
+      });
+      return;
+    }
+    final changed = value != _period;
+    setState(() {
+      _customOpen = false;
+      _period = value;
+    });
+    if (changed) _fetchStats();
+  }
+
+  void _applyCustomPeriod() {
+    final text = _customPeriodCtrl.text.trim();
+    if (!isValidStatsPeriod(text)) {
+      setState(() => _customError = 'Use 6h, 30d, 0.5h, or all');
+      return;
+    }
+    final changed = text != _period;
+    setState(() {
+      _customError = null;
+      _customOpen = false;
+      _period = text;
+    });
+    if (changed) _fetchStats();
   }
 
   @override
@@ -1469,10 +1506,16 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
                 const Text('Stats window', style: TextStyle(fontSize: 12)),
                 const SizedBox(width: 12),
                 DropdownButton<String>(
-                  value: _period,
+                  value: _customOpen || !_fleetStatPeriods.contains(_period)
+                      ? customStatsPeriod
+                      : _period,
                   items: [
                     for (final period in _fleetStatPeriods)
                       DropdownMenuItem(value: period, child: Text(period)),
+                    const DropdownMenuItem(
+                      value: customStatsPeriod,
+                      child: Text('Custom…'),
+                    ),
                   ],
                   onChanged: _changePeriod,
                 ),
@@ -1486,6 +1529,30 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
                 ],
               ],
             ),
+            if (_customOpen)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _customPeriodCtrl,
+                        decoration: InputDecoration(
+                          labelText: 'Window (e.g. 6h, 30d, 0.5h, all)',
+                          errorText: _customError,
+                          isDense: true,
+                        ),
+                        onSubmitted: (_) => _applyCustomPeriod(),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: _applyCustomPeriod,
+                      child: const Text('Apply'),
+                    ),
+                  ],
+                ),
+              ),
             const SizedBox(height: 8),
             if (widget.runtimes.isEmpty)
               const Text('No agents configured')

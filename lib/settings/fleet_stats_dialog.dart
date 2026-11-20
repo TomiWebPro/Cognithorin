@@ -6,6 +6,22 @@ import '../services/api_service/stats_service.dart';
 /// api_service/routers/stats_router.py).
 const _statsPeriods = <String>['1h', '3h', '12h', '24h', '7d', 'all'];
 
+/// Dropdown sentinel for a user-supplied window. The routers pass `periods`
+/// straight through to Tracker._period_to_hours (endpoint/database.py), which
+/// accepts any `<number>h` / `<number>d` window — not just the six defaults —
+/// so the selector must be able to reach those values too.
+const customStatsPeriod = '__custom__';
+
+/// Mirrors Tracker._period_to_hours: `all`, or a number followed by `h`/`d`.
+/// Reject anything else so the UI never sends a window the backend silently
+/// maps to None (and returns no data for).
+bool isValidStatsPeriod(String value) {
+  final text = value.trim();
+  if (text.isEmpty) return false;
+  if (text == 'all') return true;
+  return RegExp(r'^\d+(\.\d+)?[hd]$').hasMatch(text);
+}
+
 /// Exposes the backend's *global* stats capabilities, which previously had no
 /// control in the settings UI:
 ///
@@ -38,6 +54,9 @@ class FleetStatsDialog extends StatefulWidget {
 
 class _FleetStatsDialogState extends State<FleetStatsDialog> {
   String _period = '24h';
+  final _customPeriodCtrl = TextEditingController();
+  bool _customOpen = false;
+  String? _customError;
   String? _agentId; // null = all agents
   bool _loading = false;
   PeriodTokenUsage? _tokens;
@@ -50,6 +69,12 @@ class _FleetStatsDialogState extends State<FleetStatsDialog> {
   void initState() {
     super.initState();
     _fetch();
+  }
+
+  @override
+  void dispose() {
+    _customPeriodCtrl.dispose();
+    super.dispose();
   }
 
   Future<void> _fetch() async {
@@ -121,9 +146,39 @@ class _FleetStatsDialogState extends State<FleetStatsDialog> {
   }
 
   void _changePeriod(String? value) {
-    if (value == null || value == _period) return;
-    setState(() => _period = value);
-    _fetch();
+    if (value == null) return;
+    if (value == customStatsPeriod) {
+      // Reveal the input instead of changing the window: an unapplied draft
+      // must not overwrite the data currently on screen.
+      setState(() {
+        _customOpen = true;
+        _customPeriodCtrl.text =
+            _statsPeriods.contains(_period) ? '' : _period;
+        _customError = null;
+      });
+      return;
+    }
+    final changed = value != _period;
+    setState(() {
+      _customOpen = false;
+      _period = value;
+    });
+    if (changed) _fetch();
+  }
+
+  void _applyCustomPeriod() {
+    final text = _customPeriodCtrl.text.trim();
+    if (!isValidStatsPeriod(text)) {
+      setState(() => _customError = 'Use 6h, 30d, 0.5h, or all');
+      return;
+    }
+    final changed = text != _period;
+    setState(() {
+      _customError = null;
+      _customOpen = false;
+      _period = text;
+    });
+    if (changed) _fetch();
   }
 
   void _changeAgent(String? value) {
@@ -146,10 +201,16 @@ class _FleetStatsDialogState extends State<FleetStatsDialog> {
                 const Text('Period', style: TextStyle(fontSize: 12)),
                 const SizedBox(width: 8),
                 DropdownButton<String>(
-                  value: _period,
+                  value: _customOpen || !_statsPeriods.contains(_period)
+                      ? customStatsPeriod
+                      : _period,
                   items: [
                     for (final p in _statsPeriods)
                       DropdownMenuItem(value: p, child: Text(p)),
+                    const DropdownMenuItem(
+                      value: customStatsPeriod,
+                      child: Text('Custom…'),
+                    ),
                   ],
                   onChanged: _changePeriod,
                 ),
@@ -177,6 +238,30 @@ class _FleetStatsDialogState extends State<FleetStatsDialog> {
                 ),
               ],
             ),
+            if (_customOpen)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _customPeriodCtrl,
+                        decoration: InputDecoration(
+                          labelText: 'Window (e.g. 6h, 30d, 0.5h, all)',
+                          errorText: _customError,
+                          isDense: true,
+                        ),
+                        onSubmitted: (_) => _applyCustomPeriod(),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: _applyCustomPeriod,
+                      child: const Text('Apply'),
+                    ),
+                  ],
+                ),
+              ),
             const SizedBox(height: 8),
             if (_loading)
               const Padding(
