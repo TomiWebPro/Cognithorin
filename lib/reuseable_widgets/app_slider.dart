@@ -141,21 +141,28 @@ class AppSlider extends StatelessWidget {
           // width (RenderFlex._constraintsForNonFlexChild), so a long
           // caller-supplied valueLabel was painted at its full intrinsic width
           // and threw a RenderFlex overflow — `overflow: ellipsis` cannot help
-          // a child that is never given a width limit. Make the value a flex
-          // child (via ConstrainedBox with a bounded maxWidth) so it ellipsises
-          // instead. Measure the available width HERE, on the Row's parent
-          // (where the incoming constraint is bounded): a `Flexible` on the
-          // value alone would split the row 50/50 with the Expanded title and
-          // ellipsise the title even for a short value, whereas capping just
-          // the value lets the title keep its full remaining share. The full
-          // value is still the slider node's spoken value via
+          // a child that is never given a width limit. Cap the value's maxWidth
+          // HERE, on the Row's parent (where the incoming constraint is
+          // bounded), so it ellipsises instead. Measure here rather than put a
+          // `Flexible` on the value: a `Flexible` would always split the row
+          // with the Expanded title and shrink the title even for a short
+          // value, whereas capping only the maxWidth lets a short value keep
+          // its intrinsic width and the title keep the whole remainder.
+          // The cap must RESERVE part of the row for the title, not claim all
+          // of it: capping the value at `maxWidth - gap` starved the sole
+          // Expanded title to ZERO width for a long value (the value took the
+          // entire row), hiding the control's only visible name from sighted
+          // users. Reserve half the post-gap space for the title so both stay
+          // visible; the full value is still the slider node's spoken value via
           // semanticFormatterCallback, so nothing is lost to assistive tech.
           ExcludeSemantics(
             child: LayoutBuilder(
               builder: (context, rowConstraints) {
-                final maxValueWidth = rowConstraints.hasBoundedWidth
-                    ? rowConstraints.maxWidth - AppSpacing.sm
-                    : double.infinity;
+                final maxValueWidth = !rowConstraints.hasBoundedWidth
+                    ? double.infinity
+                    : rowConstraints.maxWidth > AppSpacing.sm
+                        ? (rowConstraints.maxWidth - AppSpacing.sm) / 2
+                        : 0.0;
                 return Row(
                   children: [
                     Expanded(
