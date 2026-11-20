@@ -141,11 +141,20 @@ class ApiClient {
     if (_derivedKey == null || response.body.isEmpty) {
       return _handleResponse(response);
     }
-    final Map<String, dynamic> decrypted;
+    // Keep the decrypted payload's runtime type until after the status/shape
+    // gates below. Casting it to `Map<String, dynamic>` inside the try made a
+    // *successfully* decrypted non-object body (e.g. a backend shape change to
+    // an array, or a 3xx whose encrypted body is a JSON scalar) land in the
+    // catch, where the raw body still looks like an envelope — so it was
+    // misreported as an ApiIntegrityException (token/key mismatch). That is a
+    // client-side integrity failure that callers like `getUserInfo()`
+    // deliberately rethrow, so a backend contract change must never be dressed
+    // up as one. Decrypt and status handling first, then validate the shape.
+    final Object? decrypted;
     try {
       final encPayload = jsonDecode(response.body) as Map<String, dynamic>;
       final plaintext = EncryptionService.decrypt(encPayload, _derivedKey!);
-      decrypted = jsonDecode(plaintext) as Map<String, dynamic>;
+      decrypted = jsonDecode(plaintext);
     } catch (_) {
       // A plain (non-envelope) body is an expected fallback: error responses
       // and encryption-excluded endpoints are never wrapped by the backend.
@@ -171,6 +180,17 @@ class ApiClient {
     // never fire onUnauthorized to trigger session recovery.
     if (response.statusCode < 200 || response.statusCode >= 300) {
       return _handleResponse(response);
+    }
+    // Every single-object endpoint returns a JSON object. If a backend change
+    // made one answer with an array/scalar, an `as Map` cast here would throw an
+    // opaque TypeError and the parser would never see the real shape. Fail with
+    // a clear ApiException instead — the single-object counterpart of the list
+    // shape guard in getList()/_handleListResponse().
+    if (decrypted is! Map<String, dynamic>) {
+      throw ApiException(
+        response.statusCode,
+        'Expected a JSON object but got ${decrypted.runtimeType}',
+      );
     }
     return decrypted;
   }
@@ -234,9 +254,10 @@ class ApiClient {
   /// Use this for endpoints that require a JWT Bearer token but are excluded
   /// from the encryption middleware (e.g. `/onboarding/passkey`), whose bodies
   /// are plain JSON rather than an `{"iv","data"}` envelope. [ApiClient.get]
-  /// would try to decrypt such a response and only succeed through its
-  /// decrypt-failure fallback; this method makes the plain-authenticated tier
-  /// explicit so it cannot silently break if that fallback is tightened.
+  /// already short-circuits excluded paths via [_isEncryptionExcluded] and
+  /// returns their plain body; this method makes the plain-authenticated tier
+  /// explicit at the call site so a caller cannot accidentally route such a
+  /// response through a decrypt path in a future refactor.
   Future<Map<String, dynamic>> getPlain(
     String path, {
     Map<String, String>? queryParams,
@@ -465,7 +486,21 @@ class ApiClient {
   }) {
     if (response.statusCode >= 200 && response.statusCode < 300) {
       if (response.body.isEmpty) return {};
-      return jsonDecode(response.body) as Map<String, dynamic>;
+      final decoded = jsonDecode(response.body);
+      // Single-object counterparts of the list guard in
+      // _handleListResponse()/getList() and the decrypted path in
+      // _decryptResponse(). This is the plain-tier choke point: /, /health,
+      // /token, the /onboarding/* routes and every decrypt fallback land here.
+      // Without the guard a backend shape change (object -> array/scalar) on a
+      // 2xx plain body throws an opaque TypeError from the `as` cast, so the
+      // caller never sees the clear ApiException the other tiers now raise.
+      if (decoded is! Map<String, dynamic>) {
+        throw ApiException(
+          response.statusCode,
+          'Expected a JSON object but got ${decoded.runtimeType}',
+        );
+      }
+      return decoded;
     }
 
     // Only the authenticated tier means "session lost". The login tier

@@ -42,7 +42,7 @@ Flutter App                    Cognithor Backend
 7. **Refresh**: `POST /settings/token/refresh` issues a new JWT; `SettingsService.refreshToken()` installs it via `setToken`, re-deriving the AES key so the encrypted channel keeps working with the fresh token. `ApiClient.onTokenChanged` notifies `BackendConnectionService` of every such rotation so its cached token (used by the `/users/me` health probes) is updated too. Without this the monitor would keep probing with the stale, near-expiry token, 401 once it expires, and trigger a recovery re-login that bumps `token_version` — superseding the freshly refreshed token.
 8. **Integrity guard**: if a 2xx response *is* an `{"iv","data"}` envelope but cannot be decrypted with the current JWT-derived key (token rotated or superseded mid-flight), `ApiClient` throws an `ApiIntegrityException` (a dedicated `ApiException` subtype) rather than handing the raw envelope to model parsers, which would silently decode it into empty/default fields. The distinct type marks it as a client-side integrity failure, not an auth rejection — so `AuthService.getUserInfo()`, which deliberately collapses real auth rejections to `null`, rethrows it instead of reporting "no user" for a key mismatch. Plain `{"detail": ...}` error bodies and encryption-excluded routes still fall back to plain status handling as before.
 9. **Status gate after decryption**: decrypting a body successfully does not by itself make the response a success. The backend encrypts every 2xx **and 3xx** body, so `ApiClient` runs both the single-object (`get`/`post`/`put`/`patch`/`delete`) and list (`getList`) paths through the same HTTP status check *after* decryption. Without this, an encrypted redirect/error payload would be handed to a model parser as if it were a valid entity and an encrypted 401 would never fire `onUnauthorized` to trigger session recovery. The status check lives after decryption so it cannot swallow the dedicated "token/key mismatch" `ApiIntegrityException` raised when an envelope fails to decrypt.
-10. **List-shape guard**: every backend list endpoint returns a JSON array, so `ApiClient` throws an `ApiException` if a 2xx body is not a `List`. Previously a non-array payload was silently wrapped as `[payload]`, which would hand a foreign object to each list model parser and quietly produce empty/default records — the same silent-decode failure the integrity and status guards prevent for single-object responses. `getList()` checks the decrypted body, and `_handleListResponse()` applies the same check to plain/encryption-excluded and no-key responses, so all list tiers are validated at a single choke point. This keeps a backend shape change detectable instead of corrupting every list in the UI.
+10. **Response-shape guards**: every backend list endpoint returns a JSON array and every single-object endpoint returns a JSON object. `ApiClient` throws a plain `ApiException` when a 2xx decrypted body has the wrong shape. Previously a non-array list payload was silently wrapped as `[payload]`, which would hand a foreign object to each list model parser and quietly produce empty/default records — the same silent-decode failure the integrity and status guards prevent for single-object responses. `getList()` checks the decrypted body, and `_handleListResponse()` applies the same check to plain/encryption-excluded and no-key responses, so all list tiers are validated at a single choke point. The single-object tier has the matching check on both paths: `_handleResponse()` validates plain 2xx bodies (the `/`, `/health`, `/token` and `/onboarding/*` routes plus every decrypt fallback), so an object-route body that is an array/scalar fails with the same clear `ApiException` rather than an opaque `TypeError`; `_decryptResponse()` applies it *after* decryption and the status gate. There, decrypting and casting inside one `try` used to drop a successfully decrypted non-object body into the decrypt-failure branch, where the raw `{"iv","data"}` body still looked like an envelope and was misreported as an `ApiIntegrityException` (token/key mismatch). Since callers such as `AuthService.getUserInfo()` deliberately rethrow that type, a backend shape change must never be dressed up as a client-side integrity failure. This keeps any backend shape change detectable instead of corrupting list or object parsing in the UI.
 
 ## Classes
 
@@ -272,14 +272,53 @@ authenticated AES-256-GCM, **A-plain** = authenticated but encryption-excluded
 (plain JSON / raw bytes). Keeping this matrix complete makes any future backend
 route addition or removal detectable as a drift in one place.
 
-> **Audit baseline — 2026-11-20.** Verified line-by-line against backend
-> `api_service/routers/*.py` at `c7e663c` (all 13 mounted routers, 65 routes).
-> Every route has a matching service method below: HTTP verb, path/query params,
-> request payload keys, response model and security tier all agree with the
-> backend, and the middleware exclusion list matches
-> `api_service/middleware.py`. No drift found. To re-audit, compare the backend
-> HEAD to this hash first; if it changed, re-check the routers before trusting
-> the matrix.
+> **Audit baseline — 2026-11-20 (re-verified at backend `f823563`).** Verified
+> line-by-line against backend `api_service/routers/*.py` (all 13 mounted routers,
+> 65 routes). Every route has a matching service method below: HTTP verb,
+> path/query params, request payload keys, response model and security tier all
+> agree with the backend, and the middleware exclusion list matches
+> `api_service/middleware.py`. No drift found.
+>
+> This re-verification additionally checked the **wire format** against
+> `api_service/encryption.py` and `middleware.py`, not just the route table:
+> both sides derive the AES-256 key as `SHA-256(JWT)`, use a 12-byte random IV,
+> a 128-bit GCM auth tag and no AAD, and base64-encode the `iv`/`data` envelope
+> fields. The middleware excludes `EXACT_EXCLUDED` + `/onboarding/*`, encrypts
+> 2xx **and 3xx** bodies, and leaves 4xx plaintext — the three tiers the client
+> implements in `_encryptBody`/`_decryptResponse`/`_isEncryptionExcluded`.
+> Tracing the pass-through core-service shapes (notes/alarms/diary rows and the
+> endpoint-tracker token/timing/idle maps) likewise found every `fromJson()`
+> key and payload builder consistent with what the routers emit.
+>
+> An independent fresh-eyes re-audit on 2026-11-20 confirmed the above at the
+> same backend HEAD `f823563` (backend working tree clean, no router/middleware
+> drift): all 65 routes have a matching service method with the correct verb,
+> path/query params and payload keys; every response model was re-checked
+> against the backend's actual dataclasses/dict builders (not just this doc);
+> and the exclusion list and AES-256-GCM wire format still match the middleware.
+> `flutter analyze` and `flutter test` are both clean. No code change was needed.
+>
+> The backend HEAD has advanced from the original baseline `c7e663c` → `c517b82`
+> → `f823563`. The `c517b82` commit (preflight-cluster merge) touched only
+> `apps/`, `proposals/` and `tests/`; the latest `f823563` commit touched only
+> `README.md`, `BATCH-QUEUE.md` and `queues/media.md`. Neither changed an API
+> router or middleware file, so the 65-route matrix below remains accurate, and
+> the backend HEAD is still `f823563` at this re-verification. App catalogue
+> churn (adding `launch_decision`, removing `change_scorecard`/`goal_gate`)
+> changes the *contents* of `GET /apps` but not the endpoint contract. To
+> re-audit, compare the backend HEAD to this hash first; if it changed,
+> re-check the routers before trusting the matrix.
+>
+> A follow-up audit on 2026-11-20 (backend HEAD still `f823563`, tree clean;
+> all 13 mounted routers swept) re-checked every one of the 65 routes against
+> its service method and re-parsed each response shape against the backend's
+> actual dict builders/dataclasses — including the agent/app registries'
+> normalize-on-write behaviour, the partial-row backfills in `NotesService`,
+> and the runtime alarm-backfill workaround. It also compared the AES-256-GCM
+> wire format byte-for-byte against `api_service/encryption.py` and
+> `api_service/middleware.py` (SHA-256 key, 12-byte IV, 128-bit tag, no AAD,
+> base64 `iv`/`data`, 2xx+3xx encryption and the exact exclusion set). No drift
+> found; `flutter analyze` and `flutter test` both clean; no code change needed.
 
 | Tier | Method | Backend path | Service method |
 |---|---|---|---|
@@ -519,6 +558,20 @@ therefore supply `required` as a JSON scalar (`1`, `"true"`, …); a strict cast
 would throw a `TypeError` and take down the whole config-schema / manifest
 response. Coercion keeps every manifest round-trip parseable, matching the
 other echoed manifest flags and the provider/app boolean fields.
+
+The same verbatim echo applies to the string and enum fields of both models:
+`AppParameter` coerces `name`/`type`/`description` and `AppConfigField` coerces
+`name`/`type`/`label`/`description` through the shared `_coerceString()` helper
+instead of strict `as String?` casts, and both parse `enum` through the new
+`_coerceStringList()` helper instead of a strict `as List<dynamic>?` cast (a
+scalar is wrapped as a single-element list). Since `POST /apps` builds
+`AppParameter(**p)` straight from the request payload with no validation and
+stores the manifest unchanged — and the config-schema route passes its array
+through verbatim — a caller can supply any of these fields as a JSON scalar
+(e.g. `{"name": 3}` or `{"enum": "send"}`). A strict cast would throw a
+`TypeError` and take down the whole manifest / config-schema response; coercion
+keeps every echo parseable, extending the same handling already applied to the
+`required` flag and the polymorphic `default` value.
 
 `AppManifest` is the typed request payload for `POST /apps`. Its `toJson()`
 emits the snake_case keys the backend's register route reads (`name`,
@@ -807,18 +860,32 @@ correctly parsed service method:
 | POST | `/providers/{name}/test` | `ProviderService.testProviderStatus(name, {model:})` | `EndpointStatus` — model-only fields (`model`, `output_tokens`) are null for the provider-level check |
 | POST | `/providers/{name}/test-model/{model}` | `ProviderService.testModelStatus(provider, model)` | `EndpointStatus` — full shape |
 
+`EndpointStatus.model` is coerced with `toString()` rather than a strict
+`as String?` cast. The body-based `test_provider` router echoes `model` straight
+from the request payload (`model_name = payload.get("model")`), gating only on
+truthiness (`if model_name:`) and returning the value unchanged in every model
+branch (including the generic-exception fallback). A truthy non-string JSON
+scalar is therefore echoed verbatim, and a strict cast would throw a `TypeError`
+and take down provider-test result parsing — the same unvalidated-echo failure
+already handled for the other provider/note/app string fields. `?.toString()`
+keeps the field `null` for the provider-level check, which omits `model`.
+
 `ProviderService.testModel()` normally calls `POST /providers/{name}/test-model/{model}`,
 but the backend's `{model}` path parameter only matches a single URL segment.
 The shipped OpenRouter defaults include ids such as `openai/gpt-4o-mini` and
 `anthropic/claude-3.5-sonnet`; a `/` in the path (even percent-encoded — the
-ASGI server decodes `%2F` before FastAPI routes) makes that URL 404. For a model
-id containing `/` or `\`, the service instead calls the
-equivalent body-based `POST /providers/{name}/test` with `model` in the JSON
-body. Both backend routes call `endpoint_mgr.test_model(name, model)` and return
-the same `{provider, model, ...result}` shape, so the raw map and the typed
-`testModelStatus()` result are unchanged — only the URL used for such ids
+ASGI server decodes `%2F` before FastAPI routes) makes that URL 404. `?` and `#`
+are equally unsafe: `Uri.parse` reads them as query/fragment delimiters and
+silently truncates the path to the text before them (`model#1` becomes
+`/test-model/model`), so the backend would test a different model or 404 while
+the caller still receives a plausible-looking result; `%` is an invalid escape.
+For a model id containing any of `/`, `\`, `?`, `#` or `%`, the service instead
+calls the equivalent body-based `POST /providers/{name}/test` with `model` in the
+JSON body. Both backend routes call `endpoint_mgr.test_model(name, model)` and
+return the same `{provider, model, ...result}` shape, so the raw map and the
+typed `testModelStatus()` result are unchanged — only the URL used for such ids
 differs. This keeps the Models/“Test model” UI working for the default
-slash-containing provider models.
+slash-containing provider models and for any id with URL-sensitive characters.
 
 An **empty** model id is deliberately not routed through that body-based
 fallback: the backend's `test_provider` route guards with `if model_name:`, so a
@@ -921,6 +988,13 @@ so every stats endpoint has a correctly parsed service method:
 strip the backend's mixed-in `_name` key from the period map and expose it as
 `name`. The original `getTokenUsage`/`getTiming`/… methods still return raw
 maps for callers that need the unmodified envelopes (e.g. the dashboard).
+
+`TimingBreakdown.remainingMs` (the "Idle" duration shown beside "Waiting") is
+`total_ms - generating_ms - harness_ms - wait_requested_ms`, clamped at zero.
+The backend's `total_ms` is whole-run wall time that already contains the
+requested wait, so leaving `wait_requested_ms` out of the subtraction made the
+Idle label double-count the separately reported Waiting duration; this now
+matches `TimingBreakdown.idlePct`, which has always excluded it.
 
 ## Key Files
 

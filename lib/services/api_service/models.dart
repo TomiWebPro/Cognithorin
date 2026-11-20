@@ -400,6 +400,21 @@ class ProviderRecord {
 String _coerceString(Object? value, String fallback) =>
     value?.toString() ?? fallback;
 
+/// Parse a list-valued backend field that may arrive as a non-list JSON scalar.
+///
+/// The `POST /apps` router builds `AppParameter(**p)` straight from the request
+/// payload and stores the manifest verbatim, and `GET /apps/{app_id}/config-schema`
+/// passes the stored `config_schema` array through unchanged. A caller can
+/// therefore supply `enum` as a scalar (e.g. `"send"`), which a strict
+/// `as List<dynamic>?` cast rejects with a TypeError. Treat a scalar as a
+/// single-element list and preserve the per-element `toString()` coercion the
+/// models already apply, so one oddly-typed entry cannot break the response.
+List<String> _coerceStringList(Object? value) {
+  if (value is List) return value.map((e) => e.toString()).toList();
+  if (value == null) return const [];
+  return [value.toString()];
+}
+
 /// Parse a map-valued provider field that the create/update routers echo
 /// verbatim from the request payload (`payload.get("models", {})`, etc.).
 ///
@@ -955,23 +970,21 @@ class AppParameter {
   });
 
   factory AppParameter.fromJson(Map<String, dynamic> json) => AppParameter(
-        name: json['name'] as String? ?? '',
-        type: json['type'] as String? ?? 'string',
-        description: json['description'] as String? ?? '',
         // The backend stores a registered app's manifest verbatim: the
         // `POST /apps` router builds `AppParameter(**p)` straight from the
         // request payload with no validation, and `_manifest_to_json` dumps
-        // those values unchanged. A caller can therefore supply `required` as
-        // a JSON scalar (e.g. 1 or "true"), which a strict `as bool?` cast
-        // rejects with a TypeError. Coerce through [_coerceBool] so every
-        // manifest round-trip stays parseable, matching the other polymorphic
-        // manifest fields (default/enum).
+        // those values unchanged. A caller can therefore supply any of these
+        // fields as a JSON scalar (e.g. `{"name": 3, "enum": "send"}`). Strict
+        // `as String?` / `as List<dynamic>?` casts would throw a TypeError and
+        // take down the whole manifest / config-schema response. Coerce through
+        // [_coerceString]/[_coerceStringList] (as for the `required` flag below)
+        // so every verbatim echo stays parseable regardless of its JSON type.
+        name: _coerceString(json['name'], ''),
+        type: _coerceString(json['type'], 'string'),
+        description: _coerceString(json['description'], ''),
         required: _coerceBool(json['required']),
         defaultValue: json['default'],
-        enumValues: (json['enum'] as List<dynamic>?)
-                ?.map((e) => e.toString())
-                .toList() ??
-            const [],
+        enumValues: _coerceStringList(json['enum']),
       );
 
   Map<String, dynamic> toJson() => {
@@ -1107,22 +1120,20 @@ class AppConfigField {
   });
 
   factory AppConfigField.fromJson(Map<String, dynamic> json) => AppConfigField(
-        name: json['name'] as String? ?? '',
-        type: json['type'] as String? ?? 'string',
-        label: json['label'] as String? ?? '',
-        description: json['description'] as String? ?? '',
         // `GET /apps/{app_id}/config-schema` passes the stored manifest's
         // `config_schema` array through verbatim (no normalisation on the
-        // backend). A field whose `required` flag arrived as a JSON scalar
-        // would make a strict `as bool?` cast throw a TypeError and take down
-        // the whole schema response. Coerce through [_coerceBool] like the
-        // other echoed flags so one oddly-typed field cannot break parsing.
+        // backend), and `POST /apps` stores caller-supplied entries unchanged.
+        // Any of these fields can therefore arrive as a JSON scalar. Strict
+        // casts would throw a TypeError and take down the whole schema
+        // response, so coerce the strings/enum list and the flag (below) the
+        // same way every other verbatim echoed field is handled.
+        name: _coerceString(json['name'], ''),
+        type: _coerceString(json['type'], 'string'),
+        label: _coerceString(json['label'], ''),
+        description: _coerceString(json['description'], ''),
         required: _coerceBool(json['required']),
         defaultValue: json['default'],
-        enumValues: (json['enum'] as List<dynamic>?)
-                ?.map((e) => e.toString())
-                .toList() ??
-            const [],
+        enumValues: _coerceStringList(json['enum']),
       );
 }
 
@@ -1538,7 +1549,20 @@ class TimingBreakdown {
         runs: json['runs'] as int? ?? 0,
       );
 
-  double get remainingMs => totalMs - generatingMs - harnessMs;
+  /// Portion of [totalMs] that is genuine idle time — the "Idle" slice shown
+  /// next to "Waiting" in the stats legend.
+  ///
+  /// The backend's `total_duration_ms` is the whole run's wall-clock time and
+  /// already includes `wait_requested_ms` (`core/agent/runner.py` records all
+  /// four from the same run). Subtracting only generating + harness therefore
+  /// left the requested wait folded into this value, so the "Idle" duration
+  /// double-counted the separately displayed "Waiting" duration while
+  /// [idlePct] correctly excluded it. Match [idlePct]'s accounting and clamp
+  /// at zero so an out-of-order/rounded row cannot show negative idle time.
+  double get remainingMs {
+    final idle = totalMs - generatingMs - harnessMs - waitRequestedMs;
+    return idle > 0 ? idle : 0.0;
+  }
   double get generatingPct =>
       totalMs > 0 ? (generatingMs / totalMs) * 100 : 0;
   double get harnessPct => totalMs > 0 ? (harnessMs / totalMs) * 100 : 0;
@@ -1592,7 +1616,16 @@ class EndpointStatus {
 
   factory EndpointStatus.fromJson(Map<String, dynamic> json) => EndpointStatus(
         provider: json['provider'] as String? ?? '',
-        model: json['model'] as String?,
+        // POST /providers/{name}/test echoes `model` straight from the request
+        // payload (`model_name = payload.get("model")`); the router only checks
+        // truthiness (`if model_name:`) and returns it unchanged in every model
+        // branch — including the non-ValueError exception fallback. A truthy
+        // non-string JSON scalar is therefore accepted and echoed, which a
+        // strict `as String?` cast would throw a TypeError on and take down
+        // provider-test result parsing. Coerce through toString() like the other
+        // verbatim echoes (ProviderRecord.name, NoteRecord.title, ...); the
+        // provider-level check omits `model`, and ?. preserves that as null.
+        model: json['model']?.toString(),
         available: json['available'] as bool? ?? false,
         latencyMs: (json['latency_ms'] as num?)?.toDouble(),
         // The backend reflects `usage.output_tokens` verbatim from the
