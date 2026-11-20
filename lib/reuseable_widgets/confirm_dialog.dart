@@ -122,12 +122,18 @@ class ConfirmDialog extends StatelessWidget {
     final announcement = destructive ? 'Warning: $title' : title;
 
     return AlertDialog(
-      // A single Semantics node names the dialog and is read once. The visual
-      // title/icon are excluded so they are not announced a second time — the
-      // same pattern used by ResultDialog, AppSnackBar and EmptyState.
+      // Name the dialog through AlertDialog.semanticLabel so the phrase lands
+      // on the framework's Semantics(namesRoute: true) node and becomes the
+      // dialog's accessible route name ("Warning: …" / the plain title).
+      // Labelling a nested Semantics(container: true) instead strands the
+      // phrase on a separate, non-route boundary node: AlertDialog always
+      // supplies its own route name (the generic localized "Alert" label on
+      // Android), so the meaningful title was never what named the dialog.
+      // The visual title/icon stay ExcludeSemantics so the single name is not
+      // read out twice.
+      semanticLabel: announcement,
       title: Semantics(
         container: true,
-        label: announcement,
         child: ExcludeSemantics(
           child: Row(
             children: [

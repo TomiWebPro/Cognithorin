@@ -102,12 +102,17 @@ class ResultDialog extends StatelessWidget {
     final style = tone.style(colors);
 
     return AlertDialog(
-      // A real Text title gives the dialog a route name for assistive tech.
-      // The icon + title are visual-only copies of one label ("<Tone>: <title>")
-      // so the outcome is announced exactly once, with the tone spelled out.
+      // Name the dialog through AlertDialog.semanticLabel so the phrase lands
+      // on the framework's Semantics(namesRoute: true) node and becomes the
+      // dialog's accessible route name ("<Tone>: <title>"). Labelling a nested
+      // Semantics(container: true) instead strands the phrase on a separate,
+      // non-route boundary node: AlertDialog always supplies its own route name
+      // (the generic localized "Alert" label on Android), so the result was
+      // never what named the dialog. The icon + title stay ExcludeSemantics so
+      // the single name is not read out twice.
+      semanticLabel: '${tone.announcedTone}: $title',
       title: Semantics(
         container: true,
-        label: '${tone.announcedTone}: $title',
         child: ExcludeSemantics(
           child: Row(
             children: [
