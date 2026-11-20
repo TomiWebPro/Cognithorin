@@ -783,27 +783,25 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final target = _runtimes[idx];
     final oldStatus = target.agent.status;
     if (oldStatus == newStatus) return;
-    // Remember the session this change is made against. A background token
-    // recovery (or a Settings → Reconnect to a different backend) can swap the
-    // session while the PUT is in flight without ever leaving `connected`, so
-    // main.dart keeps this screen mounted and only the fingerprint reveals the
-    // swap. Without this guard the success/failure handlers below would force
-    // the old session's status onto a card owned by the new session and show a
-    // success message for a change the current backend never saw. The
-    // session-change listener has already dropped the old data and started a
-    // fresh load, so skip the stale hand-off entirely in that case.
-    final fingerprint = _sessionFingerprint();
-    // Baseline for the cleanup in `finally` below. [fingerprint] reads
-    // BackendConnectionService.currentUrl, which tryConnect repoints to a
-    // *candidate* URL at the start of every (re)connect attempt and leaves
-    // there when that attempt fails. A rejected Settings → Reconnect therefore
-    // makes [fingerprint] look changed even though no session swap happened:
-    // the service's `failed` state is ignored by both main.dart and
-    // [_onBackendChanged], and main.dart restores the old URL asynchronously
-    // without notifying listeners. The *data* session below only advances when
-    // a genuine swap was committed to the UI (the session-change listener
-    // stamps it after clearing these maps), so comparing against that baseline
-    // tells a real swap apart from a transient failed-reconnect URL change.
+    // Baseline for the whole change — the success/failure hand-off below AND
+    // the cleanup in `finally`. This must be the *committed data session*, not
+    // the live BackendConnectionService fingerprint: tryConnect repoints
+    // currentUrl to a *candidate* URL at the start of every (re)connect attempt
+    // and leaves it there when that attempt fails. A rejected Settings →
+    // Reconnect during this PUT therefore makes the service fingerprint look
+    // changed even though no session swap happened (main.dart ignores the
+    // `failed` state and restores the old URL asynchronously, without
+    // notifying listeners). Comparing the hand-off branches against that
+    // volatile value made them bail out on the transient mismatch: a confirmed
+    // status lost its success cue (and its pending override, so a late
+    // pre-change refresh silently reverted the card), and a failed PUT kept an
+    // unconfirmed optimistic status with no rollback or error dialog — a
+    // dead-end with no explanation. `_dataSessionFingerprint` only advances
+    // when a genuine swap is committed to the UI (the session-change listener
+    // stamps it after clearing these maps), so it is the correct baseline for
+    // all three checks. A real swap means the session-change listener has
+    // already dropped the old data and started a fresh load, so the stale
+    // hand-off must be skipped in that case.
     final dataFingerprintAtStart = _dataSessionFingerprint;
     // Register the change on the shared tick before any refresh that starts
     // from now on. A fetch that captures this tick or a later one reflects the
@@ -829,13 +827,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
           .timeout(_statusTimeout);
       _cache.invalidate('dashboard:runtimes');
       if (!mounted) return;
-      // A session swap during the PUT means this confirmation belongs to the
-      // previous backend. Do not write its status into the current session's
-      // list or claim success for a change that backend never received; the
-      // session-change listener is already refetching the authoritative value.
-      // Compare session identity only (not `isConnected`): a transient reconnect
-      // on the *same* session leaves the result valid and must still hand off.
-      if (fingerprint != _sessionFingerprint()) return;
+      // A genuine session swap during the PUT means this confirmation belongs
+      // to the previous backend. Do not write its status into the current
+      // session's list or claim success for a change that backend never
+      // received; the session-change listener is already refetching the
+      // authoritative value. Compare against the committed data-session
+      // baseline (not the volatile service fingerprint — see above) so a
+      // rejected same-session reconnect still lets a confirmed change hand off
+      // normally, including its success cue and pending-status retirement.
+      if (_dataSessionFingerprint != dataFingerprintAtStart) return;
       // A refresh that ran during the PUT may have swapped in a fresh list
       // carrying the old value by the time the backend confirms the change.
       // Re-resolve by id (the captured [idx] may be stale) and force the
@@ -864,9 +864,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // dialog over) a card that now belongs to a different session. The
       // failure came from the previous backend; the current session's real
       // status is being refetched by the session-change listener, so reverting
-      // here would corrupt that card with the old backend's value. Compare
-      // identity only so a same-session reconnect still gets its rollback.
-      if (fingerprint != _sessionFingerprint()) return;
+      // here would corrupt that card with the old backend's value. Compare the
+      // committed data-session baseline (not the volatile service fingerprint)
+      // so a rejected same-session reconnect still gets its rollback and its
+      // "Operation Failed" dialog instead of silently keeping an unconfirmed
+      // optimistic status on the card.
+      if (_dataSessionFingerprint != dataFingerprintAtStart) return;
       // A background refresh (pull-to-refresh, or returning from Settings)
       // replaces `_runtimes` with a freshly fetched list while this request is
       // in flight, so the captured [idx] is no longer trustworthy: it can now
