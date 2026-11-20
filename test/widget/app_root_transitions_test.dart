@@ -11,8 +11,6 @@
 /// socket or plugin channel is touched.
 library;
 
-import 'dart:async';
-
 import 'package:cognithor_frontend/dashboard/dashboard_screen.dart';
 import 'package:cognithor_frontend/main.dart';
 import 'package:cognithor_frontend/onboarding_screens/connect_screen.dart';
@@ -24,6 +22,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../helpers/fake_http.dart';
+import '../helpers/notify_gate.dart';
 
 void main() {
   late FakeHttp fake;
@@ -239,19 +238,19 @@ void main() {
 
       final api = connect.apiClient;
       final backend = connect.backendService;
-      final recovered = Completer<void>();
-      backend.addListener(() {
-        if (!recovered.isCompleted && backend.status == ConnectionStatus.connected) {
-          recovered.complete();
-        }
-      });
+      final recovered = waitForNotifier(
+        backend,
+        () => backend.status == ConnectionStatus.connected,
+      );
 
       // ApiClient fires this exact callback for any 401 response. Driving it
       // through the widget's own client exercises the production wiring without
       // a network socket or a 5-second health-check timer.
       await withFakeHttp(fake, () async {
         api.onUnauthorized!.call();
-        await recovered.future.timeout(const Duration(seconds: 2));
+        // waitForNotifier is a hang-guard, not a timing assertion: the status
+        // predicate decides when recovery has settled.
+        await recovered;
         // Let the notifyListeners-triggered root rebuild and dashboard mount
         // settle (the shimmer spins forever, so pumpAndSettle is avoided).
         await pumpSettled(tester);

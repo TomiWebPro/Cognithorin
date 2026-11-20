@@ -12,13 +12,12 @@
 /// fakes; no plugin channel or socket is used.
 library;
 
-import 'dart:async';
-
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
 import 'package:cognithor_frontend/services/backend_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/fake_http.dart';
+import '../helpers/notify_gate.dart';
 
 class TestBackendService extends BackendConnectionService {
   final Map<String, String> store = {};
@@ -79,18 +78,15 @@ void main() {
     return api;
   }
 
-  /// Fires `onUnauthorized` and waits for the failure notification from the
-  /// callback's `_tryRecover().then(...)` chain.
+  /// Fires `onUnauthorized` and waits for the terminal failure notification
+  /// from the callback's fire-and-forget `_tryRecover().then(...)` chain.
   Future<void> recoverAndSettle(ApiClient api) async {
-    final done = Completer<void>();
-    service.addListener(() {
-      if (!done.isCompleted && service.error == 'Authentication failed') {
-        done.complete();
-      }
-    });
-
+    final settled = waitForNotifier(
+      service,
+      () => service.error == 'Authentication failed',
+    );
     withFakeHttp(fake, () => api.onUnauthorized!.call());
-    await done.future.timeout(const Duration(seconds: 2));
+    await settled;
   }
 
   test('a 200 token response with no access_token fails closed', () async {

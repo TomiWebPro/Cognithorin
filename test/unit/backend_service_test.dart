@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
 import '../helpers/fake_http.dart';
+import '../helpers/notify_gate.dart';
 
 /// Hermetic [BackendConnectionService]: every secure-storage read/write is
 /// backed by an in-memory map and every HTTP call is routed through
@@ -488,11 +489,14 @@ void main() {
       fake.jsonPost('/token', {'access_token': 'new-jwt'});
       fake.jsonGet('/users/me', {'username': 'admin'});
 
-      final reconnected = Completer<void>();
-      service.onReconnected = reconnected.complete;
+      // Wait on the dedicated success callback, with a hang-guard rather than
+      // a timing assertion so a slow CI runner cannot flake this test.
+      final reconnected = waitForSignal(
+        (onSignal) => service.onReconnected = onSignal,
+      );
 
       withFakeHttp(fake, () => api.onUnauthorized!.call());
-      await reconnected.future.timeout(const Duration(seconds: 2));
+      await reconnected;
 
       expect(service.token, 'new-jwt');
       expect(service.store['token'], 'new-jwt');
@@ -505,16 +509,13 @@ void main() {
     test('onUnauthorized with no saved credentials disconnects', () async {
       final api = await connectedClient();
 
-      final done = Completer<void>();
-      service.addListener(() {
-        if (!done.isCompleted &&
-            service.status == ConnectionStatus.disconnected) {
-          done.complete();
-        }
-      });
+      final done = waitForNotifier(
+        service,
+        () => service.status == ConnectionStatus.disconnected,
+      );
 
       withFakeHttp(fake, () => api.onUnauthorized!.call());
-      await done.future.timeout(const Duration(seconds: 2));
+      await done;
 
       expect(service.status, ConnectionStatus.disconnected);
       expect(service.error, 'Authentication failed');
@@ -526,16 +527,13 @@ void main() {
       final api = await connectedClient();
       fake.jsonPost('/token', {'detail': 'expired'}, statusCode: 401);
 
-      final done = Completer<void>();
-      service.addListener(() {
-        if (!done.isCompleted &&
-            service.status == ConnectionStatus.disconnected) {
-          done.complete();
-        }
-      });
+      final done = waitForNotifier(
+        service,
+        () => service.status == ConnectionStatus.disconnected,
+      );
 
       withFakeHttp(fake, () => api.onUnauthorized!.call());
-      await done.future.timeout(const Duration(seconds: 2));
+      await done;
 
       expect(service.status, ConnectionStatus.disconnected);
       expect(service.error, 'Authentication failed');

@@ -101,6 +101,74 @@ void main() {
     });
   });
 
+  /// The invalidation methods exist so that a post-mutation reload actually
+  /// reaches the backend again. The tests above only prove `get` is null right
+  /// after invalidation; lock the downstream contract that the next
+  /// `getOrSet` re-fetches and re-caches, otherwise a stale entry could survive
+  /// a mutation unnoticed. These are pure in-memory tests with no clock or
+  /// plugin dependency.
+  group('DataCache invalidation drives getOrSet re-fetch', () {
+    test('invalidate(key) forces the next getOrSet to fetch and re-cache', () {
+      var fetchCount = 0;
+      List<String> fetcher() {
+        fetchCount++;
+        return ['v$fetchCount'];
+      }
+
+      expect(cache.getOrSet('k', fetcher, group: 'agents'), ['v1']);
+      cache.invalidate('k');
+      expect(cache.getOrSet('k', fetcher, group: 'agents'), ['v2']);
+      expect(fetchCount, 2);
+
+      // The re-fetched value is cached again, so a third read is a hit.
+      expect(cache.getOrSet('k', fetcher, group: 'agents'), ['v2']);
+      expect(fetchCount, 2);
+    });
+
+    test('invalidateGroup re-fetches only keys in that group', () {
+      var agentFetches = 0;
+      var providerFetches = 0;
+      List<String> agents() {
+        agentFetches++;
+        return ['a$agentFetches'];
+      }
+
+      List<String> providers() {
+        providerFetches++;
+        return ['p$providerFetches'];
+      }
+
+      cache.getOrSet('agents:list', agents, group: 'agents');
+      cache.getOrSet('providers:list', providers, group: 'providers');
+
+      cache.invalidateGroup('agents');
+
+      expect(cache.getOrSet('agents:list', agents, group: 'agents'), ['a2']);
+      expect(
+        cache.getOrSet('providers:list', providers, group: 'providers'),
+        ['p1'],
+      );
+      expect(agentFetches, 2);
+      expect(providerFetches, 1);
+    });
+
+    test('invalidateAll forces every key to re-fetch', () {
+      final fetched = <String, int>{};
+      String fetcher(String key) {
+        fetched[key] = (fetched[key] ?? 0) + 1;
+        return '$key-${fetched[key]}';
+      }
+
+      expect(cache.getOrSet('a', () => fetcher('a')), 'a-1');
+      expect(cache.getOrSet('b', () => fetcher('b')), 'b-1');
+
+      cache.invalidateAll();
+
+      expect(cache.getOrSet('a', () => fetcher('a')), 'a-2');
+      expect(cache.getOrSet('b', () => fetcher('b')), 'b-2');
+    });
+  });
+
   /// The TTL store's only clock-free seam is [CacheEntry.isExpired]. Lock the
   /// predicate directly so a regression in the `DateTime.now().isAfter(...)`
   /// comparison cannot silently keep stale responses alive (or evict fresh
