@@ -843,14 +843,18 @@ keeps the field `null` for the provider-level check, which omits `model`.
 but the backend's `{model}` path parameter only matches a single URL segment.
 The shipped OpenRouter defaults include ids such as `openai/gpt-4o-mini` and
 `anthropic/claude-3.5-sonnet`; a `/` in the path (even percent-encoded — the
-ASGI server decodes `%2F` before FastAPI routes) makes that URL 404. For a model
-id containing `/` or `\`, the service instead calls the
-equivalent body-based `POST /providers/{name}/test` with `model` in the JSON
-body. Both backend routes call `endpoint_mgr.test_model(name, model)` and return
-the same `{provider, model, ...result}` shape, so the raw map and the typed
-`testModelStatus()` result are unchanged — only the URL used for such ids
+ASGI server decodes `%2F` before FastAPI routes) makes that URL 404. `?` and `#`
+are equally unsafe: `Uri.parse` reads them as query/fragment delimiters and
+silently truncates the path to the text before them (`model#1` becomes
+`/test-model/model`), so the backend would test a different model or 404 while
+the caller still receives a plausible-looking result; `%` is an invalid escape.
+For a model id containing any of `/`, `\`, `?`, `#` or `%`, the service instead
+calls the equivalent body-based `POST /providers/{name}/test` with `model` in the
+JSON body. Both backend routes call `endpoint_mgr.test_model(name, model)` and
+return the same `{provider, model, ...result}` shape, so the raw map and the
+typed `testModelStatus()` result are unchanged — only the URL used for such ids
 differs. This keeps the Models/“Test model” UI working for the default
-slash-containing provider models.
+slash-containing provider models and for any id with URL-sensitive characters.
 
 An **empty** model id is deliberately not routed through that body-based
 fallback: the backend's `test_provider` route guards with `if model_name:`, so a

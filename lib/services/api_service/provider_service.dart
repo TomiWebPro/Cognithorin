@@ -56,11 +56,18 @@ class ProviderService {
   /// model id containing `/` cannot reach this route: the shipped OpenRouter
   /// defaults use ids like `openai/gpt-4o-mini` and
   /// `anthropic/claude-3.5-sonnet`, and even a percent-encoded `%2F` is decoded
-  /// back to `/` by the ASGI server before routing, yielding a 404. For those
-  /// ids, route through the equivalent body-based `POST /providers/{name}/test`
-  /// endpoint instead — the backend calls the same `endpoint_mgr.test_model`
-  /// there and returns the same `{provider, model, ...result}` shape, so the
-  /// raw map (and [testModelStatus]) are identical while every model id works.
+  /// back to `/` by the ASGI server before routing, yielding a 404. The same
+  /// problem applies to `?` and `#` — [Uri.parse] reads them as the start of the
+  /// query and fragment, silently truncating the path to the characters before
+  /// them (e.g. `model#1` becomes `/test-model/model`), so the backend tests a
+  /// *different* model (or 404s) while the caller sees a plausible-looking
+  /// result. A stray `%` is an invalid escape for the same reason. For any id
+  /// containing `/`, `\`, `?`, `#` or `%`, route through the equivalent
+  /// body-based `POST /providers/{name}/test` endpoint instead — the backend
+  /// calls the same `endpoint_mgr.test_model` there and returns the same
+  /// `{provider, model, ...result}` shape, so the raw map (and
+  /// [testModelStatus]) are identical while every model id works. Only ids that
+  /// are safe as a single path segment use the path route.
   ///
   /// An empty [model] is rejected: the backend's body-based test route treats a
   /// falsy `model` as "no model" and runs a **provider-level** status check
@@ -73,7 +80,11 @@ class ProviderService {
     if (model.isEmpty) {
       throw ArgumentError.value(model, 'model', 'model id must not be empty');
     }
-    if (model.contains('/') || model.contains('\\')) {
+    // These characters either break path-segment routing (`/`, `\`) or are
+    // consumed as URL delimiters by Uri.parse (`?`, `#`) / invalid escapes
+    // (`%`), truncating or corrupting the id before it reaches the backend.
+    // Send them via the body-based test route, which forwards the id verbatim.
+    if (model.contains(RegExp(r'[/\\?#%]'))) {
       return testProvider(provider, model: model);
     }
     return _client.post('/providers/$provider/test-model/$model');
