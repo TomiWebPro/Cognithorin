@@ -1,10 +1,17 @@
 import 'package:flutter/material.dart';
+import '../services/api_service/models.dart';
 import '../services/api_service/provider_service.dart';
 
 class ModelManagementScreen extends StatefulWidget {
   final String providerName;
   final Map<String, String> models;
   final Map<String, bool> activeModels;
+  /// Snapshot of the persisted provider record. The backend's test-model route
+  /// writes the probe result into `active_models` and recomputes `is_active`
+  /// (endpoint/manager.py), so a diagnostic test needs the pre-test record to
+  /// restore routing afterwards — this screen only previews edits locally and
+  /// the user may cancel without saving.
+  final ProviderRecord provider;
   final ProviderService providerService;
   final Future<void> Function(
     String name,
@@ -17,6 +24,7 @@ class ModelManagementScreen extends StatefulWidget {
     required this.providerName,
     required this.models,
     required this.activeModels,
+    required this.provider,
     required this.providerService,
     required this.onSave,
   });
@@ -137,12 +145,19 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
   Future<void> _testModel(_ModelEntry entry) async {
     final name = entry.label.trim();
     if (name.isEmpty) return;
+    // POST /providers/{name}/test-model/{model} is not read-only: it persists
+    // `active_models[model] = available` and recomputes the provider-level
+    // `is_active` (endpoint/manager.py) — even when the probe fails, in which
+    // case the model is marked inactive. This screen is an editor whose local
+    // `_activeModels` are only written on Save, so restore the pre-test record
+    // afterwards. Otherwise a diagnostic probe silently changes which model
+    // agents route to, and cancelling the edit leaves that change persisted.
+    final service = widget.providerService;
+    final providerName = widget.providerName;
+    final routingSnapshot = widget.provider;
     setState(() => _testingModel = name);
     try {
-      final result = await widget.providerService.testModel(
-        widget.providerName,
-        name,
-      );
+      final result = await service.testModel(providerName, name);
       if (!mounted) return;
       final available = result['available'] as bool? ?? false;
       // Record the diagnostic result without touching the routing flag.
@@ -155,6 +170,14 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
         SnackBar(content: Text(e.toString())),
       );
     } finally {
+      // Best-effort: the probe result is still useful if the restore fails.
+      // Skip while a save is in flight so this full-record PUT cannot clobber
+      // the user's pending Save (which already carries the intended flags).
+      if (!_saving) {
+        try {
+          await service.updateProvider(providerName, routingSnapshot);
+        } catch (_) {}
+      }
       if (mounted) setState(() => _testingModel = null);
     }
   }

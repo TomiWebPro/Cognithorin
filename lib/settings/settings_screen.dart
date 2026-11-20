@@ -1074,6 +1074,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           providerName: provider.name,
           models: provider.models,
           activeModels: provider.activeModels,
+          provider: provider,
           providerService: _providerService,
           onSave: _updateProviderModels,
         ),
