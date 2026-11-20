@@ -1098,7 +1098,34 @@ class _DashboardScreenState extends State<DashboardScreen> {
           // and retryable error state free to do their job. Genuine failures
           // (network, timeout, ApiException) still throw into the dialog's catch
           // and surface its Retry-backed error state as before.
-          load: () => widget.apiClient.get('/agents/${a.agentId}/context'),
+          //
+          // Guard the *top-level* response shape too. ApiClient.get casts the
+          // whole decoded body with `jsonDecode(...) as Map<String, dynamic>`
+          // before returning, so a version-skewed backend (or a proxy/error page
+          // served with a 200) that answers with a JSON list or a malformed body
+          // throws a TypeError/FormatException here — before the dialog's
+          // `_jsonString` field guards can run. That throw lands in `_load`'s
+          // catch, where `_error` is set to the raw exception text (a Dart
+          // TypeError string reads like a crash) and the error-state Retry
+          // reissues the exact same request against the exact same payload,
+          // failing identically forever: a permanent dead-end whose only escape
+          // is closing the dialog. The dashboard/stats loads already degrade
+          // this top-level drift to their refreshable empty state; mirror that
+          // here by treating an undecodable body as no context, so the dialog's
+          // existing "Context is empty" state with its Refresh button — not a
+          // looping Retry — is the recovery path. Transient failures (network,
+          // timeout, non-2xx ApiException) are not shape errors and still throw
+          // into `_load`'s catch with their Retry-backed error state as before.
+          // Uses only the empty state already on this dialog — no new widget.
+          load: () async {
+            try {
+              return await widget.apiClient.get('/agents/${a.agentId}/context');
+            } on TypeError {
+              return <String, dynamic>{};
+            } on FormatException {
+              return <String, dynamic>{};
+            }
+          },
         ),
       );
     } catch (_) {
