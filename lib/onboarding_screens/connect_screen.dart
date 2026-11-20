@@ -446,7 +446,23 @@ class _ConnectContentState extends State<ConnectContent> {
       // for it. Drop them so the probe is unauthenticated and the "Backend
       // Found" login card collects credentials for the detected backend.
       _clearCredentials();
-      setState(() => _detectStatus = 'Connecting...');
+      setState(() {
+        // A detected backend is a *different* target than any passkey still
+        // held in [_pendingPasskey] — e.g. one scanned earlier whose encoded
+        // bind address (0.0.0.0/::) was unusable, then followed by a "Retry
+        // Auto-Detect" tap. Repointing here must drop it just like "Choose
+        // Different" and a URL-only QR do: otherwise the success branch of
+        // [_runTestConnection] restores that passkey's username/password onto
+        // this detected backend's login card (with a "Passkey loaded" badge),
+        // sending another backend's secret to a host it was never entered for
+        // — a wrong-backend sign-in with no indication the target changed.
+        // Clear it only now that a target was actually found: if auto-detect
+        // finds nothing, the passkey must stay the durable source of the
+        // secret for the "type the real host" recovery in [_processPasskey].
+        // Uses only existing state — no new widget.
+        _pendingPasskey = null;
+        _detectStatus = 'Connecting...';
+      });
       // This re-probe is part of the auto-detect flow that already holds
       // [_isConnectAttemptActive], so call the unguarded worker directly —
       // going through the guarded entry point would see the flag set and bail.
