@@ -958,7 +958,15 @@ class AppParameter {
         name: json['name'] as String? ?? '',
         type: json['type'] as String? ?? 'string',
         description: json['description'] as String? ?? '',
-        required: json['required'] as bool? ?? false,
+        // The backend stores a registered app's manifest verbatim: the
+        // `POST /apps` router builds `AppParameter(**p)` straight from the
+        // request payload with no validation, and `_manifest_to_json` dumps
+        // those values unchanged. A caller can therefore supply `required` as
+        // a JSON scalar (e.g. 1 or "true"), which a strict `as bool?` cast
+        // rejects with a TypeError. Coerce through [_coerceBool] so every
+        // manifest round-trip stays parseable, matching the other polymorphic
+        // manifest fields (default/enum).
+        required: _coerceBool(json['required']),
         defaultValue: json['default'],
         enumValues: (json['enum'] as List<dynamic>?)
                 ?.map((e) => e.toString())
@@ -1103,7 +1111,13 @@ class AppConfigField {
         type: json['type'] as String? ?? 'string',
         label: json['label'] as String? ?? '',
         description: json['description'] as String? ?? '',
-        required: json['required'] as bool? ?? false,
+        // `GET /apps/{app_id}/config-schema` passes the stored manifest's
+        // `config_schema` array through verbatim (no normalisation on the
+        // backend). A field whose `required` flag arrived as a JSON scalar
+        // would make a strict `as bool?` cast throw a TypeError and take down
+        // the whole schema response. Coerce through [_coerceBool] like the
+        // other echoed flags so one oddly-typed field cannot break parsing.
+        required: _coerceBool(json['required']),
         defaultValue: json['default'],
         enumValues: (json['enum'] as List<dynamic>?)
                 ?.map((e) => e.toString())

@@ -509,6 +509,17 @@ registration body for `POST /apps`) parses `default` the same way — as a raw
 its declared defaults. `enum` values are coerced with `toString()` for the same
 reason.
 
+Both `AppConfigField` (returned by `GET /apps/{app_id}/config-schema`) and
+`AppParameter` parse their `required` flag through the shared `_coerceBool()`
+helper instead of a strict `as bool?` cast. The backend does no normalisation
+here: the config-schema route passes the stored manifest's `config_schema`
+array through verbatim, and `POST /apps` builds `AppParameter(**p)` straight
+from the request payload before dumping the manifest unchanged. A caller can
+therefore supply `required` as a JSON scalar (`1`, `"true"`, …); a strict cast
+would throw a `TypeError` and take down the whole config-schema / manifest
+response. Coercion keeps every manifest round-trip parseable, matching the
+other echoed manifest flags and the provider/app boolean fields.
+
 `AppManifest` is the typed request payload for `POST /apps`. Its `toJson()`
 emits the snake_case keys the backend's register route reads (`name`,
 `description`, `version`, `author`, `icon`, `parameters`, `outputs`,
