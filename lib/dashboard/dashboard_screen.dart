@@ -219,6 +219,102 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return true;
   }
 
+  /// Fetch the dashboard's runtimes, with a guarded fallback for backend drift.
+  ///
+  /// `RuntimeService.getAllRuntimes` parses `/agents/runtime` with bare
+  /// `as int?` / `as String?` casts. A version-skewed backend that encodes a
+  /// count as a JSON float (`3.0`), a timestamp as a number, or a list element
+  /// that is not an object throws a TypeError *inside* that parse, before any
+  /// data reaches this screen. `_load` then shows ErrorWithRetry, whose Retry
+  /// reissues the identical request against the identical payload and throws
+  /// identically — a permanent dead-end with no way back. The stats screen
+  /// already guards its own payloads this way (`_jsonInt`/`_jsonNum`), and this
+  /// screen already bypasses `RuntimeService.getAgentContext`'s String cast for
+  /// the context dialog (see [_viewContext]); mirror both here. The typed
+  /// service stays the fast path — only when its cast throws do we fetch the
+  /// raw list and parse it with tolerant readers that default wrong-typed
+  /// values instead of throwing. No new widget: the existing shimmer/error/
+  /// empty states render the recovered list as usual.
+  Future<List<AgentRuntime>> _fetchRuntimes() async {
+    try {
+      return await _runtimeService.getAllRuntimes().timeout(_loadTimeout);
+    } on TypeError {
+      final raw = await widget.apiClient
+          .getList('/agents/runtime')
+          .timeout(_loadTimeout);
+      return raw.whereType<Map<String, dynamic>>().map(_guardedRuntime).toList();
+    }
+  }
+
+  /// Build one [AgentRuntime] from a raw `/agents/runtime` entry with tolerant
+  /// field reads. Defaults match the model constructors' defaults, so a drifted
+  /// value degrades to a sensible empty/default rather than a crash. This is
+  /// the fallback path of [_fetchRuntimes] only — normal payloads still take the
+  /// typed service parse unchanged.
+  static AgentRuntime _guardedRuntime(Map<String, dynamic> json) {
+    final a = _rawMap(json['agent']);
+    return AgentRuntime(
+      agent: AgentRecord(
+        id: _rawInt(a, 'id'),
+        agentId: _rawString(a, 'agent_id') ?? '',
+        name: _rawString(a, 'name') ?? '',
+        contextWindow: _rawInt(a, 'context_window') ?? 4096,
+        modelRef: _rawString(a, 'model_ref'),
+        backupModelRef: _rawString(a, 'backup_model_ref'),
+        maxPastActions: _rawInt(a, 'max_past_actions') ?? 15,
+        agentCanChangeMaxPastActions:
+            _rawBool(a, 'agent_can_change_max_past_actions', false),
+        showContextWindow: _rawBool(a, 'show_context_window', true),
+        showNotes: _rawBool(a, 'show_notes', true),
+        showDiary: _rawBool(a, 'show_diary', true),
+        showTime: _rawBool(a, 'show_time', true),
+        status: _rawString(a, 'status') ?? 'active',
+        createdAt: _rawString(a, 'created_at'),
+        updatedAt: _rawString(a, 'updated_at'),
+      ),
+      recentActions: _rawMapList(json['recent_actions']),
+      notes: _rawMapList(json['notes']),
+      notesCount: _rawInt(json, 'notes_count') ?? 0,
+      diaryCount: _rawInt(json, 'diary_count') ?? 0,
+      latestDiary: _rawString(json, 'latest_diary'),
+      alarmsCount: _rawInt(json, 'alarms_count') ?? 0,
+      alarms: _rawMapList(json['alarms']),
+      openTabs: _rawMapList(json['open_tabs']),
+      installedAppsCount: _rawInt(json, 'installed_apps_count') ?? 0,
+      enabledAppsCount: _rawInt(json, 'enabled_apps_count') ?? 0,
+      contextWindow: _rawInt(json, 'context_window') ?? 4096,
+    );
+  }
+
+  static Map<String, dynamic> _rawMap(Object? value) =>
+      value is Map<String, dynamic> ? value : const <String, dynamic>{};
+
+  static String? _rawString(Map<String, dynamic> json, String key) {
+    final value = json[key];
+    return value is String ? value : null;
+  }
+
+  /// Coerce an int or an integer-valued, finite double to int; default anything
+  /// else to null. A drifted `1e999` decodes to infinity, whose `toInt()` throws
+  /// UnsupportedError and would reintroduce the very dead-end this helper
+  /// exists to prevent — so non-finite values default out too.
+  static int? _rawInt(Map<String, dynamic> json, String key) {
+    final value = json[key];
+    if (value is int) return value;
+    if (value is double && value.isFinite) return value.toInt();
+    return null;
+  }
+
+  static bool _rawBool(Map<String, dynamic> json, String key, bool fallback) {
+    final value = json[key];
+    return value is bool ? value : fallback;
+  }
+
+  static List<Map<String, dynamic>> _rawMapList(Object? value) =>
+      value is List
+          ? value.whereType<Map<String, dynamic>>().toList()
+          : <Map<String, dynamic>>[];
+
   /// Re-apply optimistic status changes to a freshly fetched list.
   /// A refresh started before a status PUT can be processed by the backend
   /// before that PUT (and carry the *old* server value) yet have its response
@@ -439,9 +535,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // so a backend that stalls on this endpoint resolves into the catch's
       // retryable error instead of holding the shimmer open until ApiClient's
       // own 60s timeout fires. Retry calls `_load` again, so this costs one tap.
-      final runtimes = await _runtimeService
-          .getAllRuntimes()
-          .timeout(_loadTimeout);
+      final runtimes = await _fetchRuntimes();
       if (!mounted) return;
       // A newer load (Retry, session change, settings return) started while
       // this one was in flight. Its result is authoritative; a late response
@@ -526,9 +620,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // appears. A 30s timeout surfaces it promptly so the user can pull-to-
       // refresh / tap Refresh instead of trusting a misleading view. The catch
       // keeps the current content mounted and needs no new widget.
-      final runtimes = await _runtimeService
-          .getAllRuntimes()
-          .timeout(_loadTimeout);
+      final runtimes = await _fetchRuntimes();
       // A newer load started while this background refresh was in flight; its
       // result is authoritative, so drop this one (see [_fetchGeneration]).
       if (!_isFetchCurrent(generation)) return;
@@ -618,9 +710,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // "No agents configured") for a full minute with no in-place feedback.
       // Bound it the same way; the catch already keeps content mounted and
       // surfaces a SnackBar, so Retry stays reachable throughout.
-      final runtimes = await _runtimeService
-          .getAllRuntimes()
-          .timeout(_loadTimeout);
+      final runtimes = await _fetchRuntimes();
       // A newer load started during this refresh; its result is authoritative,
       // so drop this one instead of overwriting it (see [_fetchGeneration]).
       if (!_isFetchCurrent(generation)) return;
