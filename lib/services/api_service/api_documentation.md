@@ -272,76 +272,40 @@ authenticated AES-256-GCM, **A-plain** = authenticated but encryption-excluded
 (plain JSON / raw bytes). Keeping this matrix complete makes any future backend
 route addition or removal detectable as a drift in one place.
 
-> **Audit baseline — 2026-11-20 (re-verified at backend `1fff956`).** Verified
-> line-by-line against backend `api_service/routers/*.py` (all 13 mounted routers,
-> 65 routes). Every route has a matching service method below: HTTP verb,
-> path/query params, request payload keys, response model and security tier all
-> agree with the backend, and the middleware exclusion list matches
-> `api_service/middleware.py`. No drift found.
+> **Audit baseline — 2026-11-20, backend HEAD `1fff956`.** Verified line-by-line
+> against `api_service/routers/*.py` (all 13 mounted routers, 65 routes): every
+> route has a matching service method below with the correct HTTP verb,
+> path/query params, request payload keys, response model and security tier.
+> The backend's `EXACT_EXCLUDED`/`EXCLUDED_PREFIXES` match
+> `ApiClient._isEncryptionExcluded` byte-for-byte, and the AES-256-GCM wire
+> format matches `api_service/encryption.py` (SHA-256(JWT) key, 12-byte IV,
+> 128-bit tag, no AAD, base64 `iv`/`data`; the middleware encrypts every 2xx
+> **and 3xx** body and leaves 4xx plaintext). Pass-through core-service shapes
+> (notes/alarms/diary rows and the tracker token/timing/idle maps) were traced
+> against their `fromJson()` shapes. The per-endpoint sections below document the
+> normalize-on-write registries, `NotesService` partial-row backfills and the
+> runtime alarm-backfill workaround in detail.
 >
-> This re-verification additionally checked the **wire format** against
-> `api_service/encryption.py` and `middleware.py`, not just the route table:
-> both sides derive the AES-256 key as `SHA-256(JWT)`, use a 12-byte random IV,
-> a 128-bit GCM auth tag and no AAD, and base64-encode the `iv`/`data` envelope
-> fields. The middleware excludes `EXACT_EXCLUDED` + `/onboarding/*`, encrypts
-> 2xx **and 3xx** bodies, and leaves 4xx plaintext — the three tiers the client
-> implements in `_encryptBody`/`_decryptResponse`/`_isEncryptionExcluded`.
-> Tracing the pass-through core-service shapes (notes/alarms/diary rows and the
-> endpoint-tracker token/timing/idle maps) likewise found every `fromJson()`
-> key and payload builder consistent with what the routers emit.
->
-> An independent fresh-eyes re-audit on 2026-11-20 confirmed the above at the
-> same backend HEAD `f823563` (backend working tree clean, no router/middleware
-> drift): all 65 routes have a matching service method with the correct verb,
-> path/query params and payload keys; every response model was re-checked
-> against the backend's actual dataclasses/dict builders (not just this doc);
-> and the exclusion list and AES-256-GCM wire format still match the middleware.
-> `flutter analyze` and `flutter test` are both clean. No code change was needed.
->
-> The backend HEAD has advanced from the original baseline `c7e663c` → `c517b82`
-> → `f823563` → `1fff956`. The `c517b82` commit (preflight-cluster merge) and the
-> latest `1fff956` commit (SPLIT B — plan_rehearsal survivor) touched only
-> `apps/`, `proposals/` and `tests/`; `f823563` touched only `README.md`,
-> `BATCH-QUEUE.md` and `queues/media.md`. None changed an API router or
-> middleware file (`git diff f823563..HEAD -- api_service/` is empty), so the
-> 65-route matrix below remains accurate. App catalogue churn (adding
+> HEAD history: baseline `c7e663c` → `c517b82` → `f823563` → `1fff956`.
+> `c517b82`/`1fff956` touched only `apps/`, `proposals/` and `tests/`; `f823563`
+> touched only `README.md`, `BATCH-QUEUE.md` and `queues/media.md`. None changed
+> an API router or middleware file (`git diff f823563..HEAD -- api_service/` is
+> empty), so the 65-route matrix below is unchanged. App catalogue churn (adding
 > `launch_decision`/`plan_rehearsal`, removing `change_scorecard`/`goal_gate`)
-> changes the *contents* of `GET /apps` but not the endpoint contract. To
-> re-audit, compare the backend HEAD to this hash first; if it changed,
+> changes the *contents* of `GET /apps`, not the endpoint contract.
+> **To re-audit, compare the backend HEAD to `1fff956` first**; if it changed,
 > re-check the routers before trusting the matrix.
 >
-> A follow-up audit on 2026-11-20 (backend HEAD still `f823563`, tree clean;
-> all 13 mounted routers swept) re-checked every one of the 65 routes against
-> its service method and re-parsed each response shape against the backend's
-> actual dict builders/dataclasses — including the agent/app registries'
-> normalize-on-write behaviour, the partial-row backfills in `NotesService`,
-> and the runtime alarm-backfill workaround. It also compared the AES-256-GCM
-> wire format byte-for-byte against `api_service/encryption.py` and
-> `api_service/middleware.py` (SHA-256 key, 12-byte IV, 128-bit tag, no AAD,
-> base64 `iv`/`data`, 2xx+3xx encryption and the exact exclusion set). No drift
-> found; `flutter analyze` and `flutter test` both clean; no code change needed.
+> Verification log (all `flutter analyze` clean / `flutter test` pass — 2 tests
+> — unless noted):
 >
-> A 2026-11-20 mechanical re-verification confirmed backend HEAD is still
-> `f823563` (only an untracked `apps/plan_rehearsal/` dir in its tree). A set
-> diff of the 65 (verb, path) pairs scraped from `routers/*.py` against the 65
-> matrix rows below is exactly 1:1 — zero missing, zero extra, zero duplicates —
-> and all 13 mounted routers in `main.py` are accounted for. Re-read of the
-> response dataclasses (`AgentRecord`, `AppRecord`/`AgentAppRecord`,
-> `ProviderRecord`, alarm/diary row builders and the tracker's token/timing/
-> idle maps) against their `fromJson()` implementations found no stale key or
-> type; the middleware's `EXACT_EXCLUDED`/`EXCLUDED_PREFIXES` still match
-> `ApiClient._isEncryptionExcluded` byte-for-byte. `flutter analyze` clean,
-> `flutter test` pass (2 tests); no code change needed.
->
-> A 2026-11-20 re-audit found the backend HEAD had advanced to `1fff956`.
-> `git diff f823563..HEAD -- api_service/` is empty — the new commit changed
-> only `apps/`, `proposals/` and `tests/` — so no router or middleware drift is
-> possible. A fresh scrape of all 13 mounted routers still yields 65 (verb, path)
-> pairs, a 1:1 set match with the matrix below (zero missing/extra/duplicate),
-> and the middleware's `EXACT_EXCLUDED`/`EXCLUDED_PREFIXES` and AES-256-GCM wire
-> format (SHA-256 key, 12-byte IV, 128-bit tag, no AAD, base64 `iv`/`data`,
-> 2xx+3xx encryption) still match `ApiClient` byte-for-byte. `flutter analyze`
-> clean, `flutter test` pass (2 tests); no code change needed.
+> | Date | Backend HEAD | Scope | Result |
+> |---|---|---|---|
+> | 2026-11-20 | `c7e663c` | Initial baseline: 13 routers / 65 routes + wire format | 65/65 covered; no drift |
+> | 2026-11-20 | `f823563` | Full route + wire-format audit; response dataclasses re-parsed against `fromJson()` | 65/65; no drift; no code change |
+> | 2026-11-20 | `f823563` | Mechanical (verb, path) set diff: scraped routes vs. matrix | 65 = 65, zero missing/extra/duplicate; all 13 routers accounted for |
+> | 2026-11-20 | `1fff956` | Fresh 13-router scrape + middleware/exclusion/wire-format re-check | 65 = 65; no drift; no code change |
+> | 2026-11-20 | `1fff956` | Independent slice audits (apps/tabs, providers/settings/security, agents/runtime/stats) plus the connection/onboarding layer | No discrepancies in any slice; no code change needed |
 
 | Tier | Method | Backend path | Service method |
 |---|---|---|---|
