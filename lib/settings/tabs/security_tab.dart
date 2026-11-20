@@ -110,14 +110,39 @@ class _SecurityTabState extends State<SecurityTab> {
     );
   }
 
-  // Mirrors the backend password policy so the user gets inline feedback
-  // instead of a round-trip 400 from PUT /settings/users/me/password or
-  // POST /settings/users.
+  // Mirrors the backend password policy (_validate_password in
+  // settings_router.py) so the user gets inline feedback instead of a
+  // round-trip 400 from PUT /settings/users/me/password or POST /settings/users.
+  // Python's len() counts Unicode code points and str.isupper()/islower()/
+  // isdigit() are Unicode-aware, while Dart's String.length counts UTF-16 code
+  // units and the ASCII [A-Z]/[a-z]/[0-9] classes match only Latin/digits.
+  // The old checks both rejected valid input (e.g. "passwördÉ1" — É/ö are
+  // cased for Python but not for [A-Z]/[a-z]) and accepted invalid input
+  // (e.g. "😀😀😀A1a" is 9 UTF-16 units but only 6 code points, so it passed
+  // the length check and was then rejected by the backend).
+  static bool _isUpperRune(int rune) {
+    final char = String.fromCharCode(rune);
+    return char.toUpperCase() == char && char.toLowerCase() != char;
+  }
+
+  static bool _isLowerRune(int rune) {
+    final char = String.fromCharCode(rune);
+    return char.toLowerCase() == char && char.toUpperCase() != char;
+  }
+
+  // Python's str.isdigit() covers every script's decimal digits, including
+  // Arabic-Indic (٣) and fullwidth (３) forms a plain [0-9] check misses.
+  static final _digitPattern = RegExp(r'\p{Nd}', unicode: true);
+  static bool _isDigitRune(int rune) =>
+      _digitPattern.hasMatch(String.fromCharCode(rune));
+
   static String? _validatePassword(String? value) {
-    if (value == null || value.length < 8) return 'At least 8 characters';
-    if (!value.contains(RegExp(r'[A-Z]'))) return 'One uppercase letter required';
-    if (!value.contains(RegExp(r'[a-z]'))) return 'One lowercase letter required';
-    if (!value.contains(RegExp(r'[0-9]'))) return 'One digit required';
+    if (value == null) return 'At least 8 characters';
+    final runes = value.runes.toList();
+    if (runes.length < 8) return 'At least 8 characters';
+    if (!runes.any(_isUpperRune)) return 'One uppercase letter required';
+    if (!runes.any(_isLowerRune)) return 'One lowercase letter required';
+    if (!runes.any(_isDigitRune)) return 'One digit required';
     return null;
   }
 
