@@ -1895,6 +1895,19 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
                             '  ·  out ${tokens.outputTokens}'
                             '  ·  ${tokens.runs} runs'
                             '  ·  cost \$${tokens.cost.toStringAsFixed(4)}';
+                    // GET /agents/runtime returns `latest_diary` (the most
+                    // recent entry's content, truncated to 200 chars by the
+                    // router) alongside each agent's diary count. The per-agent
+                    // Runtime dialog already renders it as "Latest Diary", but
+                    // this fleet-wide view dropped it and showed only the count
+                    // — leaving a real backend field with no surface here. Show
+                    // a compact snippet on the row; the full text (and the
+                    // dedicated Diary tab) stays one tap away via onSelectAgent.
+                    final latestDiary = r.latestDiary;
+                    final diaryLine = latestDiary != null &&
+                            latestDiary.trim().isNotEmpty
+                        ? 'Diary: ${latestDiary.length > 120 ? '${latestDiary.substring(0, 120)}…' : latestDiary}'
+                        : null;
                     return Card(
                       margin: const EdgeInsets.only(bottom: 6),
                       child: ListTile(
@@ -1919,13 +1932,16 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
                           style: const TextStyle(fontWeight: FontWeight.w600),
                         ),
                         subtitle: Text(
-                          'CW ${r.contextWindow}  ·  Notes ${r.notesCount}  ·  '
-                          'Diary ${r.diaryCount}  ·  Alarms '
-                          '${widget.alarmCounts[r.agent.agentId] ?? r.alarmsCount}\n'
-                          'Apps ${r.enabledAppsCount}/${r.installedAppsCount} enabled  ·  '
-                          'Tabs ${r.openTabs.length}  ·  Actions ${r.recentActions.length}\n'
-                          '$timingLine\n'
-                          '$tokenLine',
+                          [
+                            'CW ${r.contextWindow}  ·  Notes ${r.notesCount}  ·  '
+                            'Diary ${r.diaryCount}  ·  Alarms '
+                            '${widget.alarmCounts[r.agent.agentId] ?? r.alarmsCount}',
+                            'Apps ${r.enabledAppsCount}/${r.installedAppsCount} enabled  ·  '
+                            'Tabs ${r.openTabs.length}  ·  Actions ${r.recentActions.length}',
+                            ?diaryLine,
+                            timingLine,
+                            tokenLine,
+                          ].join('\n'),
                           style: const TextStyle(fontSize: 11),
                         ),
                         isThreeLine: true,
