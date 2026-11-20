@@ -236,7 +236,17 @@ class _ConnectContentState extends State<ConnectContent> {
       setState(() {
         _isDetecting = false;
         _detectStatus = '';
-        _error = 'Auto-detection failed: $e';
+        // `autoDetect` runs connection probes in parallel and notifies listeners
+        // on every state change, so the exception escaping here is raw
+        // implementation detail (`SocketException: ...`, a throwing listener,
+        // etc.). Rendering `$e` verbatim made the primary first-launch connect
+        // path fail with a stack-ish message that reads like a crash, while the
+        // other probe paths translate their failures through
+        // [_friendlyConnectionError] into plain, actionable guidance. Use the
+        // same translation here so the error banner stays consistent and every
+        // recovery path (manual entry, camera/file QR, passkey) is still framed
+        // as the way forward.
+        _error = 'Auto-detection failed: ${_friendlyConnectionError(e.toString())}';
       });
       return;
     }
