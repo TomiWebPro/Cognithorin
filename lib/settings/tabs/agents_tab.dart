@@ -36,7 +36,9 @@ class AgentsTab extends StatelessWidget {
   final VoidCallback onAdd;
   final void Function(AgentRecord agent) onEditContextWindow;
   final void Function(AgentRecord agent) onEditPastActions;
-  final Future<void> Function(String agentId, Map<String, dynamic> fields) onToggleField;
+  /// Returns true only when the backend accepted the write, so callers can
+  /// avoid reporting success for a rejected update.
+  final Future<bool> Function(String agentId, Map<String, dynamic> fields) onToggleField;
   final void Function(AgentRecord agent, {required bool backup}) onLinkModel;
   final Future<void> Function(AgentRecord agent) onViewContext;
   final Future<void> Function(AgentRecord agent) onViewRuntime;

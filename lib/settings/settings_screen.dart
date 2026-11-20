@@ -310,6 +310,12 @@ class _SettingsScreenState extends State<SettingsScreen>
     String backupModel = '';
     bool canChangePa = false;
     bool showTime = true;
+    // POST /agents can be rejected (empty name, PA < 3, network blip). Keep the
+    // dialog mounted until the write succeeds so a failure does not discard
+    // everything the user just typed, and show the error inline for a retry —
+    // the same pattern every other create dialog in Settings already uses.
+    var saving = false;
+    String? error;
 
     showDialog(
       context: context,
@@ -415,63 +421,89 @@ class _SettingsScreenState extends State<SettingsScreen>
                     value: showTime,
                     onChanged: (v) => setDialogState(() => showTime = v),
                   ),
+                  if (error != null) ...[
+                    const SizedBox(height: 8),
+                    Text('Failed to create agent: $error',
+                        style: TextStyle(
+                            fontSize: 12, color: Theme.of(ctx).colorScheme.error)),
+                  ],
                 ],
               ),
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+            TextButton(
+                onPressed: saving ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel')),
             FilledButton(
-              onPressed: () async {
-                if (!formKey.currentState!.validate()) return;
-                final name = nameCtrl.text.trim();
-                final cw = int.tryParse(cwCtrl.text.trim()) ?? 4096;
-                final pa = int.tryParse(paCtrl.text.trim()) ?? 15;
-                final primaryRef = primaryModel.isEmpty ? null : primaryModel;
-                final backupRef = backupModel.isEmpty ? null : backupModel;
-                Navigator.pop(ctx);
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (!formKey.currentState!.validate()) return;
+                      final name = nameCtrl.text.trim();
+                      final cw = int.tryParse(cwCtrl.text.trim()) ?? 4096;
+                      final pa = int.tryParse(paCtrl.text.trim()) ?? 15;
+                      final primaryRef = primaryModel.isEmpty ? null : primaryModel;
+                      final backupRef = backupModel.isEmpty ? null : backupModel;
+                      setDialogState(() {
+                        saving = true;
+                        error = null;
+                      });
 
-                final tempId = '__temp_${DateTime.now().millisecondsSinceEpoch}';
-                final tempAgent = AgentRecord(
-                  agentId: tempId,
-                  name: name,
-                  status: 'active',
-                  contextWindow: cw,
-                  maxPastActions: pa < 3 ? 3 : pa,
-                  modelRef: primaryRef,
-                  backupModelRef: backupRef,
-                  showContextWindow: true,
-                  agentCanChangeMaxPastActions: canChangePa,
-                  showNotes: true,
-                  showDiary: true,
-                  showTime: showTime,
-                );
-                setState(() => _agents.add(tempAgent));
+                      final tempId = '__temp_${DateTime.now().millisecondsSinceEpoch}';
+                      final tempAgent = AgentRecord(
+                        agentId: tempId,
+                        name: name,
+                        status: 'active',
+                        contextWindow: cw,
+                        maxPastActions: pa < 3 ? 3 : pa,
+                        modelRef: primaryRef,
+                        backupModelRef: backupRef,
+                        showContextWindow: true,
+                        agentCanChangeMaxPastActions: canChangePa,
+                        showNotes: true,
+                        showDiary: true,
+                        showTime: showTime,
+                      );
+                      setState(() => _agents.add(tempAgent));
 
-                try {
-                  final agent = await _agentService.createAgent({
-                    'name': name,
-                    'context_window': cw,
-                    'max_past_actions': pa < 3 ? 3 : pa,
-                    'agent_can_change_max_past_actions': canChangePa,
-                    'show_time': showTime,
-                    'model_ref': ?primaryRef,
-                    'backup_model_ref': ?backupRef,
-                  });
-                  _cache.invalidateGroup('agents');
-                  if (!mounted) return;
-                  setState(() {
-                    _agents.removeWhere((a) => a.agentId == tempId);
-                    _agents.add(agent);
-                  });
-                  _ensureFocusedAgentValid(_agents);
-                  _showSuccess('Agent $name created');
-                } catch (e) {
-                  setState(() => _agents.removeWhere((a) => a.agentId == tempId));
-                  _showError(e.toString());
-                }
-              },
-              child: const Text('Create'),
+                      try {
+                        final agent = await _agentService.createAgent({
+                          'name': name,
+                          'context_window': cw,
+                          'max_past_actions': pa < 3 ? 3 : pa,
+                          'agent_can_change_max_past_actions': canChangePa,
+                          'show_time': showTime,
+                          'model_ref': ?primaryRef,
+                          'backup_model_ref': ?backupRef,
+                        });
+                        _cache.invalidateGroup('agents');
+                        if (!mounted) return;
+                        setState(() {
+                          _agents.removeWhere((a) => a.agentId == tempId);
+                          _agents.add(agent);
+                        });
+                        _ensureFocusedAgentValid(_agents);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        _showSuccess('Agent $name created');
+                      } catch (e) {
+                        setState(() => _agents.removeWhere((a) => a.agentId == tempId));
+                        // Keep the dialog mounted with every value intact so the
+                        // user can fix the input and retry without retyping it.
+                        if (ctx.mounted) {
+                          setDialogState(() {
+                            saving = false;
+                            error = e.toString();
+                          });
+                        }
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('Create'),
             ),
           ],
         ),
@@ -479,9 +511,13 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
-  Future<void> _updateAgentField(String agentId, Map<String, dynamic> fields) async {
+  /// Returns true only when the backend accepted the write. Failures are
+  /// already surfaced here via [_showError] (and the optimistic copy rolled
+  /// back), so callers that also show a "saved" message must check the result
+  /// instead of reporting success for a rejected 404/422.
+  Future<bool> _updateAgentField(String agentId, Map<String, dynamic> fields) async {
     final idx = _agents.indexWhere((a) => a.agentId == agentId);
-    if (idx < 0) return;
+    if (idx < 0) return false;
     final oldAgent = _agents[idx];
 
     final updated = AgentRecord(
@@ -517,7 +553,9 @@ class _SettingsScreenState extends State<SettingsScreen>
       // staying stale until the next reload. Fall back to the previous values
       // if an older backend omits them. Re-find by id: a background reload can
       // reorder/replace the list while the PUT is in flight.
-      if (!mounted) return;
+      // The write already succeeded at this point; a lost widget only skips the
+      // local fold-in, so still report success to the caller.
+      if (!mounted) return true;
       setState(() {
         final currentIdx = _agents.indexWhere((a) => a.agentId == agentId);
         if (currentIdx >= 0) {
@@ -543,51 +581,93 @@ class _SettingsScreenState extends State<SettingsScreen>
     } catch (e) {
       setState(() => _agents[idx] = oldAgent);
       _showError(e.toString());
+      return false;
     }
+    return true;
   }
 
   void _editContextWindow(AgentRecord agent) {
     final formKey = GlobalKey<FormState>();
     final cwCtrl = TextEditingController(text: agent.contextWindow.toString());
+    var saving = false;
+    String? error;
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Edit Context Window — ${agent.agentId}'),
-        // Hold this edit to the same rule as the Add Agent form: a positive
-        // whole number. The backend only coerces context_window to int (no
-        // lower bound), so a typo or 0 would otherwise be persisted and leave
-        // the agent with a broken context window. A bare TextField also gave
-        // no feedback on bad input — it just closed nothing and did nothing.
-        content: Form(
-          key: formKey,
-          child: TextFormField(
-            controller: cwCtrl,
-            decoration: const InputDecoration(
-                labelText: 'Context Window', border: OutlineInputBorder(), isDense: true),
-            keyboardType: TextInputType.number,
-            autofocus: true,
-            validator: (v) {
-              final value = int.tryParse(v?.trim() ?? '');
-              if (value == null || value < 1) {
-                return 'Enter a positive whole number';
-              }
-              return null;
-            },
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Edit Context Window — ${agent.agentId}'),
+          // Hold this edit to the same rule as the Add Agent form: a positive
+          // whole number. The backend only coerces context_window to int (no
+          // lower bound), so a typo or 0 would otherwise be persisted and leave
+          // the agent with a broken context window. A bare TextField also gave
+          // no feedback on bad input — it just closed nothing and did nothing.
+          content: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: cwCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Context Window', border: OutlineInputBorder(), isDense: true),
+                  keyboardType: TextInputType.number,
+                  autofocus: true,
+                  validator: (v) {
+                    final value = int.tryParse(v?.trim() ?? '');
+                    if (value == null || value < 1) {
+                      return 'Enter a positive whole number';
+                    }
+                    return null;
+                  },
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Text('Failed to save: $error',
+                      style: TextStyle(
+                          fontSize: 12, color: Theme.of(ctx).colorScheme.error)),
+                ],
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+                onPressed: saving ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel')),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (!formKey.currentState!.validate()) return;
+                      final cw = int.parse(cwCtrl.text.trim());
+                      setDialogState(() {
+                        saving = true;
+                        error = null;
+                      });
+                      // Only report success when the backend actually accepted
+                      // the write; _updateAgentField rolls back and shows the
+                      // error itself on a 404/422.
+                      final ok = await _updateAgentField(
+                          agent.agentId, {'context_window': cw});
+                      if (!ctx.mounted) return;
+                      if (ok) {
+                        Navigator.pop(ctx);
+                        _showSuccess('Context window updated');
+                      } else {
+                        setDialogState(() {
+                          saving = false;
+                          error = 'Could not update the context window';
+                        });
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('Save'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () async {
-              if (!formKey.currentState!.validate()) return;
-              final cw = int.parse(cwCtrl.text.trim());
-              Navigator.pop(ctx);
-              await _updateAgentField(agent.agentId, {'context_window': cw});
-              _showSuccess('Context window updated');
-            },
-            child: const Text('Save'),
-          ),
-        ],
       ),
     );
   }
@@ -595,42 +675,79 @@ class _SettingsScreenState extends State<SettingsScreen>
   void _editPastActions(AgentRecord agent) {
     final formKey = GlobalKey<FormState>();
     final paCtrl = TextEditingController(text: agent.maxPastActions.toString());
+    var saving = false;
+    String? error;
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Edit Past Actions Limit — ${agent.agentId}'),
-        // PUT /agents/{id} rejects max_past_actions below 3 (same as POST),
-        // so mirror that bound inline instead of silently ignoring bad input.
-        content: Form(
-          key: formKey,
-          child: TextFormField(
-            controller: paCtrl,
-            decoration: const InputDecoration(
-                labelText: 'Past Actions (min 3)', border: OutlineInputBorder(), isDense: true),
-            keyboardType: TextInputType.number,
-            autofocus: true,
-            validator: (v) {
-              final value = int.tryParse(v?.trim() ?? '');
-              if (value == null || value < 3) {
-                return 'Must be at least 3';
-              }
-              return null;
-            },
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Edit Past Actions Limit — ${agent.agentId}'),
+          // PUT /agents/{id} rejects max_past_actions below 3 (same as POST),
+          // so mirror that bound inline instead of silently ignoring bad input.
+          content: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: paCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Past Actions (min 3)', border: OutlineInputBorder(), isDense: true),
+                  keyboardType: TextInputType.number,
+                  autofocus: true,
+                  validator: (v) {
+                    final value = int.tryParse(v?.trim() ?? '');
+                    if (value == null || value < 3) {
+                      return 'Must be at least 3';
+                    }
+                    return null;
+                  },
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Text('Failed to save: $error',
+                      style: TextStyle(
+                          fontSize: 12, color: Theme.of(ctx).colorScheme.error)),
+                ],
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+                onPressed: saving ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel')),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (!formKey.currentState!.validate()) return;
+                      final pa = int.parse(paCtrl.text.trim());
+                      setDialogState(() {
+                        saving = true;
+                        error = null;
+                      });
+                      final ok = await _updateAgentField(
+                          agent.agentId, {'max_past_actions': pa});
+                      if (!ctx.mounted) return;
+                      if (ok) {
+                        Navigator.pop(ctx);
+                        _showSuccess('Past actions limit updated');
+                      } else {
+                        setDialogState(() {
+                          saving = false;
+                          error = 'Could not update the past actions limit';
+                        });
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('Save'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () async {
-              if (!formKey.currentState!.validate()) return;
-              final pa = int.parse(paCtrl.text.trim());
-              Navigator.pop(ctx);
-              await _updateAgentField(agent.agentId, {'max_past_actions': pa});
-              _showSuccess('Past actions limit updated');
-            },
-            child: const Text('Save'),
-          ),
-        ],
       ),
     );
   }
@@ -665,8 +782,8 @@ class _SettingsScreenState extends State<SettingsScreen>
               selected: false,
               onTap: () async {
                 Navigator.pop(ctx);
-                await _updateAgentField(agent.agentId, {field: ''});
-                _showSuccess('Model unlinked');
+                final ok = await _updateAgentField(agent.agentId, {field: ''});
+                if (ok) _showSuccess('Model unlinked');
               },
             ),
           if (canUnlink && modelRefs.isNotEmpty) const Divider(height: 1),
@@ -682,8 +799,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                   selected: current == modelRefs[i],
                   onTap: () async {
                     Navigator.pop(ctx);
-                    await _updateAgentField(agent.agentId, {field: modelRefs[i]});
-                    _showSuccess('Model linked');
+                    final ok = await _updateAgentField(agent.agentId, {field: modelRefs[i]});
+                    if (ok) _showSuccess('Model linked');
                   },
                 ),
               ),
