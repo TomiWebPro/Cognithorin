@@ -156,6 +156,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // failures from stacking identical "Operation Failed" dialogs. Uses only the
   // AlertDialog already built below — no new widget.
   bool _isErrorDialogOpen = false;
+  // The Disconnect confirmation's confirm button pops the dialog *and* calls
+  // the host's disconnect callback from an `onPressed` evaluated at build time.
+  // [_isDialogOpen] guards opening the dialog, not the button inside it, so a
+  // second tap delivered before the pop/rebuild reaches the still-mounted
+  // button: `Navigator.pop(ctx)` runs twice (the second pop can target the
+  // route *below* the dialog) and `widget.onDisconnect()` fires twice. Hold a
+  // dedicated synchronous flag on the confirm action so a same-frame second
+  // tap is a no-op, matching the re-entry guards on every other dialog/nav
+  // entry point here. It resets in `finally` so a later Disconnect tap after a
+  // Cancel (or a connection change that popped the dialog) still works. Uses
+  // only the AlertDialog already built below — no new widget.
+  bool _isDisconnectConfirmed = false;
 
   // Identity (URL + authenticated token) of the session [_runtimes] describe.
   // A background token recovery (`_tryRecover`) swaps the token in place and
@@ -1138,6 +1150,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
             ),
             FilledButton(
               onPressed: () {
+                // Ignore a same-frame second tap on Confirm: it would pop the
+                // route below this dialog (the first pop is still settling)
+                // and run the destructive disconnect callback twice. See
+                // [_isDisconnectConfirmed]. The flag is cleared in `finally`
+                // below once the dialog route has closed.
+                if (_isDisconnectConfirmed) return;
+                _isDisconnectConfirmed = true;
                 Navigator.pop(ctx);
                 widget.onDisconnect();
               },
@@ -1151,6 +1170,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // disposed this screen and popped the dialog route — so the button stays
       // usable. Unconditional on purpose: safe on a disposed State.
       _isDialogOpen = false;
+      _isDisconnectConfirmed = false;
     }
   }
 
