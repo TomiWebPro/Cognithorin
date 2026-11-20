@@ -160,7 +160,27 @@ class _ConnectContentState extends State<ConnectContent> {
       // scanning ports before finally showing the manual form. Leave the
       // manual-entry form up instead; "Retry Auto-Detect" stays one tap away
       // for anyone who does want the scan.
-      if (widget.autoReconnect) _autoDetect();
+      if (widget.autoReconnect) {
+        // Defer the first automatic probe until after this frame.
+        // `autoDetect()` calls `BackendConnectionService.tryConnect` for every
+        // candidate URL, and `tryConnect` calls `notifyListeners()` synchronously
+        // before its first `await`. The host gates this screen behind a
+        // `ListenableBuilder` on that same service (main.dart), and `initState`
+        // runs while that ancestor is still in its build phase. Probing here
+        // therefore made the ListenableBuilder's `setState` throw
+        // "setState() or markNeedsBuild() called during build" — six red
+        // overlays on the first-launch path, with no working connect form.
+        // Running the probe in a post-frame callback lands the notification
+        // after the build completes; the user-triggered "Retry Auto-Detect"
+        // path is already in a button handler and needs no deferral. Hold the
+        // busy state synchronously so the manual form does not flash for a
+        // frame before the probe's own spinner state is applied.
+        _isDetecting = true;
+        _detectStatus = 'Scanning common ports...';
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _autoDetect();
+        });
+      }
       return;
     }
 
