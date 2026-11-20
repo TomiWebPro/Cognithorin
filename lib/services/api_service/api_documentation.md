@@ -721,8 +721,9 @@ accept it verbatim, so a header value may be a JSON number or bool (e.g.
 row and take down `GET /providers` (and the provider form). Coercion keeps the
 string values the backend normally sends while tolerating scalar headers,
 matching the polymorphic-value handling in `AppParameter.default`/`enum`.
-`active_models` is compared with `== true` (the backend coerces those values to
-bool on read).
+`active_models` values likewise go through `_coerceBool()` (described below)
+rather than a `== true` comparison, so a scalar echo (`1` / `"true"`) is not
+misreported as an inactive model.
 
 The three maps themselves (`models`, `active_models`, `headers_template`) also
 go through `_coerceStringMap()` instead of a strict `as Map<String, dynamic>?`
