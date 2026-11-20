@@ -463,6 +463,16 @@ class _ConnectContentState extends State<ConnectContent> {
       // filling the controllers here would only vanish on the first keystroke.
       _usernameController.clear();
       _passwordController.clear();
+      // Retain the passkey as the durable source of the secret. The comments
+      // above promise the credentials will be used once the real address is
+      // entered, and [_runTestConnection] restores them onto the "Backend
+      // Found" card from [_pendingPasskey] (and shows the "Passkey loaded"
+      // badge). Without this assignment that restore block sees null, the
+      // login card opens with blank fields and no badge, and a phone that only
+      // had the QR has no way to recover a password it never typed — a dead-end
+      // on the primary onboarding path. Editing Host/Port cannot drop it:
+      // _clearCredentials only clears the two controllers, not this field.
+      _pendingPasskey = passkey;
       _error = host.isEmpty
           ? "This passkey has no address. Enter the backend's real IP/host to connect using its credentials."
           : "This passkey uses the placeholder address $host, which can't be reached from here. Enter the backend's real IP/host to connect using its credentials.";
