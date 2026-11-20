@@ -245,4 +245,92 @@ void main() {
           findsOneWidget);
     });
   });
+
+  /// A partially-completed logout or an interrupted storage migration can
+  /// leave only one half of the credential pair on disk. `MyApp._init` treats
+  /// that state as *anonymous*: it probes the saved URL with no credentials
+  /// and must never fire a token login with an incomplete pair. This is a
+  /// critical launch-flow branch that had no coverage at the app root — the
+  /// existing startup tests only seed a complete pair or nothing at all.
+  group('MyApp startup with partial saved credentials', () {
+    testWidgets('a saved username without a password restores anonymously '
+        'and never attempts a token login', (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'backend_url': 'http://backend.test:4464',
+      });
+      secureStore['secure_username'] = 'admin';
+      fake.jsonGet('', rootBody);
+      registerDashboardRoutes();
+
+      await pumpApp(tester);
+
+      expect(find.byType(DashboardScreen), findsOneWidget);
+      expect(find.byType(ConnectContent), findsNothing);
+      // The incomplete pair is ignored: no login and no authenticated probe.
+      expect(fake.callCount('POST', '/token'), 0);
+      expect(fake.callCount('GET', '/users/me'), 0);
+      // Even a backend that would accept credentials is probed anonymously;
+      // the dashboard traffic therefore carries no bearer token.
+      final runtime = fake.requests.firstWhere(
+        (r) => r.url.path == '/agents/runtime',
+      );
+      expect(runtime.headers.containsKey('Authorization'), isFalse);
+      // The stray username is left in storage, not silently cleared.
+      expect(secureStore['secure_username'], 'admin');
+      expect(secureStore.containsKey('secure_password'), isFalse);
+    });
+
+    testWidgets('a saved password without a username restores anonymously '
+        'and never attempts a token login', (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'backend_url': 'http://backend.test:4464',
+      });
+      secureStore['secure_password'] = 'pw';
+      fake.jsonGet('', rootBody);
+      registerDashboardRoutes();
+
+      await pumpApp(tester);
+
+      expect(find.byType(DashboardScreen), findsOneWidget);
+      expect(find.byType(ConnectContent), findsNothing);
+      // Mirror of the username-only case: still no token login for a partial
+      // pair, so a stored password alone cannot authenticate the restore.
+      expect(fake.callCount('POST', '/token'), 0);
+      expect(fake.callCount('GET', '/users/me'), 0);
+      final runtime = fake.requests.firstWhere(
+        (r) => r.url.path == '/agents/runtime',
+      );
+      expect(runtime.headers.containsKey('Authorization'), isFalse);
+      expect(secureStore['secure_password'], 'pw');
+      expect(secureStore.containsKey('secure_username'), isFalse);
+    });
+
+    testWidgets('a partial pair with an unreachable backend falls back to '
+        'prefilled onboarding without a login attempt', (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'backend_url': 'http://192.168.1.50:9000',
+      });
+      secureStore['secure_username'] = 'admin';
+      fake.jsonGet('', <String, dynamic>{'detail': 'down'}, statusCode: 503);
+
+      await pumpApp(tester);
+
+      expect(find.byType(ConnectContent), findsOneWidget);
+      expect(find.byType(DashboardScreen), findsNothing);
+      // Anonymous restore never reaches /token, even when a half-pair exists.
+      expect(fake.callCount('POST', '/token'), 0);
+      expect(fake.callCount('GET', '/users/me'), 0);
+      expect(
+        tester.widget<TextField>(hostField()).controller!.text,
+        '192.168.1.50',
+      );
+      expect(tester.widget<TextField>(portField()).controller!.text, '9000');
+      expect(
+        find.text('Could not reach http://192.168.1.50:9000'),
+        findsOneWidget,
+      );
+      // The incomplete pair survives the failed restore for a later retry.
+      expect(secureStore['secure_username'], 'admin');
+    });
+  });
 }
