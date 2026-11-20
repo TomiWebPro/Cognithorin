@@ -140,18 +140,37 @@ class AgentCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: statusColor.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      statusLabel(a.status),
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: statusColor,
+                  // The chip is an unbounded child of this Row, so its label
+                  // must be length-limited. `statusLabel` returns the raw
+                  // backend value for any status outside active/paused/idle
+                  // (its `default` branch), and this app talks to arbitrary
+                  // self-hosted backends that can report a fourth value after
+                  // a version bump. A long/unbreakable token then sizes this
+                  // non-flexible child past the Row's width, overflowing the
+                  // header with a RenderFlex error — the same crash the name
+                  // Text above already guards against with ellipsis. Bound the
+                  // chip with a max width and ellipsise its single line so the
+                  // (already-ellipsised) name keeps the rest of the space and
+                  // the card can never overflow. The full value stays visible
+                  // in the guarded Status row of the detail dialog. Uses only
+                  // widgets already on this card — no new widget.
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 120),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: statusColor.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        statusLabel(a.status),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: statusColor,
+                        ),
                       ),
                     ),
                   ),
