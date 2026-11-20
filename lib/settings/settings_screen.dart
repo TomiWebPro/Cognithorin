@@ -896,9 +896,16 @@ class _SettingsScreenState extends State<SettingsScreen>
                                       fontSize: 11, color: Colors.grey),
                                 ),
                                 const SizedBox(height: 2),
+                                // Read the backend's text defensively, just like
+                                // the notes/alarms sections above: a stale or
+                                // cached payload can carry a non-string summary
+                                // or content, and `as String?` throws a type
+                                // error (it does not yield null) on one, taking
+                                // down the whole Runtime dialog. Falling back
+                                // from summary to content also covers an empty
+                                // summary, which the old `??` check let blank.
                                 Text(
-                                  a['summary'] as String? ??
-                                      (a['content'] as String? ?? ''),
+                                  _runtimeField(a, const ['summary', 'content']),
                                   style: const TextStyle(fontSize: 12),
                                 ),
                               ],
