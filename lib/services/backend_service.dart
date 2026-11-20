@@ -715,6 +715,16 @@ class BackendConnectionService extends ChangeNotifier {
     // stale result cannot overwrite this newly established session.
     _sessionGeneration++;
     _superseded = false;
+    // Capture the generation this login owns. _recoverSession re-checks it after
+    // every await so an explicit session transition mid-flight cannot be undone
+    // by stale work; login() must do the same. Without this, a disconnect() (or
+    // a second tryConnect()/login()) during the in-flight POST /token advances
+    // the generation, but the old POST still returns 200 and reinstalls its JWT
+    // via setToken — re-deriving the AES key, overwriting the cached _token, and
+    // handing that stale token back to the caller, which then restarts monitoring
+    // and re-saves credentials. That undoes the explicit disconnect and bumps the
+    // backend's token_version, superseding any newer session's JWT.
+    final generation = _sessionGeneration;
     try {
       final body = <String, dynamic>{'username': username, 'password': password};
       final headers = <String, String>{'Content-Type': 'application/json'};
@@ -730,6 +740,13 @@ class BackendConnectionService extends ChangeNotifier {
         headers: headers,
         body: jsonEncode(body),
       ).timeout(const Duration(seconds: 5));
+
+      // An explicit disconnect/reconnect (or another login) while the POST was
+      // in flight advanced the generation and already cleared the JWT. Discard
+      // this response: never reinstall its token, and return null so neither
+      // caller (tryConnect/_login) writes it back, re-saves credentials or
+      // restarts monitoring on top of the newer session state.
+      if (generation != _sessionGeneration) return null;
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
