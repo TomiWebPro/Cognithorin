@@ -287,80 +287,116 @@ class _NotesTabState extends State<NotesTab> {
     // title editing here so every writable field on the note is reachable.
     final titleCtrl = TextEditingController(text: note['title'] as String? ?? '');
     final contentCtrl = TextEditingController(text: note['content'] as String? ?? '');
+    // A rejected PUT (e.g. the note was deleted elsewhere) or a network failure
+    // used to dispose these controllers via an eager Navigator.pop, silently
+    // discarding whatever the user had typed. Keep the dialog mounted until the
+    // write succeeds and surface the error inline so the edits stay retryable —
+    // the same pattern the Create and Extend dialogs already use.
+    var saving = false;
+    String? error;
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(note['title'] as String? ?? 'Note'),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              TextField(
-                  controller: titleCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'Title', border: OutlineInputBorder(), isDense: true)),
-              const SizedBox(height: 8),
-              TextField(
-                  controller: contentCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'Content', border: OutlineInputBorder(), isDense: true),
-                  maxLines: 5),
-              const SizedBox(height: 8),
-              Text('Interactions: ${note['interaction_count']}/${note['max_interactions']}',
-                  style: const TextStyle(fontSize: 12, color: Colors.grey)),
-              const SizedBox(height: 4),
-              Text('Created: ${_formatTimestamp(note['created_at'])}',
-                  style: const TextStyle(fontSize: 11, color: Colors.grey)),
-              Text('Updated: ${_formatTimestamp(note['updated_at'])}',
-                  style: const TextStyle(fontSize: 11, color: Colors.grey)),
-            ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(note['title'] as String? ?? 'Note'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                    controller: titleCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'Title', border: OutlineInputBorder(), isDense: true)),
+                const SizedBox(height: 8),
+                TextField(
+                    controller: contentCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'Content', border: OutlineInputBorder(), isDense: true),
+                    maxLines: 5),
+                const SizedBox(height: 8),
+                Text('Interactions: ${note['interaction_count']}/${note['max_interactions']}',
+                    style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                const SizedBox(height: 4),
+                Text('Created: ${_formatTimestamp(note['created_at'])}',
+                    style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                Text('Updated: ${_formatTimestamp(note['updated_at'])}',
+                    style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Text('Failed to save note: $error',
+                      style: TextStyle(
+                          fontSize: 12, color: Theme.of(ctx).colorScheme.error)),
+                ],
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+                onPressed: saving ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel')),
+            TextButton.icon(
+              icon: const Icon(Icons.update, size: 16),
+              label: const Text('Extend'),
+              onPressed: saving
+                  ? null
+                  : () {
+                      Navigator.pop(ctx);
+                      _showExtendDialog(noteId, note);
+                    },
+            ),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      final newTitle = titleCtrl.text.trim();
+                      final oldContent = note['content'];
+                      final oldTitle = note['title'];
+                      setDialogState(() {
+                        saving = true;
+                        error = null;
+                      });
+                      note['content'] = contentCtrl.text;
+                      if (newTitle.isNotEmpty) note['title'] = newTitle;
+                      setState(() {});
+                      try {
+                        await widget.apiClient.put(
+                          '/notes/$noteId?agent_id=$_selectedAgentId',
+                          body: {
+                            'content': contentCtrl.text,
+                            // Only send `title` when set — the backend keeps the
+                            // existing title when the field is omitted.
+                            if (newTitle.isNotEmpty) 'title': newTitle,
+                          },
+                        );
+                        _loadNotes();
+                        if (ctx.mounted) Navigator.pop(ctx);
+                      } catch (e) {
+                        // Roll the optimistic row back, but leave the dialog and
+                        // its controllers alive so the user can fix and retry.
+                        if (mounted) {
+                          note['content'] = oldContent;
+                          note['title'] = oldTitle;
+                          setState(() {});
+                        }
+                        if (ctx.mounted) {
+                          setDialogState(() {
+                            saving = false;
+                            error = e.toString();
+                          });
+                        }
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('Save'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          TextButton.icon(
-            icon: const Icon(Icons.update, size: 16),
-            label: const Text('Extend'),
-            onPressed: () {
-              Navigator.pop(ctx);
-              _showExtendDialog(noteId, note);
-            },
-          ),
-          FilledButton(
-            onPressed: () async {
-              Navigator.pop(ctx);
-              final newTitle = titleCtrl.text.trim();
-              final oldContent = note['content'];
-              final oldTitle = note['title'];
-              note['content'] = contentCtrl.text;
-              if (newTitle.isNotEmpty) note['title'] = newTitle;
-              setState(() {});
-              try {
-                await widget.apiClient.put(
-                  '/notes/$noteId?agent_id=$_selectedAgentId',
-                  body: {
-                    'content': contentCtrl.text,
-                    // Only send `title` when set — the backend keeps the
-                    // existing title when the field is omitted.
-                    if (newTitle.isNotEmpty) 'title': newTitle,
-                  },
-                );
-                _loadNotes();
-              } catch (e) {
-                if (mounted) {
-                  note['content'] = oldContent;
-                  note['title'] = oldTitle;
-                  setState(() {});
-                  ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(e.toString())));
-                }
-              }
-            },
-            child: const Text('Save'),
-          ),
-        ],
       ),
     );
   }
