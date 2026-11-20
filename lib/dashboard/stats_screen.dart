@@ -299,8 +299,18 @@ class _StatsScreenState extends State<StatsScreen> {
   bool _hasLoadedData() =>
       _allTokenData.isNotEmpty ||
       _allTimingData.isNotEmpty ||
-      _allAgentData.isNotEmpty ||
-      _allAgentTimingData.isNotEmpty;
+      // `_load` writes one entry into each of these maps for *every* period on
+      // every successful load, even when the backend reported no agents (the
+      // value is just an empty list). Testing the map itself with `isNotEmpty`
+      // therefore always returned true after the first successful load, no
+      // matter how empty the response — which defeated this helper's whole
+      // purpose. Retry from the resulting error state then took `_load`'s fast
+      // path, re-applied the empty period, cleared the error and never issued
+      // a fresh request: a dead-end whose only escape was the app-bar Refresh.
+      // Look at the per-period lists instead so a completed-but-empty load is
+      // correctly reported as having no usable data, and Retry refetches.
+      _allAgentData.values.any((agents) => agents.isNotEmpty) ||
+      _allAgentTimingData.values.any((timings) => timings.isNotEmpty);
 
   /// Read a backend JSON object without a build-time cast. The stats endpoints
   /// are decoded straight from JSON, so every map/string below is
