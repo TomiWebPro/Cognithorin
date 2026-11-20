@@ -64,25 +64,36 @@ class SetupDialog extends StatelessWidget {
           child: LayoutBuilder(
             builder: (context, constraints) {
               return SingleChildScrollView(
-                padding: const EdgeInsets.all(AppSpacing.md),
+                // NOTE: the gutter padding lives *inside* the min-height box
+                // (on the centred child below), never on the scroll view. With
+                // padding on the scroll view, that padding sits OUTSIDE the
+                // viewport-high box: a short form centred 16dp too low (the box
+                // starts below the top inset) and the scroll extent became
+                // viewport + 2×16, so the whole first-run setup screen was
+                // spuriously draggable by 32dp even when everything fit. Putting
+                // it inside the box matches StateView: short forms centre at the
+                // true midpoint, tall ones still grow and scroll with a gutter.
                 child: ConstrainedBox(
                   // Fill at least the viewport height so a short form stays
                   // centred, while a tall form is free to grow and scroll.
                   constraints: BoxConstraints(minHeight: constraints.maxHeight),
                   child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 440),
-                      child: Card(
-                        // Flat, themed card (border/elevation come from the
-                        // app's CardTheme) so it matches every other surface.
-                        margin: EdgeInsets.zero,
-                        shape: RoundedRectangleBorder(
-                          borderRadius:
-                              BorderRadius.circular(AppSpacing.radiusLg),
-                        ),
-                        child: Padding(
-                          padding: const EdgeInsets.all(AppSpacing.xl),
-                          child: child,
+                    child: Padding(
+                      padding: const EdgeInsets.all(AppSpacing.md),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 440),
+                        child: Card(
+                          // Flat, themed card (border/elevation come from the
+                          // app's CardTheme) so it matches every other surface.
+                          margin: EdgeInsets.zero,
+                          shape: RoundedRectangleBorder(
+                            borderRadius:
+                                BorderRadius.circular(AppSpacing.radiusLg),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.all(AppSpacing.xl),
+                            child: child,
+                          ),
                         ),
                       ),
                     ),
