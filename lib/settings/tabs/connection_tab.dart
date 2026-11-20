@@ -63,6 +63,13 @@ class _ConnectionTabState extends State<ConnectionTab> {
     'access_token_expire_minutes',
     'database_encryption_enabled',
   };
+  /// api_service/auth.py feeds this config key straight into python-jose's
+  /// jwt.encode()/jwt.decode() for every token. The backend's secret is a shared
+  /// hex string (database.py seeds `secrets.token_hex(32)`), so only the HMAC
+  /// algorithms work — a typo like "HS255" (or an RSA/EC value the secret cannot
+  /// sign with) breaks login for every user. Restrict the field to the real
+  /// choices instead of accepting any string and failing at request time.
+  static const Set<String> _supportedAlgorithms = {'HS256', 'HS384', 'HS512'};
 
   @override
   void initState() {
@@ -171,6 +178,13 @@ class _ConnectionTabState extends State<ConnectionTab> {
         return 'Enter a port between 1 and 65535';
       }
     }
+    // The backend does not validate `algorithm` on PUT /settings: any string is
+    // stored, then used to sign/verify every JWT. Mirror the HMAC values the
+    // shared secret actually supports here so a bad value is caught in the form
+    // instead of locking everyone out of the backend.
+    if (key == 'algorithm' && !_supportedAlgorithms.contains(text)) {
+      return 'Use HS256, HS384 or HS512';
+    }
     return null;
   }
 
@@ -178,7 +192,9 @@ class _ConnectionTabState extends State<ConnectionTab> {
     if (key == 'api_host' || key == 'api_port') {
       return 'Applied after the backend restarts';
     }
-    if (key == 'algorithm') return 'JWT signing algorithm, e.g. HS256';
+    if (key == 'algorithm') {
+      return 'JWT signing algorithm: HS256, HS384 or HS512';
+    }
     return null;
   }
 
@@ -604,6 +620,13 @@ class _ConnectionTabState extends State<ConnectionTab> {
                               inputFormatters: key == 'api_port'
                                   ? [FilteringTextInputFormatter.digitsOnly]
                                   : null,
+                              // A wrong algorithm bricks authentication, so
+                              // surface the error as the user types rather than
+                              // only when Save is pressed.
+                              autovalidateMode:
+                                  key == 'algorithm'
+                                      ? AutovalidateMode.onUserInteraction
+                                      : AutovalidateMode.disabled,
                               validator: (value) => _validateSetting(key, value),
                             ),
                             const SizedBox(height: 8),
