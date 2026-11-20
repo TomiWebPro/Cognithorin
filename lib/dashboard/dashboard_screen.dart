@@ -122,10 +122,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // runs the post-pop cleanup below, so two returns invalidate
   // `dashboard:runtimes` twice and start two `_load()` fetches, each of which
   // can raise its own refresh-failure SnackBar and race over the same list.
-  // A single synchronous flag keeps one pushed route in flight at a time; the
-  // per-route cleanup is deliberately left outside the flag's try/finally so
-  // the route that *is* open always gets its monitoring restart and refetch.
-  bool _isNavigating = false;
+  // A synchronous flag per route keeps one copy of *that* route in flight, and
+  // its cleanup stays outside the flag's try/finally so the route that *is*
+  // open always gets its monitoring restart and refetch.
+  //
+  // The two destinations carry SEPARATE flags on purpose. A single shared flag
+  // also rejected a tap on the *other* button while the first push was still
+  // pending (same frame, before the new route covers the app bar): tapping
+  // Stats then Settings, or Settings then Stats, silently dropped the second
+  // intent with no feedback — the button simply did nothing. The two screens
+  // are independent full routes, so opening both is harmless (Navigator stacks
+  // them normally) and a legitimate tap is never swallowed. Mirrors the
+  // per-action guards used everywhere else in this file. Plain fields (no
+  // setState) so they catch same-frame taps and are safe to clear on a disposed
+  // State.
+  bool _isNavigatingStats = false;
+  bool _isNavigatingSettings = false;
 
   // The agent-card tap (detail) and app-bar Disconnect button also push modal
   // routes, but unlike Stats/Settings they had no re-entry guard at all. Their
@@ -1187,11 +1199,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _openStats() async {
-    // Ignore a same-frame second tap while a pushed route is already pending
-    // (see [_isNavigating]). The route stays reachable from the app bar as soon
-    // as it is popped; this only prevents duplicate copies stacking up.
-    if (_isNavigating) return;
-    _isNavigating = true;
+    // Ignore a same-frame second tap while a Stats route is already pending
+    // (see [_isNavigatingStats]). The route stays reachable from the app bar as
+    // soon as it is popped; this only prevents duplicate copies stacking up. A
+    // Settings tap is tracked separately, so it is never dropped by this guard.
+    if (_isNavigatingStats) return;
+    _isNavigatingStats = true;
     try {
       await Navigator.push(
         context,
@@ -1207,7 +1220,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // this screen while the route was up — so navigation is never left
       // permanently disabled. Guard-free on purpose: this is a plain field,
       // safe to write on a disposed State.
-      _isNavigating = false;
+      _isNavigatingStats = false;
     }
   }
 
@@ -1276,12 +1289,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Future<void> _openSettings() async {
-    // Ignore a same-frame second tap while a pushed route is already pending
-    // (see [_isNavigating]). Beyond stacking duplicate Settings screens, two
-    // returns would each run the cleanup below — double cache invalidation and
-    // two racing `_load()` fetches with their own failure SnackBars.
-    if (_isNavigating) return;
-    _isNavigating = true;
+    // Ignore a same-frame second tap while a Settings route is already pending
+    // (see [_isNavigatingSettings]). Beyond stacking duplicate Settings screens,
+    // two returns would each run the cleanup below — double cache invalidation
+    // and two racing `_load()` fetches with their own failure SnackBars. A Stats
+    // tap is tracked separately, so it is never dropped by this guard.
+    if (_isNavigatingSettings) return;
+    _isNavigatingSettings = true;
     try {
       await Navigator.push(
         context,
@@ -1296,7 +1310,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     } finally {
       // Clear on every outcome so the app-bar button is usable again. The
       // post-pop cleanup below runs after this, for the one route that opened.
-      _isNavigating = false;
+      _isNavigatingSettings = false;
     }
     // The Connection tab starts the health monitor on entry but stops it again
     // on dispose. That stop cancels the monitor this screen (or main.dart)
