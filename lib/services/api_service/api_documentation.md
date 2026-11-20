@@ -792,13 +792,21 @@ but the backend's `{model}` path parameter only matches a single URL segment.
 The shipped OpenRouter defaults include ids such as `openai/gpt-4o-mini` and
 `anthropic/claude-3.5-sonnet`; a `/` in the path (even percent-encoded — the
 ASGI server decodes `%2F` before FastAPI routes) makes that URL 404. For a model
-id containing `/` or `\` (or an empty id), the service instead calls the
+id containing `/` or `\`, the service instead calls the
 equivalent body-based `POST /providers/{name}/test` with `model` in the JSON
 body. Both backend routes call `endpoint_mgr.test_model(name, model)` and return
 the same `{provider, model, ...result}` shape, so the raw map and the typed
 `testModelStatus()` result are unchanged — only the URL used for such ids
 differs. This keeps the Models/“Test model” UI working for the default
 slash-containing provider models.
+
+An **empty** model id is deliberately not routed through that body-based
+fallback: the backend's `test_provider` route guards with `if model_name:`, so a
+falsy `model` is interpreted as "no model" and runs a provider-level status
+check, returning a different shape (no `model`/`output_tokens`). The path route
+cannot match an empty segment either, so no backend endpoint can test an empty
+id. `testModel()` therefore throws an `ArgumentError` for an empty id instead of
+silently returning a provider check mislabelled as a model test.
 
 ### Settings, users & security (authenticated, AES-256-GCM)
 
