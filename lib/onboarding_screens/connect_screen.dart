@@ -1911,6 +1911,13 @@ class _ConnectContentState extends State<ConnectContent> {
           autocorrect: false,
           enableSuggestions: false,
           textCapitalization: TextCapitalization.none,
+          // Let password managers fill and update the credential. Without a
+          // hint this card's username/password are invisible to autofill, so a
+          // user with a rotated or non-default secret had to retype it on every
+          // login; a typo surfaced only as a generic "Login failed" (UX-REVIEW
+          // #97). Autofill writes fire `onChanged` on the controller, which
+          // updates the value [_runLogin] reads — no new widget or state.
+          autofillHints: const [AutofillHints.username],
           style: const TextStyle(fontSize: 14),
         ),
         const SizedBox(height: 8),
@@ -1933,6 +1940,11 @@ class _ConnectContentState extends State<ConnectContent> {
           autocorrect: false,
           enableSuggestions: false,
           textCapitalization: TextCapitalization.none,
+          // Pair with the username hint above so a password manager can fill
+          // both fields in one action (UX-REVIEW #97), keeping [_runLogin]'s
+          // raw-password handling intact — the secret is never trimmed and
+          // autofill writes go straight into the controller it reads.
+          autofillHints: const [AutofillHints.password],
           style: const TextStyle(fontSize: 14),
         ),
         const SizedBox(height: 16),
