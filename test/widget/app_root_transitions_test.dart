@@ -11,9 +11,12 @@
 /// socket or plugin channel is touched.
 library;
 
+import 'dart:async';
+
 import 'package:cognithor_frontend/dashboard/dashboard_screen.dart';
 import 'package:cognithor_frontend/main.dart';
 import 'package:cognithor_frontend/onboarding_screens/connect_screen.dart';
+import 'package:cognithor_frontend/services/backend_service.dart';
 import 'package:cognithor_frontend/services/cache_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -197,5 +200,76 @@ void main() {
         expect(find.text('Disconnected'), findsWidgets);
       },
     );
+  });
+
+  /// `MyApp` registers an `onReconnected` callback on its
+  /// [BackendConnectionService] so a silent token refresh rebuilds the app root
+  /// (main.dart lines 29-31). That callback is the *only* route back from
+  /// onboarding on recovery: [ConnectContent] does not listen to the service,
+  /// so without the root rebuild a user whose token expired during startup
+  /// would be stranded on the connect screen after a successful refresh.
+  ///
+  /// This test drives that wiring end-to-end. It starts with a failed startup
+  /// probe (onboarding with saved credentials), fires the same 401 callback
+  /// that `ApiClient` invokes on an unauthorized response, and asserts the
+  /// rotated token lands the user on the dashboard with no manual re-login.
+  group('MyApp silent token recovery', () {
+    testWidgets('a successful refresh returns onboarding to the dashboard', (
+      tester,
+    ) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'backend_url': 'http://backend.test:4464',
+      });
+      secureStore['secure_username'] = 'admin';
+      secureStore['secure_password'] = 'pw';
+      // A failing root probe drops us into onboarding with the saved credentials
+      // intact, which is exactly when a later 401 can be recovered silently.
+      fake.jsonGet('', <String, dynamic>{'detail': 'down'}, statusCode: 503);
+
+      await pumpApp(tester);
+      final connect = tester.widget<ConnectContent>(find.byType(ConnectContent));
+      expect(find.byType(DashboardScreen), findsNothing);
+      expect(connect.apiClient.token, isNull);
+
+      // Recovery endpoints: rotate the token, then satisfy the ApiClient's own
+      // `/users/me` verification probe issued inside BackendService._tryRecover.
+      fake.jsonPost('/token', <String, dynamic>{'access_token': 'rotated-jwt'});
+      fake.jsonGet('/users/me', <String, dynamic>{});
+      registerEmptyDataRoutes();
+
+      final api = connect.apiClient;
+      final backend = connect.backendService;
+      final recovered = Completer<void>();
+      backend.addListener(() {
+        if (!recovered.isCompleted && backend.status == ConnectionStatus.connected) {
+          recovered.complete();
+        }
+      });
+
+      // ApiClient fires this exact callback for any 401 response. Driving it
+      // through the widget's own client exercises the production wiring without
+      // a network socket or a 5-second health-check timer.
+      await withFakeHttp(fake, () async {
+        api.onUnauthorized!.call();
+        await recovered.future.timeout(const Duration(seconds: 2));
+        // Let the notifyListeners-triggered root rebuild and dashboard mount
+        // settle (the shimmer spins forever, so pumpAndSettle is avoided).
+        await pumpSettled(tester);
+      });
+
+      expect(find.byType(DashboardScreen), findsOneWidget);
+      expect(find.byType(ConnectContent), findsNothing);
+      // The rotated token is installed on the very client the dashboard uses.
+      expect(api.token, 'rotated-jwt');
+      expect(fake.callCount('POST', '/token'), 1);
+      expect(fake.callCount('GET', '/users/me'), 1);
+      // A fresh dashboard mount re-fetches runtimes with the new token; the
+      // request must target the saved host, not ApiClient's default localhost.
+      final runtime = fake.requests.firstWhere(
+        (r) => r.url.path == '/agents/runtime',
+      );
+      expect(runtime.headers['Authorization'], 'Bearer rotated-jwt');
+      expect(runtime.url.host, 'backend.test');
+    });
   });
 }
