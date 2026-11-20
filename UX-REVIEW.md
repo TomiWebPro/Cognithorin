@@ -4,6 +4,43 @@ Findings observed while writing hermetic tests under `test/`. These are app
 behaviours the test dept cannot fix (lib/** is read-only for this dept).
 Tests lock the current, observable behaviour and reference entries here.
 
+## 2026-11-20 — A failed post-mutation reload leaves optimistic state with no feedback
+
+**Severity:** medium  
+**Location:** `lib/settings/tabs/notes_tab.dart` — `_createNote` (line 115),
+`_viewNote` Save (line 166), `_deleteNote` (line 190);
+`lib/settings/tabs/alarms_tab.dart` — `_createAlarm` (line 121),
+`_cancelAlarm` (line 144); `_loadNotes` / `_loadAlarms` (lines 41-65 / 34-58).
+
+**Observed:** After a create/edit/delete write succeeds, each tab fires a
+fire-and-forget `_loadNotes()` / `_loadAlarms()` to refresh from the server.
+That loader swallows every error (`catch (_) { ... setState(_loading = false) }`)
+and is not awaited, so a *successful write followed by a failed reload* leaves
+the optimistic state on screen with no snackbar, banner or rollback:
+
+- Create: the dimmed `__temp_*` row stays visible (opacity 0.6) indefinitely
+  and is never replaced by the real server row.
+- Edit: the in-memory edited content stays on screen; the old value is not
+  restored.
+- Delete/cancel: the row stays removed and the empty state ("No notes" /
+  "No alarms") is shown, as if confirmed.
+
+The user cannot tell that the list is stale or that the refresh failed; the
+only recovery is switching agents, which re-triggers a load. This is distinct
+from the initial-load failure covered by the "Settings list tabs render a load
+failure as an empty list" entry.
+
+**Expected:** Surface the reload failure (e.g. a snackbar / error banner) and
+either roll back the optimistic mutation or mark the row as unconfirmed, so a
+transient backend error is not mistaken for a successfully saved change.
+
+**Test impact:** `test/widget/optimistic_reload_failure_test.dart` locks the
+current contract for both tabs: the write succeeds, the reload GET returns 500,
+the optimistic state persists (dimmed temp row / edited value / removed row),
+no `SnackBar` appears, and no async error escapes. Once fixed, strengthen these
+to assert the visible error/retry affordance and the rolled-back or
+unconfirmed row instead of the silent stale state.
+
 ## 2026-11-20 — Malformed auth response bodies have inconsistent cast edges
 
 **Severity:** medium  
