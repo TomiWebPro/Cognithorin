@@ -64,12 +64,14 @@ abstract final class AppErrorMessage {
       return 'Could not reach the server. Check your connection and try again.';
     }
 
-    // A 4xx/5xx status embedded in the text gets stable, non-technical wording.
-    final status = _httpStatus(text);
-    if (status != null) return _statusMessage(status);
-
     // Malformed values / JSON: often user input (a port, URL or passkey), so the
-    // wording must not claim a server response was at fault.
+    // wording must not claim a server response was at fault. This family is
+    // checked BEFORE the generic 4xx/5xx number below: a malformed port or URL
+    // such as `FormatException: Invalid port 500` or `... http://host:404/path`
+    // contains a 3-digit 4xx/5xx number that is *not* an HTTP status, and must
+    // still get the "value not in expected format" wording. The old ordering
+    // sent those straight to the status branch and told the user the *server*
+    // had a problem when really they had mistyped a port/URL.
     if (_containsAny(lower, const <String>[
       'formatexception',
       'jsondecoder',
@@ -79,6 +81,13 @@ abstract final class AppErrorMessage {
       return 'A value was not in the expected format. Please check it and try '
           'again.';
     }
+
+    // A 4xx/5xx status embedded in the text gets stable, non-technical wording.
+    // Reached only for errors that are not already identified as malformed
+    // input above, so a port/status number in a FormatException is not mistaken
+    // for a server response code.
+    final status = _httpStatus(text);
+    if (status != null) return _statusMessage(status);
 
     // Unknown error: drop a leading `SomeException: ` label but keep any
     // human-authored message that follows it.
