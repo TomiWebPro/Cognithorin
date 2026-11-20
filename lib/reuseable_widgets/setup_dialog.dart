@@ -32,7 +32,18 @@ class SetupDialog extends StatelessWidget {
 
     return Semantics(
       role: SemanticsRole.dialog,
+      // Flutter requires `explicitChildNodes: true` whenever `scopesRoute` is
+      // set, otherwise the semantics node asserts while the render object
+      // attaches (rendering/object.dart: "explicitChildNodes must be set to
+      // true if scopes route is true"). Because this widget is the app's
+      // `home` while disconnected, that assertion fired the moment the setup
+      // screen was first built in debug/profile builds — a crash on the very
+      // first run for any new user — and left the route scope malformed in
+      // release builds. The form's own controls (fields, buttons) introduce
+      // their own semantics nodes, so making this an explicit boundary keeps
+      // them all reachable while correctly scoping/naming the "Setup" route.
       scopesRoute: true,
+      explicitChildNodes: true,
       namesRoute: true,
       label: semanticLabel,
       child: PopScope(
