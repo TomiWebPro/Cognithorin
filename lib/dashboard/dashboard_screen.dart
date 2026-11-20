@@ -530,7 +530,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       _cache.set('dashboard:runtimes', runtimes, group: 'runtimes');
       _dataSessionFingerprint = fingerprint;
       if (mounted) setState(() => _runtimes = runtimes);
-    } catch (_) {
+    } catch (e) {
       // This refresh is what replaces an instantly-shown cached snapshot with
       // live data. Swallowing its failure left stale — or wrongly empty —
       // agents on screen with no indication: an empty cached list rendered
@@ -543,9 +543,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // A superseded refresh must not raise a failure SnackBar over a newer
       // load that is already resolving the state.
       if (!_isFetchCurrent(generation)) return;
+      // Translate the caught error like every other refresh/fetch path on this
+      // screen (`_load`, `_refresh`). A hardcoded "showing cached data" said
+      // nothing about *why* the refresh failed and was misleading when the
+      // cached snapshot was empty — the user could not tell a timeout from an
+      // unreachable backend and had no actionable hint to retry. Reuse the
+      // shared helper so a stalled/errored background refresh yields a short,
+      // consistent message (e.g. "The backend did not respond in time"). No
+      // new widget: the same SnackBar, with a translated message.
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Could not refresh agents — showing cached data'),
+        SnackBar(
+          content: Text('Could not refresh agents — ${friendlyFetchError(e)}'),
         ),
       );
     }
