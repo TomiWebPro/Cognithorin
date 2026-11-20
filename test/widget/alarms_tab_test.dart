@@ -422,6 +422,37 @@ void main() {
     });
   });
 
+  /// The Create dialog's Cancel action is a pure `Navigator.pop`. The optimistic
+  /// insert + reload and the failed-POST rollback are locked above, but simply
+  /// dismissing the dialog had no assertion: an accidental write or temp row
+  /// would go unnoticed.
+  group('AlarmsTab create dialog cancel is a no-op', () {
+    testWidgets('cancelling Create Alarm inserts nothing and POSTs nothing',
+        (tester) async {
+      alarms = [alarmJson(id: 'x1', message: 'Standup')];
+
+      await pumpAlarms(tester);
+      await openCreateDialog(tester);
+      await withFakeHttp(fake, () async {
+        await tester.enterText(fieldByLabel('Time'), '2026-06-09T11:00:00Z');
+        await tester.enterText(fieldByLabel('Message'), 'Wake up');
+        await pumpSettled(tester);
+        await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+        // Let the dialog route finish popping; pumpSettled's few frames leave
+        // its title Text still mounted during the reverse transition.
+        await tester.pumpAndSettle();
+      });
+
+      expect(find.text('Create Alarm'), findsNothing);
+      expect(fake.callCount('POST', '/agents/a1/alarms'), 0);
+      expect(alarmRow('Wake up'), findsNothing);
+      // The pre-existing row is untouched: no optimistic temp row, no reload.
+      expect(alarmRow('Standup'), findsOneWidget);
+      expect(fake.callCount('GET', '/agents/a1/alarms'), 1);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+  });
+
   group('AlarmsTab cancel', () {
     testWidgets('optimistically removes an alarm and confirms via DELETE',
         (tester) async {

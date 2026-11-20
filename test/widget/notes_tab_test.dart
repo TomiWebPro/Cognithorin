@@ -339,6 +339,67 @@ void main() {
     });
   });
 
+  /// The dialogs' Cancel action is a pure `Navigator.pop` — it must not insert
+  /// an optimistic row, issue a write, or show feedback. The happy paths and
+  /// failed-write rollbacks above are locked, but the negative dismiss path had
+  /// no assertion: an accidental write or mutation on dismiss went unnoticed.
+  group('NotesTab dialog cancel is a no-op', () {
+    testWidgets('cancelling Create Note inserts nothing and POSTs nothing',
+        (tester) async {
+      notes = [noteJson(id: 'n1', title: 'Existing', content: 'Keep me')];
+
+      await pumpNotes(tester);
+      await openCreateDialog(tester);
+      await withFakeHttp(fake, () async {
+        await tester.enterText(fieldByLabel('Title'), 'Idea');
+        await tester.enterText(fieldByLabel('Content'), 'Remember this');
+        await tester.enterText(fieldByLabel('Max Interactions'), '7');
+        await pumpSettled(tester);
+        await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+        // Let the dialog route finish popping; pumpSettled's few frames leave
+        // its title Text still mounted during the reverse transition.
+        await tester.pumpAndSettle();
+      });
+
+      expect(find.text('Create Note'), findsNothing);
+      expect(fake.callCount('POST', '/agents/a1/notes'), 0);
+      expect(noteRow('Idea'), findsNothing);
+      // The pre-existing row is untouched: no optimistic insert and no reload.
+      expect(noteRow('Existing'), findsOneWidget);
+      expect(fake.callCount('GET', '/agents/a1/notes'), 1);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('cancelling the edit dialog PUTs nothing and keeps old content',
+        (tester) async {
+      notes = [noteJson(id: 'n1', title: 'Idea', content: 'Old content')];
+
+      await pumpNotes(tester);
+      await withFakeHttp(fake, () async {
+        await tester.tap(find.byIcon(Icons.edit));
+        await pumpSettled(tester);
+        await tester.enterText(fieldByLabel('Content'), 'New content');
+        await pumpSettled(tester);
+        await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+        await pumpSettled(tester);
+      });
+
+      expect(fake.callCount('PUT', '/notes/n1'), 0);
+      // Scope to the ListTile: the dismissed dialog's EditableText may still
+      // be animating out and would otherwise double-match the string.
+      expect(
+        find.descendant(of: noteRow('Idea'), matching: find.text('Old content')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: noteRow('Idea'), matching: find.text('New content')),
+        findsNothing,
+      );
+      expect(fake.callCount('GET', '/agents/a1/notes'), 1);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+  });
+
   group('NotesTab edit', () {
     setUp(() {
       notes = [
