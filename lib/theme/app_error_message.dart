@@ -101,7 +101,20 @@ abstract final class AppErrorMessage {
     // Reached only for errors that are not already identified as malformed
     // input above, so a port/status number in a FormatException is not mistaken
     // for a server response code.
-    final status = _httpStatus(text);
+    //
+    // A real `Error` (Dart's *other* throwable hierarchy — RangeError,
+    // StateError, AssertionError, …) is always a LOCAL programming fault, never
+    // an HTTP response, so a 4xx/5xx-looking number inside its message is not a
+    // status code. The string-only `_httpStatus` heuristic cannot tell a
+    // `RangeError …: 404` index from a 404 response, and used to report the
+    // former as 'The requested item could not be found.' — blaming the server
+    // for a local error. `Error` is in dart:core, so this type check is safe on
+    // every platform and needs no dart:io import. Skipping the status branch for
+    // Error objects lets them fall through to `_stripTypeLabel`, which already
+    // knows how to drop their type label (see the `_typeLabel` doc below).
+    // String errors and Exceptions keep the status branch unchanged, so genuine
+    // `HttpException: … 404` wording is byte-for-byte identical.
+    final status = error is Error ? null : _httpStatus(text);
     if (status != null) return _statusMessage(status);
 
     // Unknown error: drop a leading `SomeException: ` label but keep any
