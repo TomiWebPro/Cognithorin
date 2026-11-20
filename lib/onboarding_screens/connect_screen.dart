@@ -86,6 +86,25 @@ class _ConnectContentState extends State<ConnectContent> {
   // the one they were editing. Auto-detect, saved-URL reconnect and queued
   // QR/passkey probes still use [_isDetecting] and the full-form spinner.
   bool _isManualTestActive = false;
+  // The "Test Connection" button disables itself with
+  // `_isManualTestActive ? null : ...`, but that flag is only set inside
+  // `_runTestConnection`'s setState — which schedules a rebuild but does NOT
+  // swap the already-built `onPressed`. A second tap delivered before the next
+  // frame therefore reaches `_testConnection` again. Unlike a dropped tap,
+  // that path *queues* a duplicate probe (see [_isConnectAttemptActive]): when
+  // the first probe settles, `_releaseProbeGuard` replays the queued one, which
+  // re-probes the same backend and clears the "Backend Found" card the user was
+  // about to sign into — the form flashes back (or shows a transient failure)
+  // instead of staying on the login card. Worse, that second probe holds the
+  // shared tryConnect guard while the freshly-shown card's Login button (which
+  // has its own, independent guard) can start a competing authentication.
+  // Hold a plain synchronous flag from the tap until `_testConnection` returns
+  // so a same-frame second tap is a no-op, matching the guards on every other
+  // probe/navigation entry point here. It lives only for the call itself
+  // (`_testConnection` returns immediately when it queues), so a legitimately
+  // queued QR/passkey probe still runs and still owns the visible busy state.
+  // Uses no new widget — the button's existing "Testing..." spinner is kept.
+  bool _isManualTestAttemptActive = false;
   bool _isLoggingIn = false;
   // The Login button's `onPressed` is `_isLoggingIn ? null : _login`, evaluated
   // at build time. `_login` sets `_isLoggingIn` via setState, which schedules a
@@ -1066,6 +1085,25 @@ class _ConnectContentState extends State<ConnectContent> {
         liveUrl.isNotEmpty &&
         widget.backendService.currentUrl != liveUrl) {
       widget.backendService.saveUrl(liveUrl).catchError((_) {});
+    }
+  }
+
+  /// Guarded entry point for the manual form's "Test Connection" button.
+  ///
+  /// [_isManualTestActive] greys the button out only on the next frame, so a
+  /// second tap in the same frame still reaches this handler and queues a
+  /// duplicate probe behind the first (see [_isManualTestAttemptActive]).
+  /// Hold a synchronous flag for the call so that second tap is a no-op; the
+  /// worker's own busy flag and queue remain unchanged. Cleared in `finally`
+  /// on every outcome — including the queued path, where `_testConnection`
+  /// returns right away — so a later, deliberate tap is never blocked.
+  Future<void> _startManualTest() async {
+    if (_isManualTestAttemptActive) return;
+    _isManualTestAttemptActive = true;
+    try {
+      await _testConnection(authenticate: false, keepFormMounted: true);
+    } finally {
+      _isManualTestAttemptActive = false;
     }
   }
 
@@ -2053,12 +2091,7 @@ class _ConnectContentState extends State<ConnectContent> {
           // focus are not lost, and the in-flight cue lives on this button —
           // not on a full-form spinner that unmounts it. On failure the error
           // banner is rendered by this very form, right where the input was.
-          onPressed: _isManualTestActive
-              ? null
-              : () => _testConnection(
-                    authenticate: false,
-                    keepFormMounted: true,
-                  ),
+          onPressed: _isManualTestActive ? null : _startManualTest,
           icon: _isManualTestActive
               ? const SizedBox(
                   width: 16,
