@@ -319,6 +319,18 @@ route addition or removal detectable as a drift in one place.
 > `api_service/middleware.py` (SHA-256 key, 12-byte IV, 128-bit tag, no AAD,
 > base64 `iv`/`data`, 2xx+3xx encryption and the exact exclusion set). No drift
 > found; `flutter analyze` and `flutter test` both clean; no code change needed.
+>
+> A 2026-11-20 mechanical re-verification confirmed backend HEAD is still
+> `f823563` (only an untracked `apps/plan_rehearsal/` dir in its tree). A set
+> diff of the 65 (verb, path) pairs scraped from `routers/*.py` against the 65
+> matrix rows below is exactly 1:1 — zero missing, zero extra, zero duplicates —
+> and all 13 mounted routers in `main.py` are accounted for. Re-read of the
+> response dataclasses (`AgentRecord`, `AppRecord`/`AgentAppRecord`,
+> `ProviderRecord`, alarm/diary row builders and the tracker's token/timing/
+> idle maps) against their `fromJson()` implementations found no stale key or
+> type; the middleware's `EXACT_EXCLUDED`/`EXCLUDED_PREFIXES` still match
+> `ApiClient._isEncryptionExcluded` byte-for-byte. `flutter analyze` clean,
+> `flutter test` pass (2 tests); no code change needed.
 
 | Tier | Method | Backend path | Service method |
 |---|---|---|---|
