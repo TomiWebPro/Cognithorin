@@ -432,6 +432,24 @@ class _MyAppState extends State<MyApp> {
   }
 
   Future<void> _prefetchDashboard() async {
+    // This is an *authenticated* prefetch: DataPreloader issues /agents/runtime
+    // and the settings GETs through this ApiClient, which sends the bearer token
+    // and treats a 401 as unauthorized. A backend-service connection is not the
+    // same as an authenticated session — `tryConnect` also reports `connected`
+    // for a credential-less reachability probe (no username/password), leaving
+    // the service with a URL and BackendInfo but no token. If such a token-less
+    // connection reaches here, the prefetch's first 401 runs
+    // BackendConnectionService's onUnauthorized → _tryRecover, which (with no
+    // stored credentials) flips the service to `disconnected`. main.dart then
+    // treats that as a genuine connection loss: it clears the session, pops any
+    // pushed routes and swaps the home back to the connect screen — yanking the
+    // user out of a live connection because of an optional, fire-and-forget
+    // optimization, with the reachability-only session they were in now gone.
+    // The home gate already requires a token before showing the dashboard, so
+    // there is nothing to prefetch until one exists. Skip in that case; the
+    // data screens fetch their own data (with their own error states) once a
+    // real authenticated session is established. No new widget is involved.
+    if (_backendService.token == null) return;
     // This prefetch is fire-and-forget, so it can still be in flight when the
     // session changes underneath it: an explicit Disconnect/Reconnect, or an
     // in-place token swap from an unauthorized recovery. _onConnectionChanged
