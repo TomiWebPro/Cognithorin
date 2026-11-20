@@ -69,6 +69,16 @@ class _ConnectContentState extends State<ConnectContent> {
   final _passkeyController = TextEditingController();
   bool _isDetecting = false;
   bool _isLoggingIn = false;
+  // The Login button's `onPressed` is `_isLoggingIn ? null : _login`, evaluated
+  // at build time. `_login` sets `_isLoggingIn` via setState, which schedules a
+  // rebuild but does not swap the already-built callback: a second tap delivered
+  // before the next frame therefore still calls `_login`. Two overlapping logins
+  // race the service's shared URL/token/backendInfo and can fire `onConnected`
+  // twice (or show a "Backend Found" card for a different backend than the live
+  // session) — the same re-entry hazard the connect probes guard against with
+  // [_isConnectAttemptActive]. Guard the entry point with a synchronous flag so
+  // a tap in the same frame as the first is a no-op; the worker keeps running.
+  bool _isLoginAttemptActive = false;
   // The camera scanner is pushed as its own route, so the async gap between
   // the tap and its result is much longer than a network probe. Without a busy
   // flag a second tap pushes a second QrScannerScreen: after one is popped
@@ -791,7 +801,24 @@ class _ConnectContentState extends State<ConnectContent> {
     if (didConnect) widget.onConnected();
   }
 
+  /// Guarded entry point for the "Backend Found" card's Login button. See
+  /// [_isLoginAttemptActive]: the `_isLoggingIn`-based `onPressed` guard is only
+  /// rebuilt on the next frame, so a same-frame second tap would otherwise start
+  /// a second overlapping `tryConnect`. Delegate to the unguarded worker and keep
+  /// the flag set for the worker's whole lifetime — including after "Choose
+  /// Different" clears [_isLoggingIn] as an escape hatch — so an abandoned-but-
+  /// still-in-flight login cannot be joined by another one.
   Future<void> _login() async {
+    if (_isLoginAttemptActive) return;
+    _isLoginAttemptActive = true;
+    try {
+      await _runLogin();
+    } finally {
+      _isLoginAttemptActive = false;
+    }
+  }
+
+  Future<void> _runLogin() async {
     final url = _detectedUrl;
     if (url == null) return;
 
