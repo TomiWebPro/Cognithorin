@@ -317,12 +317,31 @@ class _ConnectContentState extends State<ConnectContent> {
     if (!mounted) return;
 
     if (detected != null) {
+      // `autoDetect` reports a URL string from a successful probe. `Uri.parse`
+      // throws FormatException on a malformed value (the same shape initState
+      // already guards against for a saved URL with `Uri.tryParse`). This
+      // branch sits outside the try/catch around `autoDetect()` above, so a
+      // throw here escaped with `_isDetecting` still true: the screen stayed
+      // on the "Scanning common ports..." spinner forever with no error banner
+      // and no way to reach manual entry, Retry Auto-Detect, camera/file QR or
+      // paste-passkey. Treat an unusable detected address like "no backend
+      // found" — surface it through the existing error banner so every
+      // recovery path stays reachable. Uses only widgets already on screen.
+      final uri = Uri.tryParse(detected);
+      if (uri == null || uri.host.isEmpty) {
+        setState(() {
+          _isDetecting = false;
+          _detectStatus = '';
+          _error =
+              'Auto-detection found an invalid address. Enter the address manually or scan/paste a passkey.';
+        });
+        return;
+      }
       // `autoDetect` probes every candidate URL in parallel and leaves the
       // service pointing at whichever probe finished last, which need not be
       // the URL it returns. Re-run a single, deterministic connect against that
       // exact URL so the backend info shown below — and the login that follows
       // — talk to the same backend instead of a stale probe result.
-      final uri = Uri.parse(detected);
       _hostController.text = uri.host;
       _portController.text = uri.hasPort ? uri.port.toString() : '';
       // Repointing to a detected backend is a switch to a different backend,
