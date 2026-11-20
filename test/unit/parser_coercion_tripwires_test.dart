@@ -131,4 +131,111 @@ void main() {
       );
     });
   });
+
+  /// The first tripwire batch locked the *numeric* provider echoes (`name`,
+  /// `models`, `headers_template` values, bool flags, numeric fields). Commit
+  /// `910466c` (fe-api) also coerces every other string-valued provider field
+  /// through `_coerceString`/`?.toString()`, but this branch still uses a
+  /// strict `as String?` cast for each one. Lock that strictness here so the
+  /// coercion merge has to update these expectations instead of silently
+  /// changing what a malformed provider row does.
+  group('ProviderRecord scalar-string echoes (fe-api _coerceString pending)',
+      () {
+    test('scalar URL / path / template fields throw on the as String? cast',
+        () {
+      // `_coerceString(value, fallback)` in fe-api turns each of these into
+      // `value.toString()` (e.g. 3 -> '3'); today the strict cast throws.
+      for (final key in [
+        'base_url',
+        'endpoint_path',
+        'auth_type',
+        'body_template',
+        'response_content_path',
+        'response_usage_input_path',
+        'response_usage_output_path',
+      ]) {
+        expect(
+          () => ProviderRecord.fromJson({'name': 'p', key: 3}),
+          throwsA(isA<TypeError>()),
+          reason: '$key should reject a JSON number today',
+        );
+      }
+    });
+
+    test('a scalar nullable string field throws on the as String? cast', () {
+      // These two have no `?? fallback`, so fe-api keeps them nullable via
+      // `?.toString()`; the strict cast on this branch still throws.
+      for (final key in ['auth_header_name', 'response_usage_cost_path']) {
+        expect(
+          () => ProviderRecord.fromJson({'name': 'p', key: 3}),
+          throwsA(isA<TypeError>()),
+          reason: '$key should reject a JSON number today',
+        );
+      }
+    });
+  });
+
+  /// fe-api's `_coerceStringMap` decodes a JSON-encoded object for the three
+  /// map-valued provider fields, mirroring the backend's own row converters
+  /// (`_j`/`_jd`/`_jb` in `endpoint/database.py`). The strict `as Map` cast on
+  /// this branch rejects such a scalar echo with a TypeError. Lock the three
+  /// fields separately so a partial coercion merge is caught.
+  group('ProviderRecord stringified-map echoes (fe-api _coerceStringMap '
+      'pending)', () {
+    test('a JSON-encoded models string throws on the strict as Map cast', () {
+      expect(
+        () => ProviderRecord.fromJson({
+          'name': 'p',
+          'models': '{"gpt-4o":"GPT 4o"}',
+        }),
+        throwsA(isA<TypeError>()),
+      );
+    });
+
+    test('a JSON-encoded headers_template string throws on the strict as Map '
+        'cast', () {
+      expect(
+        () => ProviderRecord.fromJson({
+          'name': 'p',
+          'headers_template': '{"X-Tenant":"acme"}',
+        }),
+        throwsA(isA<TypeError>()),
+      );
+    });
+
+    test('a JSON-encoded active_models string throws on the strict as Map cast',
+        () {
+      expect(
+        () => ProviderRecord.fromJson({
+          'name': 'p',
+          'active_models': '{"gpt-4o":true}',
+        }),
+        throwsA(isA<TypeError>()),
+      );
+    });
+  });
+
+  /// Commit `0872d14` (fe-api) coerces the remaining AppParameter string
+  /// fields and accepts a scalar `enum` as a one-element list via
+  /// `_coerceStringList`. This branch casts all four strictly, so lock the
+  /// TypeError until that merge lands and these expectations are flipped to
+  /// the coerced values ('3' / ['send']).
+  group('AppParameter scalar echoes (fe-api coercion pending)', () {
+    test('scalar name / type / description throw on the as String? cast', () {
+      for (final key in ['name', 'type', 'description']) {
+        expect(
+          () => AppParameter.fromJson({key: 3}),
+          throwsA(isA<TypeError>()),
+          reason: '$key should reject a JSON number today',
+        );
+      }
+    });
+
+    test('a scalar enum (not a list) throws on the as List<dynamic>? cast', () {
+      expect(
+        () => AppParameter.fromJson({'name': 'op', 'enum': 'send'}),
+        throwsA(isA<TypeError>()),
+      );
+    });
+  });
 }
