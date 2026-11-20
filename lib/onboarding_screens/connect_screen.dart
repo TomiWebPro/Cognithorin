@@ -132,6 +132,16 @@ class _ConnectContentState extends State<ConnectContent> {
   // the current attempt settles instead of silently losing the user's input.
   bool _hasQueuedProbe = false;
   String? _queuedProbeUrl;
+  // "Retry Auto-Detect" used to call `_autoDetect` directly, which bails the
+  // moment [_isConnectAttemptActive] is held. The one time the button stays
+  // visible *while* that guard is held is a manual "Test Connection" probe
+  // (keepFormMounted keeps the form — and this button — on screen with only the
+  // button's own spinner), so tapping it there was silently discarded: no scan,
+  // no feedback, and after the test finished the user was left on either the
+  // "Backend Found" card or the manual form instead of the fresh scan they
+  // asked for. Queue it like a QR/passkey probe and replay it when the guard
+  // is released, so the explicit tap is never lost. Uses no new widget.
+  bool _hasQueuedAutoDetect = false;
   String? _error;
   String? _detectedUrl;
   // Snapshot of the backend info obtained by the probe that produced
@@ -315,8 +325,16 @@ class _ConnectContentState extends State<ConnectContent> {
 
   Future<void> _autoDetect() async {
     // See [_isConnectAttemptActive]: a second tap delivered before the spinner
-    // rebuilds the form must not start a second overlapping connect flow.
-    if (_isConnectAttemptActive) return;
+    // rebuilds the form must not start a second overlapping connect flow. Queue
+    // the request instead of dropping it — the button stays visible during a
+    // form-mounted "Test Connection" probe, and that tap is an explicit request
+    // for a fresh scan that must still run once the current probe settles (see
+    // [_hasQueuedAutoDetect]). Callers inside an auto-detect flow that already
+    // hold the guard use [_runAutoDetect] directly and never reach here.
+    if (_isConnectAttemptActive) {
+      _hasQueuedAutoDetect = true;
+      return;
+    }
     _isConnectAttemptActive = true;
     try {
       await _runAutoDetect();
@@ -785,11 +803,26 @@ class _ConnectContentState extends State<ConnectContent> {
   /// failed queued probe cannot be retried forever.
   void _releaseProbeGuard() {
     _isConnectAttemptActive = false;
-    if (!mounted || !_hasQueuedProbe) return;
+    if (!mounted) return;
+    // Snapshot and clear *both* queued actions before starting either one: the
+    // action we start re-acquires the guard itself, so leaving the other flag
+    // set would make it re-queue here on the next release and run forever. A
+    // queued QR/passkey probe wins over a queued auto-detect — it is the more
+    // specific, latest user intent — but either is replayed so no explicit tap
+    // is silently lost. If the screen was disposed mid-probe (e.g. a successful
+    // login swapped the home), there is nothing left to drive, and both flags
+    // die with the State.
     final queuedUrl = _queuedProbeUrl;
+    final hasProbe = _hasQueuedProbe;
+    final hasAutoDetect = _hasQueuedAutoDetect;
     _hasQueuedProbe = false;
     _queuedProbeUrl = null;
-    _testConnection(url: queuedUrl);
+    _hasQueuedAutoDetect = false;
+    if (hasProbe) {
+      _testConnection(url: queuedUrl);
+    } else if (hasAutoDetect) {
+      _autoDetect();
+    }
   }
 
   /// Probe [url] (or the manual fields) without necessarily signing in.
