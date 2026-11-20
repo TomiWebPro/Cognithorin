@@ -137,37 +137,62 @@ class AppSlider extends StatelessWidget {
           // are excluded from semantics: the name and value are already carried
           // by the focusable slider node below, so leaving these as child nodes
           // would produce a duplicate read-out.
+          // A non-flex child of a Row is laid out with an UNBOUNDED main-axis
+          // width (RenderFlex._constraintsForNonFlexChild), so a long
+          // caller-supplied valueLabel was painted at its full intrinsic width
+          // and threw a RenderFlex overflow — `overflow: ellipsis` cannot help
+          // a child that is never given a width limit. Make the value a flex
+          // child (via ConstrainedBox with a bounded maxWidth) so it ellipsises
+          // instead. Measure the available width HERE, on the Row's parent
+          // (where the incoming constraint is bounded): a `Flexible` on the
+          // value alone would split the row 50/50 with the Expanded title and
+          // ellipsise the title even for a short value, whereas capping just
+          // the value lets the title keep its full remaining share. The full
+          // value is still the slider node's spoken value via
+          // semanticFormatterCallback, so nothing is lost to assistive tech.
           ExcludeSemantics(
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    title ?? label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: enabled
-                          ? colors.onSurface
-                          : colors.onSurface
-                              .withValues(alpha: AppTheme.disabledLabelAlpha),
+            child: LayoutBuilder(
+              builder: (context, rowConstraints) {
+                final maxValueWidth = rowConstraints.hasBoundedWidth
+                    ? rowConstraints.maxWidth - AppSpacing.sm
+                    : double.infinity;
+                return Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        title ?? label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: enabled
+                              ? colors.onSurface
+                              : colors.onSurface.withValues(
+                                  alpha: AppTheme.disabledLabelAlpha,
+                                ),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
-                if (valueText.isNotEmpty) ...[
-                  const SizedBox(width: AppSpacing.sm),
-                  Text(
-                    valueText,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: enabled
-                          ? active
-                          : colors.onSurface
-                              .withValues(alpha: AppTheme.disabledContentAlpha),
-                    ),
-                  ),
-                ],
-              ],
+                    if (valueText.isNotEmpty) ...[
+                      const SizedBox(width: AppSpacing.sm),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(maxWidth: maxValueWidth),
+                        child: Text(
+                          valueText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            color: enabled
+                                ? active
+                                : colors.onSurface.withValues(
+                                    alpha: AppTheme.disabledContentAlpha,
+                                  ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                );
+              },
             ),
           ),
           // [Slider.label] is the accessible NAME of the focusable slider node
