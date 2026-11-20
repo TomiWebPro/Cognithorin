@@ -387,6 +387,71 @@ void main() {
         expect(find.text('Models — Acme'), findsNothing);
       });
     });
+
+    /// `_manageModels` only mutates + re-fetches when the pushed route returns
+    /// a result. Backing out with null must leave the coordinator untouched:
+    /// no PUT and no extra GET. The save path above only covers a non-null
+    /// result, so this no-op branch had no coverage.
+    testWidgets('backing out of Manage Models writes nothing and does not refetch',
+        (tester) async {
+      await withFakeHttp(fake, () async {
+        await openProviders(
+          tester,
+          providers: [
+            _providerJson('Acme', id: 1, models: const {'gpt-4o': 'GPT-4o'}),
+          ],
+        );
+        expect(fake.callCount('GET', '/providers'), 1);
+
+        await chooseMenu(tester, 'Manage Models');
+        expect(find.text('Models — Acme'), findsOneWidget);
+
+        await tester.tap(find.byType(BackButton));
+        await settle(tester);
+
+        expect(find.text('Models — Acme'), findsNothing);
+        expect(fake.callCount('PUT', '/providers/Acme'), 0);
+        expect(fake.callCount('GET', '/providers'), 1);
+      });
+    });
+  });
+
+  /// `_openProviderForm` calls `_saveProvider` only when the form pops a
+  /// [ProviderRecord]. A cancel pop must not create or update anything. The
+  /// existing add/edit tests only drive the successful submit path.
+  group('cancelling the provider form', () {
+    testWidgets('backing out of Add Provider creates nothing', (tester) async {
+      await withFakeHttp(fake, () async {
+        await openProviders(tester, providers: [_providerJson('Existing', id: 2)]);
+        await tester.tap(find.byType(FloatingActionButton));
+        await settle(tester);
+        expect(find.text('Add Provider'), findsOneWidget);
+
+        await tester.tap(find.byType(BackButton));
+        await settle(tester);
+
+        expect(find.text('Add Provider'), findsNothing);
+        expect(fake.callCount('POST', '/providers'), 0);
+        expect(find.text('Existing'), findsOneWidget);
+        expect(find.text('Acme saved'), findsNothing);
+      });
+    });
+
+    testWidgets('backing out of Edit Provider updates nothing', (tester) async {
+      await withFakeHttp(fake, () async {
+        await openProviders(tester, providers: [_providerJson('Acme', id: 1)]);
+        await chooseMenu(tester, 'Edit');
+        expect(find.text('Edit Provider'), findsOneWidget);
+
+        await tester.tap(find.byType(BackButton));
+        await settle(tester);
+
+        expect(find.text('Edit Provider'), findsNothing);
+        expect(fake.callCount('PUT', '/providers/Acme'), 0);
+        expect(find.text('Acme'), findsOneWidget);
+        expect(find.text('Acme saved'), findsNothing);
+      });
+    });
   });
 
   group('test provider', () {

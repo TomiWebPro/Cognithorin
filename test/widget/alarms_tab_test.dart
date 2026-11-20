@@ -285,6 +285,64 @@ void main() {
       expect(find.byIcon(Icons.cancel), findsOneWidget);
     });
 
+    /// Mirrors NotesTab's optimistic-row lock: the just-inserted temp alarm is
+    /// dimmed while its POST is in flight and becomes fully opaque once the
+    /// reload replaces it with the server row. This is the visible affordance
+    /// added with the optimistic-update UX overhaul and had no assertion here.
+    testWidgets('the optimistic temp row is dimmed until the server confirms',
+        (tester) async {
+      final postGate = Completer<http.StreamedResponse>();
+      fake.handle('POST', '/agents/a1/alarms', (_) => postGate.future);
+
+      await pumpAlarms(tester);
+      await openCreateDialog(tester);
+      await withFakeHttp(fake, () async {
+        await tester.enterText(fieldByLabel('Time'), '2026-06-09T11:00:00Z');
+        await tester.enterText(fieldByLabel('Message'), 'Wake up');
+        await pumpSettled(tester);
+      });
+      await submitCreateDialog(tester);
+
+      // POST still pending: the temp row carries the "pending" opacity.
+      expect(fake.callCount('POST', '/agents/a1/alarms'), 1);
+      expect(alarmRow('Wake up'), findsOneWidget);
+      expect(
+        find.ancestor(
+          of: alarmRow('Wake up'),
+          matching: find.byWidgetPredicate(
+            (w) => w is Opacity && w.opacity == 0.6,
+          ),
+        ),
+        findsOneWidget,
+      );
+
+      // Server confirms; the reloaded real row is fully opaque again.
+      alarms = [
+        alarmJson(
+          id: 'real-1',
+          message: 'Wake up',
+          alarmTime: '2026-06-09T11:00:00Z',
+        ),
+      ];
+      await withFakeHttp(fake, () async {
+        postGate.complete(FakeHttp.json(200, {'id': 'real-1'}));
+        await pumpSettled(tester);
+      });
+
+      expect(fake.callCount('GET', '/agents/a1/alarms'), 2);
+      expect(alarmRow('Wake up'), findsOneWidget);
+      expect(
+        find.ancestor(
+          of: alarmRow('Wake up'),
+          matching: find.byWidgetPredicate(
+            (w) => w is Opacity && w.opacity < 1.0,
+          ),
+        ),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('the Time Type dropdown maps to time_type in the payload',
         (tester) async {
       final postGate = Completer<http.StreamedResponse>();

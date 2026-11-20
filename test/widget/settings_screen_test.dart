@@ -284,6 +284,54 @@ void main() {
         await settle(tester);
       });
     });
+
+    /// The full-cache test above locks the silent background-refresh path.
+    /// With only one of the three list keys cached, `_loadAll` must NOT treat
+    /// the shell as hydrated: it takes the full, visible load path so the
+    /// shimmer covers the still-empty tabs until every list resolves.
+    testWidgets('a partial cache takes the full visible load path',
+        (tester) async {
+      DataCache.instance.set<List<AgentRecord>>(
+        'settings:agents',
+        [AgentRecord(agentId: 'a1', name: 'Cached Agent')],
+        group: 'agents',
+      );
+      final gates = List.generate(
+        3,
+        (_) => Completer<http.StreamedResponse>(),
+      );
+      fake.handle('GET', '/providers', (_) => gates[0].future);
+      fake.handle('GET', '/agents', (_) => gates[1].future);
+      fake.handle('GET', '/apps/all', (_) => gates[2].future);
+
+      await withFakeHttp(fake, () async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SettingsScreen(
+              apiClient: apiClient,
+              backendService: backend,
+              onDisconnect: () {},
+            ),
+          ),
+        );
+        await settle(tester);
+
+        // All three endpoints were requested and the shimmer is shown while
+        // they are gated — proof this was a full load, not a background one.
+        expect(fake.callCount('GET', '/providers'), 1);
+        expect(fake.callCount('GET', '/agents'), 1);
+        expect(fake.callCount('GET', '/apps/all'), 1);
+        expect(find.byType(SettingsShimmer), findsOneWidget);
+
+        for (final gate in gates) {
+          gate.complete(FakeHttp.json(200, <dynamic>[]));
+        }
+        await settle(tester);
+
+        expect(find.byType(SettingsShimmer), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+    });
   });
 
   group('agent deletion coordinator', () {
