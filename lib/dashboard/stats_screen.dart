@@ -302,6 +302,28 @@ class _StatsScreenState extends State<StatsScreen> {
       _allAgentData.isNotEmpty ||
       _allAgentTimingData.isNotEmpty;
 
+  /// Read a backend JSON object without a build-time cast. The stats endpoints
+  /// are decoded straight from JSON, so every map/string below is
+  /// backend-controlled. A wrong-typed value used to throw inside `_load`'s
+  /// parse and strand the screen on an error Retry could never clear (see the
+  /// parse loop in `_load`). Returning an empty map for a non-object value lets
+  /// the existing card-level "No data" states render instead. Mirrors the
+  /// dashboard's raw-JSON `_jsonString` guard; no new widget is involved.
+  static Map<String, dynamic> _jsonMap(Object? value) =>
+      value is Map<String, dynamic> ? value : const <String, dynamic>{};
+
+  /// Read an agent's display name from a raw backend entry. The backend stores
+  /// `_name` as the agent's recorded name, falling back to its id, but the id
+  /// can be numeric for legacy agents — in which case a missing name leaves a
+  /// non-string `_name` in the payload. A bare `as String?` threw a TypeError
+  /// and took the whole Stats screen to an unrecoverable ErrorWithRetry; use
+  /// the entry's own key (the agent id the backend indexed it under) as the
+  /// fallback so the tile always renders with a usable label.
+  static String _jsonName(Map<String, dynamic> json, String fallback) {
+    final name = json['_name'];
+    return name is String && name.isNotEmpty ? name : fallback;
+  }
+
   Future<void> _load({bool force = false}) async {
     if (_dataFullyLoaded && !force && _hasLoadedData()) {
       _applyPeriod();
@@ -379,32 +401,42 @@ class _StatsScreenState extends State<StatsScreen> {
       // state so the current session can be loaded in place.
       if (_dropStaleFetch(fingerprint)) return;
 
-      final tokPeriods = (tokRes['periods'] as Map<String, dynamic>?) ?? {};
-      final timPeriods = (timRes['periods'] as Map<String, dynamic>?) ?? {};
-      final agentMap = (agentRes['agents'] as Map<String, dynamic>?) ?? {};
+      // These payloads come straight from the backend and are decoded from JSON
+      // with no schema validation. A bare `as Map<String, dynamic>` (or
+      // `as String?` for `_name` below) throws a TypeError when a value is
+      // present but has the wrong shape — e.g. an agent whose id is numeric and
+      // has no recorded name gets a non-string `_name`, or a field changes from
+      // an object to a list. That throw lands in `_load`'s catch and parks the
+      // screen on ErrorWithRetry; its Retry reissues the *same* request against
+      // the *same* payload and fails identically, so the screen can never
+      // recover — a dead-end. Treat a wrong-typed value as absent so the
+      // existing per-card "No data" states render instead. Mirrors the
+      // dashboard's `_jsonString` guard for raw backend JSON values.
+      final tokPeriods = _jsonMap(tokRes['periods']);
+      final timPeriods = _jsonMap(timRes['periods']);
+      final agentMap = _jsonMap(agentRes['agents']);
       // Mirrors the tokens-by-agent shape: each agent entry holds a
       // `TimingBreakdown`-shaped map per period plus a `_name`. An older
       // backend returns an empty/absent map here, which simply yields no
       // per-agent timing card.
-      final agentTimingMap =
-          (agentTimingRes['agents'] as Map<String, dynamic>?) ?? {};
+      final agentTimingMap = _jsonMap(agentTimingRes['agents']);
 
       for (final period in _allPeriods) {
         if (tokPeriods[period] != null) {
-          tokenData[period] = PeriodTokenUsage.fromJson(
-              tokPeriods[period] as Map<String, dynamic>);
+          tokenData[period] =
+              PeriodTokenUsage.fromJson(_jsonMap(tokPeriods[period]));
         }
         if (timPeriods[period] != null) {
-          timingData[period] = TimingBreakdown.fromJson(
-              timPeriods[period] as Map<String, dynamic>);
+          timingData[period] =
+              TimingBreakdown.fromJson(_jsonMap(timPeriods[period]));
         }
         agentData[period] = agentMap.entries.map((e) {
-          final v = e.value as Map<String, dynamic>;
+          final v = _jsonMap(e.value);
           return _AgentStat(
-            name: v['_name'] as String? ?? e.key,
+            name: _jsonName(v, e.key),
             agentId: e.key,
             tokenUsage: v[period] != null
-                ? PeriodTokenUsage.fromJson(v[period] as Map<String, dynamic>)
+                ? PeriodTokenUsage.fromJson(_jsonMap(v[period]))
                 : PeriodTokenUsage(),
           );
         }).toList()
@@ -412,14 +444,11 @@ class _StatsScreenState extends State<StatsScreen> {
               (b.tokenUsage.inputTokens + b.tokenUsage.outputTokens)
                   .compareTo(a.tokenUsage.inputTokens + a.tokenUsage.outputTokens));
         agentTimingData[period] = agentTimingMap.entries.map((e) {
-          final v = e.value as Map<String, dynamic>;
-          final breakdown = v[period];
+          final v = _jsonMap(e.value);
           return _AgentTimingStat(
-            name: v['_name'] as String? ?? e.key,
+            name: _jsonName(v, e.key),
             agentId: e.key,
-            timing: breakdown is Map<String, dynamic>
-                ? TimingBreakdown.fromJson(breakdown)
-                : TimingBreakdown(),
+            timing: TimingBreakdown.fromJson(_jsonMap(v[period])),
           );
         }).toList()
           ..sort((a, b) => b.timing.totalMs.compareTo(a.timing.totalMs));
