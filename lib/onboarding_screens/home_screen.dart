@@ -33,6 +33,21 @@ class _HomeContentState extends State<HomeContent> {
   // them in `finally` needs no `mounted` check.
   bool _isNavigating = false;
   bool _isDialogOpen = false;
+  // `_isDialogOpen` guards opening the confirmation, not the Confirm button
+  // *inside* it. That button's `onPressed` is evaluated at build time: a second
+  // tap delivered before the pop/rebuild reaches the still-mounted button runs
+  // `Navigator.pop(ctx)` again (the second pop can target the route below this
+  // dialog — e.g. a Settings screen pushed from here — yanking the user out of
+  // it) and fires `widget.onDisconnect()` twice: duplicate fire-and-forget
+  // credential deletions and connection notifications for one destructive
+  // action. Hold a dedicated synchronous flag on the confirm action so a
+  // same-frame second tap is a no-op, matching the re-entry guard the dashboard
+  // applies to the same dialog (the confirm action is the only one here that
+  // can fire a destructive callback twice).
+  // Reset it in `finally` below so a later Disconnect tap after a Cancel (or a
+  // connection change that popped the dialog) still works. Uses only the
+  // AlertDialog already built here — no new widget.
+  bool _isDisconnectConfirmed = false;
 
   Future<void> _confirmDisconnect(BuildContext context) async {
     if (_isDialogOpen) return;
@@ -51,6 +66,13 @@ class _HomeContentState extends State<HomeContent> {
             ),
             FilledButton(
               onPressed: () {
+                // Ignore a same-frame second tap on Confirm (see
+                // [_isDisconnectConfirmed]). The first pop is still settling,
+                // so a second one can pop the route below this dialog and run
+                // the destructive disconnect callback twice. The flag is
+                // cleared in `finally` once the dialog route has closed.
+                if (_isDisconnectConfirmed) return;
+                _isDisconnectConfirmed = true;
                 Navigator.pop(ctx);
                 widget.onDisconnect();
               },
@@ -62,8 +84,10 @@ class _HomeContentState extends State<HomeContent> {
     } finally {
       // Clear on every outcome — Cancel, confirm, or a connection change that
       // disposed this screen and popped the dialog route — so the button stays
-      // usable and a later tap is never silently dropped.
+      // usable and a later tap is never silently dropped. Unconditional on
+      // purpose: safe on a disposed State.
       _isDialogOpen = false;
+      _isDisconnectConfirmed = false;
     }
   }
 
