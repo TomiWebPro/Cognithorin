@@ -865,6 +865,36 @@ class _ConnectContentState extends State<ConnectContent> {
     }
   }
 
+  /// Restore the backend service's current URL to the live session's backend
+  /// after a successful *unauthenticated* reachability probe.
+  ///
+  /// `tryConnect` repoints the service's currentUrl to whatever host it probes,
+  /// even when no credentials are sent. A plain "Test Connection" against a
+  /// different backend while a session is already live (Settings → Reconnect)
+  /// therefore leaves currentUrl on the merely-tested host while the live
+  /// session's token and the ApiClient still target the real backend. No new
+  /// session is handed off in this case — `onConnected` is gated on an
+  /// authenticated probe — so nothing else corrects the mismatch. That is
+  /// unsafe: the health monitor probes the *service's* URL, so within seconds
+  /// it sends the live token to the tested host; a 401 there runs _tryRecover,
+  /// which either drops an otherwise healthy session or silently signs into
+  /// the wrong backend with no login form left to correct it. Restore the
+  /// authoritative URL so monitoring keeps probing the session the user is
+  /// actually connected to. Guard on a live token so the onboarding home (no
+  /// session, placeholder base URL) is untouched — there a successful
+  /// unauthenticated probe must keep the tested URL so the following Login
+  /// authenticates against it. saveUrl restores both the saved preference and
+  /// the in-memory currentUrl. Best-effort like every other persistence write
+  /// here: a prefs failure must not escape as an unhandled async exception.
+  void _restoreLiveServiceUrl() {
+    final liveUrl = widget.apiClient.baseUrl;
+    if (widget.apiClient.token != null &&
+        liveUrl.isNotEmpty &&
+        widget.backendService.currentUrl != liveUrl) {
+      widget.backendService.saveUrl(liveUrl).catchError((_) {});
+    }
+  }
+
   /// Probe [url] (or the manual fields) without necessarily signing in.
   ///
   /// [authenticate] is false only for the manual "Test Connection" button: that
@@ -1077,6 +1107,13 @@ class _ConnectContentState extends State<ConnectContent> {
               .saveCredentials(creds.$1, creds.$2)
               .catchError((_) {});
         }
+      } else if (success) {
+        // Backing out of a pushed Reconnect route after a successful
+        // unauthenticated probe leaves tryConnect's tested URL in the service
+        // with no session hand-off. Restore the live backend so the health
+        // monitor (restarted when Settings pops) keeps probing the session the
+        // user is still connected to (see _restoreLiveServiceUrl).
+        _restoreLiveServiceUrl();
       }
       return;
     }
@@ -1204,6 +1241,13 @@ class _ConnectContentState extends State<ConnectContent> {
           widget.backendService.saveUrl(targetUrl).catchError((_) {});
           widget.apiClient.setBaseUrl(targetUrl);
           widget.apiClient.setToken(widget.backendService.token);
+        } else {
+          // A successful *unauthenticated* probe (plain "Test Connection")
+          // carries no session to hand off. tryConnect still repointed the
+          // service URL to the merely-tested host, so restore it to the live
+          // session's backend (see _restoreLiveServiceUrl). No-op when there
+          // is no live session (onboarding home) or the URL is unchanged.
+          _restoreLiveServiceUrl();
         }
       } else {
         // `BackendConnectionService.tryConnect` catches network/parse failures
