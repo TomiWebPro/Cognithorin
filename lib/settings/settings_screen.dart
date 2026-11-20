@@ -1086,9 +1086,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ...runtime.openTabs.map((t) => Padding(
                             padding: const EdgeInsets.only(bottom: 4),
                             child: Text(
-                              '${t['label'] ?? t['app_id'] ?? t['tab_id'] ?? ''}'
-                              '  ·  ${t['app_id'] ?? ''}'
-                              '${t['persistent'] == true ? '  · persistent' : ''}',
+                              _runtimeOpenTabLabel(t),
                               style: const TextStyle(fontSize: 12),
                             ),
                           )),
@@ -1295,6 +1293,25 @@ class _SettingsScreenState extends State<SettingsScreen>
       }
     }
     return '';
+  }
+
+  /// Renders one open-tab row of the per-agent Runtime dialog. The two runtime
+  /// routers disagree on the keys: GET /agents/{id}/runtime emits
+  /// `tab_label`/`is_persistent`, while the batched GET /agents/runtime emits
+  /// `label`/`persistent`. This dialog reads the single-agent endpoint, so the
+  /// old `label`/`persistent` lookup missed both fields — tabs showed a bare
+  /// app id and never a persistence marker. Read both spellings so a cached
+  /// payload of either shape still renders the human-readable label.
+  static String _runtimeOpenTabLabel(Map<String, dynamic> tab) {
+    final label = _runtimeField(tab, const ['tab_label', 'label']);
+    final appId = _runtimeField(tab, const ['app_id']);
+    final tabId = _runtimeField(tab, const ['tab_id']);
+    final name = label.isNotEmpty ? label : (appId.isNotEmpty ? appId : tabId);
+    final parts = <String>[name, if (appId.isNotEmpty) appId];
+    if (tab['is_persistent'] == true || tab['persistent'] == true) {
+      parts.add('persistent');
+    }
+    return parts.join('  ·  ');
   }
 
   Future<void> _deleteProvider(String name) async {
