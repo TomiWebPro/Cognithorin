@@ -32,7 +32,9 @@ import 'status_indicator.dart';
 ///    checked" and stays toggleable;
 ///  * the checked fill uses `colorScheme.primary` with an `onPrimary` check
 ///    mark — a guaranteed-contrast pair in both light and dark schemes — and
-///    the unchecked outline uses `colorScheme.outline`;
+///    the unchecked outline uses `colorScheme.outline`; a disabled box
+///    (null [onChanged]) is muted in every state so it is never mistaken for a
+///    live control, even when checked;
 ///  * typography uses `textTheme` tokens and spacing uses [AppSpacing].
 ///
 /// A null [onChanged] renders a disabled checkbox; use [helperText] to explain
@@ -111,11 +113,33 @@ class SettingsCheckbox extends StatelessWidget {
       // Guaranteed-contrast pair from the ambient scheme: `primary` fill with
       // an `onPrimary` check mark reads correctly in both light and dark. The
       // unchecked box uses a visible scheme-derived outline.
-      fillColor: WidgetStateProperty.resolveWith<Color?>((states) =>
-          states.contains(WidgetState.selected) ? colors.primary : null),
-      checkColor: colors.onPrimary,
+      //
+      // Every state is resolved explicitly — including `WidgetState.disabled`.
+      // The old local colours ignored it, so a *checked but disabled* box was
+      // painted with the full `primary`/`onPrimary` enabled pair and looked
+      // identical to a live control: the disabled state was not conveyed at
+      // all, contradicting this widget's own "a null onChanged renders a
+      // disabled checkbox" contract and bypassing the muted disabled roles
+      // the app's `checkboxTheme` defines. Resolve the disabled state to a
+      // muted surface fill, a low-emphasis check and a muted outline so it is
+      // unmistakably inactive in both light and dark, while enabled boxes keep
+      // the strong, guaranteed-contrast pair. All values come from the
+      // ambient [ColorScheme]/[AppTheme] tokens — no new raw literals.
+      fillColor: WidgetStateProperty.resolveWith<Color?>((states) {
+        if (states.contains(WidgetState.disabled)) {
+          return colors.surfaceContainerHighest;
+        }
+        return states.contains(WidgetState.selected) ? colors.primary : null;
+      }),
+      checkColor: enabled
+          ? colors.onPrimary
+          : colors.onSurface.withValues(alpha: AppTheme.disabledContentAlpha),
       side: BorderSide(
-        color: value ? colors.primary : colors.outline,
+        color: !enabled
+            ? colors.onSurface.withValues(alpha: AppTheme.disabledContentAlpha)
+            : value
+            ? colors.primary
+            : colors.outline,
         width: 2,
       ),
       // Deliberately no `visualDensity: compact` / shrinkWrap / dense: the
