@@ -254,7 +254,17 @@ class BackendConnectionService extends ChangeNotifier {
     client.onTokenChanged = (token) {
       _token = token;
     };
-    client.onUnauthorized = (message) {
+    client.onUnauthorized = (message, requestToken) {
+      // A 401 belongs to the specific JWT the request was sent with. If that
+      // token has since been rotated — by a recovery, a token refresh, or an
+      // explicit re-login — this response is stale and must be ignored. Acting
+      // on it would either spawn a duplicate recovery (each POST /token bumps
+      // token_version and supersedes the JWT the first one just installed) or,
+      // on a stale supersession detail, clear a freshly re-logged-in session.
+      // This is the same guard _checkHealth applies to its /users/me probe via
+      // probeToken; here ApiClient carries the per-request token in the
+      // callback because many authenticated calls can be in flight at once.
+      if (requestToken != _token) return;
       // Supersession must be classified *before* the [_isRecovering] guard: a
       // recovery's own verification probe (GET /users/me) can 401 with this
       // detail, and discarding it would leave the just-minted token installed

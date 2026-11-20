@@ -43,7 +43,17 @@ class ApiClient {
   /// credentials" — safe to silently re-login) from a single-session
   /// supersession ("Token superseded by another login" — re-logging in would
   /// bump `token_version` and kick the other session out, causing a ping-pong).
-  void Function(String message)? onUnauthorized;
+  ///
+  /// [token] is the JWT the *request* was actually sent with, recovered from
+  /// the response's originating request headers. Several authenticated calls
+  /// can be in flight when a token is rotated (recovery, refresh, re-login); a
+  /// 401 that arrives afterwards belongs to the old token and is stale. Passing
+  /// its token lets the connection layer discard such 401s the same way its
+  /// `/users/me` health probe discards a response whose `probeToken` no longer
+  /// matches — without it, a late 401 would spawn a duplicate recovery (each
+  /// `POST /token` bumps `token_version` and supersedes the freshly installed
+  /// JWT) or clear a valid session on a stale supersession detail.
+  void Function(String message, String? token)? onUnauthorized;
 
   /// Notified every time [setToken] installs or clears the JWT.
   ///
@@ -491,6 +501,21 @@ class ApiClient {
     return completer.future;
   }
 
+  /// The JWT [response]'s request was sent with, or `null` if it had none.
+  ///
+  /// Every authenticated verb puts the Bearer token in the request headers
+  /// ([_headers] or the per-verb header maps), and `http.Response` retains its
+  /// originating request, so this recovers the exact token that produced a 401
+  /// even while other requests are in flight across a rotation. That per-request
+  /// identity is what lets the connection layer reject stale 401s.
+  String? _requestToken(http.Response response) {
+    final auth = response.request?.headers['Authorization'];
+    if (auth != null && auth.startsWith('Bearer ')) {
+      return auth.substring(7);
+    }
+    return null;
+  }
+
   /// Extract a human-readable error message from a backend error body.
   ///
   /// FastAPI uses a plain string for explicitly raised `detail`s (e.g. 401
@@ -548,7 +573,7 @@ class ApiClient {
     // (`postRaw`) calls this with [notifyUnauthorized] = false so a rejected
     // credential pair does not trigger session recovery (see postRaw).
     if (response.statusCode == 401 && notifyUnauthorized) {
-      onUnauthorized?.call(_errorMessage(response));
+      onUnauthorized?.call(_errorMessage(response), _requestToken(response));
     }
 
     throw ApiException(response.statusCode, _errorMessage(response));
@@ -658,7 +683,7 @@ class ApiClient {
     }
 
     if (response.statusCode == 401) {
-      onUnauthorized?.call(_errorMessage(response));
+      onUnauthorized?.call(_errorMessage(response), _requestToken(response));
     }
 
     throw ApiException(response.statusCode, _errorMessage(response));
