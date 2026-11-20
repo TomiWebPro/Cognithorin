@@ -256,6 +256,32 @@ void main() {
         expect(find.textContaining('ApiException(500)'), findsOneWidget);
       });
     });
+
+    /// The Add Agent dialog's Cancel button pops with null and must leave the
+    /// coordinator untouched. Every other create/dismiss flow in the suite has
+    /// a no-op test (provider form, note, alarm, delete confirmations), but this
+    /// one did not: an accidental POST or optimistic temp row on dismiss would
+    /// go unnoticed.
+    testWidgets('cancelling Add Agent issues no POST and adds no temp row',
+        (tester) async {
+      await withFakeHttp(fake, () async {
+        await openAgents(tester);
+        await tester.tap(find.text('Add Agent'));
+        await settle(tester);
+
+        await tester.enterText(dialogField('Name'), 'Ghost');
+        await tester.enterText(dialogField('Context Window'), '8192');
+        await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+        await settle(tester);
+
+        // Dialog gone; the empty-state Add Agent button is still the only one.
+        expect(find.text('Add Agent'), findsOneWidget);
+        expect(fake.callCount('POST', '/agents'), 0);
+        expect(find.textContaining('__temp_'), findsNothing);
+        expect(find.text('Ghost'), findsNothing);
+        expect(find.text('Agent Ghost created'), findsNothing);
+      });
+    });
   });
 
   group('edit agent fields', () {

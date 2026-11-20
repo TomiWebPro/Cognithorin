@@ -414,6 +414,58 @@ void main() {
         expect(fake.callCount('GET', '/providers'), 1);
       });
     });
+
+    /// `_updateProviderModels` rebuilds a brand-new [ProviderRecord] field by
+    /// field before PUTting it. The "saving models" test above only asserts the
+    /// `models` key, so dropping e.g. `api_key`, `body_template` or the response
+    /// paths from that rebuild would silently wipe provider configuration on
+    /// every model save and no test would fail. Lock the whole payload: every
+    /// field except `models` must survive verbatim.
+    testWidgets('saving models preserves every other provider field',
+        (tester) async {
+      final fullProvider = <String, dynamic>{
+        'id': 7,
+        'name': 'Acme',
+        'api_key': 'sk-secret',
+        'base_url': 'http://acme.local',
+        'endpoint_path': '/v1/chat',
+        'models': {'gpt-4o': 'GPT-4o'},
+        'active_models': {'gpt-4o': true},
+        'headers_template': {'X-Api-Key': 'v'},
+        'auth_type': 'header',
+        'auth_header_name': 'x-api-key',
+        'body_template': '{"model":"\${model}"}',
+        'response_content_path': 'data.content',
+        'response_usage_input_path': 'data.in',
+        'response_usage_output_path': 'data.out',
+        'response_usage_cost_path': 'data.cost',
+        'is_streaming': true,
+        'is_active': true,
+        'max_retries': 7,
+        'timeout_seconds': 12,
+        'max_concurrent': 9,
+      };
+      fake.jsonGet('/providers', [fullProvider]);
+      fake.jsonPut('/providers/Acme', fullProvider);
+
+      await withFakeHttp(fake, () async {
+        await openProviders(tester, providers: [fullProvider]);
+        await chooseMenu(tester, 'Manage Models');
+        expect(find.text('Models — Acme'), findsOneWidget);
+
+        final modelId = find.byWidgetPredicate(
+          (w) => w is TextField && w.decoration?.labelText == 'Model ID',
+        );
+        await tester.enterText(modelId, 'gpt-4o-2024-05-13');
+        await tester.tap(find.widgetWithText(TextButton, 'Save'));
+        await settle(tester);
+      });
+
+      expect(fake.callCount('PUT', '/providers/Acme'), 1);
+      final expected = Map<String, dynamic>.from(fullProvider)
+        ..['models'] = {'gpt-4o': 'gpt-4o-2024-05-13'};
+      expect(bodyFor('PUT', '/providers/Acme'), expected);
+    });
   });
 
   /// `_openProviderForm` calls `_saveProvider` only when the form pops a

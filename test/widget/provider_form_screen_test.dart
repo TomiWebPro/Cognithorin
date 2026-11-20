@@ -231,6 +231,18 @@ void main() {
       expect(service.created, hasLength(1)); // attempted exactly once
       expect(popped, isNull);
     });
+
+    /// The Test action is gated behind `if (!_isNew)`: an unsaved provider has
+    /// no server record to probe yet. Every existing Test assertion drives edit
+    /// mode, so the add-mode guard had no coverage — a regression that showed
+    /// Test on a blank new form would be invisible.
+    testWidgets('add mode has no Test action and probes nothing',
+        (tester) async {
+      await pumpForm(tester);
+
+      expect(find.widgetWithText(TextButton, 'Test'), findsNothing);
+      expect(service.tested, isEmpty);
+    });
   });
 
   group('ProviderFormScreen edit mode', () {
