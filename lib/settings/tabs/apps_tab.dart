@@ -1120,6 +1120,14 @@ class _OpenTabsSectionState extends State<_OpenTabsSection> {
   final Set<String> _toggling = {};
   CancelToken? _cancelToken;
 
+  /// GET /agents/{id}/tabs returns model-supplied `tab_label` and `tab_id`
+  /// values. `as String?` throws a TypeError on a non-string (it does not yield
+  /// null), so one malformed row took down the whole Apps tab while rendering
+  /// the Open Tabs section. Read every wire field through toString() like the
+  /// Notes, Alarms and Runtime readers already do.
+  static String _tabText(Map<String, dynamic> tab, String key) =>
+      tab[key]?.toString() ?? '';
+
   @override
   void initState() {
     super.initState();
@@ -1194,8 +1202,8 @@ class _OpenTabsSectionState extends State<_OpenTabsSection> {
   }
 
   Future<void> _setPersistence(Map<String, dynamic> tab, bool persistent) async {
-    final tabId = tab['tab_id'] as String?;
-    if (tabId == null || _toggling.contains(tabId)) return;
+    final tabId = _tabText(tab, 'tab_id');
+    if (tabId.isEmpty || _toggling.contains(tabId)) return;
     _toggling.add(tabId);
     final old = tab['is_persistent'];
     tab['is_persistent'] = persistent;
@@ -1203,7 +1211,7 @@ class _OpenTabsSectionState extends State<_OpenTabsSection> {
     try {
       final confirmed = await _patchTabPersistence(tabId, persistent);
       if (confirmed != null && mounted) {
-        final idx = _tabs.indexWhere((t) => t['tab_id'] == tabId);
+        final idx = _tabs.indexWhere((t) => _tabText(t, 'tab_id') == tabId);
         if (idx >= 0) _tabs[idx]['is_persistent'] = confirmed;
       }
       _showSnack(
@@ -1328,11 +1336,15 @@ class _OpenTabsSectionState extends State<_OpenTabsSection> {
               )
             else
               ..._tabs.map((tab) {
-                final tabId = tab['tab_id'] as String? ?? '';
-                final label = tab['tab_label'] as String? ??
-                    tab['app_id'] as String? ??
-                    tabId;
-                final appId = tab['app_id'] as String? ?? '';
+                final tabId = _tabText(tab, 'tab_id');
+                final appId = _tabText(tab, 'app_id');
+                // tab_label is optional on the backend. Fall back to the app
+                // id (then the tab id) when it is absent or blank so a row
+                // never renders with an empty title.
+                final rawLabel = _tabText(tab, 'tab_label');
+                final label = rawLabel.isNotEmpty
+                    ? rawLabel
+                    : (appId.isNotEmpty ? appId : tabId);
                 final persistent = tab['is_persistent'] == true;
                 final busy = _toggling.contains(tabId);
                 return ListTile(
