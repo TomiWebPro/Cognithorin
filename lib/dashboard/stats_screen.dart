@@ -411,6 +411,19 @@ class _StatsScreenState extends State<StatsScreen> {
   }
 
   Future<void> _load({bool force = false}) async {
+    // `_load` can be reached from a post-frame callback scheduled by
+    // `_onBackendChanged` (and from the error/period callbacks). A genuine
+    // connection flip makes main.dart pop this pushed Stats route, so by the
+    // time the callback runs this State can already be disposed. Both branches
+    // below call setState synchronously before the first await — the cached
+    // fast path via `_applyPeriod()`, and the non-force loading branch — so
+    // without this guard that late call throws "setState() called after
+    // dispose()" on top of an otherwise healthy connect/dashboard hand-off.
+    // The dashboard's `_load` carries the same guard; mirror it here. The
+    // deferred caller already checks `mounted`, so this is defence in depth
+    // for the other entry points. No new widget is involved.
+    if (!mounted) return;
+
     if (_dataFullyLoaded && !force && _hasLoadedData()) {
       _applyPeriod();
       return;
