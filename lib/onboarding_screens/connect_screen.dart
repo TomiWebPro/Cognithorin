@@ -451,16 +451,21 @@ class _ConnectContentState extends State<ConnectContent> {
       _detectedInfo = null;
       _hostController.clear();
       _portController.text = passkey.port.toString();
-      // Editing Host/Port clears held credentials (a different backend must
-      // never inherit this passkey's login), so prefilling a secret here would
-      // only make it vanish on the user's first keystroke. Ask for the real
-      // address and password together instead.
+      // The backend encodes its *bind* address in the QR, and that defaults to
+      // 0.0.0.0 — so this is the normal case for a phone scanning the onboarding
+      // QR, not a corrupt passkey. The passkey still carries the real
+      // username/password, which on a phone are often available ONLY through
+      // the QR. Discarding them and asking the user to retype the secret was a
+      // dead-end on the primary onboarding path. Keep [_pendingPasskey] as the
+      // durable source and restore its credentials onto the "Backend Found"
+      // login card once the real address has been entered (see
+      // [_runTestConnection]). Editing Host/Port fires _clearCredentials, so
+      // filling the controllers here would only vanish on the first keystroke.
       _usernameController.clear();
       _passwordController.clear();
-      _pendingPasskey = null;
       _error = host.isEmpty
-          ? "This passkey has no address. Enter the backend's IP/host and password to connect."
-          : "This passkey uses the placeholder address $host, which can't be reached from here. Enter the backend's real IP/host and password to connect.";
+          ? "This passkey has no address. Enter the backend's real IP/host to connect using its credentials."
+          : "This passkey uses the placeholder address $host, which can't be reached from here. Enter the backend's real IP/host to connect using its credentials.";
       setState(() {});
       return;
     }
@@ -954,6 +959,19 @@ class _ConnectContentState extends State<ConnectContent> {
         // now — before any external health check/disconnect can clear the
         // service's copy — to keep the card below renderable.
         _detectedInfo = widget.backendService.backendInfo;
+        // A passkey may have arrived with a bind placeholder (0.0.0.0/::) and
+        // no usable host. The user then typed the real address and reached this
+        // card through a plain reachability probe (authenticate: false), so the
+        // credential controllers are empty — and editing the Host/Port fields
+        // cleared anything prefilled earlier. Restore the secret from the
+        // retained passkey so the card's Login button can authenticate without
+        // asking the user to retype a password that only existed in the QR.
+        // "Choose Different" and a URL-only QR clear [_pendingPasskey], so this
+        // never applies another backend's credentials to a new target.
+        if (_pendingPasskey != null) {
+          _usernameController.text = _pendingPasskey!.username;
+          _passwordController.text = _pendingPasskey!.password;
+        }
         if (creds != null) {
           // Best-effort persistence: the authenticated session is already live
           // once tryConnect returned a token, so a secure-storage / prefs
