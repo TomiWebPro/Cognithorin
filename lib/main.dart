@@ -59,6 +59,20 @@ class _MyAppState extends State<MyApp> {
   bool _skipAutoReconnect = false;
   bool _ready = false;
   String? _initError;
+  // The startup error screen's "Retry" and "Connect manually instead" buttons
+  // are the only connect entry points without a synchronous re-entry guard.
+  // Their `onPressed` is evaluated at build time, so a second tap delivered
+  // before the next frame rebuilds the button still calls the handler. On
+  // "Retry" that launched two overlapping `_init()` restores, racing each
+  // other over `loadCredentials` / `loadSavedUrl` / `tryConnect` (which mutate
+  // the service's shared URL, token and backendInfo), writing the ApiClient
+  // twice and starting two health monitors. A late attempt could then hand the
+  // app to a backend the user had already moved on from — the same class of
+  // dead-end every other connect/refresh/nav path here guards against with a
+  // synchronous flag. Hold this flag from the first tap until the retried
+  // `_init` settles; "Connect manually instead" is one-shot and clears the
+  // error screen, so it resets the flag itself.
+  bool _isStartupActionActive = false;
 
   @override
   void initState() {
@@ -313,6 +327,11 @@ class _MyAppState extends State<MyApp> {
       if (!mounted) return;
       _initError = e.toString();
     } finally {
+      // Release the startup-action guard on every outcome — success, a caught
+      // error, or a dispose mid-restore — so a later Retry from the error
+      // screen is never blocked by a stale flag. Runs before the setState
+      // below so the flag is clear by the time the buttons can be tapped.
+      _isStartupActionActive = false;
       if (mounted) {
         setState(() => _ready = true);
       }
@@ -320,6 +339,11 @@ class _MyAppState extends State<MyApp> {
   }
 
   void _retryInit() {
+    // Ignore a same-frame second tap (see [_isStartupActionActive]). The
+    // first tap takes the guard and starts `_init`, whose `finally` releases
+    // it; until then this is a no-op, so only one restore ever runs.
+    if (_isStartupActionActive) return;
+    _isStartupActionActive = true;
     setState(() {
       _ready = false;
       _initError = null;
@@ -354,11 +378,19 @@ class _MyAppState extends State<MyApp> {
     // monitor, home gate and cache) before falling through to the connect
     // screen. `disconnect()` keeps the saved URL, so the form stays pre-filled
     // and connecting is still one deliberate tap.
+    // A same-frame second tap (see [_isStartupActionActive]) would call
+    // `_onDisconnect` again while the first is still tearing the failed
+    // session down. Take the guard and release it after the state swap: this
+    // action clears `_initError`, so rebuilding removes these buttons and no
+    // further tap can reach the handler.
+    if (_isStartupActionActive) return;
+    _isStartupActionActive = true;
     _onDisconnect();
     setState(() {
       _initError = null;
       _skipAutoReconnect = true;
     });
+    _isStartupActionActive = false;
   }
 
   Future<void> _prefetchDashboard() async {
