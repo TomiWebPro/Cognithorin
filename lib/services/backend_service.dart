@@ -144,6 +144,34 @@ class BackendConnectionService extends ChangeNotifier {
   static const _keySavedUrl = 'backend_url';
   static const _keySecureUsername = 'secure_username';
   static const _keySecurePassword = 'secure_password';
+
+  /// Backend `detail` for a JWT whose `ver` no longer matches the user's
+  /// `token_version` — i.e. another session logged in as this user. This is
+  /// deliberately NOT handled like an expired token: silently re-logging in
+  /// would mint a new JWT and increment `token_version` again, kicking the
+  /// other session out in turn. The two sessions would then supersede each
+  /// other on every request/health probe forever (login ping-pong) and the
+  /// backend's single-session guarantee could never hold.
+  static const _supersededDetail = 'Token superseded by another login';
+
+  static bool _isSuperseded(String message) =>
+      message.contains(_supersededDetail);
+
+  /// Extract the `detail` from a raw 401 response body (the backend leaves 4xx
+  /// bodies plaintext, so no AES decryption is involved here).
+  static String _detailOf(http.Response response) {
+    try {
+      final body = jsonDecode(response.body);
+      if (body is Map<String, dynamic>) {
+        final detail = body['detail'];
+        if (detail is String) return detail;
+      }
+    } catch (_) {
+      // Non-JSON error body — fall through to the reason phrase.
+    }
+    return response.reasonPhrase ?? '';
+  }
+
   static const _defaultUrls = [
     'http://localhost:4464',
     'http://localhost:8000',
@@ -204,12 +232,24 @@ class BackendConnectionService extends ChangeNotifier {
     client.onTokenChanged = (token) {
       _token = token;
     };
-    client.onUnauthorized = () {
+    client.onUnauthorized = (message) {
       // A recovery already in progress owns the session state. Its own
       // verification probe may 401 and land here; ignore it so we don't spawn a
       // nested recovery (or let its `then` clobber the in-flight recovery's
       // result). See [_isRecovering].
       if (_isRecovering) return;
+      if (_isSuperseded(message)) {
+        // Another session logged in as this user. Re-logging in here would
+        // increment token_version and supersede that session in turn; stop the
+        // ping-pong by disconnecting and surfacing why. Clear the JWT so the
+        // 5s /users/me probe short-circuits instead of re-triggering this 401.
+        _token = null;
+        _apiClient?.setToken(null);
+        _status = ConnectionStatus.disconnected;
+        _error = 'Logged in from another session';
+        notifyListeners();
+        return;
+      }
       _tryRecover().then((recovered) {
         if (!recovered) {
           _status = ConnectionStatus.disconnected;
@@ -407,6 +447,15 @@ class BackendConnectionService extends ChangeNotifier {
             notifyListeners();
           }
         } else if (authResponse.statusCode == 401) {
+          if (_isSuperseded(_detailOf(authResponse))) {
+            // Same rule as the onUnauthorized path above: a superseded token
+            // must not be silently exchanged for a fresh login, or we evict
+            // the session that legitimately replaced this one.
+            _token = null;
+            _apiClient?.setToken(null);
+            _setDisconnected(error: 'Logged in from another session');
+            return;
+          }
           final recovered = await _tryRecover();
           if (!recovered) {
             _error = 'Authentication lost';

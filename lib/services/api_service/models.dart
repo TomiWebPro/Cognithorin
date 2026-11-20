@@ -1426,7 +1426,13 @@ class AgentRuntime {
           [],
       installedAppsCount: json['installed_apps_count'] as int? ?? 0,
       enabledAppsCount: json['enabled_apps_count'] as int? ?? 0,
-      contextWindow: json['context_window'] as int? ?? 4096,
+      // The runtime routers emit this verbatim from the uncast SQLite column
+      // (agents_router.py `result["context_window"] = a.context_window`, from
+      // agents_service/database.py `context_window=row["context_window"]`),
+      // just like the nested `agent` object that AgentRecord parses. Coerce it
+      // the same way so a fractional REAL / numeric string cannot throw a
+      // TypeError and take down the whole /agents/runtime decode.
+      contextWindow: _coerceInt(json['context_window'], 4096),
     );
   }
 }

@@ -38,7 +38,7 @@ Flutter App                    Cognithor Backend
 3. All subsequent requests: the JSON body is encrypted with AES-256-GCM and sent as an `{"iv": "...", "data": "..."}` envelope; the JWT itself travels in the `Authorization: Bearer` header (no `_token`/`_body` wrapper)
 4. All responses: received as `{"iv": "...", "data": "..."}`, decrypted using same key
 5. When JWT expires → re-login → new JWT → new key automatically
-6. **Single-session**: each login increments a `token_version` (embedded as `ver` in JWT). If someone else logs in as the same user, the old JWT gets `401 Token superseded by another login` on next use.
+6. **Single-session**: each login increments a `token_version` (embedded as `ver` in JWT). If someone else logs in as the same user, the old JWT gets `401 Token superseded by another login` on next use. The client distinguishes this from an ordinary expired-token `401 Could not validate credentials` (see the `onUnauthorized` handling below): on supersession it **disconnects** and clears the JWT instead of silently re-logging in. A silent re-login would mint a fresh JWT and increment `token_version` again, evicting the session that legitimately replaced this one — the two sessions would keep superseding each other on every request/health probe (login ping-pong) and the backend's single-session guarantee could never hold. Expiry/invalid-token 401s still trigger transparent session recovery.
 7. **Refresh**: `POST /settings/token/refresh` issues a new JWT; `SettingsService.refreshToken()` installs it via `setToken`, re-deriving the AES key so the encrypted channel keeps working with the fresh token. `ApiClient.onTokenChanged` notifies `BackendConnectionService` of every such rotation so its cached token (used by the `/users/me` health probes) is updated too. Without this the monitor would keep probing with the stale, near-expiry token, 401 once it expires, and trigger a recovery re-login that bumps `token_version` — superseding the freshly refreshed token.
 8. **Integrity guard**: if a 2xx response *is* an `{"iv","data"}` envelope but cannot be decrypted with the current JWT-derived key (token rotated or superseded mid-flight), `ApiClient` throws an `ApiIntegrityException` (a dedicated `ApiException` subtype) rather than handing the raw envelope to model parsers, which would silently decode it into empty/default fields. The distinct type marks it as a client-side integrity failure, not an auth rejection — so `AuthService.getUserInfo()`, which deliberately collapses real auth rejections to `null`, rethrows it instead of reporting "no user" for a key mismatch. Plain `{"detail": ...}` error bodies and encryption-excluded routes still fall back to plain status handling as before.
 9. **Status gate after decryption**: decrypting a body successfully does not by itself make the response a success. The backend encrypts every 2xx **and 3xx** body, so `ApiClient` runs both the single-object (`get`/`post`/`put`/`patch`/`delete`) and list (`getList`) paths through the same HTTP status check *after* decryption. Without this, an encrypted redirect/error payload would be handed to a model parser as if it were a valid entity and an encrypted 401 would never fire `onUnauthorized` to trigger session recovery. The status check lives after decryption so it cannot swallow the dedicated "token/key mismatch" `ApiIntegrityException` raised when an envelope fails to decrypt.
@@ -197,12 +197,18 @@ so the 5s `/users/me` health probe never sends an outdated JWT — notably after
 `SettingsService.refreshToken()`, which would otherwise be undone by a recovery
 login that bumps the backend's `token_version`.
 
-On a 401 from any authenticated call, `ApiClient.onUnauthorized` triggers
-`_tryRecover()` (re-login with stored credentials). A re-entrancy guard
-(`_isRecovering`) prevents the recovery's own `/users/me` verification probe —
-which also travels through `ApiClient` — from firing `onUnauthorized` again and
-spawning a nested recovery/login loop (and clobbering the in-flight recovery's
-connection state). While a recovery is running, further 401 callbacks are ignored.
+On a 401 from any authenticated call, `ApiClient.onUnauthorized(String message)`
+receives the backend `detail`. An ordinary expired/invalid-token 401
+(`Could not validate credentials`) triggers `_tryRecover()` (re-login with stored
+credentials). A single-session supersession 401 (`Token superseded by another
+login`) instead disconnects and clears the JWT — no silent re-login — because a
+fresh login would bump `token_version` and kick out the session that replaced
+this one. The `/users/me` health monitor parses the same plaintext `detail` and
+applies the same rule. A re-entrancy guard (`_isRecovering`) prevents the
+recovery's own `/users/me` verification probe — which also travels through
+`ApiClient` — from firing `onUnauthorized` again and spawning a nested
+recovery/login loop (and clobbering the in-flight recovery's connection state).
+While a recovery is running, further 401 callbacks are ignored.
 
 The base URL is normalized (whitespace trimmed, trailing slashes stripped) in
 `tryConnect()`/`saveUrl()` and in `ApiClient.setBaseUrl()` before any endpoint
@@ -255,9 +261,11 @@ Decoded from base64. Used to auto-fill connection form.
 │    ├─ All API calls encrypted with AES-256-GCM       │
 │    ├─ JWT in Authorization: Bearer header            │
 │    ├─ Health monitor runs every 5s                   │
-│    ├─ On 401 with "Token superseded by another       │
-│    │  login" → another session logged in as you     │
-│    └─ On 401 → disconnect → show connect screen     │
+│    ├─ On 401 "Token superseded by another login" →   │
+│    │  another session logged in: DISCONNECT (no      │
+│    │  silent re-login — that would evict that session)│
+│    └─ On 401 "Could not validate credentials" →      │
+│       transparent recovery re-login                  │
 └─────────────────────────────────────────────────────┘
 ```
 
@@ -272,7 +280,7 @@ authenticated AES-256-GCM, **A-plain** = authenticated but encryption-excluded
 (plain JSON / raw bytes). Keeping this matrix complete makes any future backend
 route addition or removal detectable as a drift in one place.
 
-> **Audit baseline — 2026-11-20, backend HEAD `5e2739a`.** Verified line-by-line
+> **Audit baseline — 2026-11-20, backend HEAD `7666d56`.** Verified line-by-line
 > against `api_service/routers/*.py` (all 13 mounted routers, 65 routes): every
 > route has a matching service method below with the correct HTTP verb,
 > path/query params, request payload keys, response model and security tier.
@@ -287,16 +295,18 @@ route addition or removal detectable as a drift in one place.
 > runtime alarm-backfill workaround in detail.
 >
 > HEAD history: baseline `c7e663c` → `c517b82` → `f823563` → `1fff956` →
-> `61520e6` → `de4e556` → `5e2739a`. `c517b82`/`1fff956` touched only `apps/`,
+> `61520e6` → `de4e556` → `5e2739a` → `7666d56`. `c517b82`/`1fff956` touched only `apps/`,
 > `proposals/` and `tests/`; `f823563` touched only `README.md`, `BATCH-QUEUE.md`
 > and `queues/media.md`; `61520e6` touched only `README.md` and `BATCH-QUEUE.md`;
 > `de4e556` touched only `apps/parallel_planner`, `apps/plan_validate` and
 > `apps/step_orderer` (manifest/handler churn); `5e2739a` touched only
-> `README.md` and `BATCH-QUEUE.md`. None changed an API router or middleware
+> `README.md` and `BATCH-QUEUE.md`; `7666d56` touched only
+> `proposals/merge/preflight.md` and `tests/sim_observe.py`. None changed an API router or middleware
 > file (`git diff f823563..HEAD -- api_service/` is empty,
 > `git diff 1fff956..HEAD -- api_service/` touches neither routers nor
-> middleware, and `git diff 61520e6..HEAD -- api_service/` and
-> `git diff de4e556..HEAD -- api_service/` are both empty), so the 65-route
+> middleware, and `git diff 61520e6..HEAD -- api_service/`,
+> `git diff de4e556..HEAD -- api_service/` and
+> `git diff 5e2739a..HEAD -- api_service/` are all empty), so the 65-route
 > matrix below is unchanged. App catalogue churn (adding
 > `launch_decision`/`plan_rehearsal`, removing `change_scorecard`/`goal_gate`/
 > `parallel_planner`/`step_orderer`, reworking `plan_validate`) changes the
@@ -304,7 +314,7 @@ route addition or removal detectable as a drift in one place.
 > `plan_validate` manifest declares `config_schema` entries with `label` and
 > numeric/boolean/list/object `default` values, all of which
 > `AppConfigField.fromJson()` parses through its coercion helpers.
-> **To re-audit, compare the backend HEAD to `5e2739a` first**; if it changed,
+> **To re-audit, compare the backend HEAD to `7666d56` first**; if it changed,
 > re-check the routers before trusting the matrix.
 >
 > Verification log (all `flutter analyze` clean / `flutter test` pass — 2 tests
@@ -336,6 +346,12 @@ route addition or removal detectable as a drift in one place.
 > | 2026-11-20 | `5e2739a` | Fresh independent audit at unchanged, clean backend HEAD (`git log 5e2739a..HEAD` empty, backend tree clean, no routes defined outside `routers/*.py`): re-scraped all 65 decorated routes across all 13 routers (62 router + 3 `base.py`) and matched the matrix row-for-row; four parallel source-level slice audits (agents/runtime; apps/tabs; providers/settings/security/auth/base; stats/time/alarms/diary/onboarding) re-checked every verb/path/payload key/query param, every emitted response field vs. its Dart `fromJson()`, and the three-tier mapping; re-compared the `EXACT_EXCLUDED`/`EXCLUDED_PREFIXES` set and the SHA-256(JWT)/12-byte-IV/128-bit-tag/no-AAD AES-GCM wire format against `middleware.py`/`encryption.py`; mechanical sweep of every API path literal in `lib/services/` (all 65 routes present, none extra); reviewed the connection/login/monitoring layer in `backend_service.dart` | 65 = 65 in every pass; zero uncovered endpoints, stale/wrong models, or auth/encryption defects in `lib/services/`; no in-scope code change; one out-of-ownership defect found for the owner — `lib/settings/tabs/alarms_tab.dart:143` calls `DELETE /alarms/{id}` directly without the backend-required `agent_id` query param (422) instead of using the correct `AlarmService.cancelAlarm(id, agentId:)`; `flutter analyze` clean, `flutter test` pass (2 tests) |
 > | 2026-11-20 | `5e2739a` | Fresh independent audit at unchanged, clean backend HEAD (`git log 5e2739a..HEAD` empty, `git diff 5e2739a..HEAD -- api_service/` empty, tree clean): re-scraped all 65 decorated routes across all 13 routers (8 agents / 3 alarms / 18 apps / 2 auth / 3 base / 2 diary / 6 notes / 2 onboarding / 7 providers / 3 security / 5 settings / 4 stats / 2 time) and matched the matrix row-for-row; re-checked the three-tier mapping and `EXACT_EXCLUDED`/`EXCLUDED_PREFIXES` and the SHA-256(JWT)/12-byte-IV/128-bit-tag/no-AAD/base64 `iv`/`data` AES-GCM wire format against `middleware.py`/`encryption.py` and the Dart `ApiClient`/`EncryptionService` transport (incl. the 2xx/3xx status gate, integrity guard and shape guards); source-level re-check of every response builder vs. its Dart `fromJson()` for the stats tracker shapes (`input_tokens`/`output_tokens`/`cost`/`runs`, timing ms fields, `idle_ms`/`waiting_ms`/`total_gap_ms`, per-agent `_name`), notes/alarms/diary/time, agents/runtime (`alarm_service` backfill), apps/tabs, providers (#153 redaction + polymorphic coercion), settings/security, auth/base and onboarding; enumerated every API path literal under `lib/services/` and confirmed all 65 routes present with none extra | 65 = 65; zero uncovered endpoints, stale/wrong models, or auth/encryption defects in `lib/services/`; the only out-of-scope item remains `lib/settings/tabs/alarms_tab.dart` calling `DELETE /alarms/{id}` without `agent_id` (reported to owner); `flutter analyze` clean, `flutter test` pass (2 tests); no code change |
 > | 2026-11-20 | `5e2739a` | Independent re-audit at unchanged, clean backend HEAD (`git log 5e2739a..HEAD` empty, tree clean): re-scraped all 65 decorated routes and mechanically matched every API path literal in `lib/services/` (65 = 65; no route outside `routers/*.py` — `main.py` only `include_router`s plus the DB-connection middleware); re-verified the `EXACT_EXCLUDED`/`EXCLUDED_PREFIXES` set in `api_client.dart` byte-for-byte against `middleware.py` and the AES-256-GCM envelope against `encryption.py`; focused source-level checks of the fragile response shapes: shipped manifest `config_schema` entries (`name`/`type`/`label`/`description`/`required`/`default`) vs. `AppConfigField.fromJson()` coercion, note/alarm IDs confirmed `str` from `notes_handler._generate_note_id`, `POST /agents/{id}/diary` ack (`success`/`date`/`type`/`past_action_summary`) vs. `DiaryAppendResult`, and the partial note/agent write echoes vs. their coercion helpers | 65 = 65; no uncovered endpoint, stale/wrong model, or auth/encryption defect in `lib/services/`; the only out-of-scope item remains `lib/settings/tabs/alarms_tab.dart` calling `DELETE /alarms/{id}` without `agent_id`; `flutter analyze` clean, `flutter test` pass (2 tests); no code change |
+> | 2026-11-20 | `5e2739a` | Four parallel source-level slice audits at unchanged backend HEAD (agents/runtime/stats/time; apps/settings/security/auth; providers/notes/alarms/diary/onboarding; transport/encryption/auth) re-checked every verb/path/query param/payload key and every emitted response field vs. its Dart `fromJson()`, plus the AES-GCM wire format, exclusion set and connection layer; all 65 routes and all three tiers match | 65 = 65 in every slice; no uncovered endpoint or auth/encryption defect. Found one stale model: `AgentRuntime.fromJson()` read the top-level `context_window` with a strict `as int?` cast while the nested `AgentRecord` already coerces the identical raw SQLite value via `_coerceInt()`; **hardened it to `_coerceInt()`** so a fractional REAL / numeric string cannot throw and take down the `/agents/runtime` + `/agents/{id}/runtime` decode; `flutter analyze` clean, `flutter test` pass (2 tests) |
+> | 2026-11-20 | `7666d56` | Fresh re-audit at the new backend HEAD: confirmed the only post-baseline commit (`7666d56`) touches `proposals/merge/preflight.md` and `tests/sim_observe.py` (`git diff 5e2739a..HEAD -- api_service/` empty, backend tree clean); re-scraped all 65 decorated routes across all 13 routers (62 router + 3 `base.py`) — mechanical verb+path diff vs. the matrix is 65 = 65, zero missing/extra; re-checked the three-tier mapping, the `EXACT_EXCLUDED`/`EXCLUDED_PREFIXES` set and the SHA-256(JWT)/12-byte-IV/128-bit-tag/no-AAD AES-256-GCM wire format against `middleware.py`/`encryption.py`, the pass-through core response shapes (alarm/diary rows and the stats token/timing/idle maps) against every Dart `fromJson()`, and the generated agent/note/alarm id shapes (URL-safe alphanumerics) | 65 = 65; zero uncovered endpoints, stale/wrong models, or auth/encryption defects; no code change needed; refreshed this document's audit baseline from `5e2739a` to `7666d56` (the matrix itself is unchanged) |
+> | 2026-11-20 | `7666d56` | Fresh 65-route scrape + four parallel source-level slice audits (providers/settings/security/auth; agents/runtime/stats/time; apps/tabs/notes/alarms/diary/onboarding; transport/encryption/connection) at unchanged, clean backend HEAD. Route/path/payload/model/tier coverage remains 1:1. Found an auth defect in the connection layer: **every** authenticated 401 fired `onUnauthorized` → silent re-login, defeating the backend's single-session `token_version` contract — a superseded session (`401 Token superseded by another login`) revived and evicted the session that replaced it, then got evicted again in a loop | **Fix:** `ApiClient.onUnauthorized` now carries the backend `detail`; `BackendConnectionService` (both the callback and the `/users/me` health-monitor branch) disconnects and clears the JWT on `Token superseded by another login` (no re-login), while ordinary `Could not validate credentials` 401s still recover transparently. Documented in the Encryption Flow / Connection sections; `flutter analyze` clean, `flutter test` pass (2 tests) |
+> | 2026-11-20 | `7666d56` | Fresh independent audit at unchanged, clean backend HEAD (`git log 7666d56..HEAD` empty, `git diff 7666d56..HEAD -- api_service/` empty): re-scraped all 65 decorated routes across all 13 routers and ran three parallel source-level slice audits (agents/runtime/stats/time; apps/tabs/notes/alarms/diary/onboarding; providers/settings/security/auth/transport) checking every verb/path/payload key/query param, every backend-emitted response field vs. its Dart `fromJson()`, and the AES-256-GCM wire format + exclusion set. Route/model/tier coverage remains 1:1. Found a stale response-shape doc: the model branch of `POST /providers/{name}/test` (`providers_router.py:152` → `manager.py:212-224`) returns `{provider, model, available, latency_ms, output_tokens, last_checked}` with `error` only on failure, but the docs claimed "the same shape plus `model` and `output_tokens`" (implying `error` always present) | **Fix:** corrected the `/test` response-shape description in `provider_service.dart` (`testProvider`/`testModelStatus` doc comments) and the endpoint-coverage matrix here to reflect that `error` is absent on model-test success (present only on failure). `EndpointStatus.fromJson` already parses `error` as nullable, so no runtime defect; doc-only change. `flutter analyze` clean, `flutter test` pass (2 tests) |
+> | 2026-11-20 | `7666d56` | Fresh independent re-audit at unchanged, clean backend HEAD (`git log 7666d56..HEAD` empty, `git diff 7666d56..HEAD -- api_service/` empty, clean tree): re-scraped all 65 decorated routes across all 13 routers (62 router + 3 `base.py`) and ran three parallel source-level slice audits (providers/settings/security/auth/base; agents/runtime/stats/apps/tabs/time; notes/alarms/diary/onboarding + transport/encryption/connection) re-checking every verb/path/query param/payload key, every backend-emitted response field vs. its Dart `fromJson()`, and the three-tier mapping. Re-verified the `EXACT_EXCLUDED`/`EXCLUDED_PREFIXES` set byte-for-byte against `middleware.py` and the SHA-256(JWT)/12-byte-IV/128-bit-tag/no-AAD/base64 `iv`/`data` AES-256-GCM wire format against `encryption.py`, plus a direct transport review of `api_client.dart`/`encryption_service.dart`/`backend_service.dart` | 65 = 65 in every pass; zero uncovered endpoints, stale/wrong models, or auth/encryption defects in `lib/services/`; the backend's `agents_router.py` `alarm_service` vs `alarm_svc` state-key mismatch remains, already backfilled by `RuntimeService`; also re-confirmed the `/providers/{name}/test` model-test success shape lacks `error` (parsed nullable) — no code change; `flutter analyze` clean, `flutter test` pass (2 tests) |
+> | 2026-11-20 | `7666d56` | Fresh independent full re-audit at unchanged, clean backend HEAD (`git log 7666d56..HEAD` empty, `git diff 7666d56..HEAD -- api_service/` empty, clean tree): re-scraped all 65 decorated routes across all 13 routers and matched them to the matrix row-for-row; source-level re-check of every verb/path/payload key/query param across every service, and of every backend-emitted response field vs. its Dart `fromJson()` for the pass-through core shapes (stats tracker token/timing/idle maps, diary-append ack, alarm list rows, runtime `notes`/`open_tabs` key aliases) and dataclass echoes (AgentRecord, SecuritySettings, agent write payloads); re-compared `EXACT_EXCLUDED`/`EXCLUDED_PREFIXES` and the AES-256-GCM wire format against `middleware.py`/`encryption.py`; confirmed no routes are defined outside `routers/*.py` (`main.py` only `include_router`s all 13) and swept all documented `Service.method()` references against their definitions | 65 = 65; zero uncovered endpoints, stale/wrong models, or auth/encryption defects; the only backend-side defect remains the `alarm_service`/`alarm_svc` state-key mismatch, already backfilled by `RuntimeService`; updated this verification log to record the run — no service code change; `flutter analyze` clean, `flutter test` pass (2 tests) |
 
 | Tier | Method | Backend path | Service method |
 |---|---|---|---|
@@ -823,7 +839,7 @@ be removed.
 | POST | `/providers` | `ProviderService.createProvider(record)` | Body from `ProviderRecord.toJson()` |
 | PUT | `/providers/{name}` | `ProviderService.updateProvider(name, record)` | Omitting `api_key` keeps the stored key (#153) |
 | DELETE | `/providers/{name}` | `ProviderService.deleteProvider(name)` | Returns `DeleteResult` (`deleted`) |
-| POST | `/providers/{name}/test` | `ProviderService.testProvider(name, {model:})` | Optional `model` body key: without it a provider-level status check runs → `{provider, available, latency_ms, error, last_checked}`; with it the named model is tested → same shape plus `model` and `output_tokens` |
+| POST | `/providers/{name}/test` | `ProviderService.testProvider(name, {model:})` | Optional `model` body key: without it a provider-level status check runs → `{provider, available, latency_ms, error, last_checked}` (`error` always present, may be null); with it the named model is tested → `{provider, model, available, latency_ms, output_tokens, last_checked}` — `output_tokens` is added but `error` is NOT in the success shape (only added on failure), so it is not simply "the same shape plus model/output_tokens" |
 | POST | `/providers/{name}/test-model/{model}` | `ProviderService.testModel(provider, model)` | → `{provider, model, available, latency_ms, output_tokens, error?, last_checked}`. Both methods return raw maps for callers that read individual keys |
 
 The `{name}` and `{model}` path parameters are percent-encoded with

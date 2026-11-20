@@ -37,7 +37,13 @@ class ApiClient {
   String? _token;
   Uint8List? _derivedKey;
   final Duration _timeout;
-  void Function()? onUnauthorized;
+
+  /// Fired on an authenticated 401. [message] is the backend `detail`, so the
+  /// connection layer can tell an expired/invalid token ("Could not validate
+  /// credentials" — safe to silently re-login) from a single-session
+  /// supersession ("Token superseded by another login" — re-logging in would
+  /// bump `token_version` and kick the other session out, causing a ping-pong).
+  void Function(String message)? onUnauthorized;
 
   /// Notified every time [setToken] installs or clears the JWT.
   ///
@@ -507,7 +513,7 @@ class ApiClient {
     // (`postRaw`) calls this with [notifyUnauthorized] = false so a rejected
     // credential pair does not trigger session recovery (see postRaw).
     if (response.statusCode == 401 && notifyUnauthorized) {
-      onUnauthorized?.call();
+      onUnauthorized?.call(_errorMessage(response));
     }
 
     throw ApiException(response.statusCode, _errorMessage(response));
@@ -602,7 +608,7 @@ class ApiClient {
     }
 
     if (response.statusCode == 401) {
-      onUnauthorized?.call();
+      onUnauthorized?.call(_errorMessage(response));
     }
 
     throw ApiException(response.statusCode, _errorMessage(response));
