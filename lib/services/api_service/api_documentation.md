@@ -794,6 +794,16 @@ be removed.
 | POST | `/providers/{name}/test` | `ProviderService.testProvider(name, {model:})` | Optional `model` body key: without it a provider-level status check runs → `{provider, available, latency_ms, error, last_checked}`; with it the named model is tested → same shape plus `model` and `output_tokens` |
 | POST | `/providers/{name}/test-model/{model}` | `ProviderService.testModel(provider, model)` | → `{provider, model, available, latency_ms, output_tokens, error?, last_checked}`. Both methods return raw maps for callers that read individual keys |
 
+The `{name}` and `{model}` path parameters are percent-encoded with
+`Uri.encodeComponent()` before interpolation. The backend's create route only
+requires `name` to be truthy, so a valid provider name may contain `?`, `#`,
+`%` or spaces; interpolating such a name raw would let `Uri.parse` read `?`/`#`
+as URL delimiters (`a?b` → path `/providers/a`, query `b`) and address the wrong
+provider. `testModel()` additionally routes model ids containing `/`, `\`, `?`,
+`#` or `%` through the body-based `POST /providers/{name}/test` route, since a
+`/` cannot match FastAPI's single-segment `{model}` even percent-encoded (the
+ASGI server decodes `%2F` before routing).
+
 `ProviderRecord.fromJson()` coerces the values of the `models` and
 `headers_template` maps with `toString()` rather than a strict `as String`
 cast. The backend's provider store stringifies `models` values on read, but
