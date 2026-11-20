@@ -224,12 +224,13 @@ class BackendConnectionService extends ChangeNotifier {
   /// background 401 after the disconnect can never silently re-login.
   bool _superseded = false;
 
-  /// Monotonic session generation, advanced by every explicit session transition
-  /// ([disconnect], [tryConnect], [login]). A silent recovery captures it at
-  /// entry and re-checks after each await: an explicit disconnect/reconnect that
-  /// happens while the recovery's awaits are in flight must abort it without any
-  /// state writes. Otherwise a recovery whose `POST /token` or `/users/me`
-  /// verification straddles a `disconnect()` would reinstall the freshly minted
+  /// Monotonic session generation, advanced by every session transition
+  /// ([disconnect], [tryConnect], [login], and [_handleSupersession]). A silent
+  /// recovery captures it at entry and re-checks after each await: an explicit
+  /// disconnect/reconnect or supersession that happens while the recovery's
+  /// awaits are in flight must abort it without any state writes. Otherwise a
+  /// recovery whose `POST /token` or `/users/me` verification straddles a
+  /// `disconnect()` would reinstall the freshly minted
   /// JWT (bumping the backend's `token_version`) and flip the status back to
   /// connected — undoing the user's explicit disconnect while monitoring has
   /// already stopped and credentials have already been cleared.
@@ -471,6 +472,16 @@ class BackendConnectionService extends ChangeNotifier {
   void _handleSupersession() {
     if (_isRecovering) _supersededDuringRecovery = true;
     _superseded = true;
+    // Supersession is a session transition just like disconnect/tryConnect/login:
+    // advance the generation so any explicit login or recovery whose awaited
+    // POST /token is still in flight aborts instead of reinstalling a freshly
+    // minted JWT on top of this latched session. Without this, login() captures
+    // generation G, a 401 latches supersession (generation unchanged), and the
+    // login's post-await check at G still passes: it installs its token, returns
+    // it to the caller which shows "connected", yet _superseded stays true so no
+    // recovery can ever run again — and the POST bumped the backend's
+    // token_version, evicting the session that legitimately replaced us.
+    _sessionGeneration++;
     _token = null;
     _apiClient?.setToken(null);
     _setDisconnected(error: 'Logged in from another session');
@@ -745,8 +756,13 @@ class BackendConnectionService extends ChangeNotifier {
       // in flight advanced the generation and already cleared the JWT. Discard
       // this response: never reinstall its token, and return null so neither
       // caller (tryConnect/_login) writes it back, re-saves credentials or
-      // restarts monitoring on top of the newer session state.
-      if (generation != _sessionGeneration) return null;
+      // restarts monitoring on top of the newer session state. A supersession
+      // latched during the POST (e.g. another session logged in) likewise bars
+      // installing a token: that POST already bumped the backend's token_version,
+      // and installing this JWT would evict the legitimate session and leave a
+      // latched-but-connected client that can never recover. _recoverSession
+      // performs the same latch re-check after its POST /token.
+      if (generation != _sessionGeneration || _superseded) return null;
 
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
