@@ -34,3 +34,16 @@ String friendlyCameraError(MobileScannerException error) =>
       MobileScannerErrorCode.genericError =>
         'The camera could not be started. Please try again.',
     };
+
+/// Actionable wording for a platform where the camera-scanner plugin has **no
+/// implementation at all** (Windows/Linux for `mobile_scanner` 6.x, which
+/// registers plugins only for Android, iOS, macOS and web).
+///
+/// There is no [MobileScannerException] to map in that case — the controller's
+/// `start()` throws a `MissingPluginException` that the plugin never surfaces
+/// through its errorBuilder — so the scanner screen uses this message directly
+/// instead of leaving a blank camera view. It points at the working
+/// alternatives so the user is not stranded with only an unlabelled Back.
+const String cameraUnavailableMessage =
+    'Camera scanning is not available on this device. Enter the connection '
+    'details manually or load a QR code from a file instead.';
