@@ -128,6 +128,15 @@ class _SecurityTabState extends State<SecurityTab> {
   static String? _validateTokenExpiry(String? value) {
     final parsed = double.tryParse(value?.trim() ?? '');
     if (parsed == null) return 'Enter a number of minutes';
+    // double.tryParse accepts "NaN"/"Infinity". NaN slips past both range
+    // comparisons below (every comparison with it is false) and is stored by
+    // the backend, whose float('NaN') also passes its 0.5–10.0 check — then
+    // auth.py's timedelta(minutes=nan) raises and every later login/refresh
+    // fails while this form happily reported "Token expiry saved". Guard it
+    // here, mirroring the Time tab's ratio validator which feeds the same JWT
+    // pipeline. Infinity would be rejected by the range check, but reject it
+    // inline too so the field never holds a value the backend cannot use.
+    if (parsed.isNaN || parsed.isInfinite) return 'Enter a finite number';
     if (parsed < 0.5 || parsed > 10) return 'Between 0.5 and 10 minutes';
     return null;
   }
