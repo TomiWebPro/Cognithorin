@@ -123,6 +123,25 @@ class _AppsTabState extends State<AppsTab> {
     );
   }
 
+  /// GET /apps (and /apps/all) returns `created_at` and `updated_at` on every
+  /// registry record, but the Apps detail dialog was the last data view still
+  /// hiding its backend timestamps (Notes, Alarms, Diary and Agents already
+  /// surface theirs). Render them defensively: a null/absent value (e.g. from an
+  /// older cached payload) shows a dash, and an unparseable timestamp is echoed
+  /// verbatim rather than blanked — the same rule the other tabs use.
+  static String _formatTimestamp(dynamic value) {
+    final raw = value?.toString() ?? '';
+    if (raw.isEmpty) return '-';
+    final parsed = DateTime.tryParse(raw);
+    if (parsed == null) return raw;
+    final y = parsed.year.toString().padLeft(4, '0');
+    final mo = parsed.month.toString().padLeft(2, '0');
+    final d = parsed.day.toString().padLeft(2, '0');
+    final h = parsed.hour.toString().padLeft(2, '0');
+    final mi = parsed.minute.toString().padLeft(2, '0');
+    return '$y-$mo-$d  $h:$mi';
+  }
+
   void _showAppDetails(AppRecord app) {
     Map<String, dynamic> manifest = {};
     if (app.manifest != null && app.manifest!.isNotEmpty) {
@@ -153,6 +172,12 @@ class _AppsTabState extends State<AppsTab> {
               _detailRow('Requires Confirm', app.requiresConfirmation ? 'Yes' : 'No'),
               _detailRow('Timeout', '${app.timeoutSeconds}s'),
               _detailRow('Directory', app.directory ?? '\u2014'),
+              // Both timestamps are returned by GET /apps. The creation and
+              // update times had no surface anywhere in the Apps tab; render
+              // them alongside the other registry fields, matching the Notes,
+              // Alarms, Diary and Agents tabs' timestamp style.
+              _detailRow('Created', _formatTimestamp(app.createdAt)),
+              _detailRow('Updated', _formatTimestamp(app.updatedAt)),
               if (params.isNotEmpty) ...[
                 const Divider(),
                 Text('Parameters (${params.length})',
