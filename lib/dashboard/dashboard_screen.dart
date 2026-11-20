@@ -103,9 +103,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // answer seconds later — after the user tapped Retry, or after a session
   // change started a fresh load — and its older snapshot would pass the session
   // check in [_dropStaleFetch] and overwrite the newer data (and dismiss its
-  // shimmer/error). Only [_load] bumps this tick: a superseded load is dropped,
-  // while a refresh merely reads it so an in-flight load still resolves the
-  // visible state. Mirrors the existing stale-fetch guards; no new widget.
+  // shimmer/error). [_load] always bumps this tick, and an explicit [_refresh]
+  // bumps it too when content (not the shimmer) is mounted so it supersedes a
+  // concurrent [_refreshInBackground] instead of letting that older fetch land
+  // afterwards and clobber the fresh result (or post a stale failure SnackBar).
+  // A superseded fetch is dropped; a refresh tapped during the shimmer leaves
+  // the in-flight load's tick alone so that load still clears `_loading`.
+  // Mirrors the existing stale-fetch guards; no new widget.
   int _fetchGeneration = 0;
 
   // The app-bar Stats/Settings buttons push routes asynchronously: the await
@@ -591,7 +595,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // pull-to-refresh keeps its own spinner and simply becomes a no-op here.
     if (_isRefreshing) return;
     if (mounted) setState(() => _isRefreshing = true);
-    final generation = _fetchGeneration;
+    // Supersede any background refresh fired from `_load`'s cached fast-path so
+    // its older response cannot land after this explicit fetch and overwrite
+    // the fresh list (or post a "refresh failed" SnackBar over a success).
+    // Only bump when content is mounted: during the initial shimmer an in-flight
+    // `_load` owns the visible state and must still clear `_loading` when it
+    // resolves — bumping here would strand the shimmer with no data applied.
+    final generation = _loading ? _fetchGeneration : ++_fetchGeneration;
     final fingerprint = _sessionFingerprint();
     final fetchTick = _statusTick;
     try {
