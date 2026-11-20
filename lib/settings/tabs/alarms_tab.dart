@@ -198,6 +198,17 @@ class _AlarmsTabState extends State<AlarmsTab> {
     }
   }
 
+  /// Alarms fire on the backend's clock, so their state changes with no action
+  /// in this tab: GET /agents/{id}/alarms can return newly-fired rows and flip
+  /// existing ones to `triggered` between visits. The list otherwise reloads
+  /// only on agent switch / create / cancel, leaving a fired alarm showing a
+  /// Cancel button that always 404s (the router's cancel requires triggered=0)
+  /// and hiding alarms that just fired. Offer an explicit refresh; re-read the
+  /// clock config alongside it so the ratio hint matches the fresh rows.
+  Future<void> _refresh() async {
+    await Future.wait([_loadAlarms(), _loadTimeConfig()]);
+  }
+
   void _createAlarm() {
     final formKey = GlobalKey<FormState>();
     final timeCtrl = TextEditingController();
@@ -369,18 +380,32 @@ class _AlarmsTabState extends State<AlarmsTab> {
           children: [
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-              child: DropdownButtonFormField<String>(
-                initialValue: _selectedAgentId,
-                decoration: const InputDecoration(
-                    labelText: 'Agent', border: OutlineInputBorder(), isDense: true),
-                items: widget.agents
-                    .map((a) => DropdownMenuItem(
-                        value: a.agentId, child: Text('${a.name} (${a.agentId})')))
-                    .toList(),
-                onChanged: (v) {
-                  setState(() => _selectedAgentId = v);
-                  _loadAlarms();
-                },
+              child: Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _selectedAgentId,
+                      decoration: const InputDecoration(
+                          labelText: 'Agent', border: OutlineInputBorder(), isDense: true),
+                      items: widget.agents
+                          .map((a) => DropdownMenuItem(
+                              value: a.agentId, child: Text('${a.name} (${a.agentId})')))
+                          .toList(),
+                      onChanged: (v) {
+                        setState(() => _selectedAgentId = v);
+                        _loadAlarms();
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton(
+                    icon: const Icon(Icons.refresh, size: 20),
+                    tooltip: 'Refresh alarms',
+                    // _loadAlarms drives the existing loading indicator, so
+                    // disable while it runs to avoid overlapping reads.
+                    onPressed: _loading ? null : _refresh,
+                  ),
+                ],
               ),
             ),
             if (widget.onOpenAgentSection != null && _selectedAgentId != null)
