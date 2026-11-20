@@ -333,6 +333,15 @@ class DashboardShimmer extends StatelessWidget {
 ///
 /// As with [DashboardShimmer], padding/gaps use [AppSpacing] tokens so the
 /// placeholder keeps the app's spacing rhythm at any OS text scale.
+///
+/// The fixed-height rows are wrapped in a [SingleChildScrollView] so the
+/// skeleton is viewport-safe: a short viewport (a landscape phone, a split
+/// screen, or a small desktop/web window) gives the body less height than the
+/// five rows need, and a bare [Column] there threw a `RenderFlex` overflow and
+/// clipped the lower placeholders. [DashboardShimmer] already scrolls (it uses
+/// a `ListView.builder`); this keeps the two skeletons consistent. Scrolling is
+/// purely layout — the one "Loading settings…" live region and the
+/// decorative-only [ExcludeSemantics] treatment are unchanged.
 class SettingsShimmer extends StatelessWidget {
   const SettingsShimmer({super.key});
 
@@ -346,7 +355,11 @@ class SettingsShimmer extends StatelessWidget {
         liveRegion: true,
         label: 'Loading settings…',
         child: const ExcludeSemantics(
-          child: Padding(
+          // Keep the top-aligned layout but let it scroll when the viewport is
+          // shorter than the skeleton (see the class doc). Moving the page inset
+          // from a Padding to the scroll view's padding keeps it with the
+          // content so it still scrolls into view at the bottom.
+          child: SingleChildScrollView(
             padding: AppSpacing.padding,
             child: Column(
               children: [
