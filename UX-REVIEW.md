@@ -4,6 +4,45 @@ Findings observed while writing hermetic tests under `test/`. These are app
 behaviours the test dept cannot fix (lib/** is read-only for this dept).
 Tests lock the current, observable behaviour and reference entries here.
 
+## 2026-11-20 — Renaming a model orphans its active flag
+
+**Severity:** medium  
+**Location:** `lib/settings/model_management_screen.dart` — the Model Name
+field's `onChanged` (line 211), `_save` (lines 44-53), `_remove` (lines 68-74)
+and `_testModel` (lines 76-87).
+
+**Observed:** The `activeModels` map is keyed by a model's *name* (the `models`
+map key), but that name is editable. `onChanged` assigns `entry.label` without
+calling `setState`, so after a rename the row's active indicator is not redrawn
+until some unrelated rebuild. More importantly, renaming never migrates the
+active-map key:
+
+- `_save` rebuilds `models` from the edited labels but passes `_activeModels`
+  unchanged, so `onSave` and the popped snapshot carry an active flag under the
+  *old* name for a model that no longer exists, while the renamed model is
+  inactive;
+- `_remove` deletes `_activeModels[removed.label]` using the *current* (edited)
+  label, so removing a renamed-but-still-active model leaves the original key
+  orphaned;
+- `_testModel` reads `entry.label` consistently, so a rename followed by "Test
+  model" files the probe result under the edited name — inconsistent with a
+  rename followed by a plain save, which keeps the old key.
+
+Reproducible with the hand-faked `ProviderService` in
+`test/widget/model_management_active_key_test.dart`.
+
+**Expected:** When a label changes, migrate its `activeModels` key in the same
+operation (and call `setState` so the indicator redraws), so the active map keys
+always mirror the `models` map keys. Deleting a row should drop the key that was
+originally loaded, not only the current text.
+
+**Test impact:** `test/widget/model_management_active_key_test.dart` locks the
+current contract: a renamed active row keeps a stale check icon, and both the
+`onSave` callback and the popped snapshot echo `{'gpt-4o': true}` after the row
+was renamed (or renamed then deleted) even though no such model remains. Once
+fixed, change those saved/popped expectations to the renamed key (or empty after
+deletion) and assert the indicator redraws immediately after a rename.
+
 ## 2026-11-20 — App-root session changes do not invalidate the process-wide cache
 
 **Severity:** medium  
