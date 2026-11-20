@@ -380,9 +380,13 @@ class _MyAppState extends State<MyApp> {
     // and connecting is still one deliberate tap.
     // A same-frame second tap (see [_isStartupActionActive]) would call
     // `_onDisconnect` again while the first is still tearing the failed
-    // session down. Take the guard and release it after the state swap: this
-    // action clears `_initError`, so rebuilding removes these buttons and no
-    // further tap can reach the handler.
+    // session down: duplicate fire-and-forget credential deletions and
+    // connection notifications for a single tap. The old code released the
+    // guard synchronously right after `setState`, but `setState` only
+    // *schedules* the rebuild that removes these buttons — until the next
+    // frame the already-built `onPressed` closure still reaches this handler,
+    // so the guard covered none of the window it was added for. Hold it until
+    // that frame has rebuilt the error screen away instead.
     if (_isStartupActionActive) return;
     _isStartupActionActive = true;
     _onDisconnect();
@@ -390,7 +394,12 @@ class _MyAppState extends State<MyApp> {
       _initError = null;
       _skipAutoReconnect = true;
     });
-    _isStartupActionActive = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      // The error screen's buttons are gone by now, so no later tap can reach
+      // this handler. Unconditional on purpose: this plain field is safe to
+      // write even if a connection change disposed the app in the meantime.
+      _isStartupActionActive = false;
+    });
   }
 
   Future<void> _prefetchDashboard() async {
