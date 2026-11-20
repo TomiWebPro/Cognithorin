@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
 import '../theme/theme.dart';
@@ -115,10 +116,14 @@ class AppActionChip extends StatelessWidget {
 ///  * the fixed-width row of chips overflows at large OS text-scaling.
 ///
 /// [AppFilterChip] fixes these in one place: a >= 48dp target, `labelLarge`
-/// typography, theme-derived selected/unselected colours, and a single
-/// `Semantics(button: true, selected: …)` node so the selected state is spoken.
-/// The chip fills only as much horizontal space as its label needs, so a row
-/// of them can live inside a horizontally scrolling `SingleChildScrollView`.
+/// typography, theme-derived selected/unselected colours, and a single labelled
+/// semantics node so the selected state is spoken. That node emits `selected`
+/// on native and `checked` on web (mirroring Material's own chip): on a button
+/// node the web engine maps `selected` to `aria-current`, which assistive tech
+/// does not announce as a selection, so `checked` (aria-checked) is required
+/// there for the state to be conveyed on every platform. The chip fills only as
+/// much horizontal space as its label needs, so a row of them can live inside a
+/// horizontally scrolling `SingleChildScrollView`.
 ///
 /// Pass a null [onSelected] for a disabled chip. Per-screen adoption remains
 /// with each owning dept.
@@ -227,11 +232,23 @@ class _ThemedChip extends StatelessWidget {
         ? semanticLabel
         : '$announcedTone: $semanticLabel';
 
+    // Selection state must be exposed to assistive tech on every platform, but
+    // the flag that does it differs by target. On native, `selected` on the
+    // button node is announced as a selection state. On web, the engine maps
+    // `selected` on a button-role node to `aria-current` (aria-selected is only
+    // valid for gridcell/option/row/tab), which screen readers do NOT announce
+    // as a selection — so a filter chip's on/off state would be invisible to a
+    // screen-reader user in a web build. Flutter's own Material chip works
+    // around exactly this by emitting `checked` (aria-checked) on web and
+    // `selected` on native; mirror that here so this shared primitive keeps the
+    // selection state announced in both. For a plain action chip `selected` is
+    // null on both branches, so nothing changes for it.
     return Semantics(
       container: true,
       button: true,
       enabled: enabled,
-      selected: selected,
+      selected: kIsWeb ? null : selected,
+      checked: kIsWeb ? selected : null,
       label: announcement,
       hint: enabled ? null : disabledHint,
       onTap: onTap,
