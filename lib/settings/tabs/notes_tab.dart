@@ -415,72 +415,106 @@ class _NotesTabState extends State<NotesTab> {
     final currentMax = _lifetimeCount(note, 'max_interactions')?.toInt() ?? 0;
     final maxCtrl = TextEditingController(text: (currentMax + 10).toString());
     final formKey = GlobalKey<FormState>();
+    // A rejected POST (e.g. the note was deleted elsewhere) or a network failure
+    // used to pop this dialog before awaiting, disposing maxCtrl and losing the
+    // renewal value the user typed. Keep it mounted until the write succeeds and
+    // show the error inline so the value stays editable for a retry — the same
+    // pattern the Create and Save dialogs already use.
+    var saving = false;
+    String? error;
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Extend Note'),
-        content: Form(
-          key: formKey,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Renews the note: the interaction counter resets to 0.',
-                style: TextStyle(fontSize: 12, color: Colors.grey),
-              ),
-              const SizedBox(height: 12),
-              TextFormField(
-                controller: maxCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'New Max Interactions',
-                  border: OutlineInputBorder(),
-                  isDense: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Extend Note'),
+          content: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Renews the note: the interaction counter resets to 0.',
+                  style: TextStyle(fontSize: 12, color: Colors.grey),
                 ),
-                keyboardType: TextInputType.number,
-                autofocus: true,
-                validator: _validateMaxInteractions,
-              ),
-            ],
+                const SizedBox(height: 12),
+                TextFormField(
+                  controller: maxCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'New Max Interactions',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  keyboardType: TextInputType.number,
+                  autofocus: true,
+                  validator: _validateMaxInteractions,
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Text('Failed to extend note: $error',
+                      style: TextStyle(
+                          fontSize: 12, color: Theme.of(ctx).colorScheme.error)),
+                ],
+              ],
+            ),
           ),
+          actions: [
+            TextButton(
+                onPressed: saving ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel')),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (!formKey.currentState!.validate()) return;
+                      final newMax = int.parse(maxCtrl.text.trim());
+                      setDialogState(() {
+                        saving = true;
+                        error = null;
+                      });
+                      final oldMax = note['max_interactions'];
+                      final oldCount = note['interaction_count'];
+                      note['max_interactions'] = newMax;
+                      note['interaction_count'] = 0;
+                      if (mounted) setState(() {});
+                      try {
+                        await widget.apiClient.post(
+                          '/notes/$noteId/extend?agent_id=$_selectedAgentId',
+                          body: {'max_interactions': newMax},
+                        );
+                        _loadNotes();
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        if (mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                            content: Text('Note extended to $newMax interactions'),
+                            backgroundColor: Colors.green.shade600,
+                          ));
+                        }
+                      } catch (e) {
+                        // Roll the optimistic row back, but leave the dialog and
+                        // its controller alive so the value stays editable.
+                        if (mounted) {
+                          note['max_interactions'] = oldMax;
+                          note['interaction_count'] = oldCount;
+                          setState(() {});
+                        }
+                        if (ctx.mounted) {
+                          setDialogState(() {
+                            saving = false;
+                            error = e.toString();
+                          });
+                        }
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('Extend'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () async {
-              if (!formKey.currentState!.validate()) return;
-              final newMax = int.parse(maxCtrl.text.trim());
-              Navigator.pop(ctx);
-              final oldMax = note['max_interactions'];
-              final oldCount = note['interaction_count'];
-              note['max_interactions'] = newMax;
-              note['interaction_count'] = 0;
-              setState(() {});
-              try {
-                await widget.apiClient.post(
-                  '/notes/$noteId/extend?agent_id=$_selectedAgentId',
-                  body: {'max_interactions': newMax},
-                );
-                _loadNotes();
-                if (mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                    content: Text('Note extended to $newMax interactions'),
-                    backgroundColor: Colors.green.shade600,
-                  ));
-                }
-              } catch (e) {
-                if (mounted) {
-                  note['max_interactions'] = oldMax;
-                  note['interaction_count'] = oldCount;
-                  setState(() {});
-                  ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(e.toString())));
-                }
-              }
-            },
-            child: const Text('Extend'),
-          ),
-        ],
       ),
     );
   }
