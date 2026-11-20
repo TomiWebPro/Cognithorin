@@ -1344,6 +1344,13 @@ class _ConnectContentState extends State<ConnectContent> {
     });
 
     bool connected;
+    // Keep *why* the login failed, not just that it failed. A timeout throws
+    // into the catch below; `tryConnect` records probe-level failures (an
+    // unreachable host, a bad status, a root-probe socket error) in the
+    // service's `error`. The failure banner uses this to tell a reachability
+    // problem apart from a rejected credential instead of always blaming the
+    // password (see the failure branch below).
+    Object? failureReason;
     try {
       // Re-probe with the freshly entered credentials instead of calling
       // `login` directly. `login` only stores a token; it leaves the service in
@@ -1358,11 +1365,14 @@ class _ConnectContentState extends State<ConnectContent> {
       connected = await widget.backendService
           .tryConnect(url, username: username, password: password)
           .timeout(_authTimeout);
-    } catch (_) {
+    } catch (e) {
       // A timeout (or any unexpected platform error) is just a failed login:
       // fall through to the error banner so the user can retry or reselect a
       // backend instead of staring at an endless "Logging in..." spinner.
+      // Capture the thrown value so the banner can distinguish a stalled/
+      // unreachable backend (reachability guidance) from bad credentials.
       connected = false;
+      failureReason = e;
     }
 
     // "Choose Different" stays enabled while Login is in flight, so the user
@@ -1502,7 +1512,24 @@ class _ConnectContentState extends State<ConnectContent> {
       } else {
         setState(() {
           _isLoggingIn = false;
-          _error = 'Login failed or timed out. Check credentials and try again.';
+          // A failed login is not always bad credentials. The backend can go
+          // unreachable between the reachability probe and the token exchange
+          // (a timeout caught above, or a socket/status failure `tryConnect`
+          // recorded in the service's `error`), and `login()` itself swallows
+          // transport exceptions and reports them as "Authentication failed".
+          // Always telling the user to "check credentials" in that case drove
+          // them into a retry loop of retyping a password that was correct,
+          // with no hint that reachability was the real problem. Translate a
+          // non-auth failure through the same friendly helper the connect
+          // probes use so the banner gives actionable guidance; keep the
+          // credential hint only for an actual authentication rejection. The
+          // existing error banner on this card renders either message — no
+          // new widget (UX-REVIEW #531).
+          final reason = failureReason?.toString() ?? widget.backendService.error;
+          final isAuthRejection = (reason ?? '').toLowerCase().contains('authentication');
+          _error = isAuthRejection
+              ? 'Login failed. Check your username and password, and that the backend is still reachable.'
+              : 'Login failed — ${_friendlyConnectionError(reason)}';
         });
       }
     }
