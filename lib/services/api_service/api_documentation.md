@@ -279,15 +279,27 @@ route addition or removal detectable as a drift in one place.
 > agree with the backend, and the middleware exclusion list matches
 > `api_service/middleware.py`. No drift found.
 >
+> This re-verification additionally checked the **wire format** against
+> `api_service/encryption.py` and `middleware.py`, not just the route table:
+> both sides derive the AES-256 key as `SHA-256(JWT)`, use a 12-byte random IV,
+> a 128-bit GCM auth tag and no AAD, and base64-encode the `iv`/`data` envelope
+> fields. The middleware excludes `EXACT_EXCLUDED` + `/onboarding/*`, encrypts
+> 2xx **and 3xx** bodies, and leaves 4xx plaintext — the three tiers the client
+> implements in `_encryptBody`/`_decryptResponse`/`_isEncryptionExcluded`.
+> Tracing the pass-through core-service shapes (notes/alarms/diary rows and the
+> endpoint-tracker token/timing/idle maps) likewise found every `fromJson()`
+> key and payload builder consistent with what the routers emit.
+>
 > The backend HEAD has advanced from the original baseline `c7e663c` → `c517b82`
 > → `f823563`. The `c517b82` commit (preflight-cluster merge) touched only
 > `apps/`, `proposals/` and `tests/`; the latest `f823563` commit touched only
 > `README.md`, `BATCH-QUEUE.md` and `queues/media.md`. Neither changed an API
-> router or middleware file, so the 65-route matrix below remains accurate. App
-> catalogue churn (adding `launch_decision`, removing
-> `change_scorecard`/`goal_gate`) changes the *contents* of `GET /apps` but not
-> the endpoint contract. To re-audit, compare the backend HEAD to this hash
-> first; if it changed, re-check the routers before trusting the matrix.
+> router or middleware file, so the 65-route matrix below remains accurate, and
+> the backend HEAD is still `f823563` at this re-verification. App catalogue
+> churn (adding `launch_decision`, removing `change_scorecard`/`goal_gate`)
+> changes the *contents* of `GET /apps` but not the endpoint contract. To
+> re-audit, compare the backend HEAD to this hash first; if it changed,
+> re-check the routers before trusting the matrix.
 
 | Tier | Method | Backend path | Service method |
 |---|---|---|---|
