@@ -807,6 +807,16 @@ correctly parsed service method:
 | POST | `/providers/{name}/test` | `ProviderService.testProviderStatus(name, {model:})` | `EndpointStatus` — model-only fields (`model`, `output_tokens`) are null for the provider-level check |
 | POST | `/providers/{name}/test-model/{model}` | `ProviderService.testModelStatus(provider, model)` | `EndpointStatus` — full shape |
 
+`EndpointStatus.model` is coerced with `toString()` rather than a strict
+`as String?` cast. The body-based `test_provider` router echoes `model` straight
+from the request payload (`model_name = payload.get("model")`), gating only on
+truthiness (`if model_name:`) and returning the value unchanged in every model
+branch (including the generic-exception fallback). A truthy non-string JSON
+scalar is therefore echoed verbatim, and a strict cast would throw a `TypeError`
+and take down provider-test result parsing — the same unvalidated-echo failure
+already handled for the other provider/note/app string fields. `?.toString()`
+keeps the field `null` for the provider-level check, which omits `model`.
+
 `ProviderService.testModel()` normally calls `POST /providers/{name}/test-model/{model}`,
 but the backend's `{model}` path parameter only matches a single URL segment.
 The shipped OpenRouter defaults include ids such as `openai/gpt-4o-mini` and

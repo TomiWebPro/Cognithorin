@@ -1592,7 +1592,16 @@ class EndpointStatus {
 
   factory EndpointStatus.fromJson(Map<String, dynamic> json) => EndpointStatus(
         provider: json['provider'] as String? ?? '',
-        model: json['model'] as String?,
+        // POST /providers/{name}/test echoes `model` straight from the request
+        // payload (`model_name = payload.get("model")`); the router only checks
+        // truthiness (`if model_name:`) and returns it unchanged in every model
+        // branch — including the non-ValueError exception fallback. A truthy
+        // non-string JSON scalar is therefore accepted and echoed, which a
+        // strict `as String?` cast would throw a TypeError on and take down
+        // provider-test result parsing. Coerce through toString() like the other
+        // verbatim echoes (ProviderRecord.name, NoteRecord.title, ...); the
+        // provider-level check omits `model`, and ?. preserves that as null.
+        model: json['model']?.toString(),
         available: json['available'] as bool? ?? false,
         latencyMs: (json['latency_ms'] as num?)?.toDouble(),
         // The backend reflects `usage.output_tokens` verbatim from the
