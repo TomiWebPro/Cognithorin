@@ -977,7 +977,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
             icon: const Icon(Icons.warning_amber_rounded, color: Colors.amber, size: 36),
             title: const Text('Operation Failed'),
-            content: Text(friendlyFetchError(e)),
+            // `friendlyFetchError` passes an ApiException's backend `detail`
+            // through verbatim, so a verbose validation message can be longer
+            // than the dialog's height budget. A bare `Text` here overflowed
+            // the AlertDialog at narrow widths / large OS text-scaling and
+            // pushed the OK action out of reach — a dead-end with no way to
+            // dismiss the failure. Bound it to the dialog width and let it
+            // scroll, mirroring the SingleChildScrollView-wrapped error states
+            // on this screen. Uses only existing widgets — no new widget.
+            content: SizedBox(
+              width: double.maxFinite,
+              child: SingleChildScrollView(
+                child: Text(friendlyFetchError(e)),
+              ),
+            ),
             actions: [
               FilledButton(
                 onPressed: () => Navigator.pop(ctx),
