@@ -103,6 +103,17 @@ class _ConnectContentState extends State<ConnectContent> {
   // single synchronous flag; internal callers that already hold it (auto-
   // detect's deterministic re-probe) use the unguarded worker directly.
   bool _isConnectAttemptActive = false;
+  // A QR scan or passkey paste is delivered asynchronously from a pushed route
+  // (camera/file scanner) or a text field, so it can land while a connect probe
+  // is still in flight — e.g. a saved-URL `_reconnect` that began before the
+  // user opened the scanner. `_testConnection`'s re-entry guard would drop that
+  // result silently *after* `_processQrText`/`_processPasskey` already updated
+  // the fields: no probe, no banner, and (for a scanned URL) no record of the
+  // exact address, which a later "Test Connection" would rebuild from the
+  // editable host/port fields. Queue the requested probe and run it as soon as
+  // the current attempt settles instead of silently losing the user's input.
+  bool _hasQueuedProbe = false;
+  String? _queuedProbeUrl;
   String? _error;
   String? _detectedUrl;
   // Snapshot of the backend info obtained by the probe that produced
@@ -241,7 +252,7 @@ class _ConnectContentState extends State<ConnectContent> {
     try {
       await _runAutoDetect();
     } finally {
-      _isConnectAttemptActive = false;
+      _releaseProbeGuard();
     }
   }
 
@@ -365,7 +376,9 @@ class _ConnectContentState extends State<ConnectContent> {
       _portController.text = uri.hasPort ? uri.port.toString() : '';
       _error = null;
       setState(() => _pendingPasskey = null);
-      _testConnection(url: scanned);
+      // Probe the exact scanned URL. If another connect attempt is still in
+      // flight, queue it rather than letting the re-entry guard drop the scan.
+      _requestProbe(url: scanned);
     } else {
       final passkey = OnboardingPasskey.decode(scanned);
       if (passkey != null) {
@@ -420,7 +433,9 @@ class _ConnectContentState extends State<ConnectContent> {
     _pendingPasskey = passkey;
     _error = null;
     setState(() {});
-    _testConnection();
+    // Probe the passkey's address/credentials. Queue it if a connect attempt
+    // is still in flight so the paste is not silently discarded by the guard.
+    _requestProbe(useFields: true);
   }
 
   Future<void> _scanWithCamera() async {
@@ -635,13 +650,46 @@ class _ConnectContentState extends State<ConnectContent> {
     return null;
   }
 
+  /// Start [url] (or, with [useFields], a probe of the current manual fields)
+  /// now, or queue it until any in-flight connect attempt releases its guard.
+  /// Keeping the exact URL for the QR path preserves an https scheme/path that
+  /// rebuilding it from the editable host/port fields would otherwise drop.
+  void _requestProbe({String? url, bool useFields = false}) {
+    if (_isConnectAttemptActive) {
+      _hasQueuedProbe = true;
+      // Snapshot field-based probes at request time: an in-flight probe (auto-
+      // detect, for instance) can retarget the address fields before this runs,
+      // which would otherwise send a passkey's credentials to its last host.
+      _queuedProbeUrl = useFields ? _manualUrl() : url;
+      return;
+    }
+    if (useFields) {
+      _testConnection();
+    } else {
+      _testConnection(url: url);
+    }
+  }
+
+  /// Release the shared connect-probe guard and run any QR/paste probe that
+  /// arrived while it was held. Clear the flag *before* starting the queued
+  /// probe so it is not rejected by its own guard; clear the queue first so a
+  /// failed queued probe cannot be retried forever.
+  void _releaseProbeGuard() {
+    _isConnectAttemptActive = false;
+    if (!mounted || !_hasQueuedProbe) return;
+    final queuedUrl = _queuedProbeUrl;
+    _hasQueuedProbe = false;
+    _queuedProbeUrl = null;
+    _testConnection(url: queuedUrl);
+  }
+
   Future<void> _testConnection({String? url}) async {
     if (_isConnectAttemptActive) return;
     _isConnectAttemptActive = true;
     try {
       await _runTestConnection(url: url);
     } finally {
-      _isConnectAttemptActive = false;
+      _releaseProbeGuard();
     }
   }
 
