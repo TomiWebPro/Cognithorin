@@ -15,6 +15,13 @@ class ProvidersTab extends StatelessWidget {
   /// it. See [_toggleProviderActive] in SettingsScreen for the persisted write.
   final Future<void> Function(ProviderRecord provider, bool active)?
       onToggleActive;
+  /// Flips the backend's `is_streaming` router flag on a provider record. The
+  /// flag decides whether HttpProvider parses the response as an SSE stream or
+  /// a single JSON body, but used to be reachable only through the full Edit
+  /// form. Surface it beside the other routing controls in this list. See
+  /// [_toggleProviderStreaming] in SettingsScreen for the persisted write.
+  final Future<void> Function(ProviderRecord provider, bool streaming)?
+      onToggleStreaming;
   final ProviderService? providerService;
 
   const ProvidersTab({
@@ -25,6 +32,7 @@ class ProvidersTab extends StatelessWidget {
     required this.onAdd,
     required this.onManageModels,
     this.onToggleActive,
+    this.onToggleStreaming,
     this.providerService,
   });
 
@@ -182,6 +190,7 @@ class ProvidersTab extends StatelessWidget {
                 subtitle: Text(
                   '${p.baseUrl}${p.endpointPath}\n'
                   'Auth: ${p.authType} | Models: ${p.models.length}'
+                  ' | Streaming: ${p.isStreaming ? 'on' : 'off'}'
                   '${!isActiveRouter && (anyActive || p.isActive) ? ' | Marked active, not selected' : ''}',
                   style: const TextStyle(fontSize: 12),
                 ),
@@ -197,6 +206,8 @@ class ProvidersTab extends StatelessWidget {
                         _testProvider(context, p);
                       case 'toggle-active':
                         onToggleActive?.call(p, !p.isActive);
+                      case 'toggle-streaming':
+                        onToggleStreaming?.call(p, !p.isStreaming);
                       case 'delete':
                         _confirmDelete(context, p.name);
                     }
@@ -210,6 +221,12 @@ class ProvidersTab extends StatelessWidget {
                       child: Text(p.isActive
                           ? 'Clear active flag'
                           : 'Mark as active router'),
+                    ),
+                    PopupMenuItem(
+                      value: 'toggle-streaming',
+                      child: Text(p.isStreaming
+                          ? 'Disable streaming'
+                          : 'Enable streaming'),
                     ),
                     const PopupMenuItem(value: 'delete', child: Text('Delete')),
                   ],

@@ -1553,6 +1553,53 @@ class _SettingsScreenState extends State<SettingsScreen>
     await _loadProviders();
   }
 
+  /// Flips the backend's `is_streaming` router capability from the Providers
+  /// list. `HttpProvider.chat` branches on this flag to parse the response as an
+  /// SSE stream vs. a single JSON body (endpoint/providers.py), so it decides
+  /// whether a provider can be used at all with a streaming-only endpoint. It
+  /// used to be reachable only by opening the full Edit form; the list already
+  /// shows routing/auth state, so expose the switch right there.
+  ///
+  /// There is no dedicated activation route — PUT /providers/{name} takes the
+  /// whole record — so read the authoritative record first (the list is cached
+  /// and may be stale), change only `is_streaming`, and PUT it back so every
+  /// other field is preserved. The provider record's `isStreaming` is mutable,
+  /// but going through a fresh copy keeps the write consistent with
+  /// [_toggleProviderActive] and avoids clobbering a concurrent edit. Reload
+  /// afterwards so the row reflects what the backend actually persisted.
+  Future<void> _toggleProviderStreaming(
+      ProviderRecord provider, bool streaming) async {
+    final fresh = await _freshProviderForEdit(provider);
+    final updated = ProviderRecord(
+      id: fresh.id,
+      name: fresh.name,
+      apiKey: fresh.apiKey,
+      baseUrl: fresh.baseUrl,
+      endpointPath: fresh.endpointPath,
+      models: fresh.models,
+      activeModels: fresh.activeModels,
+      headersTemplate: fresh.headersTemplate,
+      authType: fresh.authType,
+      authHeaderName: fresh.authHeaderName,
+      bodyTemplate: fresh.bodyTemplate,
+      responseContentPath: fresh.responseContentPath,
+      responseUsageInputPath: fresh.responseUsageInputPath,
+      responseUsageOutputPath: fresh.responseUsageOutputPath,
+      responseUsageCostPath: fresh.responseUsageCostPath,
+      isStreaming: streaming,
+      isActive: fresh.isActive,
+      maxRetries: fresh.maxRetries,
+      timeoutSeconds: fresh.timeoutSeconds,
+      maxConcurrent: fresh.maxConcurrent,
+    );
+    try {
+      await _providerService.updateProvider(fresh.name, updated);
+    } catch (e) {
+      _showError('Could not update streaming mode: $e');
+    }
+    await _loadProviders();
+  }
+
   /// Reads the authoritative provider record from the backend's single-entity
   /// capability (GET /providers/{name}) before an edit form is seeded from it.
   /// The providers list is loaded once per session and cached, so a provider
@@ -1644,6 +1691,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                             onAdd: () => _openProviderForm(null),
                             onManageModels: _manageModels,
                             onToggleActive: _toggleProviderActive,
+                            onToggleStreaming: _toggleProviderStreaming,
                           ),
                           ModelsTab(
                             providers: _providers,
