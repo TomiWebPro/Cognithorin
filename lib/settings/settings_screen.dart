@@ -1085,8 +1085,16 @@ class _SettingsScreenState extends State<SettingsScreen>
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
+                                // Read role/timestamp through the same defensive
+                                // wire reader as summary/content below. A stale or
+                                // cached runtime payload can carry these as empty
+                                // strings or non-strings; normalising them here
+                                // keeps the row consistent with the rest of the
+                                // dialog and shows '?' for an empty role instead
+                                // of a blank leading space.
                                 Text(
-                                  '${a['role'] ?? '?'}  ${a['created_at'] ?? ''}',
+                                  '${_runtimeField(a, const ['role']).isEmpty ? '?' : _runtimeField(a, const ['role'])}'
+                                  '  ${_runtimeField(a, const ['created_at'])}',
                                   style: const TextStyle(
                                       fontSize: 11, color: Colors.grey),
                                 ),
