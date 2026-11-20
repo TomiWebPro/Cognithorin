@@ -559,13 +559,21 @@ class _MyAppState extends State<MyApp> {
           elevation: 0,
           scrolledUnderElevation: 1,
         ),
+        // These six roles override only weight/letter-spacing. A TextStyle
+        // with a null `fontSize` contributes no size when it is merged with
+        // the inherited DefaultTextStyle, so every title/body/label in the
+        // app resolved to the ~14px fallback and the type hierarchy collapsed
+        // to one flat size (UX-REVIEW #500). Give each overridden role its
+        // Material 3 default size while keeping the existing custom weight and
+        // tracking; roles not listed here already come from Flutter's typed
+        // TextTheme with correct sizes. No new widget or style is introduced.
         textTheme: const TextTheme(
-          titleLarge: TextStyle(fontWeight: FontWeight.w600, letterSpacing: -0.3),
-          titleMedium: TextStyle(fontWeight: FontWeight.w600, letterSpacing: -0.2),
-          titleSmall: TextStyle(fontWeight: FontWeight.w600, letterSpacing: -0.1),
-          bodyLarge: TextStyle(letterSpacing: 0),
-          bodyMedium: TextStyle(letterSpacing: 0),
-          labelSmall: TextStyle(fontWeight: FontWeight.w500, letterSpacing: 0.3),
+          titleLarge: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: -0.3),
+          titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: -0.2),
+          titleSmall: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, letterSpacing: -0.1),
+          bodyLarge: TextStyle(fontSize: 16, letterSpacing: 0),
+          bodyMedium: TextStyle(fontSize: 14, letterSpacing: 0),
+          labelSmall: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, letterSpacing: 0.3),
         ),
       ),
       darkTheme: ThemeData(
@@ -589,13 +597,21 @@ class _MyAppState extends State<MyApp> {
           elevation: 0,
           scrolledUnderElevation: 1,
         ),
+        // These six roles override only weight/letter-spacing. A TextStyle
+        // with a null `fontSize` contributes no size when it is merged with
+        // the inherited DefaultTextStyle, so every title/body/label in the
+        // app resolved to the ~14px fallback and the type hierarchy collapsed
+        // to one flat size (UX-REVIEW #500). Give each overridden role its
+        // Material 3 default size while keeping the existing custom weight and
+        // tracking; roles not listed here already come from Flutter's typed
+        // TextTheme with correct sizes. No new widget or style is introduced.
         textTheme: const TextTheme(
-          titleLarge: TextStyle(fontWeight: FontWeight.w600, letterSpacing: -0.3),
-          titleMedium: TextStyle(fontWeight: FontWeight.w600, letterSpacing: -0.2),
-          titleSmall: TextStyle(fontWeight: FontWeight.w600, letterSpacing: -0.1),
-          bodyLarge: TextStyle(letterSpacing: 0),
-          bodyMedium: TextStyle(letterSpacing: 0),
-          labelSmall: TextStyle(fontWeight: FontWeight.w500, letterSpacing: 0.3),
+          titleLarge: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: -0.3),
+          titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: -0.2),
+          titleSmall: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, letterSpacing: -0.1),
+          bodyLarge: TextStyle(fontSize: 16, letterSpacing: 0),
+          bodyMedium: TextStyle(fontSize: 14, letterSpacing: 0),
+          labelSmall: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, letterSpacing: 0.3),
         ),
       ),
       themeMode: ThemeMode.system,
