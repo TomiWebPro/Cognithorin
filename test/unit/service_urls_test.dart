@@ -105,6 +105,38 @@ void main() {
       expect(fake.requests[0].url.queryParameters, isEmpty);
       expect(fake.requests[1].url.queryParameters, isEmpty);
     });
+
+    /// The four `get*` filters are independent, but only the "both" and
+    /// "neither" corners of the cross-product were asserted. These cases lock
+    /// the mixed corners so a regression cannot leak an empty periods filter
+    /// into a per-agent query (or drop agent_id when periods are absent).
+    test('getTokenUsage with only agent_id omits the periods filter', () async {
+      fake.jsonGet('/stats/tokens', {});
+
+      await withFakeHttp(fake, () => service.getTokenUsage(agentId: 'a9'));
+
+      expect(lastUrl().path, '/stats/tokens');
+      expect(lastUrl().queryParameters, {'agent_id': 'a9'});
+    });
+
+    test('getTiming with only agent_id omits the periods filter', () async {
+      fake.jsonGet('/stats/timing', {});
+
+      await withFakeHttp(fake, () => service.getTiming(agentId: 'a3'));
+
+      expect(lastUrl().path, '/stats/timing');
+      expect(lastUrl().queryParameters, {'agent_id': 'a3'});
+    });
+
+    test('getTiming with an empty periods list and no agent sends no filter',
+        () async {
+      fake.jsonGet('/stats/timing', {});
+
+      await withFakeHttp(fake, () => service.getTiming(periods: const []));
+
+      expect(lastUrl().path, '/stats/timing');
+      expect(lastUrl().queryParameters, isEmpty);
+    });
   });
 
   group('AuthService login/logout', () {
