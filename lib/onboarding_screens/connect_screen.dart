@@ -409,7 +409,12 @@ class _ConnectContentState extends State<ConnectContent> {
       // of the tap silently doing nothing.
       if (!mounted) return;
       setState(() {
-        _error = 'Could not open the camera scanner: $e';
+        // Interpolating `$e` here put raw platform text (`MissingPluginException`,
+        // `PlatformException(...)`, a permission error) into the onboarding error
+        // banner — implementation detail that reads like a crash and says nothing
+        // about the recovery paths still on screen. Every other onboarding failure
+        // is translated through a friendly message; do the same here.
+        _error = _friendlyQrInputError(e, source: 'The camera scanner');
       });
       return;
     } finally {
@@ -445,7 +450,11 @@ class _ConnectContentState extends State<ConnectContent> {
       } catch (e) {
         if (!mounted) return;
         setState(() {
-          _error = 'Could not open the file picker: $e';
+          // Mirror the camera scanner's catch: a plugin/platform failure here
+          // used to surface as raw `$e`, unlike the friendly text the rest of
+          // onboarding shows. Keep the banner consistent and point at the
+          // recovery paths that remain available.
+          _error = _friendlyQrInputError(e, source: 'The file picker');
         });
         return;
       }
@@ -1225,6 +1234,35 @@ class _ConnectContentState extends State<ConnectContent> {
       return 'Connection failed. Check the address and try again.';
     }
     return message;
+  }
+
+  /// Turn a raw platform/plugin failure from a QR *input* path — pushing the
+  /// camera scanner route, or opening the OS file picker — into short,
+  /// actionable guidance for the error banner. Both calls can fail on a target
+  /// platform without the plugin (desktop/web) or when access is denied, and
+  /// their catches used to interpolate `$e` verbatim: `MissingPluginException`,
+  /// `PlatformException(...)` and similar implementation detail reads like a
+  /// crash and gives no hint that manual entry, the other QR option or
+  /// paste-passkey are still available. Translate the shapes these calls
+  /// actually produce so the banner stays consistent with the friendly
+  /// connection errors on this screen. [source] names the failed control so the
+  /// message can be specific; a plain cancellation never reaches this helper.
+  String _friendlyQrInputError(Object error, {required String source}) {
+    final text = error.toString().toLowerCase();
+    if (text.contains('permission') ||
+        text.contains('denied') ||
+        text.contains('unauthorized')) {
+      return '$source was denied access. Enter the address manually, use the other QR option, or paste a passkey instead.';
+    }
+    if (text.contains('missingpluginexception') ||
+        text.contains('platformexception') ||
+        text.contains('unsupported') ||
+        text.contains('not implemented') ||
+        text.contains('not supported') ||
+        text.contains('no implementation')) {
+      return '$source is not available on this device. Enter the address manually or paste a passkey instead.';
+    }
+    return 'Could not open $source. Enter the address manually or paste a passkey instead.';
   }
 
   Widget _errorBanner() {
