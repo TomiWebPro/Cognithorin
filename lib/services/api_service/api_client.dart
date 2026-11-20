@@ -156,11 +156,17 @@ class ApiClient {
     // client-side integrity failure that callers like `getUserInfo()`
     // deliberately rethrow, so a backend contract change must never be dressed
     // up as one. Decrypt and status handling first, then validate the shape.
-    final Object? decrypted;
+    // Only the AES decryption belongs in this try. A successful decrypt proves
+    // the JWT-derived key matched, so any failure here is a genuine token/key
+    // mismatch. Parsing the plaintext is a separate step below: a `jsonDecode`
+    // FormatException falling into this catch used to mislabel a non-JSON body
+    // (plain text, redirect body, shape change) as an ApiIntegrityException,
+    // which callers like getUserInfo() deliberately rethrow instead of
+    // treating as a clean parse error.
+    final String plaintext;
     try {
       final encPayload = jsonDecode(response.body) as Map<String, dynamic>;
-      final plaintext = EncryptionService.decrypt(encPayload, _derivedKey!);
-      decrypted = jsonDecode(plaintext);
+      plaintext = EncryptionService.decrypt(encPayload, _derivedKey!);
     } catch (_) {
       // A plain (non-envelope) body is an expected fallback: error responses
       // and encryption-excluded endpoints are never wrapped by the backend.
@@ -186,6 +192,18 @@ class ApiClient {
     // never fire onUnauthorized to trigger session recovery.
     if (response.statusCode < 200 || response.statusCode >= 300) {
       return _handleResponse(response);
+    }
+    // Parse the decrypted plaintext on its own. A non-JSON body is a backend
+    // shape/content change, not a client-side integrity failure — surface a
+    // plain ApiException instead of the rethrown ApiIntegrityException.
+    final Object? decrypted;
+    try {
+      decrypted = jsonDecode(plaintext);
+    } catch (_) {
+      throw ApiException(
+        response.statusCode,
+        'Decrypted response is not valid JSON',
+      );
     }
     // Every single-object endpoint returns a JSON object. If a backend change
     // made one answer with an array/scalar, an `as Map` cast here would throw an
@@ -548,11 +566,15 @@ class ApiClient {
     // get()/_decryptResponse: fall back to status handling so the real
     // ApiException is thrown and onUnauthorized fires on 401. Without this the
     // decrypt throws a type error and token recovery for list endpoints breaks.
-    Object? decrypted;
+    // Only the AES decryption belongs in this try (see [_decryptResponse]): a
+    // successful decrypt proves the key matched, so a failure here is a real
+    // token/key mismatch. Decoding the plaintext is a separate step below so a
+    // non-JSON body is reported as a plain parse/shape error, not mislabeled as
+    // an ApiIntegrityException that callers deliberately rethrow.
+    final String plaintext;
     try {
       final encPayload = jsonDecode(response.body) as Map<String, dynamic>;
-      final plaintext = EncryptionService.decrypt(encPayload, _derivedKey!);
-      decrypted = jsonDecode(plaintext);
+      plaintext = EncryptionService.decrypt(encPayload, _derivedKey!);
     } catch (_) {
       // Plain error/excluded bodies fall through to status handling as above.
       // An undecryptable envelope, however, must never reach
@@ -573,6 +595,17 @@ class ApiClient {
     // same status gate as the single-object path (including 401 recovery).
     if (response.statusCode < 200 || response.statusCode >= 300) {
       return _handleListResponse(response);
+    }
+    // Parse the decrypted plaintext separately — a non-JSON body is a backend
+    // content/shape change, not a client-side integrity failure.
+    final Object? decrypted;
+    try {
+      decrypted = jsonDecode(plaintext);
+    } catch (_) {
+      throw ApiException(
+        response.statusCode,
+        'Decrypted response is not valid JSON from $path',
+      );
     }
     // Every list endpoint returns a JSON array. If a backend change (or an
     // error/ack envelope arriving under a 2xx) decrypts to an object, wrapping
