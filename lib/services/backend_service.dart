@@ -442,6 +442,19 @@ class BackendConnectionService extends ChangeNotifier {
       if (_token == null) {
         return;
       }
+      // A session recovery (started either by onUnauthorized or by an earlier
+      // probe) owns connection state until it finishes. This 5s timer keeps
+      // firing while recovery's loadCredentials()/POST /token are in flight,
+      // and at that point _token still holds the OLD (401-ing) JWT. Probing
+      // /users/me with it would get another 401: _tryRecover() returns false
+      // on the re-entrancy guard, then this probe disconnects with
+      // "Authentication lost" (or clears the JWT on a supersession detail),
+      // only for the recovering call to flip the state back to connected — a
+      // disconnect flash and, on a supersession, a fresh login that evicts the
+      // session which legitimately replaced this one. Supersession during
+      // recovery is already detected by onUnauthorized on the recovery's own
+      // verification probe, so bailing here is both safe and sufficient.
+      if (_isRecovering) return;
 
       try {
         final authUri = Uri.parse('$_currentUrl/users/me');
@@ -475,10 +488,12 @@ class BackendConnectionService extends ChangeNotifier {
           // reason; don't overwrite it with a generic message here.
           if (!recovered && !_supersededDuringRecovery) {
             _error = 'Authentication lost';
-            if (_status == ConnectionStatus.connected) {
-              _status = ConnectionStatus.disconnected;
-              notifyListeners();
-            }
+            // Notify unconditionally, matching the onUnauthorized callback's
+            // failure handler: when an earlier probe already moved us to
+            // disconnected, skipping notifyListeners() left listeners showing
+            // the stale previous error instead of "Authentication lost".
+            _status = ConnectionStatus.disconnected;
+            notifyListeners();
           }
         } else {
           // The authenticated probe failed with a non-401 HTTP error. Preserve
