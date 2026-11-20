@@ -1730,7 +1730,20 @@ class _ConnectContentState extends State<ConnectContent> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_error != null) _errorBanner(),
+        // The error banner normally lives at the top of this scrollable form.
+        // The passkey field, however, is the last control at the bottom — the
+        // primary recovery path for a phone that only has the onboarding QR.
+        // When that field is focused the keyboard is open and the form is
+        // scrolled to the bottom, so a banner rendered only up here is off-screen:
+        // "Apply Passkey" failures (an invalid/empty passkey, or a bind-placeholder
+        // host needing a real address) produced no visible feedback, and the user
+        // could only conclude the tap did nothing — a dead-end on onboarding.
+        // While the passkey input is revealed, render the *same* existing banner
+        // next to that control instead (below), so the result of applying it is
+        // always in view. There is no second banner in that state: the top one
+        // is suppressed below, and when the passkey input is hidden the banner
+        // returns here as before. Uses only the existing [_errorBanner] widget.
+        if (_error != null && !_showPasskeyInput) _errorBanner(),
         Text(
           'Manual Entry',
           style: Theme.of(context).textTheme.titleSmall,
@@ -1890,6 +1903,16 @@ class _ConnectContentState extends State<ConnectContent> {
             icon: const Icon(Icons.key, size: 18),
             label: const Text('Apply Passkey'),
           ),
+          // Surface passkey failures here, beside the control that produced
+          // them (see the top-of-form banner's comment). The passkey field is
+          // the last control on this form, so with the keyboard open a banner
+          // at the top is scrolled out of view and "Apply Passkey" looked inert.
+          // This is the same [_errorBanner] widget, shown only while the passkey
+          // input is visible so no duplicate banner appears.
+          if (_error != null) ...[
+            const SizedBox(height: 8),
+            _errorBanner(),
+          ],
         ],
       ],
     );
