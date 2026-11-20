@@ -526,6 +526,42 @@ class _ConnectContentState extends State<ConnectContent> {
     _passwordController.clear();
   }
 
+  /// Whether [host] is a bind/placeholder address that cannot be used as a
+  /// connection target. The backend encodes its bind address in the onboarding
+  /// QR (default `0.0.0.0`), which resolves to the device itself on a phone.
+  /// Factored out of [_processPasskey] and reused when deciding whether a
+  /// retained passkey still belongs to the backend being probed.
+  static bool _isPlaceholderBindHost(String host) {
+    final value = host.trim();
+    return value.isEmpty ||
+        value == '0.0.0.0' ||
+        value == '::' ||
+        value == '[::]';
+  }
+
+  /// Whether [passkey]'s credentials still apply to the backend at [targetUrl].
+  ///
+  /// A placeholder-host passkey carries the only copy of the secret: the user
+  /// types the real host and the passkey must survive editing the fields, so it
+  /// always applies. A passkey with a real host is tied to that host alone.
+  /// Editing Host/Port deliberately keeps [_pendingPasskey] (the placeholder
+  /// recovery needs it) while clearing the credential controllers, so without
+  /// this check a later "Test Connection" to a *different* backend restored the
+  /// first backend's username/password — and its "Passkey loaded" badge — onto
+  /// the new backend's Login card, silently sending that secret to the wrong
+  /// host (or showing an unexplainable "Authentication failed"). Compare hosts
+  /// only, not ports: correcting a wrong port keeps the same backend and must
+  /// keep its credentials. Normalise brackets/case for IPv6 hostnames.
+  static bool _passkeyAppliesTo(String targetUrl, OnboardingPasskey passkey) {
+    final passkeyHost = passkey.host.trim();
+    if (_isPlaceholderBindHost(passkeyHost)) return true;
+    final target = Uri.tryParse(targetUrl);
+    if (target == null) return false;
+    String normalize(String host) =>
+        host.toLowerCase().replaceAll('[', '').replaceAll(']', '');
+    return normalize(target.host) == normalize(passkeyHost);
+  }
+
   void _processQrText(String text) {
     final scanned = text.trim();
     final uri = Uri.tryParse(scanned);
@@ -587,10 +623,7 @@ class _ConnectContentState extends State<ConnectContent> {
     // leave the address empty and surface actionable guidance instead of
     // probing a destination that cannot work.
     final host = passkey.host.trim();
-    if (host.isEmpty ||
-        host == '0.0.0.0' ||
-        host == '::' ||
-        host == '[::]') {
+    if (_isPlaceholderBindHost(host)) {
       _detectedUrl = null;
       _detectedInfo = null;
       _hostController.clear();
@@ -1333,11 +1366,18 @@ class _ConnectContentState extends State<ConnectContent> {
         // cleared anything prefilled earlier. Restore the secret from the
         // retained passkey so the card's Login button can authenticate without
         // asking the user to retype a password that only existed in the QR.
-        // "Choose Different" and a URL-only QR clear [_pendingPasskey], so this
-        // never applies another backend's credentials to a new target.
-        if (_pendingPasskey != null) {
-          _usernameController.text = _pendingPasskey!.username;
-          _passwordController.text = _pendingPasskey!.password;
+        //
+        // Only when the passkey still belongs to this target. "Choose
+        // Different" and a URL-only QR clear [_pendingPasskey], but a user can
+        // also retarget by editing Host/Port: that clears the credential
+        // controllers while deliberately keeping the passkey (required by the
+        // placeholder recovery above). Without the check, a passkey for a real
+        // host that failed once would have its secret restored onto a *different*
+        // backend reached by a later "Test Connection" (see [_passkeyAppliesTo]).
+        final pending = _pendingPasskey;
+        if (pending != null && _passkeyAppliesTo(targetUrl, pending)) {
+          _usernameController.text = pending.username;
+          _passwordController.text = pending.password;
         }
         if (creds != null) {
           // Best-effort persistence: the authenticated session is already live
@@ -1701,7 +1741,13 @@ class _ConnectContentState extends State<ConnectContent> {
                 color: Theme.of(context).colorScheme.primary,
               ),
         ),
-        if (_pendingPasskey != null) ...[
+        // Keep the badge in sync with the credential restore in
+        // [_runTestConnection]: a passkey retained from a different backend
+        // must not claim to be "loaded" on this card (its credentials are no
+        // longer applied), while a placeholder-host passkey still qualifies
+        // after the real address was typed in.
+        if (_pendingPasskey != null &&
+            _passkeyAppliesTo(_detectedUrl!, _pendingPasskey!)) ...[
           const SizedBox(height: 4),
           Text(
             'Passkey loaded',
