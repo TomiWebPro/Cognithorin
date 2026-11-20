@@ -4,6 +4,84 @@ Findings observed while writing hermetic tests under `test/`. These are app
 behaviours the test dept cannot fix (lib/** is read-only for this dept).
 Tests lock the current, observable behaviour and reference entries here.
 
+## 2026-11-20 — Notes list rows are keyed by `note_id`; the tab reads `id`
+
+**Severity:** high  
+**Location:** `lib/settings/tabs/notes_tab.dart` — `_viewNote` (line 163),
+`_deleteNote` (lines 184, 189, 254) and the optimistic row helpers (lines 117,
+235).
+
+**Observed:** `GET /agents/{agent_id}/notes` returns every row with a
+`note_id` key and no `id` (`api_service/routers/notes_router.py` lines 34-45;
+`GET /notes/{note_id}` likewise at line 80). This has been the wire shape since
+2026-06-08. `NotesTab` reads `note['id']` everywhere. For a real backend note
+that value is `null`, so editing interpolates the URL as `PUT /notes/null`
+(wrong path, 404/422) and tapping delete evaluates `note['id'] as String`,
+which throws a `TypeError` synchronously in the `onPressed` callback — no
+`DELETE` is ever issued and the row stays on screen. Only the optimistic
+`__temp_*` rows carry an `id`, so the existing suite (whose `noteJson()`
+fixture always sets `id`) never exercises the real shape and both paths appear
+to work.
+
+**Expected:** Read the server key, e.g.
+`final noteId = (note['note_id'] ?? note['id']) as String?`, and use it for the
+PUT path, the DELETE path, the rollback predicate and the temp-row check.
+
+**Test impact:** `test/widget/notes_tab_backend_contract_test.dart` feeds
+backend-shaped rows (`note_id`, no `id`). It locks the current contract: an edit
+PUTs to `/notes/null`, and a delete throws `TypeError` with no DELETE request.
+Once fixed, invert to expect `PUT`/`DELETE /notes/n1` and no exception.
+
+## 2026-11-20 — Note edit/delete omit the required `agent_id` query parameter
+
+**Severity:** high  
+**Location:** `lib/settings/tabs/notes_tab.dart` — `_viewNote` (line 163) and
+`_deleteNote` (line 189); `lib/services/api_service/api_client.dart` — `put`
+(lines 161-179) and `delete` (lines 181-197), which offer no query-parameter
+argument.
+
+**Observed:** Since commit `41e7a83` (Issue #144), the backend's bare-id note
+routes `GET|PUT|DELETE /notes/{note_id}` and `POST /notes/{note_id}/extend`
+declare `agent_id: str` as a **required query parameter** so row access is
+scoped to the owning agent (a foreign or missing id yields 422/404). The tab
+builds a path-only URL and `ApiClient.put`/`delete` have no query hook, so
+every real edit or delete is rejected with FastAPI 422; the optimistic change
+is rolled back and an `ApiException(422)` snackbar is shown. Notes can never be
+edited or deleted against the real backend, independently of the `note_id` bug
+above. The existing tab tests register routes by path only (FakeHttp ignores
+the query string), so they cannot detect the omission.
+
+**Expected:** Send the owner on every bare-id note request, e.g.
+`put('/notes/$noteId?agent_id=$_selectedAgentId', ...)` and the equivalent
+`delete`, or add a `queryParams` argument to `ApiClient.put`/`delete`.
+
+**Test impact:** `test/widget/notes_tab_backend_contract_test.dart` (legacy
+`id` fixtures, isolating this from the `note_id` finding) asserts the edit PUT
+and delete DELETE URLs carry no `agent_id`. Once fixed, expect
+`url.queryParameters['agent_id'] == 'a1'` on both.
+
+## 2026-11-20 — Alarm cancel omits the required `agent_id` query parameter
+
+**Severity:** high  
+**Location:** `lib/settings/tabs/alarms_tab.dart` — `_cancelAlarm` (line 143);
+`lib/services/api_service/api_client.dart` — `delete` (lines 181-197).
+
+**Observed:** Since commit `75e87f5` (Issue #145), the backend's
+`DELETE /alarms/{alarm_id}` declares `agent_id: str` as a required query
+parameter and scopes cancellation to that owner's rows. The tab sends a bare
+`/alarms/$alarmId`, so the backend answers 422; the optimistic removal at
+line 146 is rolled back and an `ApiException(422)` snackbar is shown. Users can
+never cancel an alarm against the real backend. `alarms_tab_test.dart`
+registers `DELETE /alarms/x1` by path only, so the missing query is invisible.
+
+**Expected:** Append the owner, e.g.
+`delete('/alarms/$alarmId?agent_id=$_selectedAgentId')`, or extend
+`ApiClient.delete` with a query-parameter hook.
+
+**Test impact:** `test/widget/alarms_tab_backend_contract_test.dart` asserts
+the cancel DELETE currently has no `agent_id` query parameter. Once fixed,
+expect `url.queryParameters['agent_id'] == 'a1'`.
+
 ## 2026-11-20 — Password-type app config fields render unmasked
 
 **Severity:** low  
