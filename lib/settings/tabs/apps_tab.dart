@@ -403,8 +403,17 @@ class _AppsTabState extends State<AppsTab> {
     return value == null ? fallback : value.toString();
   }
 
+  /// Reads a config-schema field's `required` flag defensively. The same
+  /// unvalidated manifest JSON that feeds [_schemaText]/[_enumValues] supplies
+  /// this flag (GET /apps/{app_id}/config-schema proxies `config_schema`
+  /// verbatim), so a custom-app manifest — or a cached/stale record — can carry
+  /// "true"/"1" instead of a real JSON boolean. A bare `== true` then reads a
+  /// required field as optional: its inline validator skips the "Required"
+  /// check and an empty value is persisted, which the app only discovers at
+  /// runtime. Parse through the shared wire-flag reader every other boolean in
+  /// this feature uses, so stringified flags still enforce the schema.
   static bool _schemaRequired(dynamic field) =>
-      field is Map && field['required'] == true;
+      field is Map && parseBoolFlag(field['required']);
 
   /// Config-schema fields whose value is a structured JSON document rather
   /// than a scalar. The backend stores config as a JSON object and many apps
