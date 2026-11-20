@@ -358,8 +358,16 @@ class _MyAppState extends State<MyApp> {
           // A reachable backend that rejected the stored password (or a
           // stalled credential exchange) used to fall through silently. Keep
           // the reason so the connect screen can explain why setup reopened.
+          // The connect screen this feeds is the manual-entry form, which has
+          // host/port fields but NO username/password fields — sign-in lives
+          // one "Test Connection" tap away on the "Backend Found" card. Telling
+          // the user only to "sign in again" named a control that is not on the
+          // screen they are looking at, so the recovery step was not
+          // discoverable and the error read as a dead-end. Point at the actual
+          // affordance so the stale-credential recovery path stays actionable.
+          // Reuses the existing error banner — no new widget.
           _restoreError =
-              'Could not sign in with the saved credentials. Check the address and sign in again.';
+              'Could not sign in with the saved credentials. Check the address, then tap Test Connection to sign in again.';
         } else {
           final ok = await _backendService
               .tryConnect(_backendService.savedUrl!)
