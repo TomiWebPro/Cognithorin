@@ -49,12 +49,18 @@ class FleetStatsDialog extends StatefulWidget {
   /// one agent had no way to reach that agent's notes, diary, alarms or runtime
   /// without closing the dialog and hunting back through the Agents tab.
   final void Function(String agentId, String section)? onOpenAgentSection;
+  /// Preselects the agent whose Stats view was opened from another agent-data
+  /// view through [AgentSectionNav]. Without it the dialog always opened on
+  /// "All agents", so the new 'stats' chip offered no way back to a specific
+  /// agent's numbers. An id that is no longer in [agents] falls back to all.
+  final String? initialAgentId;
 
   const FleetStatsDialog({
     super.key,
     required this.statsService,
     required this.agents,
     this.onOpenAgentSection,
+    this.initialAgentId,
   });
 
   @override
@@ -87,6 +93,10 @@ class _FleetStatsDialogState extends State<FleetStatsDialog> {
   @override
   void initState() {
     super.initState();
+    final initial = widget.initialAgentId;
+    if (initial != null && widget.agents.any((a) => a.agentId == initial)) {
+      _agentId = initial;
+    }
     _fetch();
   }
 

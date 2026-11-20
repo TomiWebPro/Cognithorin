@@ -241,6 +241,14 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// open them here from any of the other views. Callers that are themselves a
   /// dialog pop it before calling this; the shared nav bar does that for us.
   void _openAgentSection(String agentId, String section) {
+    // Stats is the dialog counterpart of Context/Runtime: open it filtered to
+    // this agent so the jump lands on the clicked agent's numbers. Opening a
+    // dialog here is safe even from the Context/Runtime dialogs because those
+    // pop themselves before calling this method.
+    if (section == 'stats') {
+      _viewFleetStats(agentId: agentId);
+      return;
+    }
     if (section == 'context' || section == 'runtime') {
       for (final agent in _agents) {
         if (agent.agentId != agentId) continue;
@@ -1218,12 +1226,15 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// GET /stats/timing). Unlike the per-agent Fleet Runtime view, these
   /// aggregate across every agent and accept a period + optional agent_id
   /// filter, so all six windows and a single-agent drill-down are selectable.
-  void _viewFleetStats() {
+  void _viewFleetStats({String? agentId}) {
     showDialog(
       context: context,
       builder: (ctx) => FleetStatsDialog(
         statsService: _statsService,
         agents: _agents,
+        // Arriving from another agent-data view via the 'stats' nav chip must
+        // open on that agent; the global card still opens on "All agents".
+        initialAgentId: agentId,
         // Filtering the global stats to one agent makes the dialog an
         // agent-data view. Offer the same section jump bar every other such
         // view has; pop this dialog first so the destination (a tab or the
@@ -1715,7 +1726,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                             onViewContext: _viewContext,
                             onViewRuntime: _viewRuntime,
                             onViewFleetRuntime: _viewFleetRuntime,
-                            onViewFleetStats: _viewFleetStats,
+                            onViewFleetStats: () => _viewFleetStats(),
                             onOpenAgentSection: _openAgentSection,
                           ),
                           AppsTab(
