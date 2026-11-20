@@ -873,8 +873,18 @@ class _ConnectContentState extends State<ConnectContent> {
     // sibling `_runLogin` path does (see its equivalent `!mounted` block).
     // Harmless on the onboarding home, where main.dart's flip listener already
     // set both values.
+    //
+    // Only an *authenticated* probe (creds carried) produces a fresh session
+    // whose URL/token must be handed to the ApiClient here. A plain
+    // "Test Connection" (authenticate: false) carries no credentials, so
+    // `tryConnect` leaves the previous session's token in the service while
+    // repointing its currentUrl to the merely-tested host. Reconciling that
+    // result on disposal paired the tested base URL with the *old* session's
+    // token; the dashboard then 401s on every request with the reconnect route
+    // gone and no login form to correct it — a dead-end. There is no new
+    // session to hand off in that case, so leave the ApiClient on the live one.
     if (!mounted) {
-      if (success) {
+      if (success && creds != null) {
         final currentUrl = widget.backendService.currentUrl;
         final token = widget.backendService.token;
         if (currentUrl != null) widget.apiClient.setBaseUrl(currentUrl);
