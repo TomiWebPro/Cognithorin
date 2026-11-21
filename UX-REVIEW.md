@@ -3182,3 +3182,21 @@ This is the alternating audit half of the cycle (pass 210 immediately before it 
 - Only `UX-REVIEW.md` (this dept's tracker) was changed this run; no `lib/**` file was touched, no `test/` file was added and no caller signature changed. The unrelated pre-existing `analysis_options.yaml` modification (analyzer `exclude:` entries for build/platform dirs) is another dept's work and was left untouched.
 
 ---
+
+## Widget/system pass 212 — 2026-11-21 (fresh-eyes review, saturated)
+
+This is the alternating widget/system half of the cycle (pass 211 immediately before it was a read-only UX audit that filed no new findings). A fresh-eyes re-read of all 35 `lib/reuseable_widgets/**` and all 9 `lib/theme/**` files (theme tokens + barrels, state/feedback widgets, dialogs, form controls, formatters), plus one independent fresh-eyes sub-agent pass over the same full scope with real call-site reachability, raw-literal and spoken-vs-visible checks, each reading the tracker (122 closed `[fe-ux]`, 0 open) and GREP-deduping every candidate. **No new, distinct, user-reachable or authorable-for-adoption defect survived, so no `lib/**` file was changed.** `git diff HEAD -- lib/reuseable_widgets lib/theme` is empty — the files are exactly the audited state. Consistent with the saturated widget/system passes 188/192/194/196/198/200/202/206/208/210.
+
+### Near-misses (deduped / disproved)
+- **`app_icon.dart:89` unconditional `Theme.of(context)` vs. its isolation doc** — the doc (L94–98) promises bare-widget-test usability and the `IconTheme` lookup deliberately uses `dependOnInheritedWidgetOfExactType` to avoid throwing, yet `Theme.of(context).colorScheme` runs unconditionally. Deduped: tracker L3008 (pass 203) explicitly dropped this as a zero-caller `Theme.of` doc nit; no in-tree caller builds it without a Theme. Prior ruling not re-litigated.
+- **`status_indicator.dart:107` (`StatusChip`) custom `semanticLabel` drops the tone cue** — an override on a danger/warning chip removes the spoken "Error:"/"Warning:" prefix, leaving colour-only status. Deduped: documented override "when a screen needs more precise wording" (caller carries the meaning), identical pattern in `StatusBanner`/`ResultDialog`, zero-caller latent in the signed-off override family (passes 152/204).
+- **`app_snack_bar.dart:87–91` message `Text` lacks `overflow: ellipsis`** — disproved: the message is an `Expanded` child with a tight width, so backend text soft-wraps within the box and cannot bleed; the full string is carried by the single `Semantics` label; instrumented 3× text-scaling probes raised no render exception (passes 165/188).
+- Raw-literal invariant re-confirmed: the only live `Colors.*` are `Colors.transparent` (`inline_action_button.dart:148`) and the `Colors.deepPurple` seed (`app_theme.dart:14`); every `fontSize:` literal is an M3 token in `app_typography.dart`; every alpha is a token or the signed-off set; every interactive control resolves to ≥48dp. There remain **0 open `[ ] [fe-ux]` findings**.
+
+### Verification
+- Fresh-eyes re-read of all 44 owned files plus one independent sub-agent pass, each returning "NO NEW DEFECT" with an explicit dedup/disprove section.
+- `flutter analyze` → clean ("No issues found!", 2.7s).
+- `flutter test` → pass ("All tests passed!", 2 tests).
+- Only `UX-REVIEW.md` was changed this run; no `lib/**` file was touched, no `test/` file was added and no caller signature changed. The unrelated pre-existing `analysis_options.yaml` modification (analyzer `exclude:` entries for build/platform dirs) is another dept's work and was left untouched.
+
+---
