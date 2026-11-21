@@ -163,6 +163,15 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
   Future<void> _testModel(_ModelEntry entry) async {
     final name = entry.label.trim();
     if (name.isEmpty) return;
+    if (!entry.canTest) {
+      // test-model looks the model up by its *persisted* key in the backend's
+      // `models` map. A freshly added or renamed row only exists locally until
+      // Save writes it, so probing it here is a guaranteed 400 ("Model ... not
+      // found") for a model the user can plainly see in the list. The button is
+      // disabled for these rows; keep this guard for callers that bypass it.
+      _showError('Save this model before testing it');
+      return;
+    }
     // POST /providers/{name}/test-model/{model} is not read-only: it persists
     // `active_models[model] = available` and recomputes the provider-level
     // `is_active` (endpoint/manager.py) — even when the probe fails, in which
@@ -349,10 +358,18 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
                                           strokeWidth: 2),
                                     )
                                   : const Icon(Icons.wifi_find, size: 20),
-                              tooltip: 'Test model',
-                              onPressed: isTesting
-                                  ? null
-                                  : () => _testModel(entry),
+                              // The backend can only probe a name that is
+                              // already in its `models` map. Keep the action
+                              // unavailable (with a reason) for rows whose
+                              // name was added or changed in this unsaved
+                              // editor, instead of letting the probe fail with
+                              // a confusing 400.
+                              tooltip: entry.canTest
+                                  ? 'Test model'
+                                  : 'Save this model before testing it',
+                              onPressed: !isTesting && entry.canTest
+                                  ? () => _testModel(entry)
+                                  : null,
                             ),
                             IconButton(
                               icon: Icon(
@@ -397,13 +414,22 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
 class _ModelEntry {
   String label;
   String value;
+  /// The model name as the backend currently stores it. `test-model` resolves
+  /// the model by this persisted key, so a row that was just added or renamed
+  /// in this editor cannot be probed until Save writes the new name.
+  final String persistedName;
   late final TextEditingController labelCtrl;
   late final TextEditingController valueCtrl;
 
-  _ModelEntry({required this.label, required this.value}) {
+  _ModelEntry({required this.label, required this.value})
+      : persistedName = label {
     labelCtrl = TextEditingController(text: label);
     valueCtrl = TextEditingController(text: value);
   }
+
+  /// Whether this row's name still matches what the backend can look up.
+  bool get canTest =>
+      label.trim().isNotEmpty && label.trim() == persistedName;
 
   void dispose() {
     labelCtrl.dispose();
