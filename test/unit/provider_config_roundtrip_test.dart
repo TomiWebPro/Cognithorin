@@ -137,22 +137,23 @@ void main() {
       expect(restored.maxConcurrent, original.maxConcurrent);
     });
 
-    test('a redacted api_key echo and optional nulls are handled verbatim', () {
+    test('a redacted api_key echo parses as no key and is omitted on save', () {
       // The backend redacts live secrets to this literal on every response.
-      // The client must store it unchanged (not drop or reinterpret it), and
-      // toJson must keep emitting the optional keys when they are non-null.
+      // The client must parse it as "no key supplied" (never mistake it for
+      // a real key), and toJson must omit the optional keys when null so a
+      // PUT built from a GET keeps the stored key.
       final payload = fullServerPayload()
         ..['api_key'] = '***redacted***'
         ..remove('auth_header_name')
         ..remove('response_usage_cost_path');
 
       final p = ProviderRecord.fromJson(payload);
-      expect(p.apiKey, '***redacted***');
+      expect(p.apiKey, isNull);
       expect(p.authHeaderName, isNull);
       expect(p.responseUsageCostPath, isNull);
 
       final json = p.toJson();
-      expect(json['api_key'], '***redacted***');
+      expect(json.containsKey('api_key'), isFalse);
       expect(json.containsKey('auth_header_name'), isFalse);
       expect(json.containsKey('response_usage_cost_path'), isFalse);
     });

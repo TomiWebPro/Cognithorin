@@ -159,7 +159,7 @@ void main() {
 
     test('a 401 response calls onUnauthorized', () async {
       var unauthorizedCalls = 0;
-      apiClient.onUnauthorized = () => unauthorizedCalls++;
+      apiClient.onUnauthorized = (message, token) => unauthorizedCalls++;
       fake.jsonGet('/settings', {'detail': 'expired'}, statusCode: 401);
 
       await expectLater(

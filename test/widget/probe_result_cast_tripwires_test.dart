@@ -7,17 +7,16 @@
 /// widget dialogs has ever been driven with a wrongly-typed payload. This file
 /// locks the observable widget-layer contract:
 ///
-///   * a string `latency_ms` reaches the `as num` cast *inside the dialog
-///     builder*, which runs on a later frame outside the surrounding
-///     `try/catch`. The `TypeError` therefore escapes as a framework error and
-///     the result dialog never renders its rows.
-///   * a string `available` hits the `as bool?` cast *inside* the `try` block,
-///     so it is caught: no result dialog opens, the model/provider is marked
-///     inactive, and a snackbar surfaces the failure.
+///   * a string `latency_ms` is coerced by the shared `formatLatencyMs`
+///     reader, so no `TypeError` escapes and the result dialog renders its
+///     rows, including the latency row.
+///   * a string `available` is coerced by the shared `parseAvailableFlag`
+///     reader inside the probe `try` block, so the success dialog opens with
+///     no snackbar.
 ///
-/// These are tripwires, not an endorsement: when a defensive-reader/coercion
-/// fix lands here (several are already queued on sibling depts' branches),
-/// invert them to expect the coerced value and a rendered dialog. No socket,
+/// The previous strict-cast behavior (a `TypeError` escaping the dialog build
+/// for `latency_ms`, a caught failure + snackbar for `available`) is gone;
+/// these tests lock the coercive contract that replaced it. No socket,
 /// platform channel, secure storage or real service is touched — every probe
 /// is answered by an in-memory [ProviderService] fake.
 library;
@@ -50,7 +49,8 @@ class _ProbeService extends ProviderService {
   }
 
   @override
-  Future<Map<String, dynamic>> testProvider(String name) async {
+  Future<Map<String, dynamic>> testProvider(String name,
+      {String? model}) async {
     calls.add('provider:$name');
     return Map<String, dynamic>.from(result);
   }
@@ -102,11 +102,14 @@ void main() {
               providers: <ProviderRecord>[_provider()],
               providerService: service,
               onReload: () {},
+              onManageModels: (_) {},
+              onOpenProviders: () {},
+              onToggleActive: (_, _, _) async {},
             ),
           ),
         );
 
-    testWidgets('a string latency_ms escapes from the result dialog build',
+    testWidgets('a string latency_ms is coerced and renders its latency row',
         (tester) async {
       service.result = <String, dynamic>{
         'available': true,
@@ -118,13 +121,13 @@ void main() {
       });
 
       expect(service.calls, ['model:Acme/gpt-4o']);
-      expect(errors.where(_isTypeError), isNotEmpty,
-          reason: 'The latency cast lives in the dialog builder, outside the '
-              'probe try/catch; once coerced, expect a rendered latency row.');
-      expect(find.text('Model OK'), findsNothing);
+      expect(errors.where(_isTypeError), isEmpty,
+          reason: 'formatLatencyMs coerces the string; nothing escapes.');
+      expect(find.text('Model OK'), findsOneWidget);
+      expect(find.text('Latency: 42 ms'), findsOneWidget);
     });
 
-    testWidgets('a string available is caught and surfaces a snackbar',
+    testWidgets('a string available is coerced and renders the success dialog',
         (tester) async {
       service.result = <String, dynamic>{'available': 'true'};
 
@@ -134,9 +137,9 @@ void main() {
 
       expect(service.calls, ['model:Acme/gpt-4o']);
       expect(errors.where(_isTypeError), isEmpty,
-          reason: 'This cast is inside the try block, so it must not escape.');
-      expect(find.text('Model OK'), findsNothing);
-      expect(find.byType(SnackBar), findsOneWidget);
+          reason: 'parseAvailableFlag coerces the string, so it must not escape.');
+      expect(find.text('Model OK'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
     });
   });
 
@@ -165,7 +168,7 @@ void main() {
       await tester.tap(find.widgetWithText(PopupMenuItem<String>, 'Test'));
     }
 
-    testWidgets('a string latency_ms escapes from the result dialog build',
+    testWidgets('a string latency_ms is coerced and renders its latency row',
         (tester) async {
       service.result = <String, dynamic>{
         'available': true,
@@ -175,11 +178,12 @@ void main() {
       final errors = await _captureErrors(tester, app(), () => runProbe(tester));
 
       expect(service.calls, ['provider:Acme']);
-      expect(errors.where(_isTypeError), isNotEmpty);
-      expect(find.text('Provider OK'), findsNothing);
+      expect(errors.where(_isTypeError), isEmpty);
+      expect(find.text('Provider OK'), findsOneWidget);
+      expect(find.text('Latency: 42 ms'), findsOneWidget);
     });
 
-    testWidgets('a string available is caught and surfaces a snackbar',
+    testWidgets('a string available is coerced and renders the success dialog',
         (tester) async {
       service.result = <String, dynamic>{'available': 'true'};
 
@@ -187,8 +191,8 @@ void main() {
 
       expect(service.calls, ['provider:Acme']);
       expect(errors.where(_isTypeError), isEmpty);
-      expect(find.text('Provider OK'), findsNothing);
-      expect(find.textContaining('Test failed:'), findsOneWidget);
+      expect(find.text('Provider OK'), findsOneWidget);
+      expect(find.textContaining('Test failed:'), findsNothing);
     });
   });
 
@@ -208,7 +212,7 @@ void main() {
       await tester.tap(find.widgetWithText(TextButton, 'Test'));
     }
 
-    testWidgets('a string latency_ms escapes from the result dialog build',
+    testWidgets('a string latency_ms is coerced and renders its latency row',
         (tester) async {
       service.result = <String, dynamic>{
         'available': true,
@@ -218,11 +222,12 @@ void main() {
       final errors = await _captureErrors(tester, app(), () => runProbe(tester));
 
       expect(service.calls, ['provider:Acme']);
-      expect(errors.where(_isTypeError), isNotEmpty);
-      expect(find.text('Connection successful'), findsNothing);
+      expect(errors.where(_isTypeError), isEmpty);
+      expect(find.text('Connection successful'), findsOneWidget);
+      expect(find.text('Latency: 42 ms'), findsOneWidget);
     });
 
-    testWidgets('a string available is caught and surfaces a snackbar',
+    testWidgets('a string available is coerced and renders the success dialog',
         (tester) async {
       service.result = <String, dynamic>{'available': 'true'};
 
@@ -230,8 +235,8 @@ void main() {
 
       expect(service.calls, ['provider:Acme']);
       expect(errors.where(_isTypeError), isEmpty);
-      expect(find.text('Connection successful'), findsNothing);
-      expect(find.byType(SnackBar), findsOneWidget);
+      expect(find.text('Connection successful'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
     });
   });
 
@@ -245,6 +250,7 @@ void main() {
             providerName: 'Acme',
             models: const <String, String>{'gpt-4o': 'gpt-4o'},
             activeModels: const <String, bool>{'gpt-4o': false},
+            provider: _provider(),
             providerService: service,
             onSave: (_, _, _) async {},
           ),
@@ -254,7 +260,7 @@ void main() {
       await tester.tap(find.byTooltip('Test model'));
     }
 
-    testWidgets('a string latency_ms escapes from the result dialog build',
+    testWidgets('a string latency_ms is coerced and renders its latency row',
         (tester) async {
       service.result = <String, dynamic>{
         'available': true,
@@ -264,11 +270,12 @@ void main() {
       final errors = await _captureErrors(tester, app(), () => runProbe(tester));
 
       expect(service.calls, ['model:Acme/gpt-4o']);
-      expect(errors.where(_isTypeError), isNotEmpty);
-      expect(find.text('Model OK'), findsNothing);
+      expect(errors.where(_isTypeError), isEmpty);
+      expect(find.text('Model OK'), findsOneWidget);
+      expect(find.text('Latency: 42 ms'), findsOneWidget);
     });
 
-    testWidgets('a string available is caught and surfaces a snackbar',
+    testWidgets('a string available is coerced and renders the success dialog',
         (tester) async {
       service.result = <String, dynamic>{'available': 'true'};
 
@@ -276,8 +283,8 @@ void main() {
 
       expect(service.calls, ['model:Acme/gpt-4o']);
       expect(errors.where(_isTypeError), isEmpty);
-      expect(find.text('Model OK'), findsNothing);
-      expect(find.byType(SnackBar), findsOneWidget);
+      expect(find.text('Model OK'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
     });
   });
 }

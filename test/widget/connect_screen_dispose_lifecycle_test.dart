@@ -17,6 +17,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:cognithor_frontend/onboarding_screens/connect_screen.dart';
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
@@ -53,8 +54,19 @@ class _GatedBackend extends BackendConnectionService {
     return gate.future;
   }
 
+  // The merged init path awaits loadCredentials (secure storage) before its
+  // first probe; stub it so pumps are not gated on a platform channel.
+  @override
+  Future<(String?, String?)> loadCredentials() async => (null, null);
+
+  String? currentUrlOverride;
+
+  @override
+  String? get currentUrl => currentUrlOverride;
+
   @override
   Future<bool> tryConnect(String url, {String? username, String? password}) {
+    currentUrlOverride = url;
     final gate = Completer<bool>();
     tryConnectGates.add(gate);
     return gate.future;
@@ -117,6 +129,15 @@ void main() {
         (w) => w is TextField && w.decoration?.labelText == label,
       );
 
+  String makePasskey({required String host}) => base64.encode(utf8.encode(
+        jsonEncode({
+          'host': host,
+          'port': 4464,
+          'username': 'admin',
+          'password': 'pw',
+        }),
+      ));
+
   Future<void> pumpConnect(WidgetTester tester, {String? initialUrl}) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -142,24 +163,30 @@ void main() {
     await tester.pump();
   }
 
-  /// Boots with an initial URL, probes it without credentials and settles the
+  /// Boots with an initial URL, refuses the mount's own saved-URL probe so the
+  /// manual form comes up, then probes without credentials and settles the
   /// gate so the "Backend Found" card (and its Login button) is on screen.
   Future<void> reachConnectedCard(WidgetTester tester) async {
     await pumpConnect(tester, initialUrl: url);
+    backend.tryConnectGates.single.complete(false);
+    await tester.pump();
     await tester.tap(find.widgetWithText(OutlinedButton, 'Test Connection'));
     await tester.pump();
     backend.infoOverride = _GatedBackend.info;
     backend.tokenOverride = 'connected-token';
-    backend.tryConnectGates.single.complete(true);
+    backend.tryConnectGates.last.complete(true);
     await tester.pump();
     expect(find.text('Backend Found'), findsOneWidget);
   }
 
-  Future<void> startLogin(WidgetTester tester, String password) async {
-    await tester.enterText(fieldByLabel('Password'), password);
+  /// Login re-probes with the entered credentials via tryConnect (not the
+  /// legacy login() token call).
+  Future<void> startLogin(WidgetTester tester) async {
+    await tester.enterText(fieldByLabel('Username'), 'admin');
+    await tester.enterText(fieldByLabel('Password'), 'secret');
     await tester.tap(find.widgetWithText(FilledButton, 'Login'));
     await tester.pump();
-    expect(backend.loginGates, hasLength(1));
+    expect(backend.tryConnectGates, hasLength(3));
   }
 
   group('disposal during in-flight onboarding work', () {
@@ -182,18 +209,22 @@ void main() {
     testWidgets('a settled Test Connection never reports onConnected after '
         'disposal', (tester) async {
       await pumpConnect(tester, initialUrl: url);
+      // Refuse the mount's own probe so the manual form (and its button)
+      // comes up; the tapped probe is the second gate.
+      backend.tryConnectGates.single.complete(false);
+      await tester.pump();
       await tester.tap(find.widgetWithText(OutlinedButton, 'Test Connection'));
       await tester.pump();
-      expect(backend.tryConnectGates, hasLength(1));
+      expect(backend.tryConnectGates, hasLength(2));
 
       await disposeConnect(tester);
       backend.infoOverride = _GatedBackend.info;
-      backend.tryConnectGates.single.complete(true);
+      backend.tryConnectGates.last.complete(true);
       await tester.pump();
       await tester.pump();
 
-      // _testConnection's `if (!mounted) return;` short-circuits before the
-      // success branch saves anything or reports onboarding complete.
+      // The credential-less probe has no session to reconcile, so disposal
+      // drops the whole hand-off: nothing is saved and nothing is reported.
       expect(tester.takeException(), isNull);
       expect(connectedCalls, 0);
       expect(backend.savedUrls, isEmpty);
@@ -202,57 +233,65 @@ void main() {
       expect(apiClient.token, isNull);
     });
 
-    testWidgets('a settled login installs no token and fires no callback '
+    testWidgets('a settled login reconciles the client but fires no callback '
         'after disposal', (tester) async {
       await reachConnectedCard(tester);
-      await startLogin(tester, 'secret');
+      await startLogin(tester);
 
       await disposeConnect(tester);
-      backend.loginGates.single.complete('jwt-123');
+      backend.tryConnectGates.last.complete(true);
       await tester.pump();
       await tester.pump();
 
-      // _login's `if (!mounted) return;` after the await keeps all of its
-      // side effects (token, credentials, URL and onConnected) from landing.
+      // The widget is gone, so onConnected never fires — but the service
+      // already committed the session, so the client is reconciled to it and
+      // the session is persisted instead of being silently dropped.
       expect(tester.takeException(), isNull);
-      expect(backend.setTokens, isEmpty);
-      expect(backend.savedCredentials, isEmpty);
-      expect(backend.savedUrls, isEmpty);
-      expect(apiClient.token, isNull);
       expect(connectedCalls, 0);
+      expect(backend.setTokens, isEmpty);
+      expect(apiClient.baseUrl, url);
+      expect(apiClient.token, 'connected-token');
+      expect(backend.savedCredentials, [('admin', 'secret')]);
+      expect(backend.savedUrls, [url]);
     });
   });
 
-  /// The narrowest guard: _login awaits saveUrl between installing the token
-  /// and calling onConnected (connect_screen.dart L240-242). Disposing in that
-  /// window must still install the token but must NOT report completion — the
-  /// `if (!mounted) return;` at L241 is the only thing preventing it.
-  testWidgets('a disposal between saveUrl and onConnected suppresses only the '
-      'callback', (tester) async {
-    backend.gateSaveUrl = true;
-    await reachConnectedCard(tester);
-    await startLogin(tester, 'secret');
+  /// An authenticated probe that settles after its screen was disposed must
+  /// still land the session on the shared client (the service already
+  /// committed it) but must never report completion for the abandoned screen.
+  testWidgets('a settled passkey probe reconciles but never reports after '
+      'disposal', (tester) async {
+    await pumpConnect(tester);
+    // No saved URL, so auto-detect runs; refuse it to reach manual entry.
+    backend.autoDetectGate!.complete(null);
+    await tester.pump();
+    expect(find.text('Manual Entry'), findsOneWidget);
 
-    // Settle the token: setToken/saveCredentials/apiClient.setToken all land,
-    // then _login blocks on the gated saveUrl.
-    backend.loginGates.single.complete('jwt-123');
+    await tester.tap(find.widgetWithText(TextButton, 'Paste Passkey'));
     await tester.pump();
+    await tester.enterText(
+      fieldByLabel('Paste passkey here'),
+      makePasskey(host: '192.168.1.10'),
+    );
+    final apply = find.widgetWithText(OutlinedButton, 'Apply Passkey');
+    await tester.ensureVisible(apply);
     await tester.pump();
-    expect(backend.setTokens, ['jwt-123']);
-    expect(backend.savedCredentials, [('admin', 'secret')]);
-    expect(apiClient.token, 'jwt-123');
-    expect(backend.savedUrls, isEmpty);
-    expect(connectedCalls, 0);
+    await tester.tap(apply);
+    await tester.pump();
+    expect(backend.tryConnectGates, hasLength(1));
 
     await disposeConnect(tester);
-    backend.saveUrlGate.complete();
+    backend.infoOverride = _GatedBackend.info;
+    backend.tokenOverride = 'connected-token';
+    backend.tryConnectGates.single.complete(true);
     await tester.pump();
     await tester.pump();
 
     expect(tester.takeException(), isNull);
     expect(connectedCalls, 0);
-    // The side effects that happened before the await are unchanged.
-    expect(backend.setTokens, ['jwt-123']);
-    expect(apiClient.token, 'jwt-123');
+    expect(apiClient.baseUrl, 'http://192.168.1.10:4464');
+    expect(apiClient.token, 'connected-token');
+    expect(backend.savedCredentials, [('admin', 'pw')]);
+    expect(backend.savedUrls, ['http://192.168.1.10:4464']);
   });
 }

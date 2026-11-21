@@ -16,7 +16,6 @@ import 'provider_form_screen.dart';
 import 'model_management_screen.dart';
 import 'model_test_provider_service.dart';
 import 'fleet_stats_dialog.dart';
-import 'test_result_format.dart';
 import 'agent_section_nav.dart';
 import 'tabs/connection_tab.dart';
 import 'tabs/providers_tab.dart';
@@ -974,7 +973,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       // GET /agents/{id}/alarms is the authoritative, working source; prefer it
       // here so the Runtime view surfaces every alarm the backend offers, and
       // fall back to the runtime payload only if that lookup fails.
-      List<Map<String, dynamic>>? agentAlarms;
+      List<AlarmRecord>? agentAlarms;
       try {
         final data =
             await widget.apiClient.get('/agents/${agent.agentId}/alarms');
@@ -1031,21 +1030,17 @@ class _SettingsScreenState extends State<SettingsScreen>
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  _runtimeField(note, const ['title']).isEmpty
+                                  note.title.isEmpty
                                       ? '(untitled)'
-                                      : _runtimeField(note, const ['title']),
+                                      : note.title,
                                   style: const TextStyle(
                                       fontSize: 12, fontWeight: FontWeight.w600),
                                 ),
-                                if (_runtimeField(note, const ['content'])
-                                    .isNotEmpty)
-                                  Text(
-                                      _runtimeField(note, const ['content']),
+                                if (note.content.isNotEmpty)
+                                  Text(note.content,
                                       style: const TextStyle(fontSize: 11)),
-                                if (_runtimeField(note, const ['created_at'])
-                                    .isNotEmpty)
-                                  Text(
-                                      _runtimeField(note, const ['created_at']),
+                                if ((note.createdAt ?? '').isNotEmpty)
+                                  Text(note.createdAt!,
                                       style: const TextStyle(
                                           fontSize: 10, color: Colors.grey)),
                               ],
@@ -1064,16 +1059,16 @@ class _SettingsScreenState extends State<SettingsScreen>
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  _runtimeField(alarm, const ['message']).isEmpty
+                                  alarm.message.isEmpty
                                       ? '(no message)'
-                                      : _runtimeField(alarm, const ['message']),
+                                      : alarm.message,
                                   style: const TextStyle(
                                       fontSize: 12, fontWeight: FontWeight.w600),
                                 ),
                                 Text(
-                                  '${_runtimeField(alarm, const ['alarm_time', 'time'])}'
-                                  '  ·  ${_runtimeField(alarm, const ['time_type'])}'
-                                  '${_alarmTriggered(alarm) ? '  · triggered' : ''}',
+                                  '${alarm.alarmTime}'
+                                  '  ·  ${alarm.timeType}'
+                                  '${alarm.triggered ? '  · triggered' : ''}',
                                   style: const TextStyle(
                                       fontSize: 11, color: Colors.grey),
                                 ),
@@ -1101,8 +1096,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                                 // dialog and shows '?' for an empty role instead
                                 // of a blank leading space.
                                 Text(
-                                  '${_runtimeField(a, const ['role']).isEmpty ? '?' : _runtimeField(a, const ['role'])}'
-                                  '  ${_runtimeField(a, const ['created_at'])}',
+                                  '${a.role.isEmpty ? '?' : a.role}'
+                                  '  ${a.createdAt ?? ''}',
                                   style: const TextStyle(
                                       fontSize: 11, color: Colors.grey),
                                 ),
@@ -1116,7 +1111,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                                 // from summary to content also covers an empty
                                 // summary, which the old `??` check let blank.
                                 Text(
-                                  _runtimeField(a, const ['summary', 'content']),
+                                  a.summary.isNotEmpty
+                                      ? a.summary
+                                      : a.content,
                                   style: const TextStyle(fontSize: 12),
                                 ),
                               ],
@@ -1361,58 +1358,31 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// the backend's `alarm_service`/`alarm_svc` naming mismatch. One malformed
   /// row would therefore hide every real alarm. Skip bad entries so the valid
   /// ones still surface, and return null only when the payload has no list at
-  /// all (preserving the existing fallback).
-  static List<Map<String, dynamic>>? _alarmRecords(dynamic value) {
+  /// all (preserving the existing fallback). Each entry is parsed to an
+  /// [AlarmRecord], whose `fromJson` already coerces scalar echoes.
+  static List<AlarmRecord>? _alarmRecords(dynamic value) {
     if (value is! List) return null;
-    return value.whereType<Map<String, dynamic>>().toList();
-  }
-
-  /// Reads an alarm's `triggered` flag defensively. Both runtime views
-  /// re-fetch /agents/{id}/alarms (the runtime payload's alarm copy is never
-  /// populated by the backend), and a cached/stringified flag ("true"/"1")
-  /// compared directly with `== true` would render a fired alarm as pending.
-  /// Parse the common spellings, matching the Alarms tab's reader.
-  static bool _alarmTriggered(Map<String, dynamic> alarm) {
-    final value = alarm['triggered'];
-    if (value is bool) return value;
-    final raw = value?.toString().trim().toLowerCase();
-    return raw == 'true' || raw == '1' || raw == 'yes';
-  }
-
-  /// Reads the first non-empty field from a runtime record, trying each key in
-  /// order. Runtime notes carry `id`/`title` while the Notes tab's list uses
-  /// `note_id`, and alarms carry `alarm_time` where the create response uses
-  /// `time`; tolerating both shapes keeps an older/cached payload from blanking
-  /// a row (or throwing on a stale cast).
-  static String _runtimeField(Map<String, dynamic> record, List<String> keys) {
-    for (final key in keys) {
-      final value = record[key];
-      if (value != null && value.toString().isNotEmpty) {
-        return value.toString();
-      }
-    }
-    return '';
+    return value
+        .whereType<Map<String, dynamic>>()
+        .map(AlarmRecord.fromJson)
+        .toList();
   }
 
   /// Renders one open-tab row of the per-agent Runtime dialog. The two runtime
   /// routers disagree on the keys: GET /agents/{id}/runtime emits
   /// `tab_label`/`is_persistent`, while the batched GET /agents/runtime emits
-  /// `label`/`persistent`. This dialog reads the single-agent endpoint, so the
-  /// old `label`/`persistent` lookup missed both fields — tabs showed a bare
-  /// app id and never a persistence marker. Read both spellings so a cached
-  /// payload of either shape still renders the human-readable label.
-  static String _runtimeOpenTabLabel(Map<String, dynamic> tab) {
-    final label = _runtimeField(tab, const ['tab_label', 'label']);
-    final appId = _runtimeField(tab, const ['app_id']);
-    final tabId = _runtimeField(tab, const ['tab_id']);
+  /// `label`/`persistent`. [TabRecord.fromJson] already accepts both spellings,
+  /// so a cached payload of either shape still renders the human-readable
+  /// label; this helper only composes the display string from the typed record.
+  static String _runtimeOpenTabLabel(TabRecord tab) {
+    final label = tab.tabLabel ?? '';
+    final appId = tab.appId;
+    final tabId = tab.tabId;
     final name = label.isNotEmpty ? label : (appId.isNotEmpty ? appId : tabId);
     final parts = <String>[name, if (appId.isNotEmpty) appId];
-    // Both routers emit real booleans, but a cached/hand-edited payload can
-    // carry them as strings. `== true` then misses the marker entirely, so a
-    // persisted tab renders as transient. Parse through the shared boolean
-    // wire reader used by the other routers' flags.
-    if (parseBoolFlag(tab['is_persistent']) ||
-        parseBoolFlag(tab['persistent'])) {
+    // [TabRecord.isPersistent] already coerces both router spellings (and a
+    // real boolean either way), so a persisted tab keeps its marker here.
+    if (tab.isPersistent) {
       parts.add('persistent');
     }
     return parts.join('  ·  ');

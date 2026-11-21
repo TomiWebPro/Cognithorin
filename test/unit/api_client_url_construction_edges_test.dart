@@ -4,8 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import '../helpers/fake_http.dart';
 
 /// URL-construction corners the existing wire tests do not reach.
-/// `api_client_test.dart` locks the single-trailing-slash case and
-/// `api_client_wire_test.dart` locks "base with one trailing slash + leading
+/// `api_client_test.dart` locks the trailing-slash case and
+/// `api_client_wire_test.dart` locks "base with a trailing slash + leading
 /// slash path = no duplicated slash". These lock the malformed-but-real inputs
 /// around those edges, so a change to the string concatenation is forced to
 /// update an assertion rather than silently altering which URL is hit.
@@ -19,23 +19,23 @@ void main() {
   });
 
   group('setBaseUrl trailing-slash normalization', () {
-    test('strips exactly one trailing slash', () {
+    test('strips every trailing slash', () {
       client.setBaseUrl('http://backend.test:4464//');
 
-      expect(client.baseUrl, 'http://backend.test:4464/');
+      expect(client.baseUrl, 'http://backend.test:4464');
     });
 
-    test('a doubled slash in the base survives into the request path', () async {
+    test('a doubled slash in the base is stripped before the path is joined',
+        () async {
       client.setBaseUrl('http://backend.test//');
-      fake.jsonGet('//ping', {'ok': true});
+      fake.jsonGet('/ping', {'ok': true});
 
       await withFakeHttp(fake, () => client.get('/ping'));
 
-      // Only one slash is stripped, so the remaining one becomes part of the
-      // path. The client really requests `http://backend.test//ping`.
-      expect(fake.requests.single.url.toString(),
-          'http://backend.test//ping');
-      expect(fake.requests.single.url.path, '//ping');
+      // Every trailing slash is stripped, so the request goes to the
+      // canonical single-slash path.
+      expect(fake.requests.single.url.toString(), 'http://backend.test/ping');
+      expect(fake.requests.single.url.path, '/ping');
     });
   });
 

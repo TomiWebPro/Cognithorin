@@ -225,10 +225,14 @@ void main() {
           'enabled_apps_count': 2,
         },
       ]);
+      // The service backfills alarms from the owner-scoped alarms endpoint.
+      fake.jsonGet('/agents/a1/alarms', {'agent_id': 'a1', 'alarms': []});
 
       final runtimes = await withFakeHttp(fake, () => service.getAllRuntimes());
 
-      expect(lastUrl().path, '/agents/runtime');
+      final runtimeReq = fake.requests
+          .firstWhere((r) => r.url.path == '/agents/runtime');
+      expect(runtimeReq.url.path, '/agents/runtime');
       expect(runtimes, hasLength(1));
       expect(runtimes.single.agent.agentId, 'a1');
       expect(runtimes.single.agent.contextWindow, 8192);
@@ -240,10 +244,15 @@ void main() {
       fake.jsonGet('/agents/a7/runtime', {
         'agent': {'agent_id': 'a7', 'name': 'Seven'},
       });
+      fake.jsonGet('/agents/a7/alarms', {'agent_id': 'a7', 'alarms': []});
 
       final runtime = await withFakeHttp(fake, () => service.getAgentRuntime('a7'));
 
-      expect(lastUrl().path, '/agents/a7/runtime');
+      // Two requests go out: the runtime read and its alarms backfill.
+      final runtimeReq = fake.requests
+          .firstWhere((r) => r.url.path == '/agents/a7/runtime');
+      expect(runtimeReq.url.path, '/agents/a7/runtime');
+      expect(fake.wasCalled('GET', '/agents/a7/alarms'), isTrue);
       expect(runtime.agent.agentId, 'a7');
     });
 

@@ -40,7 +40,8 @@ class FakeProviderService extends ProviderService {
   }
 
   @override
-  Future<Map<String, dynamic>> testProvider(String name) async {
+  Future<Map<String, dynamic>> testProvider(String name,
+      {String? model}) async {
     tested.add(name);
     if (testError != null) throw testError!;
     return Map<String, dynamic>.from(testResult);
@@ -76,8 +77,14 @@ void main() {
       );
 
   /// Pushes the form on a real Navigator so we can observe the record it
-  /// returns via `Navigator.pop(context, record)`.
+  /// returns via `Navigator.pop(context, record)`. The merged form is long
+  /// enough that a default-height surface leaves fields unbuilt (lazy
+  /// slivers), and unmounted FormFields are skipped by Form.validate(); use
+  /// a tall surface so every field is mounted and validation/save see the
+  /// whole form.
   Future<void> pumpForm(WidgetTester tester, {ProviderRecord? provider}) async {
+    await tester.binding.setSurfaceSize(const Size(800, 4000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
         body: Builder(
@@ -105,31 +112,25 @@ void main() {
         (w) => w is TextField && w.decoration?.labelText == label,
       );
 
+  Future<void> scrollIntoView(WidgetTester tester, Finder finder) async {
+    await tester.scrollUntilVisible(
+      finder,
+      1000,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pump();
+  }
+
   Future<void> fill(WidgetTester tester, String label, String value) async {
     final finder = field(label);
-    await tester.ensureVisible(finder);
-    await tester.pump();
+    await scrollIntoView(tester, finder);
     await tester.enterText(finder, value);
     await tester.pump();
   }
 
-  /// The save button is the last (lazily built) ListView child, so jump to
-  /// the bottom before looking for it. The `fill` helper incidentally does
-  /// this by scrolling to the advanced fields first.
-  Future<void> scrollFormToBottom(WidgetTester tester) async {
-    final scrollable = tester.widget<Scrollable>(find.byType(Scrollable).first);
-    final controller = scrollable.controller;
-    if (controller != null && controller.hasClients) {
-      controller.jumpTo(controller.position.maxScrollExtent);
-      await tester.pump();
-    }
-  }
-
   Future<void> action(WidgetTester tester, String label) async {
-    await scrollFormToBottom(tester);
     final finder = find.widgetWithText(FilledButton, label);
-    await tester.ensureVisible(finder);
-    await tester.pump();
+    await scrollIntoView(tester, finder);
     await tester.tap(finder);
     await tester.pumpAndSettle();
   }
@@ -143,9 +144,10 @@ void main() {
   }
 
   Future<void> selectAuthType(WidgetTester tester, String label) async {
-    final dropdown = find.widgetWithText(
-      DropdownButtonFormField<String>,
-      'Bearer Token',
+    final dropdown = find.byWidgetPredicate(
+      (w) =>
+          w is DropdownButtonFormField<String> &&
+          w.decoration.labelText == 'Auth Type',
     );
     await tester.ensureVisible(dropdown);
     await tester.pump();
@@ -349,8 +351,7 @@ void main() {
   group('ProviderFormScreen field mappings', () {
     Future<void> toggleStreaming(WidgetTester tester) async {
       final sw = find.widgetWithText(SwitchListTile, 'Streaming');
-      await tester.ensureVisible(sw);
-      await tester.pump();
+      await scrollIntoView(tester, sw);
       await tester.tap(sw);
       await tester.pump();
     }
@@ -408,7 +409,7 @@ void main() {
           activeModels: const {'m1': true},
           authType: 'header',
           authHeaderName: 'x-api-key',
-          bodyTemplate: '{"prompt": "\${prompt}"}',
+          bodyTemplate: '{"prompt": "\${model}"}',
           responseContentPath: 'data.answer',
           responseUsageInputPath: 'meta.in',
           responseUsageOutputPath: 'meta.out',
@@ -422,7 +423,7 @@ void main() {
       expect(service.updated, hasLength(1));
       final saved = service.updated.single.value;
       // These have no widget in the form: saving must round-trip them unchanged.
-      expect(saved.bodyTemplate, '{"prompt": "\${prompt}"}');
+      expect(saved.bodyTemplate, '{"prompt": "\${model}"}');
       expect(saved.responseContentPath, 'data.answer');
       expect(saved.responseUsageInputPath, 'meta.in');
       expect(saved.responseUsageOutputPath, 'meta.out');
@@ -453,7 +454,9 @@ void main() {
       expect(record.endpointPath, '/chat/completions');
       expect(record.authType, 'bearer');
       expect(record.apiKey, isNull);
-      expect(record.authHeaderName, isNull);
+      // Cleared/empty strings that must round-trip explicitly are sent as ''
+      // so a reset persists instead of keeping a stale server value.
+      expect(record.authHeaderName, isEmpty);
       expect(
         record.bodyTemplate,
         '{"model": "\${model}", "messages": \${messages_json}, '
@@ -462,7 +465,7 @@ void main() {
       expect(record.responseContentPath, 'choices.0.message.content');
       expect(record.responseUsageInputPath, 'usage.prompt_tokens');
       expect(record.responseUsageOutputPath, 'usage.completion_tokens');
-      expect(record.responseUsageCostPath, isNull);
+      expect(record.responseUsageCostPath, isEmpty);
       expect(record.headersTemplate, isEmpty);
       expect(record.models, isEmpty);
       expect(record.activeModels, isEmpty);
@@ -473,8 +476,8 @@ void main() {
       expect(record.maxConcurrent, 5);
     });
 
-    testWidgets('non-numeric numeric fields fall back to their defaults',
-        (tester) async {
+    testWidgets('non-numeric numeric fields are rejected with validation '
+        'feedback', (tester) async {
       await pumpForm(tester);
       await fill(tester, 'Name *', 'Acme');
       await fill(tester, 'Base URL *', 'https://api.acme.test');
@@ -484,14 +487,15 @@ void main() {
 
       await action(tester, 'Add Provider');
 
-      expect(service.created, hasLength(1));
-      expect(service.created.single.maxRetries, 3);
-      expect(service.created.single.timeoutSeconds, 60);
-      expect(service.created.single.maxConcurrent, 5);
+      // The merged form validates instead of the old `int.tryParse(...) ??`
+      // silent fallback: no save is issued and every bad field is flagged.
+      expect(service.created, isEmpty);
+      expect(find.text('Enter a positive whole number'), findsNWidgets(3));
+      expect(popped, isNull);
     });
 
-    testWidgets('clearing optional strings on edit normalizes them to null',
-        (tester) async {
+    testWidgets('clearing optional strings on edit normalizes apiKey to null '
+        'and the header name to empty', (tester) async {
       await pumpForm(
         tester,
         provider: ProviderRecord(
@@ -511,7 +515,9 @@ void main() {
 
       expect(service.updated, hasLength(1));
       expect(service.updated.single.value.apiKey, isNull);
-      expect(service.updated.single.value.authHeaderName, isNull);
+      // The header name is sent as '' so the reset persists (an absent key
+      // would keep the stale server-side name).
+      expect(service.updated.single.value.authHeaderName, isEmpty);
     });
 
     testWidgets('multi-line headers and colons in values round-trip',
@@ -538,12 +544,11 @@ void main() {
 
     /// There is no header-template TextField in the form: the controller is
     /// seeded from the existing record as `"key: value"` lines and re-parsed
-    /// on save. `_parseHeaders` only accepts a line when its first colon sits
-    /// at index > 0, so a server-supplied header with an empty key renders as
-    /// `": value"` and is silently dropped on the next save. Lock that
-    /// normalization: valid headers survive, the empty-key one does not.
-    testWidgets('a server header with an empty key is silently dropped on save',
-        (tester) async {
+    /// on save. The merged form validates each line inline (mirroring the
+    /// parser's rule) instead of the old silent drop: a server-supplied
+    /// header with an empty key blocks the save with feedback.
+    testWidgets('a server header with an empty key is rejected with '
+        'validation feedback', (tester) async {
       await pumpForm(
         tester,
         provider: existing(headers: const <String, String>{
@@ -554,10 +559,12 @@ void main() {
 
       await action(tester, 'Save Changes');
 
-      expect(service.updated, hasLength(1));
-      expect(service.updated.single.value.headersTemplate, {
-        'X-Good': 'yes',
-      });
+      expect(service.updated, isEmpty);
+      expect(
+        find.text('One "Name: value" per line — ": dropped" has no header name'),
+        findsOneWidget,
+      );
+      expect(popped, isNull);
     });
   });
 }

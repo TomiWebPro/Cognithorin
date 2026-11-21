@@ -126,11 +126,14 @@ void main() {
       expect(find.byType(DashboardScreen), findsNothing);
 
       // Bring the backend up and register the auth/prefetch endpoints.
+      // tryConnect verifies the authenticated channel after minting the
+      // token, so /users/me must answer 200.
       fake.jsonGet('', rootBody);
       fake.jsonPost('/token', <String, dynamic>{'access_token': 'app-jwt'});
+      fake.jsonGet('/users/me', <String, dynamic>{'username': 'admin'});
       registerEmptyDataRoutes();
 
-      // Test Connection with no password detects the backend but does not
+      // Test Connection with no credentials detects the backend but does not
       // authenticate, leaving the explicit Login button on the card.
       await tapWithFake(
         tester,
@@ -139,6 +142,7 @@ void main() {
       expect(find.text('Backend Found'), findsOneWidget);
       expect(find.widgetWithText(FilledButton, 'Login'), findsOneWidget);
 
+      await tester.enterText(fieldByLabel('Username'), 'admin');
       await tester.enterText(fieldByLabel('Password'), 'pw');
       await tapWithFake(tester, find.widgetWithText(FilledButton, 'Login'));
 
@@ -155,10 +159,12 @@ void main() {
       expect(runtime.headers['Authorization'], 'Bearer app-jwt');
       expect(runtime.url.host, 'backend.test');
 
-      // Login also persisted the credentials/token for next launch.
+      // Login persisted the credentials for next launch. The JWT itself is
+      // never written to secure storage (in-memory only, re-minted on
+      // restore), so no secure_token entry exists.
       expect(secureStore['secure_username'], 'admin');
       expect(secureStore['secure_password'], 'pw');
-      expect(secureStore['secure_token'], 'app-jwt');
+      expect(secureStore['secure_token'], isNull);
     });
 
     testWidgets(
@@ -167,11 +173,13 @@ void main() {
         SharedPreferences.setMockInitialValues(<String, Object>{
           'backend_url': 'http://backend.test:4464',
         });
-        // A previously stored token with no saved password: MyApp restores
-        // without auto-login, so no derived key interferes with the fake list
-        // responses, yet disconnect still has a secret to clear.
-        secureStore['secure_token'] = 'stale-jwt';
+        // Previously stored credentials: MyApp restores with an auto-login,
+        // so the dashboard mounts and disconnect has secrets to clear.
+        secureStore['secure_username'] = 'admin';
+        secureStore['secure_password'] = 'pw';
         fake.jsonGet('', rootBody);
+        fake.jsonPost('/token', <String, dynamic>{'access_token': 'app-jwt'});
+        fake.jsonGet('/users/me', <String, dynamic>{'username': 'admin'});
         registerEmptyDataRoutes();
 
         await pumpApp(tester);
@@ -193,25 +201,29 @@ void main() {
           find.widgetWithText(FilledButton, 'Disconnect'),
         );
 
-        // MyApp._onDisconnect tore the session down: the stored token is wiped
-        // and the connection status falls back to disconnected.
-        expect(secureStore['secure_token'], isNull);
+        // MyApp._onDisconnect tore the session down: the stored credentials
+        // are wiped and the connection status falls back to disconnected.
+        expect(secureStore['secure_username'], isNull);
+        expect(secureStore['secure_password'], isNull);
         expect(find.text('Disconnected'), findsWidgets);
       },
     );
   });
 
   /// `MyApp` registers an `onReconnected` callback on its
-  /// [BackendConnectionService] so a silent token refresh rebuilds the app root
-  /// (main.dart lines 29-31). That callback is the *only* route back from
-  /// onboarding on recovery: [ConnectContent] does not listen to the service,
-  /// so without the root rebuild a user whose token expired during startup
-  /// would be stranded on the connect screen after a successful refresh.
+  /// [BackendConnectionService] so a silent token refresh rebuilds the app
+  /// root. While the host is in manual-connect mode (a cleanly failed restore
+  /// set the skip flag), a `connected` notification is deliberately NOT
+  /// treated as a flip: the recovery rotates the token in place and rebuilds,
+  /// but the user stays on the connect screen and reaches the dashboard
+  /// through the explicit Login hand-off. A silent recovery must never yank a
+  /// manually-connecting user onto the dashboard.
   ///
   /// This test drives that wiring end-to-end. It starts with a failed startup
   /// probe (onboarding with saved credentials), fires the same 401 callback
-  /// that `ApiClient` invokes on an unauthorized response, and asserts the
-  /// rotated token lands the user on the dashboard with no manual re-login.
+  /// that `ApiClient` invokes on an unauthorized response, asserts the rotated
+  /// token is installed without opening the dashboard, then completes the
+  /// explicit login onto the dashboard.
   group('MyApp silent token recovery', () {
     testWidgets('a successful refresh returns onboarding to the dashboard', (
       tester,
@@ -247,7 +259,7 @@ void main() {
       // through the widget's own client exercises the production wiring without
       // a network socket or a 5-second health-check timer.
       await withFakeHttp(fake, () async {
-        api.onUnauthorized!.call();
+        api.onUnauthorized!.call('', null);
         // waitForNotifier is a hang-guard, not a timing assertion: the status
         // predicate decides when recovery has settled.
         await recovered;
@@ -256,14 +268,38 @@ void main() {
         await pumpSettled(tester);
       });
 
-      expect(find.byType(DashboardScreen), findsOneWidget);
-      expect(find.byType(ConnectContent), findsNothing);
-      // The rotated token is installed on the very client the dashboard uses.
+      // The recovery rotated the token in place, but manual mode keeps the
+      // connect screen up: no silent jump to the dashboard.
+      expect(find.byType(DashboardScreen), findsNothing);
+      expect(find.byType(ConnectContent), findsOneWidget);
       expect(api.token, 'rotated-jwt');
       expect(fake.callCount('POST', '/token'), 1);
       expect(fake.callCount('GET', '/users/me'), 1);
-      // A fresh dashboard mount re-fetches runtimes with the new token; the
-      // request must target the saved host, not ApiClient's default localhost.
+
+      // The stored credentials still sign in explicitly from here. Bring the
+      // backend up and log in through the real card.
+      fake.jsonGet('', rootBody);
+      await withFakeHttp(fake, () async {
+        await tester.tap(find.widgetWithText(OutlinedButton, 'Test Connection'));
+        await pumpSettled(tester);
+      });
+      expect(find.text('Backend Found'), findsOneWidget);
+      Finder fieldByLabel(String label) => find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField && widget.decoration?.labelText == label,
+      );
+      await tester.enterText(fieldByLabel('Username'), 'admin');
+      await tester.enterText(fieldByLabel('Password'), 'pw');
+      await withFakeHttp(fake, () async {
+        await tester.tap(find.widgetWithText(FilledButton, 'Login'));
+        await pumpSettled(tester);
+      });
+
+      expect(find.byType(DashboardScreen), findsOneWidget);
+      expect(find.byType(ConnectContent), findsNothing);
+      // A fresh dashboard mount re-fetches runtimes with the session token;
+      // the request must target the saved host, not ApiClient's default
+      // localhost.
       final runtime = fake.requests.firstWhere(
         (r) => r.url.path == '/agents/runtime',
       );

@@ -81,12 +81,13 @@ class FakeAppService extends AppService {
   }
 
   @override
-  Future<void> uninstallApp(String agentId, String appId) async {
+  Future<DeleteResult> uninstallApp(String agentId, String appId) async {
     uninstallCalls.add('$agentId:$appId');
     if (failUninstall.contains('$agentId:$appId')) {
       throw StateError('uninstall failed');
     }
     _installed[agentId]?.removeWhere((a) => a.appId == appId);
+    return const DeleteResult(deleted: true);
   }
 
   @override
@@ -188,6 +189,12 @@ void main() {
     WidgetTester tester, {
     List<AgentRecord>? withAgents,
   }) async {
+    // The merged tab stacks two mini FABs (Register + Refresh) at the
+    // bottom-right. On the default 800x600 surface an expanded app's
+    // trailing per-agent buttons land underneath that overlay, so taps miss.
+    // A taller surface keeps the rows clear of the FAB column.
+    await tester.binding.setSurfaceSize(const Size(800, 1200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -216,6 +223,13 @@ void main() {
   Future<void> expandFirstApp(WidgetTester tester) async {
     await tapWidget(tester, find.byType(ExpansionTile).first);
   }
+
+  /// The merged header adds an app-level 'Unregister app' delete icon (size
+  /// 16) next to Edit; the per-agent uninstall keeps size 18. Scope uninstall
+  /// taps/assertions to the per-agent button.
+  Finder uninstallButton() => find.byWidgetPredicate(
+        (w) => w is Icon && w.icon == Icons.delete_outline && w.size == 18,
+      );
 
   group('AppsTab loading and empty states', () {
     testWidgets('shows the shimmer while the first load is pending',
@@ -279,7 +293,12 @@ void main() {
       await pumpApps(tester);
 
       expect(find.text('No apps registered'), findsOneWidget);
-      expect(find.text('Apps are auto-discovered from server'), findsOneWidget);
+      expect(
+        find.text(
+          'Built-in apps are auto-discovered; use + to register a custom app',
+        ),
+        findsOneWidget,
+      );
       expect(find.byType(ExpansionTile), findsNothing);
 
       await tester.tap(find.widgetWithText(OutlinedButton, 'Refresh'));
@@ -361,8 +380,8 @@ void main() {
       await pumpApps(tester);
       await expandFirstApp(tester);
 
-      expect(find.byIcon(Icons.delete_outline), findsOneWidget);
-      await tapWidget(tester, find.byIcon(Icons.delete_outline));
+      expect(uninstallButton(), findsOneWidget);
+      await tapWidget(tester, uninstallButton());
       await pumpSettled(tester);
 
       expect(apps.uninstallCalls, ['a1:weather']);
@@ -376,12 +395,12 @@ void main() {
 
       await pumpApps(tester);
       await expandFirstApp(tester);
-      await tapWidget(tester, find.byIcon(Icons.delete_outline));
+      await tapWidget(tester, uninstallButton());
       await pumpSettled(tester);
 
       expect(apps.uninstallCalls, ['a1:weather']);
       expect(find.textContaining('uninstall failed'), findsOneWidget);
-      expect(find.byIcon(Icons.delete_outline), findsOneWidget);
+      expect(uninstallButton(), findsOneWidget);
       expect(find.byIcon(Icons.download), findsNothing);
     });
   });
@@ -496,7 +515,8 @@ void main() {
       expect(find.text('Configuration saved'), findsOneWidget);
     });
 
-    testWidgets('an unparseable integer value is saved as 0', (tester) async {
+    testWidgets('an unparseable integer value is rejected inline and not saved',
+        (tester) async {
       apps.apps = [
         makeApp('weather', 'Weather', manifest: {
           'config_schema': [
@@ -514,11 +534,10 @@ void main() {
       await tapWidget(tester, find.widgetWithText(FilledButton, 'Save'));
       await pumpSettled(tester);
 
-      // _configureApp coerces integers with `int.tryParse(...) ?? 0`, so an
-      // invalid value reaches the service as 0, not the field's default of 3.
-      expect(apps.configCalls, [
-        {'retries': 0},
-      ]);
+      // The merged form validates integer fields inline, so an invalid value
+      // blocks the save instead of reaching the service as 0.
+      expect(find.text('Enter a whole number'), findsOneWidget);
+      expect(apps.configCalls, isEmpty);
     });
 
     testWidgets('an app with no config schema shows an error instead',
@@ -610,7 +629,16 @@ void main() {
       await pumpApps(tester);
       await expandFirstApp(tester);
 
-      expect(find.textContaining('Alpha (a1)'), findsOneWidget);
+      // The tab header sections carry their own agent pickers that also
+      // render the agent name; scope to the per-app expanded row.
+      final tile = find.byType(ExpansionTile).first;
+      expect(
+        find.descendant(
+          of: tile,
+          matching: find.textContaining('Alpha (a1)'),
+        ),
+        findsOneWidget,
+      );
       expect(find.byIcon(Icons.download), findsOneWidget);
       expect(find.byIcon(Icons.check_circle), findsNothing);
       expect(tester.takeException(), isNull);

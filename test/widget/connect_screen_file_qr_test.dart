@@ -67,6 +67,11 @@ class _FakeBackend extends BackendConnectionService {
   @override
   Future<String?> autoDetect() async => null; // hermetic: no port probes
 
+  // The merged init path awaits loadCredentials (secure storage) before its
+  // first probe; stub it so pumps are not gated on a platform channel.
+  @override
+  Future<(String?, String?)> loadCredentials() async => (null, null);
+
   @override
   Future<bool> tryConnect(String url, {String? username, String? password}) async {
     tries.add((url, username, password));
@@ -194,9 +199,14 @@ void main() {
       expect(backend.savedCredentials, isEmpty);
       expect(connectedCalls, 0);
 
+      // Login re-probes with the entered credentials via tryConnect.
+      final username = find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.labelText == 'Username',
+      );
       final password = find.byWidgetPredicate(
         (w) => w is TextField && w.decoration?.labelText == 'Password',
       );
+      await tester.enterText(username, 'admin');
       await tester.enterText(password, 'pw');
       await tester.tap(find.widgetWithText(FilledButton, 'Login'));
       await tester.pump();
@@ -204,8 +214,8 @@ void main() {
 
       expect(backend.savedUrls, [url]);
       expect(backend.savedCredentials, [('admin', 'pw')]);
-      expect(backend.setTokens, ['login-jwt']);
-      expect(apiClient.token, 'login-jwt');
+      expect(backend.setTokens, isEmpty);
+      expect(apiClient.token, 'qr-token');
       // baseUrl is the parent's job (MyApp._onConnected); ConnectContent only
       // sets it directly on the credential-carrying (passkey) path.
       expect(connectedCalls, 1);

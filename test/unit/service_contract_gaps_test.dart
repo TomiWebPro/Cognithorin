@@ -5,8 +5,8 @@
 ///
 ///  * `ApiClient.postRaw`'s decoded return value (and its empty-body fallback),
 ///    including that it is the deliberate plaintext/auth-free escape hatch.
-///  * `ApiClient.getList` wrapping encrypted scalar/null plaintexts into a
-///    one-element list — the list-shape asymmetry of the locked map-path bug.
+///  * `ApiClient.getList` rejecting encrypted scalar/null payloads with a
+///    shape error — the list-shape counterpart of the locked map-path guard.
 ///  * `ApiClient.get` short-circuiting to `{}` for an empty 2xx body even when
 ///    a token (and therefore a derived key) is installed.
 ///  * `AgentRecord.toJson` persisting the non-default window/visibility fields
@@ -85,26 +85,32 @@ void main() {
       expect(request.body, '{"password":"plain"}');
     });
 
-    test('getList wraps encrypted scalar and null plaintexts in a list',
-        () async {
+    test('getList rejects encrypted scalar and null payloads with a shape '
+        'error', () async {
       client.setToken('jwt-secret');
 
-      Future<List<dynamic>> listFor(Object? plaintext) {
+      Future<void> expectShapeError(Object? plaintext, String runtimeType) {
         final envelope = EncryptionService.encrypt(
           jsonEncode(plaintext),
           client.derivedKey!,
         );
         fake.jsonGet('/scalar', envelope);
-        return withFakeHttp(fake, () => client.getList('/scalar'));
+        return expectLater(
+          withFakeHttp(fake, () => client.getList('/scalar')),
+          throwsA(isA<ApiException>()
+              .having((e) => e.statusCode, 'statusCode', 200)
+              .having((e) => e.message, 'message',
+                  'Expected a JSON array from /scalar but got $runtimeType')),
+        );
       }
 
-      // The list parser accepts any decrypted JSON shape and wraps non-lists.
-      // These values then make every service's `e as Map<String, dynamic>`
-      // throw downstream — lock the current shape for a future fix to invert.
-      expect(await listFor(null), [null]);
-      expect(await listFor(42), [42]);
-      expect(await listFor('text'), ['text']);
-      expect(await listFor(true), [true]);
+      // The list parser accepts only a JSON array: any other decrypted shape
+      // is a backend contract change, so it fails loudly instead of handing
+      // a foreign value to every service's `e as Map<String, dynamic>`.
+      await expectShapeError(null, 'Null');
+      await expectShapeError(42, 'int');
+      await expectShapeError('text', 'String');
+      await expectShapeError(true, 'bool');
     });
 
     test('get returns an empty map for an empty 2xx body with a token set',

@@ -5,6 +5,7 @@ import 'package:cognithor_frontend/services/api_service/api_client.dart';
 import 'package:cognithor_frontend/services/api_service/settings_service.dart';
 import 'package:cognithor_frontend/services/backend_service.dart';
 import 'package:cognithor_frontend/services/cache_service.dart';
+import 'package:cognithor_frontend/services/encryption_service.dart';
 import 'package:cognithor_frontend/settings/tabs/security_tab.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -48,13 +49,15 @@ class _FakeSettingsService extends SettingsService {
   }
 
   @override
-  Future<void> updateSecuritySettings(Map<String, String> values) async {
+  Future<Map<String, dynamic>> updateSecuritySettings(
+      Map<String, String> values) async {
     updateCalls.add(Map<String, String>.from(values));
     if (throwOnUpdate) throw StateError('update failed');
     final enc = values['database_encryption_enabled'];
     if (enc != null) {
       security['database_encryption_enabled'] = enc == 'true';
     }
+    return <String, dynamic>{'updated': true};
   }
 
   @override
@@ -72,6 +75,9 @@ void main() {
   setUp(() {
     fake = FakeHttp();
     apiClient = ApiClient();
+    // The merged dashboard treats a missing token as no committed session
+    // and drops the runtime fetch as stale; authenticate so data loads.
+    apiClient.setToken('test-jwt');
     settings = _FakeSettingsService(apiClient);
     DataCache.instance.invalidateAll();
   });
@@ -109,7 +115,11 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: SecurityTab(settingsService: settings, apiClient: apiClient),
+          body: SecurityTab(
+            settingsService: settings,
+            apiClient: apiClient,
+            backendService: _FakeBackend(),
+          ),
         ),
       ),
     );
@@ -122,6 +132,22 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump();
+  }
+
+  /// The card's binary pause/resume button became a status menu: tap the menu
+  /// button for the current status, then pick the target status item.
+  Future<void> selectStatus(
+    WidgetTester tester,
+    String current,
+    String target,
+  ) async {
+    await tester.tap(find.byTooltip('Change status ($current)'));
+    await pumpSettled(tester);
+    await tester.tap(find.widgetWithText(PopupMenuItem<String>, target));
+    await pumpSettled(tester);
+    // Let the menu's pop transition finish so its items leave the tree
+    // before badge-text assertions run (well under the SnackBar lifetime).
+    await tester.pump(const Duration(milliseconds: 300));
   }
 
   /// The confirmation dialog is already open; just confirm it.
@@ -142,15 +168,21 @@ void main() {
         await startDashboard(tester);
 
         expect(find.text('Paused'), findsOneWidget);
-        await tester.tap(find.byTooltip('Resume agent'));
-        await pumpSettled(tester);
+        await selectStatus(tester, 'Paused', 'Active');
 
         expect(fake.callCount('PUT', '/agents/a1'), 1);
+        // Authenticated writes go over the wire encrypted; decrypt before
+        // asserting on the payload the backend would apply.
         final body = jsonDecode(
-          (fake.requests.lastWhere(
-                (r) => r.method == 'PUT' && r.url.path == '/agents/a1',
-              ) as http.Request)
-              .body,
+          EncryptionService.decrypt(
+            jsonDecode(
+              (fake.requests.lastWhere(
+                    (r) => r.method == 'PUT' && r.url.path == '/agents/a1',
+                  ) as http.Request)
+                  .body,
+            ) as Map<String, dynamic>,
+            apiClient.derivedKey!,
+          ),
         ) as Map<String, dynamic>;
         expect(body, {'status': 'active'});
         expect(find.text('Active'), findsOneWidget);
@@ -169,8 +201,7 @@ void main() {
       await withFakeHttp(fake, () async {
         await startDashboard(tester);
 
-        await tester.tap(find.byTooltip('Resume agent'));
-        await pumpSettled(tester);
+        await selectStatus(tester, 'Paused', 'Active');
       });
 
       expect(fake.callCount('PUT', '/agents/a1'), 1);

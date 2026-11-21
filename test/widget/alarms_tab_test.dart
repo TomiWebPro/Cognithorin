@@ -170,7 +170,12 @@ void main() {
       await pumpAlarms(tester, withAgents: <AgentRecord>[]);
 
       expect(find.text('No agents available'), findsOneWidget);
-      expect(fake.requests, isEmpty);
+      // The tab best-effort reads GET /time/config on init to drive the
+      // agent-clock hint; with no agents it must issue no ALARMS request.
+      expect(
+        fake.requests.where((r) => r.url.path.endsWith('/alarms')),
+        isEmpty,
+      );
       expect(find.byType(FloatingActionButton), findsNothing);
     });
 
@@ -254,7 +259,7 @@ void main() {
       await pumpAlarms(tester);
       await openCreateDialog(tester);
       await withFakeHttp(fake, () async {
-        await tester.enterText(fieldByLabel('Time'), '2026-06-09T11:00:00Z');
+        await tester.enterText(fieldByLabel('Time'), '2027-06-09T11:00:00Z');
         await tester.enterText(fieldByLabel('Message'), 'Wake up');
         await pumpSettled(tester);
       });
@@ -263,18 +268,18 @@ void main() {
       // The POST is still pending: the optimistic temp row is visible.
       expect(fake.callCount('POST', '/agents/a1/alarms'), 1);
       expect(jsonDecode(requestBody(fake)), {
-        'time': '2026-06-09T11:00:00Z',
+        'time': '2027-06-09T11:00:00Z',
         'message': 'Wake up',
         'time_type': 'agent',
       });
       expect(alarmRow('Wake up'), findsOneWidget);
       expect(
-        find.textContaining('2026-06-09T11:00:00Z  |  agent'),
+        find.textContaining('2027-06-09T11:00:00Z  |  agent'),
         findsOneWidget,
       );
 
       // Server confirms; the reload replaces the temp row with the real one.
-      alarms = [alarmJson(id: 'real-1', message: 'Wake up', alarmTime: '2026-06-09T11:00:00Z')];
+      alarms = [alarmJson(id: 'real-1', message: 'Wake up', alarmTime: '2027-06-09T11:00:00Z')];
       await withFakeHttp(fake, () async {
         postGate.complete(FakeHttp.json(200, {'id': 'real-1'}));
         await pumpSettled(tester);
@@ -297,7 +302,7 @@ void main() {
       await pumpAlarms(tester);
       await openCreateDialog(tester);
       await withFakeHttp(fake, () async {
-        await tester.enterText(fieldByLabel('Time'), '2026-06-09T11:00:00Z');
+        await tester.enterText(fieldByLabel('Time'), '2027-06-09T11:00:00Z');
         await tester.enterText(fieldByLabel('Message'), 'Wake up');
         await pumpSettled(tester);
       });
@@ -321,7 +326,7 @@ void main() {
         alarmJson(
           id: 'real-1',
           message: 'Wake up',
-          alarmTime: '2026-06-09T11:00:00Z',
+          alarmTime: '2027-06-09T11:00:00Z',
         ),
       ];
       await withFakeHttp(fake, () async {
@@ -409,7 +414,7 @@ void main() {
       await pumpAlarms(tester);
       await openCreateDialog(tester);
       await withFakeHttp(fake, () async {
-        await tester.enterText(fieldByLabel('Time'), '2026-06-09T11:00:00Z');
+        await tester.enterText(fieldByLabel('Time'), '2027-06-09T11:00:00Z');
         await tester.enterText(fieldByLabel('Message'), 'Wake up');
         await pumpSettled(tester);
       });
@@ -434,7 +439,7 @@ void main() {
       await pumpAlarms(tester);
       await openCreateDialog(tester);
       await withFakeHttp(fake, () async {
-        await tester.enterText(fieldByLabel('Time'), '2026-06-09T11:00:00Z');
+        await tester.enterText(fieldByLabel('Time'), '2027-06-09T11:00:00Z');
         await tester.enterText(fieldByLabel('Message'), 'Wake up');
         await pumpSettled(tester);
         await tester.tap(find.widgetWithText(TextButton, 'Cancel'));

@@ -1,11 +1,15 @@
-/// Locks the *concrete* credential/token persistence layer of
+/// Locks the *concrete* credential persistence layer of
 /// [BackendConnectionService].
 ///
 /// Every connection/startup test injects a hand fake that overrides
-/// `saveCredentials` / `loadCredentials` / `saveToken` / `loadToken` /
-/// `clearCredentials`, so the real, FlutterSecureStorage-backed implementations
-/// had zero coverage — including the storage keys the app relies on to restore
-/// a session after a restart (seeded directly by app_startup_test.dart).
+/// `saveCredentials` / `loadCredentials` / `clearCredentials`, so the real,
+/// FlutterSecureStorage-backed implementations had zero coverage — including
+/// the storage keys the app relies on to restore a session after a restart
+/// (seeded directly by app_startup_test.dart).
+///
+/// The JWT itself is deliberately NOT persisted: it stays in memory only (see
+/// `BackendConnectionService.login`) and is cleared on disconnect, so there is
+/// no secure-storage token contract to lock — only the in-memory setter.
 ///
 /// The plugin's method channel is faked in-process, so no secure storage,
 /// socket or shared preference is touched. These are fast pure unit tests.
@@ -90,42 +94,43 @@ void main() {
     });
   });
 
-  group('secure token persistence', () {
-    test('saveToken/loadToken round-trip through secure storage', () async {
+  group('in-memory token state', () {
+    test('setToken installs the JWT in memory without touching secure storage',
+        () async {
       final service = BackendConnectionService();
 
-      await service.saveToken('jwt-abc');
+      service.setToken('jwt-abc');
 
-      expect(secureStore, {'secure_token': 'jwt-abc'});
-      expect(await BackendConnectionService().loadToken(), 'jwt-abc');
+      expect(service.token, 'jwt-abc');
+      expect(secureStore, isEmpty);
     });
 
-    test('loadToken returns null when no token was saved', () async {
-      expect(await BackendConnectionService().loadToken(), isNull);
-    });
-
-    test('saveToken overwrites the previously stored token', () async {
+    test('setToken(null) clears the in-memory JWT', () async {
       final service = BackendConnectionService();
-      await service.saveToken('old-jwt');
-      await service.saveToken('new-jwt');
+      service.setToken('jwt-abc');
 
-      expect(await BackendConnectionService().loadToken(), 'new-jwt');
+      service.setToken(null);
+
+      expect(service.token, isNull);
+      expect(secureStore, isEmpty);
+    });
+
+    test('token starts null', () async {
+      expect(BackendConnectionService().token, isNull);
     });
   });
 
   group('clearCredentials', () {
-    test('wipes username, password and token from secure storage', () async {
+    test('wipes username and password from secure storage', () async {
       final service = BackendConnectionService();
       await service.saveCredentials('admin', 'pw');
-      await service.saveToken('jwt');
 
       await service.clearCredentials();
 
-      // disconnect() delegates to this method: a logout must not leave the
-      // password or the bearer token behind for the next launch to pick up.
+      // disconnect() clears the in-memory JWT separately; clearCredentials
+      // only owns the secure-storage keys.
       expect(secureStore, isEmpty);
       expect(await BackendConnectionService().loadCredentials(), (null, null));
-      expect(await BackendConnectionService().loadToken(), isNull);
     });
 
     test('is a no-op when nothing is stored', () async {

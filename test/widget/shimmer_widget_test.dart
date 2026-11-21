@@ -68,10 +68,13 @@ void main() {
       );
 
       final gradient = gradientAt(tester, 0);
+      // fe-ux overhauled the theme: the shimmer derives both stops from the
+      // ambient color scheme (surface roles) instead of hardcoded grey shades.
+      final scheme = ThemeData(brightness: Brightness.light).colorScheme;
       expect(gradient.colors, [
-        Colors.grey.shade200,
-        Colors.grey.shade50,
-        Colors.grey.shade200,
+        scheme.surfaceContainerHigh,
+        scheme.surfaceContainerLowest,
+        scheme.surfaceContainerHigh,
       ]);
       expect(gradient.begin, Alignment.centerLeft);
       expect(gradient.end, Alignment.centerRight);
@@ -86,10 +89,13 @@ void main() {
       );
 
       final gradient = gradientAt(tester, 0);
+      // fe-ux overhauled the theme: dark stops come from surface roles, not
+      // hardcoded grey shades.
+      final scheme = ThemeData(brightness: Brightness.dark).colorScheme;
       expect(gradient.colors, [
-        Colors.grey.shade800,
-        Colors.grey.shade700,
-        Colors.grey.shade800,
+        scheme.surfaceContainerLow,
+        scheme.surfaceContainerHighest,
+        scheme.surfaceContainerLow,
       ]);
     });
 

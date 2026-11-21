@@ -384,14 +384,51 @@ class _DashboardScreenState extends State<DashboardScreen> {
         createdAt: _rawString(a, 'created_at'),
         updatedAt: _rawString(a, 'updated_at'),
       ),
-      recentActions: _rawMapList(json['recent_actions']),
-      notes: _rawMapList(json['notes']),
+      recentActions: [
+        for (final m in _rawMapList(json['recent_actions']))
+          RecentAction(
+            role: _rawString(m, 'role') ?? '',
+            summary: _rawString(m, 'summary') ?? '',
+            content: _rawString(m, 'content') ?? '',
+            createdAt: _rawString(m, 'created_at'),
+          ),
+      ],
+      notes: [
+        for (final m in _rawMapList(json['notes']))
+          RuntimeNote(
+            noteId: _rawString(m, 'note_id') ?? _rawString(m, 'id') ?? '',
+            title: _rawString(m, 'title') ?? '',
+            content: _rawString(m, 'content') ?? '',
+            createdAt: _rawString(m, 'created_at'),
+          ),
+      ],
       notesCount: _rawInt(json, 'notes_count') ?? 0,
       diaryCount: _rawInt(json, 'diary_count') ?? 0,
       latestDiary: _rawString(json, 'latest_diary'),
       alarmsCount: _rawInt(json, 'alarms_count') ?? 0,
-      alarms: _rawMapList(json['alarms']),
-      openTabs: _rawMapList(json['open_tabs']),
+      alarms: [
+        for (final m in _rawMapList(json['alarms']))
+          AlarmRecord(
+            id: _rawString(m, 'id') ?? _rawString(m, 'alarm_id') ?? '',
+            agentId: _rawString(m, 'agent_id') ?? '',
+            alarmTime:
+                _rawString(m, 'alarm_time') ?? _rawString(m, 'time') ?? '',
+            timeType: _rawString(m, 'time_type') ?? 'agent',
+            message: _rawString(m, 'message') ?? '',
+            triggered: _rawBool(m, 'triggered', false),
+            createdAt: _rawString(m, 'created_at'),
+          ),
+      ],
+      openTabs: [
+        for (final m in _rawMapList(json['open_tabs']))
+          TabRecord(
+            tabId: _rawString(m, 'tab_id') ?? '',
+            appId: _rawString(m, 'app_id') ?? '',
+            tabLabel: _rawString(m, 'tab_label') ?? _rawString(m, 'label'),
+            isPersistent: _rawBool(m, 'is_persistent', false) ||
+                _rawBool(m, 'persistent', false),
+          ),
+      ],
       installedAppsCount: _rawInt(json, 'installed_apps_count') ?? 0,
       enabledAppsCount: _rawInt(json, 'enabled_apps_count') ?? 0,
       contextWindow: _rawInt(json, 'context_window') ?? 4096,
@@ -1641,38 +1678,18 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  /// Read a string value from a raw backend JSON map without a build-time cast.
-  ///
-  /// The `recent_actions`, `notes`, `alarms` and `open_tabs` maps are stored
-  /// verbatim from the runtime JSON (AgentRuntime.fromJson only checks that each
-  /// list *element* is a map, never the value types inside it). A bare
-  /// `json[key] as String?` throws a TypeError when a value is present but not
-  /// a String — e.g. a `created_at` that moved from an ISO string to a unix
-  /// epoch number, or an enum field that became an int. These reads run inside
-  /// `build` (via the detail dialog's `...map(_rowHelper)` spreads), outside any
-  /// try/catch, so one such value red-screened the entire app the moment the
-  /// user tapped an agent card — with no error state and no way back. Returning
-  /// null for a non-string value reuses the helpers' existing empty/absent
-  /// fallbacks ('' or a skipped timestamp), keeping the dialog renderable. The
-  /// typed model fields elsewhere on this screen are safe already; this only
-  /// guards the raw-map reads.
-  String? _jsonString(Map<String, dynamic> json, String key) {
-    final value = json[key];
-    return value is String ? value : null;
-  }
-
   /// Render one `recent_actions` entry from the backend. Both `summary` and
   /// `content` are unbounded strings from the server (content is pre-truncated
   /// to ~200 chars, summary is not), so keep them inside an `Expanded` column
   /// and clip/ellipsise instead of letting a long value widen the row and
   /// overflow the dialog. `created_at` is an ISO-8601 timestamp; format it the
   /// same way the context dialog does so it reads as a plain date/time.
-  Widget _activityRow(Map<String, dynamic> action) {
+  Widget _activityRow(RecentAction action) {
     final theme = Theme.of(context);
-    final role = _jsonString(action, 'role') ?? '';
-    final summary = (_jsonString(action, 'summary') ?? '').trim();
-    final content = (_jsonString(action, 'content') ?? '').trim();
-    final createdAt = _jsonString(action, 'created_at');
+    final role = action.role;
+    final summary = action.summary.trim();
+    final content = action.content.trim();
+    final createdAt = action.createdAt;
     final roleLabel = _activityRoleLabel(role);
     // Prefer the human-readable summary as the headline; fall back to the
     // role label, then a generic label when the backend sends neither.
@@ -1728,17 +1745,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  /// Render one `notes` entry from the backend runtime snapshot. Each map
-  /// carries `id`, `title`, `content` (pre-truncated to ~200 chars) and
+  /// Render one `notes` entry from the backend runtime snapshot. The record
+  /// carries note id/title/content (pre-truncated to ~200 chars) and
   /// `created_at` (see the runtime enrichment in agents_router). Both `title`
   /// and `content` are unbounded backend strings, so keep them in an Expanded
   /// column and ellipsise instead of letting a long value widen the row and
   /// overflow the dialog — the same guard [_activityRow]/[_tabRow] apply.
-  Widget _noteRow(Map<String, dynamic> note) {
+  Widget _noteRow(RuntimeNote note) {
     final theme = Theme.of(context);
-    final title = (_jsonString(note, 'title') ?? '').trim();
-    final content = (_jsonString(note, 'content') ?? '').trim();
-    final createdAt = _jsonString(note, 'created_at');
+    final title = note.title.trim();
+    final content = note.content.trim();
+    final createdAt = note.createdAt;
     // Prefer the title as the headline; fall back to the content, then a
     // generic label when the backend sends neither. Show the body only when it
     // actually adds information over the headline.
@@ -1792,20 +1809,20 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  /// Render one `alarms` entry from the backend runtime snapshot. Each map
-  /// carries `id`, `agent_id`, `alarm_time`, `time_type`, `message`,
+  /// Render one `alarms` entry from the backend runtime snapshot. The record
+  /// carries id, `agent_id`, `alarm_time`, `time_type`, `message`,
   /// `triggered` and `created_at` (see `batch_list_alarms` in alarm_service).
   /// `message` and `alarm_time` are unbounded backend strings, so keep them in
   /// an Expanded column and ellipsise instead of letting a long value widen the
   /// row and overflow the dialog — the same guard [_noteRow]/[_tabRow] apply.
   /// Fired alarms are shown in a muted style so pending ones stand out.
-  Widget _alarmRow(Map<String, dynamic> alarm) {
+  Widget _alarmRow(AlarmRecord alarm) {
     final theme = Theme.of(context);
-    final message = (_jsonString(alarm, 'message') ?? '').trim();
-    final alarmTime = (_jsonString(alarm, 'alarm_time') ?? '').trim();
-    final timeType = (_jsonString(alarm, 'time_type') ?? '').trim();
-    final createdAt = _jsonString(alarm, 'created_at');
-    final triggered = alarm['triggered'] == true;
+    final message = alarm.message.trim();
+    final alarmTime = alarm.alarmTime.trim();
+    final timeType = alarm.timeType.trim();
+    final createdAt = alarm.createdAt;
+    final triggered = alarm.triggered;
     final headline = message.isNotEmpty ? message : 'Alarm';
     final timeLabel = alarmTime.isNotEmpty
         ? (timeType.isNotEmpty ? '$alarmTime ($timeType)' : alarmTime)
@@ -1870,19 +1887,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  /// Render one `open_tabs` entry from the backend runtime snapshot. Each map
-  /// carries `tab_id`, `app_id`, `label` and `persistent` (see the runtime
-  /// endpoints in agents_router). Both `label` and `app_id` are unbounded
+  /// Render one `open_tabs` entry from the backend runtime snapshot. The
+  /// record carries `tab_id`, `app_id`, label and the persistent flag (see the
+  /// runtime endpoints in agents_router). Both `label` and `app_id` are unbounded
   /// backend strings, so keep them inside an Expanded column and ellipsise
   /// instead of letting a long value widen the row and overflow the dialog —
   /// the same guard [_activityRow] and [_detailRow] apply to backend text.
   /// A persistent tab is marked inline so that bit of backend state is visible
   /// without needing a (not-yet-exposed) persistence toggle.
-  Widget _tabRow(Map<String, dynamic> tab) {
+  Widget _tabRow(TabRecord tab) {
     final theme = Theme.of(context);
-    final label = (_jsonString(tab, 'label') ?? '').trim();
-    final appId = (_jsonString(tab, 'app_id') ?? '').trim();
-    final persistent = tab['persistent'] == true;
+    final label = (tab.tabLabel ?? '').trim();
+    final appId = tab.appId.trim();
+    final persistent = tab.isPersistent;
     final title = label.isNotEmpty ? label : (appId.isNotEmpty ? appId : 'Tab');
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),

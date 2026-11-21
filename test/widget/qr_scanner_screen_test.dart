@@ -144,7 +144,10 @@ void main() {
 
       expect(find.byType(QrScannerScreen), findsOneWidget);
       expect(find.text('Scan QR Code'), findsOneWidget);
-      expect(find.byIcon(Icons.flash_on), findsOneWidget);
+      // The torch control mirrors TorchState: initially off, so the glyph is
+      // flash_off with the next-action label.
+      expect(find.byIcon(Icons.flash_off), findsOneWidget);
+      expect(find.byTooltip('Turn torch on'), findsOneWidget);
       expect(find.byIcon(Icons.flip_camera_ios), findsNothing);
       expect(platform.startCalls, 1);
     });
@@ -210,7 +213,7 @@ void main() {
     testWidgets('the torch button calls toggleTorch', (tester) async {
       await pushScanner(tester);
 
-      await tester.tap(find.byIcon(Icons.flash_on));
+      await tester.tap(find.byIcon(Icons.flash_off));
       await tester.pumpAndSettle();
 
       expect(platform.toggleTorchCalls, 1);

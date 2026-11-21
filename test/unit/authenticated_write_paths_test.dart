@@ -92,7 +92,7 @@ void main() {
     test('post: a plaintext 401 still calls onUnauthorized and surfaces the '
         'detail', () async {
       var unauthorizedCalls = 0;
-      client.onUnauthorized = () => unauthorizedCalls++;
+      client.onUnauthorized = (message, token) => unauthorizedCalls++;
       fake.handle(
         'POST',
         '/secure401',
@@ -114,7 +114,7 @@ void main() {
 
     test('put: a 401 fires recovery just like post', () async {
       var unauthorizedCalls = 0;
-      client.onUnauthorized = () => unauthorizedCalls++;
+      client.onUnauthorized = (message, token) => unauthorizedCalls++;
       fake.handle(
         'PUT',
         '/secure-put-401',
@@ -135,7 +135,7 @@ void main() {
 
     test('delete: a 401 fires recovery', () async {
       var unauthorizedCalls = 0;
-      client.onUnauthorized = () => unauthorizedCalls++;
+      client.onUnauthorized = (message, token) => unauthorizedCalls++;
       fake.handle(
         'DELETE',
         '/secure-delete-401',
@@ -151,10 +151,10 @@ void main() {
       expect(unauthorizedCalls, 1);
     });
 
-    test('postRaw: stays plaintext (no bearer header) yet still fires recovery',
+    test('postRaw: stays plaintext (no bearer header) and never fires recovery',
         () async {
       var unauthorizedCalls = 0;
-      client.onUnauthorized = () => unauthorizedCalls++;
+      client.onUnauthorized = (message, token) => unauthorizedCalls++;
       fake.handle(
         'POST',
         '/raw-401',
@@ -171,11 +171,13 @@ void main() {
             .having((e) => e.message, 'message', 'bad token')),
       );
 
-      // postRaw never encrypts nor attaches the bearer token, but it does call
-      // _handleResponse directly, so the 401 recovery contract still holds.
+      // postRaw never encrypts nor attaches the bearer token, and as the
+      // plain *login* tier it deliberately skips recovery: a 401 here means
+      // "bad credentials", not an expired session, so kicking off the
+      // connection layer's silent re-login would be wrong.
       expect(requestAt(0).headers.containsKey('Authorization'), isFalse);
       expect(lastBody(), {'password': 'secret'});
-      expect(unauthorizedCalls, 1);
+      expect(unauthorizedCalls, 0);
     });
   });
 
@@ -183,7 +185,7 @@ void main() {
     test('a 500 on post yields ApiException with the detail and no recovery',
         () async {
       var unauthorizedCalls = 0;
-      client.onUnauthorized = () => unauthorizedCalls++;
+      client.onUnauthorized = (message, token) => unauthorizedCalls++;
       fake.handle(
         'POST',
         '/post500',

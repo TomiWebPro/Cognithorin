@@ -33,7 +33,7 @@ AgentRuntime runtimeFor({
 
 void main() {
   String? toggledId;
-  bool? toggledPaused;
+  String? toggledStatus;
   var taps = 0;
   var contextViews = 0;
 
@@ -43,7 +43,7 @@ void main() {
     bool withContextAction = true,
   }) async {
     toggledId = null;
-    toggledPaused = null;
+    toggledStatus = null;
     taps = 0;
     contextViews = 0;
     await tester.pumpWidget(
@@ -51,9 +51,9 @@ void main() {
         home: Scaffold(
           body: AgentCard(
             runtime: runtime,
-            onTogglePause: (id, paused) {
+            onStatusChange: (id, status) {
               toggledId = id;
-              toggledPaused = paused;
+              toggledStatus = status;
             },
             onTap: () => taps++,
             onViewContext: withContextAction ? () => contextViews++ : null,
@@ -79,7 +79,7 @@ void main() {
 
       expect(find.text('Alpha'), findsOneWidget);
       expect(find.text('ID: a1'), findsOneWidget);
-      expect(find.text('provider::model'), findsOneWidget);
+      expect(find.text('provider — model'), findsOneWidget);
       expect(find.text('3'), findsOneWidget); // notes
       expect(find.text('2'), findsOneWidget); // diary
       expect(find.text('1'), findsOneWidget); // alarms
@@ -91,7 +91,7 @@ void main() {
         (tester) async {
       await pumpCard(tester, runtime: runtimeFor(modelRef: null));
 
-      expect(find.text('provider::model'), findsNothing);
+      expect(find.text('provider — model'), findsNothing);
       expect(find.text('Alpha'), findsOneWidget);
     });
 
@@ -165,20 +165,26 @@ void main() {
   });
 
   group('AgentCard actions', () {
-    testWidgets('pause/resume button flips the desired state', (tester) async {
+    testWidgets('status menu reports the selected status', (tester) async {
       await pumpCard(tester, runtime: runtimeFor(status: 'active'));
-      expect(find.byTooltip('Pause agent'), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.pause_rounded));
+      expect(find.byTooltip('Change status (Active)'), findsOneWidget);
+      await tester.tap(find.byTooltip('Change status (Active)'));
+      await tester.pumpAndSettle();
+      await tester
+          .tap(find.widgetWithText(PopupMenuItem<String>, 'Paused'));
       await tester.pump();
       expect(toggledId, 'a1');
-      expect(toggledPaused, isTrue);
+      expect(toggledStatus, 'paused');
 
       await pumpCard(tester, runtime: runtimeFor(status: 'paused'));
-      expect(find.byTooltip('Resume agent'), findsOneWidget);
-      await tester.tap(find.byIcon(Icons.play_arrow_rounded));
+      expect(find.byTooltip('Change status (Paused)'), findsOneWidget);
+      await tester.tap(find.byTooltip('Change status (Paused)'));
+      await tester.pumpAndSettle();
+      await tester
+          .tap(find.widgetWithText(PopupMenuItem<String>, 'Active'));
       await tester.pump();
       expect(toggledId, 'a1');
-      expect(toggledPaused, isFalse);
+      expect(toggledStatus, 'active');
     });
 
     testWidgets('context action is present only when supplied', (tester) async {

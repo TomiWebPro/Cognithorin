@@ -1,7 +1,11 @@
-/// Service-layer edges the existing CRUD/URL tests never drive. Both groups
-/// below lock behaviour that is *currently observable* in this branch while a
-/// fix is pending on a sibling branch; the tripwire cases are documented in
-/// UX-REVIEW.md with instructions for strengthening them once the fix lands.
+/// Service-layer edges the existing CRUD/URL tests never drive.
+///
+/// `ProviderService.testModel` routes ids containing path-breaking characters
+/// through the body-based `POST /providers/{name}/test` endpoint (which the
+/// backend serves with the same result shape), while safe single-segment ids
+/// keep using the path route with percent-encoding. The settings coercion
+/// group locks null handling in `SettingsService`: a null config value maps
+/// to `''`, never the literal string `"null"`.
 ///
 /// All traffic goes through [FakeHttp] in a `http.runWithClient` zone, so no
 /// socket or platform channel is touched and the tests stay fast + hermetic.
@@ -32,9 +36,9 @@ void main() {
     late ProviderService service;
     setUp(() => service = ProviderService(client));
 
-    test('a single-segment id with a colon uses the path endpoint unchanged',
+    test('a single-segment id with a colon uses the encoded path endpoint',
         () async {
-      fake.jsonPost('/providers/openai/test-model/gpt-4o:latest', {
+      fake.jsonPost('/providers/openai/test-model/gpt-4o%3Alatest', {
         'provider': 'openai',
         'model': 'gpt-4o:latest',
         'available': true,
@@ -46,7 +50,11 @@ void main() {
       );
 
       expect(fake.requests.single.method, 'POST');
-      expect(onlyRequest().path, '/providers/openai/test-model/gpt-4o:latest');
+      // The colon is percent-encoded so the model id stays one path segment.
+      expect(onlyRequest().path,
+          '/providers/openai/test-model/gpt-4o%3Alatest');
+      expect(onlyRequest().pathSegments,
+          ['providers', 'openai', 'test-model', 'gpt-4o:latest']);
       // testModel sends no body; the backend reads the model from the path.
       final request = fake.requests.single as http.Request;
       expect(request.body, isEmpty);
@@ -54,53 +62,52 @@ void main() {
       expect(result['available'], isTrue);
     });
 
-    /// Tripwire: FastAPI's `{model}` path parameter matches one segment, but
-    /// shipped ids like `openai/gpt-4o-mini` contain a slash. The current code
-    /// interpolates the id raw, so the request carries two extra path segments
-    /// and the backend returns 404. See UX-REVIEW.md "testModel with a
-    /// slash-containing model id". Once the body-based fallback is merged,
-    /// assert `POST /providers/openai/test` with `{'model': ...}` instead.
-    test('a slash-containing id is split into extra path segments', () async {
-      const model = 'openai/gpt-4o-mini';
-      final brokenPath = '/providers/openai/test-model/$model';
-      fake.jsonPost(brokenPath, {'detail': 'Not Found'}, statusCode: 404);
-
-      await withFakeHttp(
-        fake,
+    /// FastAPI's `{model}` path parameter matches one segment, but shipped
+    /// ids like `openai/gpt-4o-mini` contain a slash. Such an id is routed
+    /// through the body-based `POST /providers/{name}/test` endpoint instead,
+    /// which the backend serves with the same `{provider, model, ...result}`
+    /// shape — so no request ever carries the id as extra path segments.
+    test('a slash-containing id is routed through the body-based endpoint',
         () async {
-          try {
-            await service.testModel('openai', model);
-          } on ApiException catch (e) {
-            expect(e.statusCode, 404);
-          }
-        },
+      const model = 'openai/gpt-4o-mini';
+      fake.jsonPost('/providers/openai/test', {
+        'provider': 'openai',
+        'model': model,
+        'available': true,
+      });
+
+      final result = await withFakeHttp(
+        fake,
+        () => service.testModel('openai', model),
       );
 
-      expect(onlyRequest().path, brokenPath);
-      // No fallback to the body-based endpoint is attempted today.
-      expect(fake.callCount('POST', '/providers/openai/test'), 0);
+      expect(onlyRequest().path, '/providers/openai/test');
+      final request = fake.requests.single as http.Request;
+      expect(
+        jsonDecode(request.body),
+        {'model': model},
+      );
+      expect(result['model'], model);
+      expect(result['available'], isTrue);
+      // The path route is never attempted for a slash-containing id.
+      expect(
+        fake.requests
+            .where((r) => r.url.path.contains('test-model'))
+            .toList(),
+        isEmpty,
+      );
     });
 
-    /// Tripwire for the empty-id branch of the same pending fix. Today an
-    /// empty model produces a trailing slash; the fix routes it through the
-    /// body-based test endpoint so the backend can return its 400 "model
-    /// required" style error instead. See UX-REVIEW.md.
-    test('an empty model id produces a trailing-slash path', () async {
-      fake.jsonPost('/providers/openai/test-model/', {'detail': 'Not Found'},
-          statusCode: 404);
-
-      await withFakeHttp(
-        fake,
-        () async {
-          try {
-            await service.testModel('openai', '');
-          } on ApiException catch (e) {
-            expect(e.statusCode, 404);
-          }
-        },
+    /// An empty model is rejected: neither the path route (which cannot match
+    /// an empty segment) nor the body route (which treats a falsy model as a
+    /// provider-level check with a different shape) can test it.
+    test('an empty model id throws ArgumentError without any I/O', () async {
+      await expectLater(
+        withFakeHttp(fake, () => service.testModel('openai', '')),
+        throwsArgumentError,
       );
 
-      expect(onlyRequest().path, '/providers/openai/test-model/');
+      expect(fake.requests, isEmpty);
       expect(fake.callCount('POST', '/providers/openai/test'), 0);
     });
   });
@@ -109,13 +116,11 @@ void main() {
     late SettingsService service;
     setUp(() => service = SettingsService(client));
 
-    /// Tripwire: backend config values are declared `str`, but an unset key
-    /// can come back as JSON null. `v.toString()` turns that into the literal
-    /// four-character string "null", which the UI shows and a later PUT echoes
-    /// back as a real value. The pending fe-api fix maps null to ''. See
-    /// UX-REVIEW.md "Null settings config values become the string 'null'".
-    test('getSettings stringifies a null config value as the literal "null"',
-        () async {
+    /// Backend config values are declared `str`, but an unset key can come back
+    /// as JSON null. The merged coercion maps null to `''` so the UI never
+    /// shows — and a later PUT never echoes back — the literal four-character
+    /// string "null".
+    test('getSettings maps a null config value to an empty string', () async {
       fake.jsonGet('/settings', <String, dynamic>{
         'site_name': 'Cognithor',
         'unset_key': null,
@@ -127,13 +132,13 @@ void main() {
       expect(fake.callCount('GET', '/settings'), 1);
       expect(result, {
         'site_name': 'Cognithor',
-        'unset_key': 'null',
+        'unset_key': '',
         'max_workers': '4',
       });
     });
 
-    /// Tripwire: updateSettings stringifies the PUT response with the same
-    /// helper, so a null echoed by the backend is persisted as "null" too.
+    /// updateSettings stringifies the PUT response with the same helper, so a
+    /// null echoed by the backend is stored as `''` too.
     test('updateSettings coerces a null response value the same way', () async {
       fake.jsonPut('/settings', <String, dynamic>{
         'theme': 'dark',
@@ -149,7 +154,7 @@ void main() {
       final sent =
           jsonDecode((fake.requests.single as http.Request).body) as Map<String, dynamic>;
       expect(sent, {'theme': 'dark'});
-      expect(result, {'theme': 'dark', 'unset_key': 'null'});
+      expect(result, {'theme': 'dark', 'unset_key': ''});
     });
 
     test('non-string scalars and nested values use Dart toString', () async {

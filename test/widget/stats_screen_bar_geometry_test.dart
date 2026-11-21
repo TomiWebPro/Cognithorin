@@ -17,6 +17,7 @@ library;
 
 import 'package:cognithor_frontend/dashboard/stats_screen.dart';
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
+import 'package:cognithor_frontend/services/backend_service.dart';
 import 'package:cognithor_frontend/services/cache_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -92,6 +93,9 @@ void main() {
   setUp(() {
     fake = FakeHttp();
     apiClient = ApiClient();
+    // The merged screens guard every fetch with a committed-session check
+    // that requires an authenticated client (JWT is in-memory only).
+    apiClient.setToken('test-jwt');
     DataCache.instance.invalidateAll();
   });
 
@@ -108,7 +112,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await withFakeHttp(fake, () async {
       await tester.pumpWidget(
-        MaterialApp(home: StatsScreen(apiClient: apiClient)),
+        MaterialApp(home: StatsScreen(apiClient: apiClient, backendService: BackendConnectionService())),
       );
       for (var i = 0; i < 6; i++) {
         await tester.pump(const Duration(milliseconds: 16));
@@ -149,25 +153,24 @@ void main() {
       final output = tokenPainter(tester, 1) as dynamic;
       final total = tokenPainter(tester, 2) as dynamic;
 
-      // Exact fractions: maxVal = max(1500, 500) = 1500.
-      expect(input.pct, 1.0);
-      expect(output.pct, closeTo(1 / 3, 1e-12));
-      // Total = 2000 / 1500 > 1 — the shape of the documented bug.
-      expect(total.pct, closeTo(4 / 3, 1e-12));
+      // All three bars are scaled against the same total (2000): Input shows
+      // its 1500/2000 share, Output its 500/2000 share, and Total fills the
+      // track as the reference amount.
+      expect(input.pct, closeTo(0.75, 1e-12));
+      expect(output.pct, closeTo(0.25, 1e-12));
+      expect(total.pct, 1.0);
 
-      // Background track + coloured fill for each bar. The fill widths are
-      // `pct.clamp(0, 1)`, so the Total bar paints a full 100px track despite
-      // its 1.33 ratio. The sibling fe-flow fix will make it exactly 100px too
-      // (via pct == 1.0) but shrink Input to 75px and Output to 25px.
+      // Background track + coloured fill for each bar. The fill widths follow
+      // the shares above on a 100px track.
       final inputRects = paintRects(input as CustomPainter, const Size(100, 14));
       expect(inputRects, hasLength(2));
       expect(inputRects[0].width, 100);
-      expect(inputRects[1].width, closeTo(100, 1e-9));
+      expect(inputRects[1].width, closeTo(75, 1e-9));
 
       final outputRects =
           paintRects(output as CustomPainter, const Size(100, 14));
       expect(outputRects, hasLength(2));
-      expect(outputRects[1].width, closeTo(100 / 3, 1e-9));
+      expect(outputRects[1].width, closeTo(25, 1e-9));
 
       final totalRects = paintRects(total as CustomPainter, const Size(100, 14));
       expect(totalRects, hasLength(2));

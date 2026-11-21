@@ -3,9 +3,9 @@
 ///   * a 4xx/5xx body carrying `{"detail": ""}` produces an ApiException with
 ///     an EMPTY message — `??` only guards null, not the empty string — on
 ///     both the map (`get`) and list (`getList`) paths;
-///   * getList's "wrap a single object in a list" convenience exists only on
-///     the encrypted path; the same body on a token-less client hits the
-///     `jsonDecode(...) as List<dynamic>` cast and throws a raw TypeError;
+///   * getList raises a clear shape ApiException for a single object on both
+///     the plaintext and the encrypted path — the graceful `[data]` wrap is
+///     gone, so "encryption disabled" and encrypted backends behave the same;
 ///   * StatsService drops an empty periods list but still emits an empty
 ///     agent_id — the two optional filters use different emptiness rules.
 ///
@@ -92,11 +92,10 @@ void main() {
   });
 
   group('ApiClient getList single-object normalization', () {
-    /// With no derived key the body goes straight through
-    /// `_handleListResponse`, whose `jsonDecode(...) as List<dynamic>` cast
-    /// rejects a single object. The graceful `[data]` wrap lives only in the
-    /// encrypted branch, so "encryption disabled" backends behave differently.
-    test('a plaintext single object on a token-less client throws a TypeError',
+    /// A single object on a token-less client is a backend shape change, so
+    /// `_handleListResponse` raises a clear ApiException at this choke point
+    /// instead of an opaque TypeError from the `as` cast.
+    test('a plaintext single object on a token-less client throws ApiException',
         () async {
       fake.jsonGet('/one', {'agent_id': 'solo'});
 
@@ -107,12 +106,14 @@ void main() {
         caught = e;
       }
 
-      expect(caught, isA<TypeError>());
+      expect(caught, isA<ApiException>());
+      expect((caught as ApiException).statusCode, 200);
+      expect(caught.message, contains('Expected a JSON array'));
     });
 
-    /// Direct contrast: the identical logical payload is wrapped when a key
-    /// is derived and the response is an AES envelope.
-    test('the same single object is wrapped once a key is derived', () async {
+    /// Direct contrast: the identical logical payload is rejected the same
+    /// way once a key is derived and the response is an AES envelope.
+    test('the same single object is rejected once a key is derived', () async {
       client.setToken('jwt-secret');
       final encrypted = EncryptionService.encrypt(
         jsonEncode({'agent_id': 'solo'}),
@@ -120,12 +121,13 @@ void main() {
       );
       fake.jsonGet('/one-encrypted', encrypted);
 
-      final result =
-          await withFakeHttp(fake, () => client.getList('/one-encrypted'));
-
-      expect(result, [
-        {'agent_id': 'solo'},
-      ]);
+      await expectLater(
+        withFakeHttp(fake, () => client.getList('/one-encrypted')),
+        throwsA(isA<ApiException>()
+            .having((e) => e.statusCode, 'statusCode', 200)
+            .having((e) => e.message, 'message',
+                contains('Expected a JSON array from /one-encrypted'))),
+      );
     });
   });
 

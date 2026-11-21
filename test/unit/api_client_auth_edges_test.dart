@@ -56,7 +56,7 @@ void main() {
     test('a 401 plaintext error with a token set still fires onUnauthorized',
         () async {
       var unauthorizedCalls = 0;
-      client.onUnauthorized = () => unauthorizedCalls++;
+      client.onUnauthorized = (message, token) => unauthorizedCalls++;
       client.setToken('jwt-1');
       fake.handle(
         'GET',
@@ -80,7 +80,7 @@ void main() {
     test('a 500 plaintext error with a token set surfaces the server detail',
         () async {
       var unauthorizedCalls = 0;
-      client.onUnauthorized = () => unauthorizedCalls++;
+      client.onUnauthorized = (message, token) => unauthorizedCalls++;
       client.setToken('jwt-1');
       fake.handle(
         'GET',
@@ -101,7 +101,7 @@ void main() {
     test('a token set on an empty error body still fires onUnauthorized',
         () async {
       var unauthorizedCalls = 0;
-      client.onUnauthorized = () => unauthorizedCalls++;
+      client.onUnauthorized = (message, token) => unauthorizedCalls++;
       client.setToken('jwt-1');
       fake.handle('GET', '/empty401', (_) async => http.StreamedResponse(
             http.ByteStream.fromBytes(<int>[]),
@@ -120,7 +120,8 @@ void main() {
   });
 
   group('error message fallbacks', () {
-    test('a non-string detail falls back to the reason phrase', () async {
+    test('a non-string detail is stringified instead of falling back',
+        () async {
       fake.handle(
         'GET',
         '/list-detail',
@@ -131,11 +132,15 @@ void main() {
         ),
       );
 
+      // FastAPI serialises request-validation errors as a *list* of
+      // `{loc, msg, type}` objects whose messages are joined; a detail list
+      // that is not shaped that way stringifies instead of throwing the
+      // `as String?` cast that used to hide the real error.
       await expectLater(
         withFakeHttp(fake, () => client.get('/list-detail')),
         throwsA(isA<ApiException>()
             .having((e) => e.statusCode, 'statusCode', 400)
-            .having((e) => e.message, 'message', 'Bad Request')),
+            .having((e) => e.message, 'message', '[bad, request]')),
       );
     });
 

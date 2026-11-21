@@ -42,16 +42,20 @@ void main() {
       return tester.widget<Text>(find.text(message));
     }
 
-    testWidgets('a long unbreakable backend-style error is not ellipsised',
-        (tester) async {
+    testWidgets('a long unbreakable backend-style error is visually bounded '
+        'but announced verbatim', (tester) async {
       // Mirrors ApiException.toString() for an oversized backend detail.
+      // fe-ux deliberately bounds the visible line with an ellipsis (a long
+      // token otherwise paints past the viewport at large OS text scaling);
+      // the full string stays the labelled live region for screen readers.
       final message = 'ApiException(500): ${'x' * 400}';
       final text = await pumpMessage(tester, message);
 
       expect(find.text(message), findsOneWidget);
       expect(text.data, message);
       expect(text.maxLines, isNull);
-      expect(text.overflow, isNull);
+      expect(text.overflow, TextOverflow.ellipsis);
+      expect(find.bySemanticsLabel(message), findsOneWidget);
     });
 
     testWidgets('embedded newlines in a multi-line detail are preserved',
@@ -90,6 +94,10 @@ void main() {
     setUp(() {
       fake = FakeHttp();
       apiClient = ApiClient();
+      // The merged dashboard guards every fetch with a committed-session
+      // check that requires an authenticated client (JWT is in-memory only);
+      // without a token every load is dropped as a stale session.
+      apiClient.setToken('test-jwt');
       DataCache.instance.invalidateAll();
       // Harmless responses for the dashboard's mount-time settings prefetch.
       fake.jsonGet('/providers', <dynamic>[]);

@@ -158,8 +158,11 @@ void main() {
       await pumpDashboard(tester);
 
       await withFakeHttp(fake, () async {
-        await tester.tap(find.byTooltip('Pause agent'));
+        await tester.tap(find.byTooltip('Change status (Active)'));
         await pumpSettled(tester);
+        await tester.tap(find.widgetWithText(PopupMenuItem<String>, 'Paused'));
+        await pumpSettled(tester);
+        await tester.pump(const Duration(milliseconds: 300));
       });
 
       final put = requestWith('PUT', '/agents/a1');
@@ -244,7 +247,7 @@ void main() {
         await tester.binding.setSurfaceSize(const Size(1200, 2400));
         addTearDown(() => tester.binding.setSurfaceSize(null));
         await tester.pumpWidget(
-          MaterialApp(home: StatsScreen(apiClient: client)),
+          MaterialApp(home: StatsScreen(apiClient: client, backendService: _FakeBackend())),
         );
         await pumpSettled(tester);
 
@@ -256,9 +259,9 @@ void main() {
         expect(find.text('2.5M'), findsOneWidget);
       });
 
-      // Switching an already-loaded period is local, so still three calls —
+      // Switching an already-loaded period is local, so still four calls —
       // all authenticated and all decrypted before rendering.
-      expect(fake.requests, hasLength(3));
+      expect(fake.requests, hasLength(4));
       for (final request in fake.requests) {
         expect((request as http.Request).headers['Authorization'],
             'Bearer $_token');

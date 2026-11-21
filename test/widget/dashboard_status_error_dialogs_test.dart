@@ -53,6 +53,9 @@ void main() {
   setUp(() {
     fake = FakeHttp();
     apiClient = ApiClient();
+    // The merged dashboard treats a missing token as no committed session
+    // and drops the runtime fetch as stale; authenticate so data loads.
+    apiClient.setToken('test-jwt');
     DataCache.instance.invalidateAll();
     // Background settings prefetch; harmless empty responses keep it out of
     // the assertions below.
@@ -74,6 +77,22 @@ void main() {
       ),
     );
     await tester.pump();
+  }
+
+  /// The card's binary pause/resume button became a status menu: tap the menu
+  /// button for the current status, then pick the target status item.
+  Future<void> selectStatus(
+    WidgetTester tester,
+    String current,
+    String target,
+  ) async {
+    await tester.tap(find.byTooltip('Change status ($current)'));
+    await pumpSettled(tester);
+    await tester.tap(find.widgetWithText(PopupMenuItem<String>, target));
+    await pumpSettled(tester);
+    // Let the menu's pop transition finish so its items leave the tree
+    // before badge-text assertions run (well under the SnackBar lifetime).
+    await tester.pump(const Duration(milliseconds: 300));
   }
 
   /// The dialog route's pop animation outlasts [pumpSettled]'s 100ms step, so
@@ -105,8 +124,11 @@ void main() {
         await pumpSettled(tester);
 
         // Start the pause; hold the PUT open so the UI stays optimistic.
-        await tester.tap(find.byTooltip('Pause agent'));
-        await tester.pump();
+        await tester.tap(find.byTooltip('Change status (Active)'));
+        await pumpSettled(tester);
+        await tester.tap(find.widgetWithText(PopupMenuItem<String>, 'Paused'));
+        await pumpSettled(tester);
+        await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('Paused'), findsOneWidget);
         expect(find.text('Operation Failed'), findsNothing);
 
@@ -131,11 +153,12 @@ void main() {
       expect(fake.callCount('PUT', '/agents/a1'), 1);
     });
 
-    /// Two different cards can be paused in the same frame while both PUTs are
-    /// held open; when both fail there is no dedup guard, so two independent
-    /// "Operation Failed" dialogs are stacked. Lock that real behaviour so a
-    /// future "only one modal" change is a deliberate, test-visible decision.
-    testWidgets('two concurrent failed changes stack two error dialogs',
+    /// Two different cards can be paused in sequence while both PUTs are held
+    /// open (the per-agent busy guard only blocks a second change for the
+    /// *same* agent). When both fail, both cards roll back but a dedicated
+    /// guard presents a single "Operation Failed" dialog instead of stacking
+    /// two identical modals.
+    testWidgets('two concurrent failed changes roll back but show one dialog',
         (tester) async {
       fake.jsonGet('/agents/runtime', <dynamic>[
         _runtime('a1', 'Alpha', 'active'),
@@ -150,18 +173,29 @@ void main() {
         await startDashboard(tester);
         await pumpSettled(tester);
 
-        final pauses = find.byTooltip('Pause agent');
-        expect(pauses, findsNWidgets(2));
-        await tester.tap(pauses.at(0));
-        await tester.tap(pauses.at(1));
+        // Sequential menu drives: the barrier of the first popup would block
+        // a same-frame tap on the second card, so select one status at a time
+        // while both PUTs stay gated open.
+        await tester.tap(find.byTooltip('Change status (Active)').at(0));
         await pumpSettled(tester);
+        await tester.tap(find.widgetWithText(PopupMenuItem<String>, 'Paused'));
+        await pumpSettled(tester);
+        await tester.pump(const Duration(milliseconds: 300));
+
+        await tester.tap(find.byTooltip('Change status (Active)'));
+        await pumpSettled(tester);
+        await tester.tap(find.widgetWithText(PopupMenuItem<String>, 'Paused'));
+        await pumpSettled(tester);
+        await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('Operation Failed'), findsNothing);
 
         gateA.complete(FakeHttp.json(500, {'detail': 'a failed'}));
         gateB.complete(FakeHttp.json(500, {'detail': 'b failed'}));
         await pumpSettled(tester);
 
-        expect(find.text('Operation Failed'), findsNWidgets(2));
+        // Both optimistic statuses roll back, but only one modal is shown.
+        expect(find.text('Active'), findsNWidgets(2));
+        expect(find.text('Operation Failed'), findsOneWidget);
       });
 
       expect(fake.callCount('PUT', '/agents/a1'), 1);
@@ -187,10 +221,9 @@ void main() {
       await withFakeHttp(fake, () async {
         await startDashboard(tester);
         await pumpSettled(tester);
-        expect(find.byTooltip('Resume agent'), findsOneWidget);
+        expect(find.byTooltip('Change status (Paused)'), findsOneWidget);
 
-        await tester.tap(find.byTooltip('Resume agent'));
-        await pumpSettled(tester);
+        await selectStatus(tester, 'Paused', 'Active');
         expect(find.text('Operation Failed'), findsOneWidget);
         expect(find.text('Paused'), findsOneWidget); // rolled back
         expect(find.text('Agent resumed'), findsNothing);
@@ -198,8 +231,7 @@ void main() {
         await dismissError(tester);
         expect(find.text('Operation Failed'), findsNothing);
 
-        await tester.tap(find.byTooltip('Resume agent'));
-        await pumpSettled(tester);
+        await selectStatus(tester, 'Paused', 'Active');
         expect(find.text('Operation Failed'), findsNothing);
         expect(find.text('Active'), findsOneWidget);
         expect(find.text('Agent resumed'), findsOneWidget);
@@ -223,8 +255,7 @@ void main() {
         await pumpSettled(tester);
 
         for (var i = 0; i < 2; i++) {
-          await tester.tap(find.byTooltip('Pause agent'));
-          await pumpSettled(tester);
+          await selectStatus(tester, 'Active', 'Paused');
           expect(find.text('Operation Failed'), findsOneWidget);
           await dismissError(tester);
           expect(find.text('Operation Failed'), findsNothing);

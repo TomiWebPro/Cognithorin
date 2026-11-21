@@ -168,7 +168,7 @@ void main() {
         await tapChip(tester, 'Backup');
 
         expect(
-          find.text('No models available. Add a provider first.'),
+          find.text('No models available yet — add a provider first.'),
           findsOneWidget,
         );
         expect(fake.wasCalled('PUT', '/agents/a1'), isFalse);
@@ -199,13 +199,13 @@ void main() {
         // model never appears in the row.
         expect(find.text('Acme::claude'), findsNothing);
         expect(find.text('Acme::gpt-4o'), findsNothing);
-        // The coordinator still reports success after the failed write — see
-        // UX-REVIEW.md. The error snackbar is enqueued first; dismissing it
-        // promotes the unconditionally-queued "Model linked" snackbar.
+        // The fixed coordinator only reports success when the backend accepts
+        // the write: the error surfaces and no success is queued behind it.
+        expect(find.textContaining('ApiException(500)'), findsOneWidget);
         ScaffoldMessenger.of(tester.element(find.byType(SettingsScreen)))
             .hideCurrentSnackBar();
         await settle(tester);
-        expect(find.text('Model linked'), findsOneWidget);
+        expect(find.text('Model linked'), findsNothing);
       });
     });
   });

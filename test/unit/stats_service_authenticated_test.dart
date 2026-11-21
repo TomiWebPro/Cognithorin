@@ -164,7 +164,7 @@ void main() {
     test('a plaintext 401 fires onUnauthorized and throws ApiException',
         () async {
       var unauthorizedCalls = 0;
-      client.onUnauthorized = () => unauthorizedCalls++;
+      client.onUnauthorized = (message, token) => unauthorizedCalls++;
       fake.jsonGet('/stats/tokens', {'detail': 'expired'}, statusCode: 401);
 
       await expectLater(
@@ -180,7 +180,7 @@ void main() {
     test('a plaintext 500 throws ApiException with detail and no recovery',
         () async {
       var unauthorizedCalls = 0;
-      client.onUnauthorized = () => unauthorizedCalls++;
+      client.onUnauthorized = (message, token) => unauthorizedCalls++;
       fake.jsonGet('/stats/timing', {'detail': 'stats down'}, statusCode: 500);
 
       await expectLater(
@@ -193,26 +193,27 @@ void main() {
       expect(unauthorizedCalls, 0);
     });
 
-    test('an encrypted error-status payload is accepted as data on the map '
-        'path', () async {
+    test('an encrypted error status throws ApiException and fires recovery',
+        () async {
       var unauthorizedCalls = 0;
-      client.onUnauthorized = () => unauthorizedCalls++;
+      client.onUnauthorized = (message, token) => unauthorizedCalls++;
       fake.jsonGet(
         '/stats/tokens/by-agent',
         encrypted({'detail': 'expired'}),
         statusCode: 401,
       );
 
-      // The decrypt branch returns the map before the status is inspected, so
-      // a 401 that arrived encrypted is handed to the caller as ordinary data
-      // and never triggers token recovery. Locked at the service seam here;
-      // the client-level equivalent is in
+      // A body that decrypts is still validated against the status gate, so
+      // an error status carrying an AES payload throws instead of leaking
+      // the decrypted payload as data — the client-level equivalent is in
       // api_client_single_object_response_edges_test.dart.
-      final result =
-          await withFakeHttp(fake, () => service.getTokenUsageByAgent());
+      await expectLater(
+        withFakeHttp(fake, () => service.getTokenUsageByAgent()),
+        throwsA(isA<ApiException>()
+            .having((e) => e.statusCode, 'statusCode', 401)),
+      );
 
-      expect(result, {'detail': 'expired'});
-      expect(unauthorizedCalls, 0);
+      expect(unauthorizedCalls, 1);
     });
   });
 }

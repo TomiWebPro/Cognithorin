@@ -110,33 +110,34 @@ void main() {
   }
 
   group('HomeContent disconnect re-entry (tripwires)', () {
-    testWidgets('a double invocation on the icon stacks two dialogs',
+    testWidgets('a double invocation on the icon opens a single dialog',
         (tester) async {
       await pumpHome(tester);
 
-      // No pump between the two callbacks: baseline has no _isDialogOpen guard,
-      // so two AlertDialog routes are pushed.
+      // No pump between the two callbacks: the merged `_isDialogOpen` guard
+      // (build/fe-flow) drops the second open, so only one AlertDialog route
+      // is pushed.
       triggerOpen(tester);
       triggerOpen(tester);
       await tester.pump();
 
-      expect(find.text(confirmText), findsNWidgets(2));
+      expect(find.text(confirmText), findsOneWidget);
       expect(disconnects, 0);
     });
 
-    testWidgets('a double Confirm invocation disconnects twice',
+    testWidgets('a double Confirm invocation disconnects once',
         (tester) async {
       await pumpHome(tester);
       await openConfirm(tester);
       expect(find.text(confirmText), findsOneWidget);
 
-      // The first pop has not settled when the second callback runs, so the
-      // still-live onPressed closure fires onDisconnect a second time.
+      // The merged `_isDisconnectConfirmed` guard drops the second callback
+      // delivered before the first pop settles.
       triggerConfirm(tester);
       triggerConfirm(tester);
       await tester.pump();
 
-      expect(disconnects, 2);
+      expect(disconnects, 1);
     });
 
     testWidgets('a later confirm after Cancel still works exactly once',
@@ -173,7 +174,7 @@ void main() {
   });
 
   group('HomeContent disconnect double pop (tripwire)', () {
-    testWidgets('double Confirm pops the route below the dialog',
+    testWidgets('double Confirm leaves the route below the dialog intact',
         (tester) async {
       await withFakeHttp(fake, () async {
         await pumpHome(tester);
@@ -195,11 +196,12 @@ void main() {
         triggerConfirm(tester);
         await tester.pumpAndSettle();
 
-        // The second pop tears down the Settings route as well, leaving neither
-        // the dialog nor the screen that was underneath it.
+        // The merged `_isDisconnectConfirmed` guard ignores the second
+        // Confirm, so only the dialog route pops and the Settings route
+        // below survives with a single disconnect.
         expect(find.text(confirmText), findsNothing);
-        expect(find.byType(SettingsScreen), findsNothing);
-        expect(disconnects, 2);
+        expect(find.byType(SettingsScreen), findsOneWidget);
+        expect(disconnects, 1);
       });
     });
   });

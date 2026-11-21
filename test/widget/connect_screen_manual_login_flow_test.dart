@@ -39,6 +39,11 @@ class FakeBackendService extends BackendConnectionService {
     throw StateError('autoDetect must not be called on the manual path');
   }
 
+  // The merged init path awaits loadCredentials (secure storage) before its
+  // first probe; stub it so pumps are not gated on a platform channel.
+  @override
+  Future<(String?, String?)> loadCredentials() async => (null, null);
+
   @override
   Future<bool> tryConnect(
     String url, {
@@ -113,8 +118,8 @@ void main() {
             widget is TextField && widget.decoration?.labelText == label,
       );
 
-  /// Pumps the manual-entry form with a saved (unreachable) URL so host/port
-  /// are prefilled and auto-detect is skipped. The password field starts empty.
+  /// Pumps with a saved URL: the mount probes it (without credentials) and
+  /// lands on the "Backend Found" card. The password field starts empty.
   Future<void> pumpManualEntry(WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -132,31 +137,24 @@ void main() {
     await tester.pump(const Duration(milliseconds: 50));
   }
 
-  /// Taps "Test Connection" and lets the fake probe settle.
-  Future<void> probe(WidgetTester tester) async {
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Test Connection'));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
-  }
-
-  /// Types a password into the "Backend Found" card and taps Login.
-  Future<void> login(WidgetTester tester, String password) async {
+  /// Types credentials into the "Backend Found" card and taps Login.
+  /// Login re-probes with the entered credentials via tryConnect (not the
+  /// legacy login() token call).
+  Future<void> login(WidgetTester tester, {required String password}) async {
+    await tester.enterText(fieldByLabel('Username'), 'admin');
     await tester.enterText(fieldByLabel('Password'), password);
     await tester.tap(find.widgetWithText(FilledButton, 'Login'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
   }
 
-  group('manual Test Connection -> Login hand-off', () {
+  group('saved-URL probe -> Login hand-off', () {
     testWidgets('a credential-less probe shows the found card but persists '
         'nothing and never reports connected', (tester) async {
       await pumpManualEntry(tester);
-      expect(find.text('Manual Entry'), findsOneWidget);
 
-      await probe(tester);
-
-      // With the password blank, _testConnection builds `creds == null`: the
-      // probe is unauthenticated and only the in-memory detected URL is set.
+      // The mount probes the saved URL without credentials (`creds == null`):
+      // only the in-memory detected URL is set.
       expect(backend.tryConnectCalls, 1);
       expect(backend.lastTryUrl, url);
       expect(backend.lastTryUsername, isNull);
@@ -164,8 +162,8 @@ void main() {
       expect(find.text('Backend Found'), findsOneWidget);
       expect(find.text(url), findsOneWidget);
 
-      // None of the four persistence side-effects of the credentials branch
-      // may fire on a probe-only success.
+      // None of the persistence side-effects of the credentials branch may
+      // fire on a probe-only success.
       expect(backend.savedUrls, isEmpty);
       expect(backend.savedCredentials, isEmpty);
       expect(backend.setTokens, isEmpty);
@@ -178,41 +176,40 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('Login after a credential-less probe persists the token and '
-        'the probed URL and completes onboarding', (tester) async {
-      backend.loginToken = 'jwt-123';
+    testWidgets('Login after a credential-less probe persists the session '
+        'and completes onboarding', (tester) async {
       await pumpManualEntry(tester);
-      await probe(tester);
       expect(find.text('Backend Found'), findsOneWidget);
       expect(backend.savedUrls, isEmpty);
 
-      await login(tester, 'secret');
+      await login(tester, password: 'secret');
 
-      // Login uses the detected URL from the earlier probe (not the initial
-      // route argument) and the default "admin" username.
-      expect(backend.loginCalls, 1);
-      expect(backend.lastLoginUsername, 'admin');
-      expect(backend.lastLoginPassword, 'secret');
-      expect(backend.setTokens, ['jwt-123']);
+      // Login re-probes the detected URL with the entered credentials.
+      expect(backend.loginCalls, 0);
+      expect(backend.tryConnectCalls, 2);
+      expect(backend.lastTryUsername, 'admin');
+      expect(backend.lastTryPassword, 'secret');
+      expect(backend.setTokens, isEmpty);
       expect(backend.savedCredentials, [('admin', 'secret')]);
       expect(backend.savedUrls, [url]);
-      expect(apiClient.token, 'jwt-123');
+      expect(apiClient.token, 'connected-token');
       expect(backend.connectedCalls, 1);
       expect(tester.takeException(), isNull);
     });
 
     testWidgets('a failed Login after a credential-less probe leaves no '
         'partial persistence and keeps the found card', (tester) async {
-      backend.loginToken = null;
       await pumpManualEntry(tester);
-      await probe(tester);
       expect(find.text('Backend Found'), findsOneWidget);
 
-      await login(tester, 'wrong');
+      // The probe succeeded but the login attempt is refused.
+      backend.tryConnectResult = false;
+      await login(tester, password: 'wrong');
 
-      // The probe succeeded but authentication did not: nothing is saved and
-      // the user stays on the card with the Login button available to retry.
-      expect(backend.loginCalls, 1);
+      // Nothing is saved and the user stays on the card with the Login button
+      // available to retry; the card renders the failure banner now.
+      expect(backend.loginCalls, 0);
+      expect(backend.tryConnectCalls, 2);
       expect(backend.setTokens, isEmpty);
       expect(backend.savedCredentials, isEmpty);
       expect(backend.savedUrls, isEmpty);
@@ -220,6 +217,8 @@ void main() {
       expect(backend.connectedCalls, 0);
       expect(find.text('Backend Found'), findsOneWidget);
       expect(find.widgetWithText(FilledButton, 'Login'), findsOneWidget);
+      expect(find.text('Login failed — Server returned status 500'),
+          findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

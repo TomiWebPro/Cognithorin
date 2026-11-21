@@ -264,18 +264,12 @@ void main() {
       );
     });
 
-    /// The "Max Interactions" field is a plain TextField (the numeric
-    /// keyboardType is advisory only), so arbitrary text reaches
-    /// `int.tryParse(...) ?? 10` in both the optimistic row and the POST body.
-    /// A non-numeric value therefore silently persists as 10 — the same value
-    /// used by both fallbacks — with no validation feedback. Lock that wire
-    /// contract: the backend receives 10, not the typed text, and the dimmed
-    /// optimistic row reports 0/10 when opened.
-    testWidgets('a non-numeric Max Interactions silently becomes 10 in the '
-        'optimistic row and POST body', (tester) async {
-      final postGate = Completer<http.StreamedResponse>();
-      fake.handle('POST', '/agents/a1/notes', (_) => postGate.future);
-
+    /// The "Max Interactions" field is validated (`_validateMaxInteractions`):
+    /// a non-numeric value (or < 1) shows "Enter a whole number of at least
+    /// 1" and issues no POST, instead of the old silent `int.tryParse(...) ??
+    /// 10` coercion that persisted typos as permanently-expired notes.
+    testWidgets('a non-numeric Max Interactions is rejected with validation '
+        'feedback and POSTs nothing', (tester) async {
       await pumpNotes(tester);
       await openCreateDialog(tester);
       await withFakeHttp(fake, () async {
@@ -287,35 +281,13 @@ void main() {
         await pumpSettled(tester);
       });
 
-      expect(fake.callCount('POST', '/agents/a1/notes'), 1);
-      expect(jsonDecode(requestBody(fake)), {
-        'title': 'Idea',
-        'content': 'Remember this',
-        'max_interactions': 10,
-      });
-
-      // The dimmed optimistic temp note carries the same coerced default; open
-      // its view dialog to read the interaction counter.
+      expect(fake.callCount('POST', '/agents/a1/notes'), 0);
       expect(
-        find.ancestor(
-          of: noteRow('Idea'),
-          matching: find.byWidgetPredicate((w) => w is Opacity && w.opacity < 1.0),
-        ),
+        find.text('Enter a whole number of at least 1'),
         findsOneWidget,
       );
-      await tester.tap(find.byIcon(Icons.edit));
-      await pumpSettled(tester);
-      expect(find.text('Interactions: 0/10'), findsOneWidget);
-
-      // Close the view dialog and resolve the gated POST so no timer or future
-      // is left pending when the tree is disposed.
-      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
-      await pumpSettled(tester);
-      notes = [noteJson(id: 'real-1', title: 'Idea', content: 'Remember this', maxInteractions: 10)];
-      await withFakeHttp(fake, () async {
-        postGate.complete(FakeHttp.json(200, {'id': 'real-1'}));
-        await pumpSettled(tester);
-      });
+      // No optimistic row is inserted for a write that never left the form.
+      expect(noteRow('Idea'), findsNothing);
     });
 
     testWidgets('rolls back the temp note and shows an error when POST fails',
@@ -425,7 +397,11 @@ void main() {
       });
 
       expect(fake.callCount('PUT', '/notes/n1'), 1);
-      expect(jsonDecode(requestBody(fake)), {'content': 'New content'});
+      // PUT /notes/{note_id} forwards the payload's title alongside content.
+      expect(jsonDecode(requestBody(fake)), {
+        'content': 'New content',
+        'title': 'Idea',
+      });
 
       // The POST/PUT continuation that triggers the reload runs in the zone
       // active when the gate completes, so complete it under [withFakeHttp].

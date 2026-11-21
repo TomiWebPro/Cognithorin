@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
 import 'package:cognithor_frontend/services/api_service/settings_service.dart';
+import 'package:cognithor_frontend/services/backend_service.dart';
 import 'package:cognithor_frontend/settings/tabs/security_tab.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,7 +47,8 @@ class FakeSettingsService extends SettingsService {
   }
 
   @override
-  Future<void> updateSecuritySettings(Map<String, String> values) async {
+  Future<Map<String, dynamic>> updateSecuritySettings(
+      Map<String, String> values) async {
     updateCalls.add(Map<String, String>.from(values));
     if (updateGate != null) await updateGate!;
     if (throwOnUpdate) throw StateError('update failed');
@@ -54,6 +56,7 @@ class FakeSettingsService extends SettingsService {
     if (expiry != null) security['access_token_expire_minutes'] = double.parse(expiry);
     final enc = values['database_encryption_enabled'];
     if (enc != null) security['database_encryption_enabled'] = enc == 'true';
+    return <String, dynamic>{'updated': true};
   }
 
   @override
@@ -110,6 +113,7 @@ void main() {
           body: SecurityTab(
             settingsService: settings,
             apiClient: apiClient,
+            backendService: BackendConnectionService(),
           ),
         ),
       ),
@@ -217,7 +221,7 @@ void main() {
       await tapSaveExpiry(tester);
 
       expect(
-        find.text('Token expiry must be between 0.5 and 10 minutes'),
+        find.text('Between 0.5 and 10 minutes'),
         findsOneWidget,
       );
       expect(settings.updateCalls, isEmpty);
@@ -231,7 +235,7 @@ void main() {
       await tapSaveExpiry(tester);
 
       expect(
-        find.text('Token expiry must be between 0.5 and 10 minutes'),
+        find.text('Between 0.5 and 10 minutes'),
         findsOneWidget,
       );
       expect(settings.updateCalls, isEmpty);
@@ -245,7 +249,7 @@ void main() {
       await tapSaveExpiry(tester);
 
       expect(
-        find.text('Token expiry must be between 0.5 and 10 minutes'),
+        find.text('Enter a number of minutes'),
         findsOneWidget,
       );
       expect(settings.updateCalls, isEmpty);
@@ -348,11 +352,11 @@ void main() {
       expect(find.text('Token refreshed successfully'), findsOneWidget);
     });
 
-    testWidgets('a successful response with no token is a silent no-op',
+    testWidgets('a successful response with no token surfaces an error',
         (tester) async {
-      // The fake returns {} verbatim, so _forceRefreshToken's
-      // `result['access_token'] as String?` is null. The real contract in that
-      // case is: no token swap, no snackbar either way, busy state cleared.
+      // The fake returns {} verbatim, so the tab's `result['access_token']`
+      // is null. The merged contract treats a token-less 200 as a failure
+      // with feedback: no swap, busy state cleared, error shown.
       settings.refreshResult = <String, dynamic>{};
       await pumpSecurity(tester);
 
@@ -362,7 +366,13 @@ void main() {
       expect(settings.refreshCalls, 1);
       expect(apiClient.token, 'old-jwt');
       expect(find.text('Token refreshed successfully'), findsNothing);
-      expect(find.textContaining('Failed to refresh token'), findsNothing);
+      expect(
+        find.textContaining(
+          'Failed to refresh token: Exception: Refresh response did not '
+          'contain an access token',
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('a failed refresh surfaces an error and keeps the old token',

@@ -18,6 +18,7 @@
 library;
 
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
+import 'package:cognithor_frontend/services/api_service/settings_service.dart';
 import 'package:cognithor_frontend/services/api_service/app_service.dart';
 import 'package:cognithor_frontend/services/api_service/models.dart';
 import 'package:cognithor_frontend/services/backend_service.dart';
@@ -215,7 +216,9 @@ void main() {
             body: ConnectionTab(
               apiClient: ApiClient(),
               backendService: backend,
+              settingsService: SettingsService(ApiClient()),
               onDisconnect: () {},
+              onOpenSecurity: () {},
             ),
           ),
         ),

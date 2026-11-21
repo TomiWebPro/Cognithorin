@@ -7,17 +7,15 @@
 ///   * `AuthService.login` casts `access_token as String?` but only catches
 ///     `ApiException`, so a numeric/boolean/list/object token escapes as an
 ///     uncaught `TypeError` (with no token installed on the client);
-///   * `AuthService.getUserInfo` only catches `ApiException` too, so a 200 body
-///     that is not a JSON object makes `ApiClient.get`'s `as Map<String,dynamic>`
-///     cast escape as a `TypeError` instead of returning `null`;
+///   * `AuthService.getUserInfo` turns a non-object 200 body into `null`: the
+///     merged shape guard raises `ApiException("Expected a JSON object ...")`
+///     and the identity probe collapses auth-level rejections to `null`;
 ///   * `BackendConnectionService.login` performs the same token cast *inside* a
 ///     broad `catch (_)`, so the identical malformed payload is swallowed into
 ///     a `null` return with no token persisted — no error reaches the caller.
 ///
-/// These are known app bugs (UX-REVIEW.md, "Malformed auth response bodies have
-/// inconsistent cast edges"). Fixing them must update these tripwires, not
-/// delete them: the point is to force the three methods to honour their
-/// documented failure values (`false` / `null` / `null`) for *any* bad body.
+/// These lock the three methods' documented failure values (`false` / `null` /
+/// `null`) for bad bodies.
 library;
 
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
@@ -41,12 +39,6 @@ class _TestBackendService extends BackendConnectionService {
   @override
   Future<(String?, String?)> loadCredentials() async =>
       (store['username'], store['password']);
-
-  @override
-  Future<void> saveToken(String token) async => store['token'] = token;
-
-  @override
-  Future<String?> loadToken() async => store['token'];
 
   @override
   Future<void> clearCredentials() async {
@@ -126,10 +118,10 @@ void main() {
     });
   });
 
-  group('AuthService.getUserInfo — non-object 200 body escapes (known bug)', () {
-    // ApiClient.get casts the decoded body to Map<String, dynamic>. A JSON
-    // array/number/string satisfies HTTP 200 but fails that cast, and the Error
-    // is not an ApiException, so it escapes getUserInfo() instead of null.
+  group('AuthService.getUserInfo — non-object 200 body returns null', () {
+    // ApiClient.get raises a shape ApiException for a decoded body that is
+    // not a JSON object, and getUserInfo collapses it to null — the same
+    // failure value as an HTTP rejection.
     for (final entry in <String, Object>{
       // FakeHttp writes String bodies verbatim, so this literal is itself a
       // JSON string token — jsonDecode yields a Dart String, not a Map.
@@ -137,14 +129,13 @@ void main() {
       'json number': 42,
       'json array': <dynamic>[1, 2],
     }.entries) {
-      test('when the identity body is ${entry.key}-typed, getUserInfo throws '
-          'TypeError', () async {
+      test('when the identity body is ${entry.key}-typed, getUserInfo returns '
+          'null', () async {
         fake.jsonGet('/users/me', entry.value);
 
-        await expectLater(
-          withFakeHttp(fake, () => auth.getUserInfo()),
-          throwsA(isA<TypeError>()),
-        );
+        final result = await withFakeHttp(fake, () => auth.getUserInfo());
+
+        expect(result, isNull);
       });
     }
 
@@ -152,7 +143,7 @@ void main() {
         () async {
       fake.jsonGet('/users/me', <dynamic>[1, 2], statusCode: 401);
       var unauthorizedCalls = 0;
-      client.onUnauthorized = () => unauthorizedCalls++;
+      client.onUnauthorized = (message, token) => unauthorizedCalls++;
 
       final result = await withFakeHttp(fake, () => auth.getUserInfo());
 

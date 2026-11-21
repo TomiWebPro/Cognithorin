@@ -167,7 +167,7 @@ void main() {
       });
     });
 
-    testWidgets('sends custom numeric fields and clamps past actions below 3',
+    testWidgets('rejects a past-actions value below 3 without issuing a POST',
         (tester) async {
       fake.jsonPost(
         '/agents',
@@ -185,18 +185,16 @@ void main() {
         await tester.tap(find.widgetWithText(FilledButton, 'Create'));
         await settle(tester);
 
-        expect(fake.callCount('POST', '/agents'), 1);
-        final body = bodyFor('POST', '/agents');
-        expect(body['name'], 'Beta');
-        expect(body['context_window'], 8192);
-        // int.tryParse succeeds (1), but the create body clamps it to the
-        // documented minimum of 3 — both here and in the optimistic row.
-        expect(body['max_past_actions'], 3);
-        expect(find.text('Agent Beta created'), findsOneWidget);
+        // Inline validation blocks the write: no POST, no temp row, and the
+        // dialog stays open for correction.
+        expect(fake.callCount('POST', '/agents'), 0);
+        expect(find.text('Must be at least 3'), findsOneWidget);
+        expect(find.textContaining('__temp_'), findsNothing);
+        expect(find.text('Agent Beta created'), findsNothing);
       });
     });
 
-    testWidgets('falls back to 4096/15 when the numeric fields are unparseable',
+    testWidgets('rejects unparseable numeric fields without issuing a POST',
         (tester) async {
       fake.jsonPost('/agents', _agentJson('a2', 'Beta'));
 
@@ -211,11 +209,12 @@ void main() {
         await tester.tap(find.widgetWithText(FilledButton, 'Create'));
         await settle(tester);
 
-        final body = bodyFor('POST', '/agents');
-        // int.tryParse returns null for both fields, so the `?? 4096` / `?? 15`
-        // fallbacks in _addAgent are what reach the wire.
-        expect(body['context_window'], 4096);
-        expect(body['max_past_actions'], 15);
+        // The old silent `int.tryParse(...) ?? 4096/15` fallbacks are gone:
+        // both fields are flagged inline and nothing reaches the wire.
+        expect(fake.callCount('POST', '/agents'), 0);
+        expect(find.text('Enter a positive whole number'), findsOneWidget);
+        expect(find.text('Must be at least 3'), findsOneWidget);
+        expect(find.textContaining('__temp_'), findsNothing);
       });
     });
 
@@ -251,8 +250,10 @@ void main() {
         await tester.tap(find.widgetWithText(FilledButton, 'Create'));
         await settle(tester);
 
+        // The temp row is rolled back, but the dialog stays mounted with the
+        // typed value intact and the failure inline for a retry.
         expect(find.textContaining('__temp_'), findsNothing);
-        expect(find.text('Beta'), findsNothing);
+        expect(find.text('Beta'), findsOneWidget); // the open dialog's field
         expect(find.textContaining('ApiException(500)'), findsOneWidget);
       });
     });
@@ -357,7 +358,7 @@ void main() {
         await tapChip(tester, 'Primary');
 
         expect(
-          find.text('No models available. Add a provider first.'),
+          find.text('No models available yet — add a provider first.'),
           findsOneWidget,
         );
         expect(fake.wasCalled('PUT', '/agents/a1'), isFalse);
@@ -395,8 +396,13 @@ void main() {
   });
 
   group('view diary', () {
-    testWidgets('loads and renders the agent diary in a dialog',
-        (tester) async {
+    testWidgets(
+        'tapping Diary navigates to the Diary tab and loads that agent\'s '
+        'diary', (tester) async {
+      // The transit tabs fetch on mount while the tab animation passes
+      // through them; the assertions below only concern the diary fetch.
+      fake.jsonGet('/agents/a1/notes', {'notes': <dynamic>[]});
+      fake.jsonGet('/agents/a1/tabs', <dynamic>[]);
       fake.jsonGet('/agents/a1/diary', {
         'entries': [
           {'date': '2026-11-18', 'content': 'Finished the migration'},
@@ -409,16 +415,16 @@ void main() {
         await tapChip(tester, 'Diary');
 
         expect(fake.wasCalled('GET', '/agents/a1/diary'), isTrue);
-        expect(find.text('Diary — Alpha'), findsOneWidget);
+        expect(find.text('Alpha (a1)'), findsOneWidget);
         expect(find.text('Finished the migration'), findsOneWidget);
-        await tester.tap(find.widgetWithText(FilledButton, 'Close'));
-        await settle(tester);
-        expect(find.text('Diary — Alpha'), findsNothing);
+        expect(find.byType(AlertDialog), findsNothing);
       });
     });
 
-    testWidgets('a diary load failure surfaces an error snackbar',
+    testWidgets('a diary load failure shows the tab empty state, not a dialog',
         (tester) async {
+      fake.jsonGet('/agents/a1/notes', {'notes': <dynamic>[]});
+      fake.jsonGet('/agents/a1/tabs', <dynamic>[]);
       fake.jsonGet(
         '/agents/a1/diary',
         {'detail': 'no diary'},
@@ -430,8 +436,10 @@ void main() {
         await expandFirstAgent(tester);
         await tapChip(tester, 'Diary');
 
-        expect(find.textContaining('ApiException(500)'), findsOneWidget);
-        expect(find.text('Diary — Alpha'), findsNothing);
+        expect(fake.wasCalled('GET', '/agents/a1/diary'), isTrue);
+        expect(find.text('No diary entries'), findsOneWidget);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(tester.takeException(), isNull);
       });
     });
   });

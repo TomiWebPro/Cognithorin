@@ -56,6 +56,9 @@ void main() {
   setUp(() {
     fake = FakeHttp();
     apiClient = ApiClient();
+    // The merged dashboard treats a missing token as no committed session
+    // and drops the runtime fetch as stale; authenticate so data loads.
+    apiClient.setToken('test-jwt');
     backend = _FakeBackend();
     DataCache.instance.invalidateAll();
     // The screen prefetches settings in the background; harmless empty
@@ -101,6 +104,22 @@ void main() {
         (w) => w is IconButton && w.tooltip == 'View agent context',
       );
 
+  /// The card's binary pause/resume button became a status menu: tap the menu
+  /// button for the current status, then pick the target status item.
+  Future<void> selectStatus(
+    WidgetTester tester,
+    String current,
+    String target,
+  ) async {
+    await tester.tap(find.byTooltip('Change status ($current)'));
+    await pumpSettled(tester);
+    await tester.tap(find.widgetWithText(PopupMenuItem<String>, target));
+    await pumpSettled(tester);
+    // Let the menu's pop transition finish so its items leave the tree
+    // before badge-text assertions run (well under the SnackBar lifetime).
+    await tester.pump(const Duration(milliseconds: 300));
+  }
+
   group('runtime cache invalidation on agent actions', () {
     testWidgets('a successful pause evicts the snapshot so the next mount '
         'shows the shimmer and refetches', (tester) async {
@@ -115,8 +134,7 @@ void main() {
         expect(find.text('Active'), findsOneWidget);
         expect(fake.callCount('GET', '/agents/runtime'), 1);
 
-        await tester.tap(find.byTooltip('Pause agent'));
-        await pumpSettled(tester);
+        await selectStatus(tester, 'Active', 'Paused');
         expect(fake.callCount('PUT', '/agents/a1'), 1);
 
         // Gate the next GET. A cache hit would render the cached 'active' row
@@ -153,8 +171,7 @@ void main() {
         await startDashboard(tester);
         await pumpSettled(tester);
 
-        await tester.tap(find.byTooltip('Pause agent'));
-        await pumpSettled(tester);
+        await selectStatus(tester, 'Active', 'Paused');
         expect(find.text('Operation Failed'), findsOneWidget);
         expect(find.text('Active'), findsOneWidget); // rolled back
 

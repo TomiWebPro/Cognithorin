@@ -25,6 +25,11 @@ void main() {
   setUp(() => service = RecordingProviderService());
 
   Future<void> pumpForm(WidgetTester tester) async {
+    // Tall surface: the merged form lazily builds offscreen sliver children
+    // and Form.validate() skips unmounted fields, so every field must be
+    // mounted for validation/save assertions to be meaningful.
+    await tester.binding.setSurfaceSize(const Size(800, 4000));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(body: ProviderFormScreen(providerService: service)),
     ));
@@ -43,7 +48,11 @@ void main() {
 
   Future<void> fill(WidgetTester tester, String label, String value) async {
     final finder = field(label);
-    await tester.ensureVisible(finder);
+    await tester.scrollUntilVisible(
+      finder,
+      1000,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pump();
     await tester.enterText(finder, value);
     await tester.pump();
@@ -61,7 +70,11 @@ void main() {
 
   Future<void> save(WidgetTester tester) async {
     final btn = find.widgetWithText(FilledButton, 'Add Provider');
-    await tester.ensureVisible(btn);
+    await tester.scrollUntilVisible(
+      btn,
+      1000,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.pump();
     await tester.tap(btn);
     await tester.pumpAndSettle();
@@ -85,22 +98,31 @@ void main() {
 
       expect(service.created, hasLength(1));
       expect(service.created.single.authType, 'none');
-      expect(service.created.single.authHeaderName, isNull);
+      // The merged form sends a cleared header name as '' rather than
+      // omitting it, so a reset persists instead of keeping a stale name.
+      expect(service.created.single.authHeaderName, isEmpty);
     });
 
-    testWidgets("selecting Basic Auth saves auth_type 'basic' with no header "
-        'field', (tester) async {
+    testWidgets('the removed Basic Auth option is no longer offered',
+        (tester) async {
+      // HttpProvider.chat only implements bearer/header auth; the old `basic`
+      // option fell through to no Authorization header, i.e. a silently
+      // broken provider. The merged form offers exactly the backend's
+      // auth_type enum.
       await pumpForm(tester);
       await fillRequired(tester);
-      await selectAuth(tester, 'Basic Auth');
 
-      expect(field('Auth Header Name'), findsNothing);
+      final dropdown = authDropdown();
+      await tester.ensureVisible(dropdown);
+      await tester.pump();
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
 
-      await save(tester);
-
-      expect(service.created, hasLength(1));
-      expect(service.created.single.authType, 'basic');
-      expect(service.created.single.authHeaderName, isNull);
+      expect(find.text('Bearer Token'), findsWidgets);
+      expect(find.text('Custom Header'), findsOneWidget);
+      expect(find.text('None'), findsOneWidget);
+      expect(find.text('Basic Auth'), findsNothing);
+      expect(service.created, isEmpty);
     });
 
     testWidgets('the header name field is shown only for Custom Header',

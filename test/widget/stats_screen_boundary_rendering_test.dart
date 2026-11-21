@@ -11,6 +11,7 @@ library;
 
 import 'package:cognithor_frontend/dashboard/stats_screen.dart';
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
+import 'package:cognithor_frontend/services/backend_service.dart';
 import 'package:cognithor_frontend/services/cache_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -41,6 +42,9 @@ void main() {
   setUp(() {
     fake = FakeHttp();
     apiClient = ApiClient();
+    // The merged screens guard every fetch with a committed-session check
+    // that requires an authenticated client (JWT is in-memory only).
+    apiClient.setToken('test-jwt');
     DataCache.instance.invalidateAll();
   });
 
@@ -50,7 +54,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(1200, 2400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
-      MaterialApp(home: StatsScreen(apiClient: apiClient)),
+      MaterialApp(home: StatsScreen(apiClient: apiClient, backendService: BackendConnectionService())),
     );
   }
 
@@ -112,7 +116,7 @@ void main() {
           findsOneWidget); // Runs
     });
 
-    testWidgets('1,000,000 becomes 1.0M and billions stay in M (no B suffix)',
+    testWidgets('1,000,000 becomes 1.0M and billions use the B suffix',
         (tester) async {
       registerRoutes(
         tokenPeriods: {
@@ -128,14 +132,13 @@ void main() {
       await settle(tester);
 
       final card = find.byType(Card).at(0);
-      // _fmtTokens has no 'B' branch: 9,876,543,210 / 1e6 -> '9876.5M', and
-      // the 9,877,543,210 total -> '9877.5M'.
+      // _fmtTokens promotes the unit whenever rounding reaches 1000, so
+      // billions read as B: 9,876,543,210 -> '9.9B', and the 9,877,543,210
+      // total -> '9.9B' as well.
       expect(find.descendant(of: card, matching: find.text('1.0M')),
           findsOneWidget);
-      expect(find.descendant(of: card, matching: find.text('9876.5M')),
-          findsOneWidget);
-      expect(find.descendant(of: card, matching: find.text('9877.5M')),
-          findsOneWidget);
+      expect(find.descendant(of: card, matching: find.text('9.9B')),
+          findsNWidgets(2)); // Output row + Total row
     });
 
     testWidgets('per-agent tiles use the same K/M boundaries', (tester) async {

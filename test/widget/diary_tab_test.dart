@@ -96,7 +96,9 @@ void main() {
       expect(fake.callCount('GET', '/agents/a1/diary'), 1);
       expect(find.text('2026-06-09'), findsOneWidget);
       expect(find.text('Did stuff'), findsOneWidget);
-      expect(find.text('2026-06-09T12:00:00Z'), findsOneWidget);
+      // The merged tab formats backend timestamps ("Updated: <date>  <hh:mm>")
+      // instead of echoing the raw ISO string.
+      expect(find.text('Updated: 2026-06-09  12:00'), findsOneWidget);
       expect(find.text('No diary entries'), findsNothing);
     });
 

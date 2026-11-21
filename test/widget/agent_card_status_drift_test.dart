@@ -6,11 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'agent_card_test.dart' as base show runtimeFor;
 
 /// Backends are self-hosted and versioned independently of this client. The
-/// dashboard status chip calls `_statusLabel`, whose `default` branch renders
-/// the raw backend string for any status outside `active`/`paused`/`idle`.
-/// This file locks how the card behaves when that string drifts — in particular
-/// the [tripwire for long, unbreakable values](UX-REVIEW.md) that overflow the
-/// header Row. All cases are pure widget tests (no services, no network).
+/// dashboard status chip shows the human label for known statuses and the raw
+/// backend string otherwise. This file locks how the card behaves when that
+/// string drifts — in particular that long, unbreakable values stay bounded
+/// inside the header Row. All cases are pure widget tests (no services, no
+/// network).
 
 AgentRuntime _runtimeWithStatus(String status) =>
     base.runtimeFor(status: status, name: 'Alpha');
@@ -39,7 +39,7 @@ Future<List<FlutterErrorDetails>> _pumpCapturingLayoutErrors(
 
 Widget _card(String status) => AgentCard(
       runtime: _runtimeWithStatus(status),
-      onTogglePause: (_, _) {},
+      onStatusChange: (_, _) {},
       onTap: () {},
     );
 
@@ -56,15 +56,11 @@ void main() {
       expect(errors.where(_isOverflow), isEmpty);
     });
 
-    /// Tripwire: the chip is an unbounded child of the header Row. A long
-    /// unbreakable token (the kind a backend can emit after a version bump —
-    /// e.g. a fully-qualified enum like `maintenance_mode_requires_restart`)
-    /// gives the Text a huge max intrinsic width, so the non-flexible chip
-    /// pushes past the Row and throws a RenderFlex overflow. The full value is
-    /// still rendered. A fix that bounds/ellipsises the chip (as on the
-    /// `build/fe-flow` branch) must replace this with a no-overflow assertion.
-    testWidgets('a long unbreakable unknown status is shown verbatim and '
-        'overflows the header row (tripwire)', (tester) async {
+    /// The header chip is now bounded (maxWidth 120 + ellipsis), so even a
+    /// long unbreakable backend status renders its full value in the chip
+    /// without overflowing the header Row.
+    testWidgets('a long unbreakable unknown status is shown verbatim without '
+        'overflow', (tester) async {
       const status =
           'maintenance_mode_requires_an_immediate_restart_and_a_full_'
           'system_verification_before_any_agent_can_resume_operations_again';
@@ -72,9 +68,7 @@ void main() {
       final errors = await _pumpCapturingLayoutErrors(tester, _card(status));
 
       expect(find.text(status), findsOneWidget);
-      expect(errors.where(_isOverflow), isNotEmpty,
-          reason: 'The unbounded status chip is expected to overflow today; '
-              'once bounded, update this to assert no overflow.');
+      expect(errors.where(_isOverflow), isEmpty);
     });
 
     /// Boundary for the tripwire above: Text soft-wraps on spaces, so a long

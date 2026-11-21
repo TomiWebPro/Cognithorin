@@ -24,7 +24,8 @@ class FakeProviderService extends ProviderService {
   Future<void>? resultGate;
 
   @override
-  Future<Map<String, dynamic>> testProvider(String name) async {
+  Future<Map<String, dynamic>> testProvider(String name,
+      {String? model}) async {
     tested.add(name);
     if (resultGate != null) await resultGate!;
     if (errorToThrow != null) throw errorToThrow!;
@@ -93,6 +94,28 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Bounded-pump variant of [chooseMenuAction] for the 'Test' action. The
+  /// merged probe flow raises a non-dismissible "Testing Provider..."
+  /// progress dialog whose close uses the builder-captured context: an
+  /// immediately-resolving fake finishes before the builder's first frame,
+  /// so the spinner stays mounted behind the result dialog and
+  /// `pumpAndSettle` would never finish. Bounded pumps build both dialogs
+  /// deterministically without settling on the stuck spinner.
+  Future<void> chooseTestAction(WidgetTester tester) async {
+    await tester.tap(find.byType(PopupMenuButton<String>).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(PopupMenuItem<String>, 'Test'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+  }
+
+  Future<void> settlePop(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+  }
+
   setUp(() {
     cb = ProviderCallbacks();
     service = FakeProviderService();
@@ -114,20 +137,22 @@ void main() {
   });
 
   group('ProvidersTab rendering', () {
-    testWidgets('shows url, auth type and model count in the subtitle',
-        (tester) async {
+    testWidgets('shows url, auth type, model count and streaming in the '
+        'subtitle', (tester) async {
       await pumpProviders(tester, [provider()]);
 
       expect(
-        find.text('https://api.openai.com/v1/chat\nAuth: bearer | Models: 2'),
+        find.text('https://api.openai.com/v1/chat\n'
+            'Auth: bearer | Models: 2 | Streaming: off'),
         findsOneWidget,
       );
       expect(find.text('OpenAI'), findsOneWidget);
       expect(find.byType(FloatingActionButton), findsOneWidget);
     });
 
-    testWidgets('uses a green check for active providers and a cloud otherwise',
-        (tester) async {
+    testWidgets(
+        'marks the backend-selected active router with a green check, not '
+        'every marked-active provider', (tester) async {
       await pumpProviders(tester, [
         provider(name: 'Active', isActive: true),
         provider(name: 'Idle', isActive: false),
@@ -139,8 +164,11 @@ void main() {
         ),
       ]);
 
-      expect(find.byIcon(Icons.check_circle), findsNWidgets(2));
-      expect(find.byIcon(Icons.cloud), findsOneWidget);
+      // Routing mirrors the backend's get_active_provider: the first-by-name
+      // provider with an active model wins over a merely marked-active one.
+      expect(find.byIcon(Icons.check_circle), findsOneWidget);
+      expect(find.byIcon(Icons.cloud), findsNWidgets(2));
+      expect(find.textContaining('Marked active, not selected'), findsOneWidget);
     });
   });
 
@@ -170,7 +198,7 @@ void main() {
         (tester) async {
       await pumpProviders(tester, [provider()], providerService: service);
 
-      await chooseMenuAction(tester, 'Test');
+      await chooseTestAction(tester);
 
       expect(service.tested, ['OpenAI']);
       expect(find.text('Provider OK'), findsOneWidget);
@@ -179,7 +207,7 @@ void main() {
       expect(find.text('Model failed'), findsNothing);
 
       await tester.tap(find.widgetWithText(FilledButton, 'OK'));
-      await tester.pumpAndSettle();
+      await settlePop(tester);
       expect(find.text('Provider OK'), findsNothing);
     });
 
@@ -191,7 +219,7 @@ void main() {
       };
       await pumpProviders(tester, [provider()], providerService: service);
 
-      await chooseMenuAction(tester, 'Test');
+      await chooseTestAction(tester);
 
       expect(find.text('Provider failed'), findsOneWidget);
       expect(find.text('connection refused'), findsOneWidget);
@@ -199,9 +227,18 @@ void main() {
 
     testWidgets('a thrown test error surfaces a snackbar', (tester) async {
       service.errorToThrow = StateError('service exploded');
+      // Hold the probe open so the progress dialog builds before the throw;
+      // an immediately-thrown fake would resolve before the dialog builder's
+      // first frame and leave its spinner mounted (see chooseTestAction).
+      final gate = Completer<void>();
+      service.resultGate = gate.future;
       await pumpProviders(tester, [provider()], providerService: service);
 
-      await chooseMenuAction(tester, 'Test');
+      await chooseTestAction(tester);
+      expect(find.text('Testing Provider...'), findsOneWidget);
+
+      gate.complete();
+      await settlePop(tester);
 
       expect(find.text('Testing Provider...'), findsNothing);
       expect(find.textContaining('Test failed:'), findsOneWidget);

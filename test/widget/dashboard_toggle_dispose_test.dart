@@ -11,12 +11,13 @@
 ///
 /// These tests gate the PUT with an in-memory [FakeHttp] handler, dispose the
 /// dashboard, then settle the PUT — so the ordering is deterministic and no
-/// socket, timer, platform channel or golden is involved. The failure case is
-/// a TRIPWIRE that locks the current (buggy) observable contract; see the
+/// socket, timer, platform channel or golden is involved. The failure case
+/// used to be a TRIPWIRE locking the unguarded-rollback contract (see the
 /// 2026-11-20 UX-REVIEW entry "A failing dashboard pause PUT settled after
-/// disposal calls setState on an unmounted screen". The late async error is
-/// captured in a guarded [Zone] so the tripwire can assert it happened without
-/// failing the suite; the guard never leaks past the test body.
+/// disposal calls setState on an unmounted screen"); the merged screen guards
+/// the rollback with `if (!mounted) return`, so both paths are now asserted
+/// error-free. The late async errors are captured in a guarded [Zone]; the
+/// guard never leaks past the test body.
 library;
 
 import 'dart:async';
@@ -63,6 +64,9 @@ void main() {
   setUp(() {
     fake = FakeHttp();
     apiClient = ApiClient();
+    // The merged dashboard treats a missing token as no committed session
+    // and drops the runtime fetch as stale; authenticate so data loads.
+    apiClient.setToken('test-jwt');
     DataCache.instance.invalidateAll();
     // The screen prefetches settings in the background; harmless empty
     // responses keep these tests independent of missing-route 404s.
@@ -112,8 +116,12 @@ void main() {
     await runZonedGuarded(() async {
       await withFakeHttp(fake, () async {
         await startDashboard(tester);
-        await tester.tap(find.byTooltip('Pause agent'));
-        await tester.pump();
+        // The binary pause button became a status menu.
+        await tester.tap(find.byTooltip('Change status (Active)'));
+        await pumpSettled(tester);
+        await tester.tap(find.widgetWithText(PopupMenuItem<String>, 'Paused'));
+        await pumpSettled(tester);
+        await tester.pump(const Duration(milliseconds: 300));
         expect(find.text('Paused'), findsOneWidget);
         expect(fake.callCount('PUT', '/agents/a1'), 1);
 
@@ -127,24 +135,19 @@ void main() {
     return errors;
   }
 
-  testWidgets('a failed pause PUT settled after disposal calls setState on the '
-      'disposed dashboard (tripwire)', (tester) async {
+  testWidgets('a failed pause PUT settled after disposal is safely ignored',
+      (tester) async {
     final errors = await runToggleThenDispose(
       tester,
       statusCode: 500,
       body: {'detail': 'late failure'},
     );
 
-    // The unguarded rollback `setState` in the catch block is reached even
-    // though the screen is gone; it surfaces as a late async error. Once the
-    // guard is fixed, flip this to `expect(errors, isEmpty)`.
-    expect(
-      errors.where(_isSetStateAfterDispose),
-      isNotEmpty,
-      reason:
-          'The failed-toggle rollback currently calls setState after '
-          'disposal; this tripwire records that contract.',
-    );
+    // The merged catch block checks `mounted` before rolling back, so no
+    // setState-after-dispose error escapes and nothing is rendered.
+    expect(errors.where(_isSetStateAfterDispose), isEmpty);
+    expect(errors, isEmpty);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('a successful pause PUT settled after disposal is safely '

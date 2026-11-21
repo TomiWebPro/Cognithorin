@@ -2,7 +2,9 @@ import 'dart:async';
 
 import 'package:cognithor_frontend/dashboard/stats_screen.dart';
 import 'package:cognithor_frontend/reuseable_widgets/error_with_retry.dart';
+import 'package:cognithor_frontend/reuseable_widgets/shimmer_widget.dart';
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
+import 'package:cognithor_frontend/services/backend_service.dart';
 import 'package:cognithor_frontend/services/cache_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -91,16 +93,20 @@ void main() {
   setUp(() {
     fake = FakeHttp();
     apiClient = ApiClient();
+    // The merged screens guard every fetch with a committed-session check
+    // that requires an authenticated client (JWT is in-memory only).
+    apiClient.setToken('test-jwt');
     DataCache.instance.invalidateAll();
   });
 
   tearDown(() => DataCache.instance.invalidateAll());
 
-  /// Mark the three stats endpoints with healthy, realistic payloads.
+  /// Mark the stats endpoints with healthy, realistic payloads.
   void registerHealthyRoutes() {
     fake.jsonGet('/stats/tokens', _tokensPayload());
     fake.jsonGet('/stats/timing', _timingPayload());
     fake.jsonGet('/stats/tokens/by-agent', _agentsPayload());
+    fake.jsonGet('/stats/timing/by-agent', {'agents': {}});
   }
 
   Future<void> startStats(WidgetTester tester) async {
@@ -109,7 +115,7 @@ void main() {
     await tester.binding.setSurfaceSize(const Size(1200, 2400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
-      MaterialApp(home: StatsScreen(apiClient: apiClient)),
+      MaterialApp(home: StatsScreen(apiClient: apiClient, backendService: BackendConnectionService())),
     );
     await tester.pump();
   }
@@ -140,26 +146,34 @@ void main() {
 
       await withFakeHttp(fake, () async {
         await startStats(tester);
-        expect(find.byType(CircularProgressIndicator), findsOneWidget);
+        // The merged loading state is a shimmer skeleton mirroring the
+        // period selector and result cards, not a spinner.
+        expect(find.byType(ShimmerWidget), findsWidgets);
         expect(find.text('Token Usage Stats'), findsOneWidget);
 
         gate.complete(FakeHttp.json(200, _tokensPayload()));
         await pumpStats(tester);
       });
 
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(ShimmerWidget), findsNothing);
       expect(find.text('Token Usage'), findsOneWidget);
       expect(find.text('Timing Breakdown'), findsOneWidget);
       expect(find.text('Per Agent Breakdown'), findsOneWidget);
 
-      // All three endpoints are hit, each asking for the full period set.
-      expect(fake.requests, hasLength(3));
+      // All four endpoints are hit, each asking for the full period set
+      // (tokens + timing overviews and their per-agent breakdowns).
+      expect(fake.requests, hasLength(4));
       for (final request in fake.requests) {
         expect(request.url.queryParameters['periods'], _periods.join(','));
       }
       expect(
         fake.requests.map((r) => r.url.path).toSet(),
-        {'/stats/tokens', '/stats/timing', '/stats/tokens/by-agent'},
+        {
+          '/stats/tokens',
+          '/stats/timing',
+          '/stats/tokens/by-agent',
+          '/stats/timing/by-agent',
+        },
       );
 
       // A successful load warms all three stats cache groups.
@@ -248,10 +262,10 @@ void main() {
           findsOneWidget);
       expect(find.descendant(of: timingCard, matching: find.text('30.0%')),
           findsOneWidget);
-      // NOTE: idleLabel (700ms) and idlePct (40.0%) intentionally disagree —
-      // see UX-REVIEW.md "Timing label/percentage mismatch". Both current
-      // values are locked here so a fix is free to make them consistent.
-      expect(find.descendant(of: timingCard, matching: find.text('700ms')),
+      // The idle label is derived from the same components as idlePct
+      // (total - generating - harness - wait = 400ms), so value and
+      // percentage agree.
+      expect(find.descendant(of: timingCard, matching: find.text('400ms')),
           findsOneWidget);
       expect(find.descendant(of: timingCard, matching: find.text('40.0%')),
           findsOneWidget);
@@ -374,8 +388,8 @@ void main() {
   });
 
   group('StatsScreen refresh and per-period fallbacks', () {
-    testWidgets('pull-to-refresh after a full load re-applies cached data '
-        'without refetching', (tester) async {
+    testWidgets('pull-to-refresh after a full load refetches and re-applies '
+        'the data', (tester) async {
       await loadHealthyStats(tester);
 
       final callsBefore = fake.requests.length;
@@ -383,13 +397,13 @@ void main() {
         find.byType(RefreshIndicator),
       );
 
-      // Invoke the very callback wired to RefreshIndicator.onRefresh. Once the
-      // first load completed, _load() short-circuits to _applyPeriod(), so a
-      // refresh is purely local and must not hit the network again.
+      // Invoke the very callback wired to RefreshIndicator.onRefresh. The
+      // merged force-load refetches all four endpoints and re-applies the
+      // fresh payloads over the mounted cards.
       await withFakeHttp(fake, () => indicator.onRefresh());
       await pumpStats(tester);
 
-      expect(fake.requests, hasLength(callsBefore));
+      expect(fake.requests, hasLength(callsBefore + 4));
       expect(find.text('Token Usage'), findsOneWidget);
       expect(find.byType(CircularProgressIndicator), findsNothing);
     });

@@ -64,6 +64,9 @@ void main() {
   setUp(() {
     fake = FakeHttp();
     apiClient = ApiClient();
+    // The merged dashboard treats a missing token as no committed session
+    // and drops the runtime fetch as stale; authenticate so data loads.
+    apiClient.setToken('test-jwt');
     DataCache.instance.invalidateAll();
     // DashboardScreen prefetches settings in the background.
     fake.jsonGet('/providers', <dynamic>[]);
@@ -111,22 +114,29 @@ void main() {
       expect(inDialog('ID'), findsOneWidget);
       expect(inDialog('a1'), findsOneWidget);
       expect(inDialog('Status'), findsOneWidget);
-      expect(inDialog('active'), findsOneWidget);
+      // The dialog reuses the card's friendly label, not the raw token.
+      expect(inDialog('Active'), findsOneWidget);
       expect(inDialog('Context Window'), findsOneWidget);
       expect(inDialog('16384'), findsOneWidget);
       expect(inDialog('Model'), findsOneWidget);
-      expect(inDialog('provider::model'), findsOneWidget);
+      // Backend `provider::model` keys are humanised like on the card.
+      expect(inDialog('provider \u2014 model'), findsOneWidget);
       expect(inDialog('Backup'), findsOneWidget);
-      expect(inDialog('provider::backup'), findsOneWidget);
+      expect(inDialog('provider \u2014 backup'), findsOneWidget);
       expect(inDialog('Past Actions'), findsOneWidget);
       expect(inDialog('27'), findsOneWidget);
-      expect(inDialog('Notes'), findsOneWidget);
+      // 'Notes' is both the count row and the notes-section header.
+      expect(inDialog('Notes'), findsNWidgets(2));
       expect(inDialog('11'), findsOneWidget);
+      expect(inDialog('No notes'), findsOneWidget);
+      expect(inDialog('No recent activity'), findsOneWidget);
+      expect(inDialog('No alarms'), findsOneWidget);
       expect(inDialog('Diary Entries'), findsOneWidget);
       expect(inDialog('12'), findsOneWidget);
       expect(inDialog('Active Alarms'), findsOneWidget);
       expect(inDialog('13'), findsOneWidget);
-      expect(inDialog('Open Tabs'), findsOneWidget);
+      // 'Open Tabs' is both the count row and the tabs-section header.
+      expect(inDialog('Open Tabs'), findsNWidgets(2));
       expect(inDialog('2'), findsOneWidget);
       expect(inDialog('Installed Apps'), findsOneWidget);
       expect(inDialog('14'), findsOneWidget);
@@ -207,8 +217,7 @@ void main() {
       expect(find.textContaining('ApiException(500)'), findsOneWidget);
     });
 
-    testWidgets('retry re-awaits the original failed future (see UX-REVIEW)',
-        (tester) async {
+    testWidgets('retry issues a fresh request after a failure', (tester) async {
       var attempts = 0;
       fake.jsonGet('/agents/runtime', <dynamic>[runtimeJson()]);
       fake.handle('GET', '/agents/a1/context', (_) {
@@ -228,10 +237,10 @@ void main() {
         await pumpSettled(tester);
       });
 
-      // The dialog captures the Future once in showDialog's builder; retrying
-      // awaits that same already-failed Future, so the error returns and NO
-      // second HTTP request is made. Filed as an app bug in UX-REVIEW.md.
-      expect(attempts, 1);
+      // The dialog passes a load provider (not a one-shot Future), so Retry
+      // issues a fresh request. The fake keeps failing, so the error returns —
+      // but on a second HTTP request, not the stale future.
+      expect(attempts, 2);
       expect(find.byType(ErrorWithRetry), findsOneWidget);
       expect(find.textContaining('ApiException(500)'), findsOneWidget);
     });

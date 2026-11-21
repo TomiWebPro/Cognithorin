@@ -1,16 +1,15 @@
 /// Tripwires for a failure-feedback bug in the per-agent field-edit dialogs on
-/// [SettingsScreen]: `_updateAgentField` catches a failed PUT internally (it
-/// rolls the optimistic row back and enqueues an error snackbar) but does not
-/// rethrow. Both callers then unconditionally call `_showSuccess`, so the
-/// snackbar queue ends with a *green "updated" confirmation for a write that
-/// was rejected by the backend*.
+/// [SettingsScreen]: `_updateAgentField` used to catch a failed PUT internally
+/// (rolling the optimistic row back and enqueueing an error snackbar) without
+/// reporting failure, so both callers unconditionally called `_showSuccess` and
+/// the snackbar queue ended with a *green "updated" confirmation for a write
+/// that was rejected by the backend*.
 ///
-/// The existing `settings_agent_field_dialogs_test.dart` case checks only the
-/// first (error) snackbar and the rollback. These tests dismiss that error with
-/// `hideCurrentSnackBar()` to expose the queued success message, mirroring the
-/// tripwire already recorded for model linking in
-/// `settings_agent_model_linking_test.dart`. Once the coordinator is fixed to
-/// propagate failure, invert the success expectations to `findsNothing`.
+/// The merged coordinator fix (build/fe-settings) made `_updateAgentField`
+/// return a `bool`: the dialogs only pop and show success when the backend
+/// accepted the write, and stay open with an inline error otherwise. These
+/// tests lock that fixed contract: no success message is queued after a
+/// rejected PUT, and the dialog stays open for correction/retry.
 ///
 /// All HTTP is in-memory via [FakeHttp]; no socket, storage or timer is used.
 library;
@@ -129,7 +128,7 @@ void main() {
     await settle(tester);
   }
 
-  testWidgets('a failed Context Window PUT still queues "Context window '
+  testWidgets('a failed Context Window PUT queues no "Context window '
       'updated" after the error is dismissed', (tester) async {
     fake.jsonPut('/agents/a1', {'detail': 'nope'}, statusCode: 500);
     await openAgentDetail(tester);
@@ -143,16 +142,17 @@ void main() {
 
     expect(fake.callCount('PUT', '/agents/a1'), 1);
     expect(find.textContaining('ApiException(500)'), findsOneWidget);
-    // The optimistic value was rolled back.
-    expect(find.text('8192'), findsNothing);
+    // The dialog stays open for correction/retry, keeping the attempted
+    // value, while the optimistic row behind it is rolled back.
+    expect(find.text('8192'), findsOneWidget);
     expect(find.text('4096'), findsOneWidget);
 
     await promoteNextSnackbar(tester);
-    expect(find.text('Context window updated'), findsOneWidget,
-        reason: 'A rejected PUT must not end with a green success message.');
+    expect(find.text('Context window updated'), findsNothing,
+        reason: 'A rejected PUT must not queue a green success message.');
   });
 
-  testWidgets('a failed Past Actions PUT still queues "Past actions limit '
+  testWidgets('a failed Past Actions PUT queues no "Past actions limit '
       'updated" after the error is dismissed', (tester) async {
     fake.jsonPut('/agents/a1', {'detail': 'nope'}, statusCode: 500);
     await openAgentDetail(tester);
@@ -166,11 +166,11 @@ void main() {
 
     expect(fake.callCount('PUT', '/agents/a1'), 1);
     expect(find.textContaining('ApiException(500)'), findsOneWidget);
-    expect(find.text('20'), findsNothing);
+    expect(find.text('20'), findsOneWidget);
     expect(find.text('7'), findsOneWidget);
 
     await promoteNextSnackbar(tester);
-    expect(find.text('Past actions limit updated'), findsOneWidget,
-        reason: 'A rejected PUT must not end with a green success message.');
+    expect(find.text('Past actions limit updated'), findsNothing,
+        reason: 'A rejected PUT must not queue a green success message.');
   });
 }

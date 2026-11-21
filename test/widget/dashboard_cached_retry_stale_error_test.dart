@@ -47,6 +47,9 @@ void main() {
   setUp(() {
     fake = FakeHttp();
     apiClient = ApiClient();
+    // The merged dashboard treats a missing token as no committed session
+    // and drops the runtime fetch as stale; authenticate so data loads.
+    apiClient.setToken('test-jwt');
     DataCache.instance.invalidateAll();
     fake.jsonGet('/providers', <dynamic>[]);
     fake.jsonGet('/agents', <dynamic>[]);
@@ -63,8 +66,8 @@ void main() {
     await tester.pump();
   }
 
-  testWidgets('Retry with a cached runtime keeps the old error on screen and '
-      'never renders the restored cards', (tester) async {
+  testWidgets('Retry with a cached runtime clears the error and renders the '
+      'restored cards', (tester) async {
     var attempt = 0;
     fake.handle('GET', '/agents/runtime', (_) {
       attempt++;
@@ -102,9 +105,10 @@ void main() {
 
     expect(attempt, 2, reason: 'the cache branch still fires a background GET');
     expect(find.byType(DashboardShimmer), findsNothing);
-    // The stale _error gate wins: the restored "Cached" row never renders.
-    expect(find.byType(ErrorWithRetry), findsOneWidget);
-    expect(find.text('Cached'), findsNothing);
-    expect(find.byType(AgentCard), findsNothing);
+    // Applying the snapshot resolves the error: the restored row renders and
+    // the background refresh replaces it with the fresh payload.
+    expect(find.byType(ErrorWithRetry), findsNothing);
+    expect(find.byType(AgentCard), findsOneWidget);
+    expect(find.text('Alpha'), findsOneWidget);
   });
 }

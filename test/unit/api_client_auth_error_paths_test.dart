@@ -1,23 +1,24 @@
-/// Locks the *authenticated* error path of [ApiClient] — a critical flow that
-/// had zero coverage. Every existing error test ran with no token, so it went
-/// through the plaintext `_handleResponse` / `_handleListResponse` fallbacks.
-/// Once `setToken` is called `_derivedKey` is non-null and the two request
-/// kinds diverge:
+/// Locks the *authenticated* error path of [ApiClient].
+///
+/// Every existing error test ran with no token, so it went through the
+/// plaintext `_handleResponse` / `_handleListResponse` fallbacks. Once
+/// `setToken` is called `_derivedKey` is non-null and the two request kinds
+/// used to diverge:
 ///
 ///   * `get` (map) decrypts inside `_decryptResponse`, whose try/catch falls
 ///     back to `_handleResponse`. A plaintext `{'detail': ...}` error body is
 ///     therefore still turned into an `ApiException`, and a 401 still fires
 ///     `onUnauthorized` (so automatic token recovery works).
-///   * `getList` decrypts *before* looking at the status code and has no
-///     try/catch. A plaintext error body has no `iv`/`data`, so the null-`iv`
-///     cast throws a [TypeError] and `onUnauthorized` is never fired — token
-///     recovery is dead for every list endpoint when the token expires.
+///   * `getList` used to decrypt *before* looking at the status code and had
+///     no try/catch. A plaintext error body threw a [TypeError] and
+///     `onUnauthorized` was never fired — token recovery was dead for every
+///     list endpoint when the token expired (UX-REVIEW.md, "Authenticated
+///     `getList` drops errors and disables 401 recovery").
 ///
-/// This is a known app bug (UX-REVIEW.md, "Authenticated `getList` drops errors
-/// and disables 401 recovery"). These tests lock the current observable
-/// contract so a fix is forced to make the two paths symmetric again. When it
-/// lands, flip the two `getList` assertions to `ApiException` and one
-/// unauthorized call, as noted in that entry.
+/// The merged client checks the status code before decrypting and falls back
+/// to `_handleListResponse` for non-envelope bodies, so both paths now turn
+/// a plaintext error into an `ApiException` and fire `onUnauthorized` on a
+/// 401. These tests lock that symmetric contract.
 library;
 
 import 'dart:convert';
@@ -66,7 +67,7 @@ void main() {
     test('a 401 plaintext error fires onUnauthorized so recovery can run',
         () async {
       var unauthorizedCalls = 0;
-      client.onUnauthorized = () => unauthorizedCalls++;
+      client.onUnauthorized = (message, token) => unauthorizedCalls++;
       fake.handle('GET', '/map401', (_) async => plainError(401, 'expired'));
 
       await expectLater(
@@ -79,35 +80,35 @@ void main() {
     });
   });
 
-  group('authenticated list (getList) error path — known broken contract', () {
-    test('a 500 plaintext error throws a decrypt cast, not an ApiException',
+  group('authenticated list (getList) error path — symmetric with get', () {
+    test('a 500 plaintext error yields an ApiException with the detail',
         () async {
       fake.handle('GET', '/list500', (_) async => plainError(500, 'boom'));
 
-      // Not merely a different message: the error never becomes an
-      // ApiException at all. Callers cannot read `statusCode`/`message`, and
-      // the type leak is the observable symptom of the missing status check.
       await expectLater(
         withFakeHttp(fake, () => client.getList('/list500')),
-        throwsA(isA<TypeError>()),
+        throwsA(isA<ApiException>()
+            .having((e) => e.statusCode, 'statusCode', 500)
+            .having((e) => e.message, 'message', 'boom')),
       );
     });
 
-    test('a 401 plaintext error never fires onUnauthorized (recovery dead)',
+    test('a 401 plaintext error fires onUnauthorized so recovery can run',
         () async {
       var unauthorizedCalls = 0;
-      client.onUnauthorized = () => unauthorizedCalls++;
+      client.onUnauthorized = (message, token) => unauthorizedCalls++;
       fake.handle('GET', '/list401', (_) async => plainError(401, 'expired'));
 
       await expectLater(
         withFakeHttp(fake, () => client.getList('/list401')),
-        throwsA(isA<TypeError>()),
+        throwsA(isA<ApiException>()
+            .having((e) => e.statusCode, 'statusCode', 401)
+            .having((e) => e.message, 'message', 'expired')),
       );
 
-      // Contrast with the map path above: the same 401 would have triggered
-      // recovery there. Here BackendConnectionService never learns the token
-      // expired, so every list endpoint stays broken until a manual logout.
-      expect(unauthorizedCalls, 0);
+      // The same 401 fires recovery here just like on the map path above, so
+      // BackendConnectionService learns the token expired.
+      expect(unauthorizedCalls, 1);
     });
   });
 }

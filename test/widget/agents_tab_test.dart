@@ -14,13 +14,22 @@ class AgentCallbacks {
   void editCw(AgentRecord a) => calls.add('editCw:${a.agentId}');
   void editPa(AgentRecord a) => calls.add('editPa:${a.agentId}');
 
-  Future<void> toggle(String id, Map<String, dynamic> fields) async =>
-      calls.add('toggle:$id:$fields');
+  Future<bool> toggle(String id, Map<String, dynamic> fields) async {
+    calls.add('toggle:$id:$fields');
+    return true;
+  }
 
   void linkModel(AgentRecord a, {required bool backup}) =>
       calls.add('link:${a.agentId}:backup=$backup');
 
-  Future<void> viewDiary(AgentRecord a) async => calls.add('diary:${a.agentId}');
+  Future<void> viewContext(AgentRecord a) async =>
+      calls.add('context:${a.agentId}');
+  Future<void> viewRuntime(AgentRecord a) async =>
+      calls.add('runtime:${a.agentId}');
+  void viewFleetRuntime() => calls.add('fleetRuntime');
+  void viewFleetStats() => calls.add('fleetStats');
+  void openSection(String id, String section) =>
+      calls.add('section:$id:$section');
 }
 
 void main() {
@@ -60,7 +69,11 @@ void main() {
             onEditPastActions: cb.editPa,
             onToggleField: cb.toggle,
             onLinkModel: cb.linkModel,
-            onViewDiary: cb.viewDiary,
+            onViewContext: cb.viewContext,
+            onViewRuntime: cb.viewRuntime,
+            onViewFleetRuntime: cb.viewFleetRuntime,
+            onViewFleetStats: cb.viewFleetStats,
+            onOpenAgentSection: cb.openSection,
           ),
         ),
       ),
@@ -92,12 +105,6 @@ void main() {
         .first;
     return find.descendant(of: row, matching: find.byType(Switch));
   }
-
-  /// Only the pause/resume switch sets [Switch.activeTrackColor], so this
-  /// distinguishes it from the five feature toggles.
-  Finder pauseToggleFinder() => find.byWidgetPredicate(
-        (w) => w is Switch && w.activeTrackColor != null,
-      );
 
   Future<void> tapVisible(WidgetTester tester, Finder finder) async {
     await tester.ensureVisible(finder);
@@ -189,11 +196,16 @@ void main() {
       expect(fieldValue(tester, 'Past Actions'), '7');
       expect(fieldValue(tester, 'Primary Model'), 'gemini');
       expect(fieldValue(tester, 'Backup Model'), '(none)');
+      // The backend silently ignores show_context_window/show_notes/show_diary
+      // on update, so they render as read-only values, not switches.
+      expect(fieldValue(tester, 'Context Window Tab'), 'On');
+      expect(fieldValue(tester, 'Notes Tab'), 'Off');
+      expect(fieldValue(tester, 'Diary Tab'), 'On');
 
-      expect(tester.widget<Switch>(toggleFinder('Notes Tab')).value, isFalse);
-      expect(tester.widget<Switch>(toggleFinder('CW Tab')).value, isTrue);
-      expect(tester.widget<Switch>(toggleFinder('Diary Tab')).value, isTrue);
-      expect(tester.widget<Switch>(toggleFinder('Time Tab')).value, isTrue);
+      expect(tester.widget<Switch>(toggleFinder('Agent Edit PA')).value,
+          isFalse);
+      expect(
+          tester.widget<Switch>(toggleFinder('Time Tab')).value, isTrue);
     });
 
     // Both model slots use `?? '(none)'` when the record carries no ref. The
@@ -208,34 +220,55 @@ void main() {
       expect(fieldValue(tester, 'Backup Model'), '(none)');
     });
 
-    // The pause/resume switch's leading icon is colour-coded by desired state:
-    // orange pause icon while active, green play icon while paused. The
-    // activeTrackColor/activeThumbColor are constant, so they cannot tell the
-    // two states apart — the icon colour is the only state-dependent signal.
-    testWidgets('pause/resume icon is orange when active and green when paused',
+    // The old binary pause/resume switch (orange pause icon while active,
+    // green play icon while paused) was replaced by a Status dropdown that
+    // also reaches the backend's third `idle` state. The dropdown value and
+    // its hint are the state-dependent signals now.
+    testWidgets('status selector reflects active/paused/idle with matching hint',
         (tester) async {
       await pumpAgents(tester, [agent(status: 'active')]);
       await expandFirst(tester);
       expect(
-        tester.widget<Icon>(find.byIcon(Icons.pause_rounded)).color,
-        Colors.orange,
+        tester.widget<DropdownButton<String>>(find.byType(DropdownButton<String>)).value,
+        'active',
       );
+      expect(find.text('Running normally'), findsOneWidget);
 
       await pumpAgents(tester, [agent(status: 'paused')]);
       await expandFirst(tester);
       expect(
-        tester.widget<Icon>(find.byIcon(Icons.play_arrow_rounded)).color,
-        Colors.green,
+        tester.widget<DropdownButton<String>>(find.byType(DropdownButton<String>)).value,
+        'paused',
+      );
+      expect(find.text('Stopped — will not run until resumed'), findsOneWidget);
+
+      await pumpAgents(tester, [agent(status: 'idle')]);
+      await expandFirst(tester);
+      expect(
+        tester.widget<DropdownButton<String>>(find.byType(DropdownButton<String>)).value,
+        'idle',
+      );
+      expect(
+        find.text('Sleeping — wakes automatically when an alarm fires'),
+        findsOneWidget,
       );
     });
 
-    testWidgets('a feature toggle sends the matching API field', (tester) async {
-      await pumpAgents(tester, [agent()]);
+    // PUT /agents/{agent_id} only forwards `agent_can_change_max_past_actions`
+    // and `show_time` (plus `name`/`status`) — the other tab flags are
+    // backend-ignored, so they render read-only and must never send a write.
+    // Pin each mapping to the exact API field it must send (or never send).
+    testWidgets('backend-ignored flags render read-only and send nothing',
+        (tester) async {
+      await pumpAgents(tester, [agent(showNotes: false)]);
       await expandFirst(tester);
 
-      await tapVisible(tester, toggleFinder('Notes Tab'));
-
-      expect(cb.calls, ['toggle:a1:{show_notes: false}']);
+      expect(fieldValue(tester, 'Context Window Tab'), 'On');
+      expect(fieldValue(tester, 'Notes Tab'), 'Off');
+      expect(fieldValue(tester, 'Diary Tab'), 'On');
+      // Only Agent Edit PA and Time Tab are switches.
+      expect(find.byType(Switch), findsNWidgets(2));
+      expect(cb.calls, isEmpty);
     });
 
     testWidgets('the agent-edit toggle sends agent_can_change_max_past_actions',
@@ -248,28 +281,6 @@ void main() {
       expect(cb.calls, ['toggle:a1:{agent_can_change_max_past_actions: true}']);
     });
 
-    // The remaining three feature toggles (CW / Diary / Time) share the same
-    // generic _buildToggle helper, so their *field-name* mapping was executed
-    // but never asserted — swapping two keys in onToggleField would have gone
-    // undetected. Pin each one to the exact API field it must send.
-    testWidgets('CW Tab toggle sends show_context_window', (tester) async {
-      await pumpAgents(tester, [agent()]);
-      await expandFirst(tester);
-
-      await tapVisible(tester, toggleFinder('CW Tab'));
-
-      expect(cb.calls, ['toggle:a1:{show_context_window: false}']);
-    });
-
-    testWidgets('Diary Tab toggle sends show_diary', (tester) async {
-      await pumpAgents(tester, [agent()]);
-      await expandFirst(tester);
-
-      await tapVisible(tester, toggleFinder('Diary Tab'));
-
-      expect(cb.calls, ['toggle:a1:{show_diary: false}']);
-    });
-
     testWidgets('Time Tab toggle sends show_time', (tester) async {
       await pumpAgents(tester, [agent()]);
       await expandFirst(tester);
@@ -279,26 +290,28 @@ void main() {
       expect(cb.calls, ['toggle:a1:{show_time: false}']);
     });
 
-    testWidgets('pausing an active agent sends status paused', (tester) async {
+    testWidgets('selecting Paused in the status selector sends status paused',
+        (tester) async {
       await pumpAgents(tester, [agent(status: 'active')]);
       await expandFirst(tester);
 
-      expect(find.text('Pause Agent'), findsOneWidget);
-      expect(tester.widget<Switch>(pauseToggleFinder()).value, isTrue);
-
-      await tapVisible(tester, pauseToggleFinder());
+      await tapVisible(tester, find.byType(DropdownButton<String>));
+      await tester.tap(
+          find.widgetWithText(DropdownMenuItem<String>, 'Paused'));
+      await tester.pumpAndSettle();
 
       expect(cb.calls, ['toggle:a1:{status: paused}']);
     });
 
-    testWidgets('resuming a paused agent sends status active', (tester) async {
+    testWidgets('selecting Active in the status selector sends status active',
+        (tester) async {
       await pumpAgents(tester, [agent(status: 'paused')]);
       await expandFirst(tester);
 
-      expect(find.text('Resume Agent'), findsOneWidget);
-      expect(tester.widget<Switch>(pauseToggleFinder()).value, isFalse);
-
-      await tapVisible(tester, pauseToggleFinder());
+      await tapVisible(tester, find.byType(DropdownButton<String>));
+      await tester.tap(
+          find.widgetWithText(DropdownMenuItem<String>, 'Active'));
+      await tester.pumpAndSettle();
 
       expect(cb.calls, ['toggle:a1:{status: active}']);
     });
@@ -314,6 +327,11 @@ void main() {
       await tapVisible(tester, find.widgetWithText(ActionChip, 'Past Actions'));
       await tapVisible(tester, find.widgetWithText(ActionChip, 'Primary'));
       await tapVisible(tester, find.widgetWithText(ActionChip, 'Backup'));
+      await tapVisible(tester, find.widgetWithText(ActionChip, 'Apps'));
+      await tapVisible(tester, find.widgetWithText(ActionChip, 'Notes'));
+      await tapVisible(tester, find.widgetWithText(ActionChip, 'Alarms'));
+      await tapVisible(tester, find.widgetWithText(ActionChip, 'Context'));
+      await tapVisible(tester, find.widgetWithText(ActionChip, 'Runtime'));
       await tapVisible(tester, find.widgetWithText(ActionChip, 'Diary'));
 
       expect(cb.calls, [
@@ -321,7 +339,12 @@ void main() {
         'editPa:a1',
         'link:a1:backup=false',
         'link:a1:backup=true',
-        'diary:a1',
+        'section:a1:apps',
+        'section:a1:notes',
+        'section:a1:alarms',
+        'context:a1',
+        'runtime:a1',
+        'section:a1:diary',
       ]);
     });
   });

@@ -46,6 +46,11 @@ class GatedBackendService extends BackendConnectionService {
     return gate.future;
   }
 
+  // The merged init path awaits loadCredentials (secure storage) before its
+  // first probe; stub it so pumps are not gated on a platform channel.
+  @override
+  Future<(String?, String?)> loadCredentials() async => (null, null);
+
   @override
   Future<bool> tryConnect(
     String url, {
@@ -170,8 +175,18 @@ void main() {
       backend.autoDetectGates.single.complete('http://localhost:4464');
       await tester.pump();
 
+      // The detected URL is verified with one deterministic probe before the
+      // card shows, so the spinner stays up through the verification.
+      expect(backend.tryConnectGates, hasLength(1));
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.text('Connecting...'), findsOneWidget);
+      expect(find.text('Backend Found'), findsNothing);
+
+      backend.tryConnectGates.single.complete(true);
+      await tester.pump();
+
       expect(find.byType(CircularProgressIndicator), findsNothing);
-      expect(find.text('Scanning common ports...'), findsNothing);
+      expect(find.text('Connecting...'), findsNothing);
       expect(find.text('Backend Found'), findsOneWidget);
       expect(find.text('http://localhost:4464'), findsOneWidget);
     });
@@ -182,6 +197,8 @@ void main() {
       backend.tokenOverride = 'detected-token';
       await pumpConnect(tester);
       backend.autoDetectGates.single.complete('http://localhost:4464');
+      await tester.pump();
+      backend.tryConnectGates.single.complete(true);
       await tester.pump();
       expect(find.text('Backend Found'), findsOneWidget);
 
@@ -212,22 +229,30 @@ void main() {
         (tester) async {
       await pumpConnect(tester, initialUrl: 'http://192.168.1.10:4464');
 
+      // The mount's own saved-URL probe is still gated; refuse it so the
+      // manual form (with the Test Connection button) comes up.
+      expect(backend.tryConnectGates, hasLength(1));
+      backend.tryConnectGates.first.complete(false);
+      await tester.pump();
+      expect(find.text('Manual Entry'), findsOneWidget);
+
       await tester.tap(find.widgetWithText(OutlinedButton, 'Test Connection'));
       await tester.pump();
 
-      expect(backend.tryConnectCalls, 1);
+      // The manual probe keeps the form mounted and drives the button's own
+      // busy state instead of the full-form spinner.
+      expect(backend.tryConnectCalls, 2);
       expect(backend.lastTryUrl, 'http://192.168.1.10:4464');
-      expect(find.byType(CircularProgressIndicator), findsOneWidget);
-      expect(find.text('Connecting...'), findsOneWidget);
+      expect(find.text('Testing...'), findsOneWidget);
+      expect(find.text('Manual Entry'), findsOneWidget);
       expect(find.text('Backend Found'), findsNothing);
 
       backend.backendInfoOverride = backend.info;
       backend.tokenOverride = 'connected-token';
-      backend.tryConnectGates.single.complete(true);
+      backend.tryConnectGates.last.complete(true);
       await tester.pump();
 
-      expect(find.byType(CircularProgressIndicator), findsNothing);
-      expect(find.text('Connecting...'), findsNothing);
+      expect(find.text('Testing...'), findsNothing);
       expect(find.text('Backend Found'), findsOneWidget);
       // No credentials were entered, so a successful probe does not onboard.
       expect(connectedCalls, 0);
@@ -237,18 +262,24 @@ void main() {
         'fallback', (tester) async {
       await pumpConnect(tester, initialUrl: 'http://192.168.1.10:4464');
 
+      backend.tryConnectGates.first.complete(false);
+      await tester.pump();
+      expect(find.text('Manual Entry'), findsOneWidget);
+
       await tester.tap(find.widgetWithText(OutlinedButton, 'Test Connection'));
       await tester.pump();
-      expect(find.text('Connecting...'), findsOneWidget);
+      // Reachability-only probe: the button spins in place on the kept form.
+      expect(find.text('Testing...'), findsOneWidget);
+      expect(find.text('Manual Entry'), findsOneWidget);
 
       // The fake's error getter stays null: the widget must supply its own
       // fallback message rather than the specific-error branch.
       backend.errorOverride = null;
-      backend.tryConnectGates.single.complete(false);
+      backend.tryConnectGates.last.complete(false);
       await tester.pump();
 
       expect(find.text('Connection failed'), findsOneWidget);
-      expect(find.text('Connecting...'), findsNothing);
+      expect(find.text('Testing...'), findsNothing);
       expect(find.text('Manual Entry'), findsOneWidget);
       expect(connectedCalls, 0);
       expect(backend.savedUrls, isEmpty);
@@ -263,15 +294,20 @@ void main() {
       await pumpConnect(tester);
       backend.autoDetectGates.single.complete('http://localhost:4464');
       await tester.pump();
+      // The verification probe must settle before the card (with Login) shows.
+      backend.tryConnectGates.single.complete(true);
+      await tester.pump();
       expect(find.text('Backend Found'), findsOneWidget);
 
+      // Login re-probes with the entered credentials via tryConnect.
+      await tester.enterText(fieldByLabel('Username'), 'admin');
       await tester.enterText(fieldByLabel('Password'), 'secret');
       await tester.tap(find.widgetWithText(FilledButton, 'Login'));
       await tester.pump();
 
-      expect(backend.loginCalls, 1);
-      expect(backend.lastLoginUsername, 'admin');
-      expect(backend.lastLoginPassword, 'secret');
+      expect(backend.tryConnectCalls, 2);
+      expect(backend.lastTryUsername, 'admin');
+      expect(backend.lastTryPassword, 'secret');
       final button = tester.widget<FilledButton>(
         find.widgetWithText(FilledButton, 'Logging in...'),
       );
@@ -281,14 +317,15 @@ void main() {
       expect(find.text('Logging in...'), findsOneWidget);
       expect(connectedCalls, 0);
 
-      backend.loginGates.single.complete('jwt-123');
+      backend.tryConnectGates.last.complete(true);
       await tester.pump();
       await tester.pump();
 
-      expect(backend.setTokens, ['jwt-123']);
+      // The hand-off installs the live session token on the shared client.
+      expect(backend.setTokens, isEmpty);
       expect(backend.savedCredentials, [('admin', 'secret')]);
       expect(backend.savedUrls, ['http://localhost:4464']);
-      expect(apiClient.token, 'jwt-123');
+      expect(apiClient.token, 'detected-token');
       expect(connectedCalls, 1);
     });
   });
@@ -297,21 +334,27 @@ void main() {
     testWidgets('empty/whitespace apply is a no-op and a padded passkey is '
         'trimmed', (tester) async {
       await pumpConnect(tester, initialUrl: 'http://unreachable.invalid:1');
+      // The mount's own probe is still gated; refuse it so the manual form
+      // (with the passkey controls) comes up.
+      backend.tryConnectGates.single.complete(false);
+      await tester.pump();
       await tester.tap(find.widgetWithText(TextButton, 'Paste Passkey'));
       await tester.pump();
 
-      // Empty apply hits the early return: no probe, no validation error.
+      // Empty apply reports inline beside the field and probes nothing.
       await tapApplyPasskey(tester);
       await tester.pump();
-      expect(backend.tryConnectGates, isEmpty);
+      expect(backend.tryConnectGates, hasLength(1));
+      expect(find.text('Enter a passkey to apply.'), findsOneWidget);
       expect(find.text('Invalid passkey format'), findsNothing);
       expect(find.text('Manual Entry'), findsOneWidget);
 
-      // Whitespace-only is trimmed to empty and likewise ignored.
+      // Whitespace-only is trimmed to empty and reported the same way.
       await tester.enterText(fieldByLabel('Paste passkey here'), '  \n ');
       await tapApplyPasskey(tester);
       await tester.pump();
-      expect(backend.tryConnectGates, isEmpty);
+      expect(backend.tryConnectGates, hasLength(1));
+      expect(find.text('Enter a passkey to apply.'), findsOneWidget);
       expect(find.text('Invalid passkey format'), findsNothing);
 
       // A valid passkey wrapped in whitespace is trimmed before decoding.
@@ -325,7 +368,7 @@ void main() {
       await tapApplyPasskey(tester);
       await tester.pump();
 
-      expect(backend.tryConnectGates, hasLength(1));
+      expect(backend.tryConnectGates, hasLength(2));
       expect(backend.lastTryUrl, 'http://192.168.1.10:4464');
       expect(backend.lastTryUsername, 'admin');
       expect(backend.lastTryPassword, 'pw');
@@ -333,7 +376,7 @@ void main() {
 
       backend.backendInfoOverride = backend.info;
       backend.tokenOverride = 'connected-token';
-      backend.tryConnectGates.single.complete(true);
+      backend.tryConnectGates.last.complete(true);
       await tester.pump();
       expect(connectedCalls, 1);
       expect(find.text('Backend Found'), findsOneWidget);

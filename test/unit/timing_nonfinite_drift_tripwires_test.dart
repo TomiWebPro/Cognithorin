@@ -1,20 +1,12 @@
-/// Hermetic tripwires for two drifted-timing bugs whose fixes live on sibling
-/// branches but are not merged into this branch:
-///   * `2c0437d` (fe-flow) — clamp non-finite timing percentages in the legend;
-///   * `93d9a99` (fe-flow) — guard the idle duration against non-finite values.
+/// Hermetic tripwires for two drifted-timing guards that landed with the
+/// merged branches:
+///   * component percentages still render unbounded (only `idlePct` clamps);
+///   * the idle duration now matches `idlePct` accounting and clamps at zero,
+///     so overbooked or non-finite rows render `0ms` instead of a negative,
+///     `NaNms` or `Infinitym` label.
 ///
-/// Today `TimingBreakdown` computes `generatingPct`/`harnessPct`/`waitPct` as
-/// `component / total * 100` with no clamp, and builds `idleLabel` via
-/// `_fmtMs(total - generating - harness)` with no finite guard. A drifted
-/// backend payload — a component larger than the total, or an overflowing
-/// `1e400` that `jsonDecode` turns into `double.infinity` — therefore renders
-/// "200.0%", "Infinity%", "NaNms" or "Infinitym" in the stats legend.
-/// `idlePct` *is* clamped and stays finite: that asymmetry is part of the
-/// locked contract.
-///
-/// These tests lock the CURRENT behaviour. Once a fix lands, invert the
-/// expectations to the clamped/finite values. See UX-REVIEW.md, "Drifted
-/// timing payloads overflow the legend percentages and idle label".
+/// `idlePct` *is* clamped and stays finite: that symmetry with `remainingMs`
+/// is part of the locked contract.
 library;
 
 import 'dart:convert';
@@ -36,9 +28,9 @@ void main() {
       expect(timing.harnessPct, 50.0);
       // idlePct is clamped, so it stays at 0 even while the others overflow.
       expect(timing.idlePct, 0);
-      // The idle *label* is not clamped: remainingMs is negative here.
-      expect(timing.remainingMs, -1500.0);
-      expect(timing.idleLabel, '-1500ms');
+      // The idle *duration* is clamped too: it can never go negative.
+      expect(timing.remainingMs, 0.0);
+      expect(timing.idleLabel, '0ms');
     });
 
     test('an infinite component yields an Infinity percentage and label', () {
@@ -57,13 +49,15 @@ void main() {
   });
 
   group('non-finite idle label', () {
-    test('inf - inf yields NaNms', () {
+    test('inf - inf clamps to zero instead of NaNms', () {
       final timing = TimingBreakdown.fromJson(jsonDecode(
             '{"generating_ms":1e400,"total_ms":1e400,"runs":1}',
           ) as Map<String, dynamic>);
 
-      expect(timing.remainingMs.isNaN, isTrue);
-      expect(timing.idleLabel, 'NaNms');
+      // NaN is not > 0, so the clamp absorbs it exactly like idlePct does.
+      expect(timing.remainingMs.isNaN, isFalse);
+      expect(timing.remainingMs, 0.0);
+      expect(timing.idleLabel, '0ms');
     });
 
     test('an infinite total with finite components yields Infinitym', () {

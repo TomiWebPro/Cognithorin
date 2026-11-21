@@ -69,7 +69,7 @@ void main() {
         await pumpTime(tester);
       });
 
-      expect(find.text('100.00× faster'), findsOneWidget);
+      expect(find.text('100.000× faster'), findsOneWidget);
     });
 
     testWidgets('renders a slower ratio on the log-scale slider', (tester) async {
@@ -79,7 +79,7 @@ void main() {
         await pumpTime(tester);
       });
 
-      expect(find.text('0.01× slower'), findsOneWidget);
+      expect(find.text('0.010× slower'), findsOneWidget);
     });
 
     testWidgets('a failed load still renders the form with unset epochs',
@@ -241,7 +241,7 @@ void main() {
         // Default ratio 1.0 maps to slider 0.5; 0.75 -> 10^(3-2) = 10.0.
         slider(tester).onChanged!(0.75);
         await pumpSettled(tester);
-        expect(find.text('10.00× faster'), findsOneWidget);
+        expect(find.text('10.000× faster'), findsOneWidget);
         // The 3-second debounce has not elapsed yet: no write so far.
         expect(fake.callCount('PUT', '/time/config'), 0);
 
@@ -271,7 +271,7 @@ void main() {
         // 0.25 -> 10^(1-2) = 0.1.
         slider(tester).onChanged!(0.25);
         await pumpSettled(tester);
-        expect(find.text('0.10× slower'), findsOneWidget);
+        expect(find.text('0.100× slower'), findsOneWidget);
 
         await tester.pump(const Duration(seconds: 3));
         await pumpSettled(tester);
@@ -356,8 +356,22 @@ void main() {
   /// uses. The Material pickers are pure Flutter (no platform channel), so the
   /// whole flow stays hermetic under [FakeHttp].
   group('TimeTab epoch picker', () {
+    /// The epoch fields are directly editable; the calendar/time picker opens
+    /// from each field's suffix button (tooltip 'Pick a date and time'),
+    /// scoped to the labeled field.
     Future<void> openEpoch(WidgetTester tester, String label) async {
-      await tester.tap(find.widgetWithText(InkWell, label));
+      final field = find.ancestor(
+        of: find.byWidgetPredicate(
+          (w) => w is TextField && w.decoration?.labelText == label,
+        ),
+        matching: find.byType(TextFormField),
+      );
+      await tester.tap(
+        find.descendant(
+          of: field,
+          matching: find.byTooltip('Pick a date and time'),
+        ),
+      );
       await tester.pumpAndSettle();
     }
 
@@ -390,12 +404,10 @@ void main() {
       final request =
           fake.requests.firstWhere((r) => r.method == 'PUT') as http.Request;
       final body = jsonDecode(request.body) as Map<String, dynamic>;
-      // Accepting the dialogs rebuilds the picked value from hour/minute only
-      // (seconds dropped), so the saved ISO differs from the loaded one.
-      expect(body['real_epoch'], isA<String>());
-      expect(DateTime.tryParse(body['real_epoch'] as String), isNotNull);
-      expect(body['real_epoch'], isNot('2026-01-02T03:04:05Z'));
-      // Only the picked field changed; the other field and ratio are carried.
+      // Accepting the dialogs keeps the picked date/hour/minute and the
+      // existing seconds; the rebuilt ISO gains an explicit millisecond
+      // fraction. The untouched field and ratio are carried through.
+      expect(body['real_epoch'], '2026-01-02T03:04:05.000Z');
       expect(body['agent_epoch'], '2026-07-08T09:10:11Z');
       expect(body['ratio'], 1.0);
     });
@@ -429,12 +441,9 @@ void main() {
       final request =
           fake.requests.firstWhere((r) => r.method == 'PUT') as http.Request;
       final body = jsonDecode(request.body) as Map<String, dynamic>;
-      // Seconds are dropped by the picker and the UTC ISO gains milliseconds,
-      // so a successfully picked value differs from the loaded one.
-      expect(body['agent_epoch'], isA<String>());
-      expect(DateTime.tryParse(body['agent_epoch'] as String), isNotNull);
-      expect(body['agent_epoch'], isNot('2026-07-08T09:10:11Z'));
-      // Only the picked field changed; the real epoch and ratio are carried.
+      // Seconds are kept and the rebuilt ISO gains an explicit millisecond
+      // fraction; the real epoch and ratio are carried.
+      expect(body['agent_epoch'], '2026-07-08T09:10:11.000Z');
       expect(body['real_epoch'], '2026-01-02T03:04:05Z');
       expect(body['ratio'], 1.0);
     });
@@ -512,8 +521,9 @@ void main() {
         await pumpTime(tester);
       });
 
-      // _formatEpoch falls back to the raw string when parsing fails.
-      expect(find.text('not-a-date'), findsOneWidget);
+      // _formatEpoch falls back to the raw string when parsing fails; it
+      // appears both in the editable field and in its formatted helper line.
+      expect(find.text('not-a-date'), findsNWidgets(2));
     });
   });
 }

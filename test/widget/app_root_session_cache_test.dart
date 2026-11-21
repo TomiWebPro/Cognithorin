@@ -1,20 +1,13 @@
-/// Hermetic tripwires for app-root session/cache isolation in `lib/main.dart`.
+/// Hermetic coverage for app-root session/cache isolation in `lib/main.dart`.
 ///
 /// `DataCache` is a process-wide singleton keyed by fixed names
 /// (`dashboard:runtimes`, `settings:providers`, `settings:agents`,
 /// `settings:apps`, `stats:*`). It carries no notion of which backend or login
-/// produced an entry. In this branch `MyApp` never calls
-/// `DataCache.instance.invalidateAll()` on either a connect or a disconnect, so:
-///   * a fresh connection hydrates cached rows from the previous session before
-///     its own fetch resolves, and
-///   * tearing a session down leaves those rows alive for the next one.
-///
-/// Both are locked below as *current* behaviour. A fix exists on the sibling
-/// `build/frontend` branch (which adds a connection-change listener that calls
-/// `invalidateAll()` on connection flips and a `currentUrl|token` session
-/// fingerprint) and is awaiting merge into this branch. Once it lands, flip the
-/// assertions to expect an empty cache / no stale rows — see UX-REVIEW.md
-/// "App-root session changes do not invalidate the process-wide cache".
+/// produced an entry, so `MyApp` calls `DataCache.instance.invalidateAll()` on
+/// every connection flip and disconnect: a fresh connection (or teardown) must
+/// never hydrate rows the previous session wrote. These tests lock that
+/// isolation: stale seeded rows are gone after the transition, and the new
+/// session's own fetches still run.
 ///
 /// The two platform stores MyApp reaches for are faked in-process and all HTTP
 /// goes through [FakeHttp]; no socket, timer or plugin channel is touched.
@@ -123,21 +116,28 @@ void main() {
     );
   }
 
-  group('app-root session / cache isolation (tripwires)', () {
-    testWidgets('a fresh connection hydrates the previous session\'s cached '
+  /// Cold restore with saved credentials: MyApp re-authenticates with the
+  /// stored login (POST /token, verified via /users/me) and lands on the
+  /// dashboard. The JWT itself is never persisted — only the credentials are.
+  void stubAuthenticatedRestore() {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'backend_url': 'http://backend.test:4464',
+    });
+    secureStore['secure_username'] = 'admin';
+    secureStore['secure_password'] = 'pw';
+    fake.jsonGet('', rootBody);
+    fake.jsonPost('/token', <String, dynamic>{'access_token': 'fresh-jwt'});
+    fake.jsonGet('/users/me', <String, dynamic>{'username': 'admin'});
+    fake.jsonGet('/agents/runtime', <dynamic>[]);
+    fake.jsonGet('/onboarding/passkey', <String, dynamic>{'passkey': null});
+  }
+
+  group('app-root session / cache isolation', () {
+    testWidgets('a fresh connection drops the previous session\'s cached '
         'rows before its own fetch resolves', (tester) async {
-      // Cold restore with only a saved token: MyApp reconnects anonymously and
-      // lands on the dashboard. No invalidateAll() runs on this path, so rows
-      // seeded for a prior session remain readable.
-      SharedPreferences.setMockInitialValues(<String, Object>{
-        'backend_url': 'http://backend.test:4464',
-      });
-      secureStore['secure_token'] = 'stale-jwt';
-      fake.jsonGet('', rootBody);
-      fake.jsonGet('/agents/runtime', <dynamic>[]);
-      fake.jsonGet('/onboarding/passkey', <String, dynamic>{'passkey': null});
-      // Gate the settings-list fetches so stale rows stay observable; the fix
-      // would have cleared the cache on the connection change regardless.
+      stubAuthenticatedRestore();
+      // Gate the settings-list fetches so the post-invalidation fetch stays
+      // observable; the seeded rows must be gone regardless of it.
       final gates = List.generate(3, (_) => Completer<http.StreamedResponse>());
       fake.handle('GET', '/providers', (_) => gates[0].future);
       fake.handle('GET', '/agents', (_) => gates[1].future);
@@ -150,45 +150,38 @@ void main() {
         await pumpSettled(tester);
         expect(find.byType(DashboardScreen), findsOneWidget);
 
-        // Open Settings -> Agents tab. The stale rows hydrate synchronously
-        // from the cache before any gated response lands.
+        // Open Settings -> Agents tab. The connection flip invalidated the
+        // cache, so no stale row hydrates — only the gated fetch is pending.
         await tapWithFake(tester, find.byTooltip('Settings'));
         await tapWithFake(tester, find.text('Agents'));
 
-        // The Agents tab renders the cached agent row before the gated fetch
-        // resolves; no invalidateAll() ran on the connect path.
-        expect(find.text('OLD SESSION AGENT'), findsOneWidget);
+        expect(find.text('OLD SESSION AGENT'), findsNothing);
 
         for (final gate in gates) {
           gate.complete(FakeHttp.json(200, <dynamic>[]));
         }
         await pumpSettled(tester);
+        expect(find.text('OLD SESSION AGENT'), findsNothing);
       });
 
-      // The fetches did run — the stale rows were replaced only afterwards.
+      // The new session's own fetches still ran.
       expect(fake.wasCalled('GET', '/agents'), isTrue);
     });
 
-    testWidgets('a UI disconnect clears auth state but leaves cached rows '
-        'alive', (tester) async {
-      SharedPreferences.setMockInitialValues(<String, Object>{
-        'backend_url': 'http://backend.test:4464',
-      });
-      secureStore['secure_token'] = 'stale-jwt';
-      fake.jsonGet('', rootBody);
-      fake.jsonGet('/agents/runtime', <dynamic>[]);
-      fake.jsonGet('/onboarding/passkey', <String, dynamic>{'passkey': null});
-      // Keep the cached rows observable: gate the settings-list fetches that
-      // the Settings screen would otherwise use to overwrite them.
+    testWidgets('a UI disconnect clears auth state and the cached rows',
+        (tester) async {
+      stubAuthenticatedRestore();
+      // Gate the settings-list fetches the Settings screen would use.
       final gates = List.generate(3, (_) => Completer<http.StreamedResponse>());
       fake.handle('GET', '/providers', (_) => gates[0].future);
       fake.handle('GET', '/agents', (_) => gates[1].future);
       fake.handle('GET', '/apps/all', (_) => gates[2].future);
 
-      seedPreviousSessionRows();
-
       await pumpApp(tester);
       expect(find.byType(DashboardScreen), findsOneWidget);
+
+      // Rows written during this session must not survive it.
+      seedPreviousSessionRows();
 
       // Settings -> Connection tab -> Disconnect -> confirm.
       await tapWithFake(tester, find.byTooltip('Settings'));
@@ -201,26 +194,19 @@ void main() {
         find.widgetWithText(FilledButton, 'Disconnect'),
       );
 
-      // Teardown did wipe the secret ...
-      expect(secureStore['secure_token'], isNull);
+      // Teardown wiped the credentials ...
+      expect(secureStore['secure_username'], isNull);
+      expect(secureStore['secure_password'], isNull);
       expect(find.text('Disconnected'), findsWidgets);
 
-      // ... but the process-wide cache was not invalidated: the next session
-      // will still read these rows. Tripwire for the missing invalidateAll().
+      // ... and the process-wide cache went with the session.
       expect(
         DataCache.instance.get<List<AgentRecord>>('settings:agents'),
-        isNotNull,
-      );
-      expect(
-        DataCache.instance
-            .get<List<AgentRecord>>('settings:agents')!
-            .single
-            .name,
-        'OLD SESSION AGENT',
+        isNull,
       );
       expect(
         DataCache.instance.get<List<ProviderRecord>>('settings:providers'),
-        isNotNull,
+        isNull,
       );
 
       // Release the gated fetches so no pending futures remain at test end.

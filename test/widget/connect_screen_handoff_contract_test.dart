@@ -12,9 +12,10 @@ import 'package:flutter_test/flutter_test.dart';
 /// and the shared [ApiClient] — three precise behaviours the existing
 /// connect-screen suite exercises but never asserts:
 ///
-///  * a successful **manual Login** persists the token/credentials/URL and
-///    installs the token on the client, but deliberately leaves `baseUrl`
-///    alone — the parent (`MyApp._onConnected`) owns baseUrl. A regression that
+///  * a successful card **Login** re-probes with the entered credentials via
+///    tryConnect, then persists the credentials/URL and installs the live
+///    session token on the client, but deliberately leaves `baseUrl` alone —
+///    the parent (`MyApp._onConnected`) owns baseUrl. A regression that
 ///    "helpfully" calls `setBaseUrl` from `_login` would silently duplicate
 ///    that responsibility, so lock the layering boundary here.
 ///  * the credentialed **passkey probe** fully configures the shared client
@@ -24,6 +25,9 @@ import 'package:flutter_test/flutter_test.dart';
 ///  * the probe's credential guard requires **both** username and password: a
 ///    passkey carrying a password but no username probes unauthenticated and
 ///    shows the found card without persisting anything or handing off.
+///
+/// The mount always probes its initial URL first, so each test refuses that
+/// probe to reach the manual form before driving its own hand-off.
 ///
 /// Every platform- and network-touching member is faked/hand-rolled, so no
 /// HTTP, secure storage, shared preferences or channel is used.
@@ -56,6 +60,11 @@ class _HandoffBackend extends BackendConnectionService {
   @override
   Future<String?> autoDetect() async =>
       throw StateError('autoDetect must not run when initialUrl is supplied');
+
+  // The merged init path awaits loadCredentials (secure storage) before its
+  // first probe; stub it so pumps are not gated on a platform channel.
+  @override
+  Future<(String?, String?)> loadCredentials() async => (null, null);
 
   @override
   Future<bool> tryConnect(
@@ -187,7 +196,6 @@ void main() {
   group('manual Login hand-off', () {
     testWidgets('Login installs the token but leaves baseUrl for the parent',
         (tester) async {
-      backend.loginToken = 'jwt-123';
       const url = 'http://192.168.5.7:9001';
       await pumpConnect(
         tester,
@@ -195,26 +203,27 @@ void main() {
         initialUrl: url,
       );
 
-      // A credential-less probe discovers the backend without persisting.
-      await tester.tap(find.widgetWithText(OutlinedButton, 'Test Connection'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
+      // The mount's own probe already discovered the backend; the card holds
+      // blank credential fields for this session's login.
       expect(find.text('Backend Found'), findsOneWidget);
       expect(apiClient.baseUrl, initialBaseUrl);
 
+      await tester.enterText(fieldByLabel('Username'), 'admin');
       await tester.enterText(fieldByLabel('Password'), 'secret');
       await tester.tap(find.widgetWithText(FilledButton, 'Login'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
-      // The service records the session and the shared client gets the token
-      // (and its derived key) — but baseUrl is *not* touched by ConnectContent.
-      expect(backend.loginCalls, 1);
-      expect(backend.setTokens, ['jwt-123']);
+      // The login re-probed with the entered credentials; the service records
+      // the session and the shared client gets the live token (and its derived
+      // key) — but baseUrl is *not* touched by ConnectContent.
+      expect(backend.loginCalls, 0);
+      expect(backend.tries, [(url, null, null), (url, 'admin', 'secret')]);
+      expect(backend.setTokens, isEmpty);
       expect(backend.savedCredentials, [('admin', 'secret')]);
       expect(backend.savedUrls, [url]);
-      expect(apiClient.token, 'jwt-123');
-      expect(apiClient.derivedKey, EncryptionService.deriveKey('jwt-123'));
+      expect(apiClient.token, 'connect-token');
+      expect(apiClient.derivedKey, EncryptionService.deriveKey('connect-token'));
       expect(apiClient.baseUrl, initialBaseUrl);
       expect(apiClient.baseUrl, isNot(url));
       expect(connectedCalls, 1);
@@ -225,6 +234,8 @@ void main() {
   group('credentialed passkey probe hand-off', () {
     testWidgets('the shared client is ready before onConnected, in order',
         (tester) async {
+      // Refuse the mount's own probe so the manual passkey form is up.
+      backend.connectSucceeds = false;
       final loggingApi = _LoggingApiClient(events);
       const url = 'http://10.9.8.7:4464';
 
@@ -243,6 +254,8 @@ void main() {
           snapshotKey = loggingApi.derivedKey;
         },
       );
+      expect(find.text('Manual Entry'), findsOneWidget);
+      backend.connectSucceeds = true;
 
       await applyPasskey(tester, {
         'host': '10.9.8.7',
@@ -252,6 +265,7 @@ void main() {
       });
 
       expect(backend.tries, [
+        ('http://unreachable.invalid:1', null, null),
         (url, 'admin', 'pw'),
       ]);
       expect(find.text('Backend Found'), findsOneWidget);
@@ -259,8 +273,8 @@ void main() {
       // The credentialed probe persists the session, then fully configures the
       // client, then hands off — never the other way around.
       expect(events, [
-        'backend.saveUrl',
         'backend.saveCredentials',
+        'backend.saveUrl',
         'api.setBaseUrl',
         'api.setToken',
         'onConnected',
@@ -284,10 +298,14 @@ void main() {
   group('probe credential guard', () {
     testWidgets('a passkey with a blank username probes unauthenticated and '
         'hands off nothing', (tester) async {
+      // Refuse the mount's own probe so the manual passkey form is up.
+      backend.connectSucceeds = false;
       await pumpConnect(
         tester,
         onConnected: () => connectedCalls++,
       );
+      expect(find.text('Manual Entry'), findsOneWidget);
+      backend.connectSucceeds = true;
 
       await applyPasskey(tester, {
         'host': '10.2.3.4',
@@ -299,6 +317,7 @@ void main() {
       // Both fields are required for `creds`; with the username empty the
       // probe goes out with (null, null) even though a password was supplied.
       expect(backend.tries, [
+        ('http://unreachable.invalid:1', null, null),
         ('http://10.2.3.4:4464', null, null),
       ]);
       expect(find.text('Backend Found'), findsOneWidget);

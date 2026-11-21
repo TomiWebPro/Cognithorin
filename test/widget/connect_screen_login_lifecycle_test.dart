@@ -1,13 +1,12 @@
 /// Hermetic coverage for the onboarding *login* lifecycle states that the
 /// existing connect suites never assert: what the Login button looks like after
 /// a successful login, what happens when the user abandons a pending login via
-/// "Choose Different", and the (currently invisible) login error messages.
+/// "Choose Different", and the login error messages.
 ///
-/// All three are documented app bugs in UX-REVIEW.md (the 2026-11-20
-/// "Login button has no same-frame re-entry guard" entry and the 2026-11-19
-/// "Onboarding login errors are invisible" entry). Each test below is a
-/// TRIPWIRE that locks the *current observable* contract, so the suite stays
-/// green until a fix lands; the comments say exactly what to flip then.
+/// All three were documented app bugs in UX-REVIEW.md; the fixes have landed
+/// (success resets the busy flag, an abandoned login discards its UI hand-off,
+/// and the card renders the failure/validation banner), so the tests lock the
+/// fixed contracts.
 ///
 /// No HTTP, secure storage, shared preferences or platform channel is touched:
 /// a gated backend fake keeps every async call pending until the test settles
@@ -27,6 +26,7 @@ class GatedBackendService extends BackendConnectionService {
   final List<Completer<String?>> loginGates = [];
 
   int loginCalls = 0;
+  int tryConnectCalls = 0;
 
   String? lastTryUrl;
 
@@ -44,6 +44,11 @@ class GatedBackendService extends BackendConnectionService {
         timestamp: '2026-01-01T00:00:00Z',
       );
 
+  // The merged init path awaits loadCredentials (secure storage) before its
+  // first probe; stub it so pumps are not gated on a platform channel.
+  @override
+  Future<(String?, String?)> loadCredentials() async => (null, null);
+
   @override
   Future<bool> tryConnect(
     String url, {
@@ -51,6 +56,7 @@ class GatedBackendService extends BackendConnectionService {
     String? password,
   }) {
     lastTryUrl = url;
+    tryConnectCalls++;
     final gate = Completer<bool>();
     tryConnectGates.add(gate);
     return gate.future;
@@ -70,6 +76,9 @@ class GatedBackendService extends BackendConnectionService {
   @override
   Future<void> saveCredentials(String username, String password) async =>
       savedCredentials.add((username, password));
+
+  @override
+  Future<void> clearCredentials() async {}
 
   @override
   void setToken(String? token) {
@@ -104,8 +113,9 @@ void main() {
       );
 
   Future<void> reachConnectedCard(WidgetTester tester) async {
-    // Supplying an initial URL skips initState's auto-detect; the credential-
-    // less probe then reveals the "Backend Found" card without onboarding.
+    // The mount probes its initial URL first; refuse it so the manual form
+    // comes up, then a credential-less probe reveals the card without
+    // onboarding.
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -119,23 +129,28 @@ void main() {
       ),
     );
     await tester.pump();
+    backend.tryConnectGates.single.complete(false);
+    await tester.pump();
 
     await tester.tap(find.widgetWithText(OutlinedButton, 'Test Connection'));
     await tester.pump();
     backend.backendInfoOverride = backend.info;
     backend.tokenOverride = 'connected-token';
-    backend.tryConnectGates.single.complete(true);
+    backend.tryConnectGates.last.complete(true);
     await tester.pump();
 
     expect(find.text('Backend Found'), findsOneWidget);
     expect(backend.lastTryUrl, 'http://192.168.1.10:4464');
   }
 
+  /// Login re-probes with the entered credentials via tryConnect (not the
+  /// legacy login() token call).
   Future<void> startLogin(WidgetTester tester, String password) async {
+    await tester.enterText(fieldByLabel('Username'), 'admin');
     await tester.enterText(fieldByLabel('Password'), password);
     await tester.tap(find.widgetWithText(FilledButton, 'Login'));
     await tester.pump();
-    expect(backend.loginGates, hasLength(1));
+    expect(backend.tryConnectGates, hasLength(3));
   }
 
   group('post-login button state', () {
@@ -144,26 +159,22 @@ void main() {
       await reachConnectedCard(tester);
       await startLogin(tester, 'secret');
 
-      backend.loginGates.single.complete('jwt-123');
+      backend.tryConnectGates.last.complete(true);
       await tester.pump();
       await tester.pump();
 
-      expect(backend.setTokens, ['jwt-123']);
+      expect(backend.setTokens, isEmpty);
       expect(backend.savedCredentials, [('admin', 'secret')]);
       expect(backend.savedUrls, ['http://192.168.1.10:4464']);
-      expect(apiClient.token, 'jwt-123');
+      expect(apiClient.token, 'connected-token');
       expect(connectedCalls, 1);
 
-      // TRIPWIRE: `_login` never resets `_isLoggingIn` on the success branch
-      // (connect_screen.dart:236-242), so the button keeps its spinner and a
-      // null onPressed forever. UX-REVIEW.md (2026-11-20) documents this — once
-      // fixed, flip to an enabled "Login" button with a non-null onPressed.
-      expect(find.widgetWithText(FilledButton, 'Logging in...'), findsOneWidget);
-      expect(find.widgetWithText(FilledButton, 'Login'), findsNothing);
+      // The success branch resets the busy flag, so Login is usable again.
+      expect(find.widgetWithText(FilledButton, 'Logging in...'), findsNothing);
       final button = tester.widget<FilledButton>(
-        find.widgetWithText(FilledButton, 'Logging in...'),
+        find.widgetWithText(FilledButton, 'Login'),
       );
-      expect(button.onPressed, isNull);
+      expect(button.onPressed, isNotNull);
       expect(tester.takeException(), isNull);
     });
   });
@@ -181,21 +192,18 @@ void main() {
       expect(find.text('Backend Found'), findsNothing);
       expect(backend.setTokens, isEmpty);
 
-      backend.loginGates.single.complete('jwt-123');
+      backend.tryConnectGates.last.complete(true);
       await tester.pump();
       await tester.pump();
 
-      // TRIPWIRE: `_login` captures `url` before the await and only checks
-      // `mounted` (still true) afterwards, so abandoning via "Choose Different"
-      // does NOT stop the login: it still persists credentials, installs the
-      // token and reports onboarding complete (UX-REVIEW.md:97-98). The manual
-      // entry stays on screen because no setState restores the connected card.
-      // Once a fix cancels in-flight work, flip these to no token/onConnected.
-      expect(backend.setTokens, ['jwt-123']);
-      expect(backend.savedCredentials, [('admin', 'secret')]);
-      expect(backend.savedUrls, ['http://192.168.1.10:4464']);
-      expect(apiClient.token, 'jwt-123');
-      expect(connectedCalls, 1);
+      // The abandoned login's UI hand-off is discarded: the service rolls
+      // back, nothing is persisted or installed, and onboarding is not
+      // reported — while the manual entry the user chose stays on screen.
+      expect(backend.setTokens, isEmpty);
+      expect(backend.savedCredentials, isEmpty);
+      expect(backend.savedUrls, isEmpty);
+      expect(apiClient.token, isNull);
+      expect(connectedCalls, 0);
       expect(find.text('Manual Entry'), findsOneWidget);
       expect(find.text('Backend Found'), findsNothing);
       expect(tester.takeException(), isNull);
@@ -208,27 +216,24 @@ void main() {
       await reachConnectedCard(tester);
       await startLogin(tester, 'wrong');
 
-      backend.loginGates.single.complete(null);
+      backend.tryConnectGates.last.complete(false);
       await tester.pump();
       await tester.pump();
 
-      expect(backend.loginCalls, 1);
+      expect(backend.tryConnectCalls, 3);
       expect(backend.setTokens, isEmpty);
       expect(apiClient.token, isNull);
       expect(connectedCalls, 0);
 
-      // The failure branch DOES reset _isLoggingIn, unlike the success branch.
+      // The failure branch resets the busy flag AND renders the banner on
+      // the card now: no probe error is recorded, so the generic guidance
+      // shows.
       final loginButton = find.widgetWithText(FilledButton, 'Login');
       expect(loginButton, findsOneWidget);
       expect((tester.widget(loginButton) as FilledButton).onPressed, isNotNull);
       expect(find.text('Logging in...'), findsNothing);
       expect(find.byType(CircularProgressIndicator), findsNothing);
-
-      // TRIPWIRE: `_error` is assigned 'Login failed. Check credentials.' but
-      // the connected card never renders it (the error banner lives only in
-      // _buildManualEntry). UX-REVIEW.md (2026-11-19) documents this — once the
-      // UI shows the banner, flip this to find.text(...), findsOneWidget.
-      expect(find.text('Login failed. Check credentials.'), findsNothing);
+      expect(find.text('Login failed — Connection failed'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -241,15 +246,14 @@ void main() {
       await tester.pump();
 
       expect(backend.loginCalls, 0);
+      expect(backend.tryConnectCalls, 2);
       expect(backend.setTokens, isEmpty);
       expect(apiClient.token, isNull);
       expect(connectedCalls, 0);
       expect(find.widgetWithText(FilledButton, 'Login'), findsOneWidget);
 
-      // TRIPWIRE: the early return assigns 'Username and password are required'
-      // to _error, which the connected card still never renders. Once the UI
-      // surfaces it, flip this to find.text(...), findsOneWidget.
-      expect(find.text('Username and password are required'), findsNothing);
+      // The validation message renders on the card now.
+      expect(find.text('Username and password are required'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

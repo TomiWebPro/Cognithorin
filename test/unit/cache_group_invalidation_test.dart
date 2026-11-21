@@ -1,24 +1,16 @@
-/// Hermetic tripwires for `DataCache.invalidateGroup` as it is actually used by
-/// the settings shell (`lib/settings/settings_screen.dart`) and the preloader
+/// Hermetic coverage for `DataCache.invalidateGroup` as it is used by the
+/// settings shell (`lib/settings/settings_screen.dart`) and the preloader
 /// (`lib/services/data_preloader.dart`).
 ///
 /// Settings lists are cached under *fixed* keys — `settings:agents`,
 /// `settings:providers`, `settings:apps` — but tagged with the short group
-/// names `agents` / `providers` / `apps`. After a mutation the shell calls
-/// `invalidateGroup('agents')` (etc.) expecting the stale list to be dropped.
-/// In this branch `invalidateGroup` evicts by the literal key prefix
-/// `'$group:'`, which the `settings:*` keys do not have, so those mutations
-/// leave the stale rows cached for the rest of the TTL. A freshly mounted
-/// `SettingsScreen` hydrates them in `_tryLoadFromCache` before its own fetch
-/// resolves.
+/// names `agents` / `providers` / `apps`. The merged implementation stores the
+/// group on each `CacheEntry` and evicts by that value instead of by key
+/// prefix, so a mutation's `invalidateGroup('agents')` (etc.) drops the stale
+/// list even though the key never starts with `agents:`.
 ///
-/// A fix exists on the sibling `build/fe-api` branch (commit b9522e7, "fix
-/// DataCache group invalidation for endpoint data", already merged into
-/// `build/frontend`) which stores the group on each `CacheEntry` and evicts by
-/// that value instead of by key prefix. It is awaiting merge into this branch.
-/// These tests lock the CURRENT contract; once the fix lands, invert the
-/// "survives" expectations to "is evicted". See UX-REVIEW.md entry
-/// "Group invalidation misses settings cache keys".
+/// These tests lock that contract: entries are evicted by their stored group
+/// value, and `invalidateAll` remains the only path that evicts everything.
 library;
 
 import 'package:cognithor_frontend/services/api_service/models.dart';
@@ -35,9 +27,10 @@ void main() {
 
   tearDown(() => cache.invalidateAll());
 
-  group('invalidateGroup matches the literal key prefix', () {
-    // Control: keys literally prefixed with '<group>:' are evicted.
-    test('keys that start with the group prefix are evicted (control)', () {
+  group('invalidateGroup matches the stored group value', () {
+    // Control: entries tagged with the group are evicted whatever their key
+    // looks like; other groups survive.
+    test('entries tagged with the group are evicted (control)', () {
       cache.set('agents:list', <String>['a'], group: 'agents');
       cache.set('agents:detail:1', 'a', group: 'agents');
       cache.set('providers:list', <String>['p'], group: 'providers');
@@ -49,26 +42,22 @@ void main() {
       expect(cache.get('providers:list'), ['p']);
     });
 
-    test('the group argument is a prefix, so "settings" evicts settings keys',
-        () {
-      // This is the only prefix that reaches the settings cache keys today.
-      // It documents that invalidation is keyed by the *argument string*, not
-      // by the group value passed to set() — the callers pass 'agents' etc.,
-      // which is why their invalidation is a no-op (tripwires below).
+    test('an unknown group evicts nothing', () {
+      // Invalidation is keyed by the group value passed to set(), not by key
+      // prefix: 'settings' tags no entry, so the settings keys survive it.
       cache.set('settings:agents', <String>['a'], group: 'agents');
       cache.set('settings:providers', <String>['p'], group: 'providers');
 
       cache.invalidateGroup('settings');
 
-      expect(cache.get('settings:agents'), isNull);
-      expect(cache.get('settings:providers'), isNull);
+      expect(cache.get('settings:agents'), ['a']);
+      expect(cache.get('settings:providers'), ['p']);
     });
   });
 
   /// The three real settings cache keys and their real group tags. Every one
-  /// survives the invalidation its own mutation issues — this is the bug the
-  /// fe-api fix corrects.
-  group('settings mutation invalidation is a no-op (tripwire)', () {
+  /// is evicted by the invalidation its own mutation issues.
+  group('settings mutation invalidation evicts its group', () {
     final staleAgent = AgentRecord(agentId: 'ghost', name: 'STALE AGENT');
     final staleProvider =
         ProviderRecord(name: 'STALE PROVIDER', baseUrl: 'http://stale');
@@ -82,32 +71,31 @@ void main() {
       cache.set<List<AppRecord>>('settings:apps', [staleApp], group: 'apps');
     }
 
-    test('invalidateGroup("agents") leaves settings:agents cached', () {
+    test('invalidateGroup("agents") evicts settings:agents', () {
       seedSettingsCache();
 
       cache.invalidateGroup('agents');
 
-      expect(cache.get<List<AgentRecord>>('settings:agents'), [staleAgent]);
+      expect(cache.get<List<AgentRecord>>('settings:agents'), isNull);
     });
 
-    test('invalidateGroup("providers") leaves settings:providers cached', () {
+    test('invalidateGroup("providers") evicts settings:providers', () {
       seedSettingsCache();
 
       cache.invalidateGroup('providers');
 
-      expect(cache.get<List<ProviderRecord>>('settings:providers'),
-          [staleProvider]);
+      expect(cache.get<List<ProviderRecord>>('settings:providers'), isNull);
     });
 
-    test('invalidateGroup("apps") leaves settings:apps cached', () {
+    test('invalidateGroup("apps") evicts settings:apps', () {
       seedSettingsCache();
 
       cache.invalidateGroup('apps');
 
-      expect(cache.get<List<AppRecord>>('settings:apps'), [staleApp]);
+      expect(cache.get<List<AppRecord>>('settings:apps'), isNull);
     });
 
-    test('invalidating all three groups still leaves every settings row', () {
+    test('invalidating all three groups evicts every settings row', () {
       seedSettingsCache();
 
       // This is the exact sequence the settings shell runs across an agent
@@ -116,10 +104,9 @@ void main() {
       cache.invalidateGroup('providers');
       cache.invalidateGroup('apps');
 
-      expect(cache.get<List<AgentRecord>>('settings:agents'), [staleAgent]);
-      expect(cache.get<List<ProviderRecord>>('settings:providers'),
-          [staleProvider]);
-      expect(cache.get<List<AppRecord>>('settings:apps'), [staleApp]);
+      expect(cache.get<List<AgentRecord>>('settings:agents'), isNull);
+      expect(cache.get<List<ProviderRecord>>('settings:providers'), isNull);
+      expect(cache.get<List<AppRecord>>('settings:apps'), isNull);
     });
   });
 

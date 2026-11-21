@@ -13,9 +13,12 @@ import '../helpers/fake_http.dart';
 /// ships. The existing `notes_tab_test.dart` fabricates rows with `'id'`, but
 /// `GET /agents/{agent_id}/notes` returns `'note_id'` — see UX-REVIEW.md entries
 /// "Notes list rows are keyed by note_id" and "Note edit/delete omit the
-/// required agent_id query parameter". These tests deliberately lock the
-/// CURRENT, wrong behavior so a fix fails loudly and forces the expectations
-/// below to be inverted. No socket, storage or preferences are touched.
+/// required agent_id query parameter".
+///
+/// The merged tab (build/fe-settings + build/fe-api, issue #144) reads
+/// `note_id` (falling back to a stale `id`) and scopes every note write with
+/// `?agent_id=<owner>`. These tests lock that fixed contract. No socket,
+/// storage or preferences are touched.
 
 /// A note shaped like `list_notes` in the backend's notes_router: `note_id`,
 /// never `id`. `created_at`/`updated_at` are included for realism but are
@@ -71,15 +74,15 @@ void main() {
     });
   }
 
-  group('backend note rows expose note_id, but the tab reads id', () {
-    /// TRIPWIRE: the row carries `note_id: 'n1'` and no `id`, so
-    /// `'/notes/${note['id']}'` interpolates to `/notes/null`. Once the tab
-    /// reads `note_id`, flip the assertion to `PUT /notes/n1`.
-    testWidgets('editing a backend-shaped note PUTs to /notes/null',
+  group('backend note rows expose note_id, and the tab reads it', () {
+    /// The row carries `note_id: 'n1'` and no `id`; the fixed tab resolves the
+    /// id from `note_id` (falling back to a stale `id`) so the PUT targets
+    /// `/notes/n1` scoped with `?agent_id=a1` — never `/notes/null`.
+    testWidgets('editing a backend-shaped note PUTs to /notes/n1',
         (tester) async {
       notes = [backendNote(noteId: 'n1')];
       final putGate = Completer<http.StreamedResponse>();
-      fake.handle('PUT', '/notes/null', (_) => putGate.future);
+      fake.handle('PUT', '/notes/n1', (_) => putGate.future);
 
       await pumpNotes(tester);
       await withFakeHttp(fake, () async {
@@ -92,9 +95,11 @@ void main() {
         await pumpSettled(tester);
       });
 
-      expect(fake.callCount('PUT', '/notes/null'), 1,
-          reason: 'note_id is ignored; the null id leaks into the URL');
-      expect(fake.callCount('PUT', '/notes/n1'), 0);
+      expect(fake.callCount('PUT', '/notes/n1'), 1,
+          reason: 'the note id is read from note_id');
+      expect(fake.callCount('PUT', '/notes/null'), 0);
+      final put = fake.requests.lastWhere((r) => r.method == 'PUT');
+      expect(put.url.queryParameters['agent_id'], 'a1');
 
       // Resolve the gated PUT under the fake zone so the reload continuation
       // stays hermetic and no future is left pending at disposal.
@@ -104,13 +109,17 @@ void main() {
       });
     });
 
-    /// TRIPWIRE: `onPressed: () => _deleteNote(note['id'] as String)` casts a
-    /// null to String before `_deleteNote` runs, so the tap throws and no
-    /// DELETE is issued. Once the tab reads `note_id`, expect a clean
-    /// `DELETE /notes/n1` and `tester.takeException()` to be null.
-    testWidgets('deleting a backend-shaped note throws before issuing a DELETE',
+    /// The fixed tab resolves the id from `note_id`, so deleting issues a
+    /// clean owner-scoped `DELETE /notes/n1?agent_id=a1` with no throw.
+    testWidgets('deleting a backend-shaped note issues an owner-scoped DELETE',
         (tester) async {
       notes = [backendNote(noteId: 'n1', title: 'To delete')];
+      // The tab reloads after a delete; mirror the backend by dropping the
+      // row from the fixture so the reload reflects the deletion.
+      fake.handle('DELETE', '/notes/n1', (_) async {
+        notes.removeWhere((n) => (n['note_id'] ?? n['id']) == 'n1');
+        return FakeHttp.json(200, <String, dynamic>{});
+      });
 
       await pumpNotes(tester);
       await withFakeHttp(fake, () async {
@@ -123,19 +132,22 @@ void main() {
         await pumpSettled(tester);
       });
 
-      expect(tester.takeException(), isA<TypeError>());
-      expect(fake.requests.where((r) => r.method == 'DELETE'), isEmpty);
-      expect(noteRow('To delete'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      final dels =
+          fake.requests.where((r) => r.method == 'DELETE').toList();
+      expect(dels, hasLength(1));
+      expect(dels.single.url.path, '/notes/n1');
+      expect(dels.single.url.queryParameters['agent_id'], 'a1');
+      expect(noteRow('To delete'), findsNothing);
     });
   });
 
-  group('note edit/delete omit the required agent_id query parameter', () {
-    /// Uses the legacy `id` fixture so this isolates the missing query param
-    /// from the note_id bug above. The backend's PUT /notes/{note_id} declares
-    /// a bare `agent_id: str` query parameter (Issue #144), so the current URL
-    /// is a 422. TRIPWIRE: once the tab appends `?agent_id=a1`, expect
-    /// `url.queryParameters['agent_id'] == 'a1'`.
-    testWidgets('editing a note PUTs without an agent_id query parameter',
+  group('note edit/delete carry the required agent_id query parameter', () {
+    /// Uses the legacy `id` fixture to show the stale-`id` fallback is still
+    /// owner-scoped. The backend's PUT /notes/{note_id} declares a bare
+    /// `agent_id: str` query parameter (Issue #144), so the tab appends
+    /// `?agent_id=a1`.
+    testWidgets('editing a note PUTs with an agent_id query parameter',
         (tester) async {
       notes = [
         {
@@ -161,11 +173,11 @@ void main() {
 
       final put = fake.requests.lastWhere((r) => r.method == 'PUT');
       expect(put.url.path, '/notes/n1');
-      expect(put.url.queryParameters['agent_id'], isNull,
+      expect(put.url.queryParameters['agent_id'], 'a1',
           reason: 'backend requires ?agent_id=<owner> for bare-id note routes');
     });
 
-    testWidgets('deleting a note sends DELETE without an agent_id query parameter',
+    testWidgets('deleting a note sends DELETE with an agent_id query parameter',
         (tester) async {
       notes = [
         {
@@ -191,7 +203,7 @@ void main() {
 
       final del = fake.requests.lastWhere((r) => r.method == 'DELETE');
       expect(del.url.path, '/notes/n1');
-      expect(del.url.queryParameters['agent_id'], isNull,
+      expect(del.url.queryParameters['agent_id'], 'a1',
           reason: 'backend requires ?agent_id=<owner> for bare-id note routes');
     });
   });

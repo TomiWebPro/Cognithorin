@@ -39,6 +39,11 @@ class _FakeBackend extends BackendConnectionService {
     return null; // hermetic: no real common-port probing
   }
 
+  // The merged init path awaits loadCredentials (secure storage) before its
+  // first probe; stub it so pumps are not gated on a platform channel.
+  @override
+  Future<(String?, String?)> loadCredentials() async => (null, null);
+
   @override
   Future<bool> tryConnect(
     String url, {
@@ -99,14 +104,16 @@ void main() {
             widget is TextField && widget.decoration?.labelText == label,
       );
 
-  /// A Row whose two Text children pair [label] with [value]; catches a
-  /// regression that swaps which BackendInfo field feeds which row.
-  Finder infoRow(String label, String value) => find.byWidgetPredicate(
-        (widget) =>
-            widget is Row &&
-            widget.children.any((c) => c is Text && c.data == label) &&
-            widget.children.any((c) => c is Text && c.data == value),
-      );
+  /// A Row whose texts pair [label] with [value]; catches a regression that
+  /// swaps which BackendInfo field feeds which row. The value sits inside a
+  /// Flexible (overflow guard), so scope through the value's ancestor Row.
+  Finder infoRow(String label, String value) {
+    final row = find.ancestor(
+      of: find.text(value),
+      matching: find.byType(Row),
+    ).first;
+    return find.descendant(of: row, matching: find.text(label));
+  }
 
   Future<void> pumpConnect(
     WidgetTester tester, {
@@ -159,9 +166,11 @@ void main() {
             'password': password,
           })));
 
-  group('portless URLs inherit the scheme default port', () {
-    testWidgets('a portless initial URL prefills port 80 and probes http://host:80',
-        (tester) async {
+  group('portless URLs keep the exact scanned/saved address', () {
+    testWidgets('a portless initial URL prefills an empty port and probes '
+        'the exact saved URL', (tester) async {
+      // Refuse the mount's own probe so the manual form is up.
+      backend.connectResult = false;
       await pumpConnect(tester, initialUrl: 'http://cognithor.local');
 
       expect(backend.autoDetectCalls, 0);
@@ -169,47 +178,45 @@ void main() {
         tester.widget<TextField>(fieldByLabel('IP / Host')).controller!.text,
         'cognithor.local',
       );
-      // Uri.parse('http://host').port is 80; initState writes that into the
-      // Port field, so _buildUrl probes an explicit :80 rather than a bare host.
+      // A port-less URL leaves the Port field empty; the manual probe reuses
+      // the exact saved URL while the fields still match it.
       expect(
         tester.widget<TextField>(fieldByLabel('Port')).controller!.text,
-        '80',
+        '',
       );
-      expect(
-        find.text('Could not reach http://cognithor.local'),
-        findsOneWidget,
-      );
+      expect(find.text('probe failed'), findsOneWidget);
 
       await tester.tap(find.widgetWithText(OutlinedButton, 'Test Connection'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
-      expect(backend.tries, [('http://cognithor.local:80', null, null)]);
+      expect(backend.tries, [
+        ('http://cognithor.local', null, null),
+        ('http://cognithor.local', null, null),
+      ]);
     });
 
-    testWidgets('a portless https QR is downgraded to http on port 443',
+    testWidgets('a portless https QR is probed as-is without a forced port',
         (tester) async {
       await pumpConnect(tester);
       expect(find.text('Manual Entry'), findsOneWidget);
 
       await simulateScan(tester, 'https://cognithor.local');
 
-      // _processQrText accepts https but keeps Uri's default port (443), while
-      // _buildUrl always emits http:// — so the probe targets :443 over http.
-      expect(backend.tries, [('http://cognithor.local:443', null, null)]);
+      // The exact scanned URL is probed: no silent downgrade to http and no
+      // appended default port.
+      expect(backend.tries, [('https://cognithor.local', null, null)]);
       expect(backend.tryConnectCalls, 1);
-      expect(find.text('http://cognithor.local:443'), findsOneWidget);
-      expect(find.text('https://cognithor.local'), findsNothing);
+      expect(find.text('https://cognithor.local'), findsOneWidget);
+      expect(find.text('http://cognithor.local:443'), findsNothing);
     });
   });
 
   group('connected card info rows', () {
     testWidgets('renders Name, Version, Status and Time from BackendInfo',
         (tester) async {
+      // The mount probes the saved URL and lands straight on the card.
       await pumpConnect(tester, initialUrl: 'http://localhost:4464');
-      await tester.tap(find.widgetWithText(OutlinedButton, 'Test Connection'));
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 50));
 
       expect(find.text('Backend Found'), findsOneWidget);
       expect(find.text('http://localhost:4464'), findsOneWidget);
@@ -225,6 +232,8 @@ void main() {
   group('Paste Passkey toggle', () {
     testWidgets('hides the field on a second tap and retains its text on reopen',
         (tester) async {
+      // Refuse the mount's own probe so the manual passkey form is up.
+      backend.connectResult = false;
       await pumpConnect(tester, initialUrl: 'http://unreachable.invalid:1');
 
       final field = fieldByLabel('Paste passkey here');
@@ -258,6 +267,7 @@ void main() {
 
       // Applying after the hide/show round-trip uses the retained controller
       // text, not a freshly-built empty one, and still completes onboarding.
+      backend.connectResult = true;
       final applyButton = find.widgetWithText(OutlinedButton, 'Apply Passkey');
       await tester.ensureVisible(applyButton);
       await tester.pump();
@@ -265,7 +275,10 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
-      expect(backend.tries, [('http://10.9.8.7:4464', 'retained', 'pw')]);
+      expect(backend.tries, [
+        ('http://unreachable.invalid:1', null, null),
+        ('http://10.9.8.7:4464', 'retained', 'pw'),
+      ]);
       expect(backend.savedUrls, ['http://10.9.8.7:4464']);
       expect(find.text('Passkey loaded'), findsOneWidget);
       expect(connectedCalls, 1);

@@ -18,7 +18,7 @@ void main() {
       )));
 
       expect(find.text('Could not load agents'), findsOneWidget);
-      expect(find.byIcon(Icons.warning_amber_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.error_outline), findsOneWidget);
       expect(find.text('Retry'), findsOneWidget);
       expect(retries, 0);
 

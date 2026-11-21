@@ -106,6 +106,10 @@ void main() {
       ));
 
   Future<void> openConfigDialog(WidgetTester tester) async {
+    // Two mini FABs overlay the bottom-right on the default surface and can
+    // swallow the settings-icon tap; a taller surface keeps rows tappable.
+    await tester.binding.setSurfaceSize(const Size(800, 1200));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -155,19 +159,19 @@ void main() {
           'Optional bearer token');
       expect(fieldByLabel(tester, 'stopwords_extra'), isNotNull);
 
-      // Only `integer` opts into the numeric keyboard. `number` / `float`
-      // fields get the plain keyboard even though the backend parses them.
+      // `integer` gets the plain numeric keyboard; `number` / `float` get the
+      // decimal-capable one.
       expect(fieldByLabel(tester, 'Max Rows').keyboardType,
           TextInputType.number);
-      expect(fieldByLabel(tester, 'tolerance').keyboardType, isNot(TextInputType.number));
+      expect(fieldByLabel(tester, 'tolerance').keyboardType,
+          const TextInputType.numberWithOptions(decimal: true));
 
-      // A `password` type is NOT obscured by this dialog.
-      expect(fieldByLabel(tester, 'API Key').obscureText, isFalse);
+      // Secrets stay masked by default.
+      expect(fieldByLabel(tester, 'API Key').obscureText, isTrue);
     });
 
-    testWidgets('prefills defaults via Dart toString and saves number/list/'
-        'object/password as raw strings but integer/bool as typed',
-        (tester) async {
+    testWidgets('prefills defaults and saves every value with its declared '
+        'schema type', (tester) async {
       await openConfigDialog(tester);
 
       // Defaults are rendered with `current?.toString()`, not JSON encoding.
@@ -180,18 +184,18 @@ void main() {
 
       expect(apps.savedConfigs, [
         {
-          'tolerance': '0.0',
+          'tolerance': 0.0,
           'api_key': '',
-          'stopwords_extra': '[]',
-          'context': '{}',
+          'stopwords_extra': <dynamic>[],
+          'context': <String, dynamic>{},
           'max_rows': 30,
           'verbose': false,
         },
       ]);
     });
 
-    testWidgets('edited number/list/password values are saved as raw strings '
-        'for the backend to coerce', (tester) async {
+    testWidgets('edited number/list values are saved typed and password stays '
+        'a raw string', (tester) async {
       await openConfigDialog(tester);
 
       await tester.enterText(find.byWidgetPredicate(
@@ -209,18 +213,18 @@ void main() {
 
       expect(apps.savedConfigs, [
         {
-          'tolerance': '0.35',
+          'tolerance': 0.35,
           'api_key': 'topsecret',
-          'stopwords_extra': '["a","b"]',
-          'context': '{}',
+          'stopwords_extra': ['a', 'b'],
+          'context': <String, dynamic>{},
           'max_rows': 30,
           'verbose': false,
         },
       ]);
     });
 
-    testWidgets('an installed config overrides defaults and is echoed back '
-        'as a string for a number field', (tester) async {
+    testWidgets('an installed config overrides defaults and round-trips '
+        'typed for a number field', (tester) async {
       apps.installed = [
         AgentAppRecord(
           agentId: 'a1',
@@ -239,7 +243,7 @@ void main() {
 
       await save(tester);
 
-      expect(apps.savedConfigs.single['tolerance'], '0.5');
+      expect(apps.savedConfigs.single['tolerance'], 0.5);
       expect(apps.savedConfigs.single['api_key'], 'existing');
     });
   });

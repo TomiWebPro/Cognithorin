@@ -87,6 +87,9 @@ class FakeBackendService extends BackendConnectionService {
   }
 
   @override
+  Future<(String?, String?)> loadCredentials() async => (null, null);
+
+  @override
   void setToken(String? token) {
     setTokens.add(token);
     tokenOverride = token;
@@ -216,29 +219,37 @@ void main() {
       await pumpConnect(tester);
       expect(find.text('Backend Found'), findsOneWidget);
 
+      // Auto-detect verifies the detected URL with one deterministic probe.
+      expect(backend.tryConnectCalls, 1);
+
       await tester.tap(find.widgetWithText(TextButton, 'Choose Different'));
       await tester.pump();
 
       // The detected URL/passkey/error are cleared and manual entry returns;
-      // no login or connection side-effects occur.
+      // choosing a different backend probes nothing further.
       expect(find.text('Backend Found'), findsNothing);
       expect(find.text('Manual Entry'), findsOneWidget);
       expect(connectedCalls, 0);
-      expect(backend.tryConnectCalls, 0);
+      expect(backend.tryConnectCalls, 1);
       expect(backend.loginCalls, 0);
       expect(backend.savedUrls, isEmpty);
     });
   });
 
   group('initial URL', () {
-    testWidgets('prefills host/port and reports it is unreachable',
+    testWidgets('prefills host/port and reports an unreachable saved URL',
         (tester) async {
+      backend.tryConnectResult = false;
       await pumpConnect(
         tester,
         initialUrl: 'http://192.168.1.50:9000',
       );
 
+      // The mount probes the saved URL instead of just prefilling it; a
+      // refusal lands back on the prefilled manual form with the error.
       expect(backend.autoDetectCalls, 0);
+      expect(backend.tryConnectCalls, 1);
+      expect(backend.lastTryUrl, 'http://192.168.1.50:9000');
       expect(
         tester.widget<TextField>(fieldByLabel('IP / Host')).controller!.text,
         '192.168.1.50',
@@ -247,10 +258,25 @@ void main() {
         tester.widget<TextField>(fieldByLabel('Port')).controller!.text,
         '9000',
       );
+      expect(find.text('Manual Entry'), findsOneWidget);
       expect(
-        find.text('Could not reach http://192.168.1.50:9000'),
+        find.text('Server returned status 500'),
         findsOneWidget,
       );
+    });
+
+    testWidgets('a reachable saved URL lands straight on the found card',
+        (tester) async {
+      await pumpConnect(
+        tester,
+        initialUrl: 'http://192.168.1.50:9000',
+      );
+
+      expect(backend.autoDetectCalls, 0);
+      expect(backend.tryConnectCalls, 1);
+      expect(find.text('Backend Found'), findsOneWidget);
+      expect(find.text('http://192.168.1.50:9000'), findsOneWidget);
+      expect(find.text('Manual Entry'), findsNothing);
     });
   });
 
@@ -265,10 +291,14 @@ void main() {
         username: 'admin',
         password: 'pw',
       );
+      backend.tryConnectResult = false;
       await pumpConnect(
         tester,
         initialUrl: 'http://unreachable.invalid:1',
       );
+      expect(find.text('Manual Entry'), findsOneWidget);
+      backend.tryConnectResult = true;
+
       await tester.tap(find.widgetWithText(TextButton, 'Paste Passkey'));
       await tester.pump();
       await tester.enterText(fieldByLabel('Paste passkey here'), passkey);
@@ -277,7 +307,8 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
 
       const url = 'http://192.168.1.10:4464';
-      expect(backend.tryConnectCalls, 1);
+      // The refused mount probe plus the authenticated passkey probe.
+      expect(backend.tryConnectCalls, 2);
       expect(backend.lastTryUrl, url);
       expect(backend.lastTryUsername, 'admin');
       expect(backend.lastTryPassword, 'pw');
@@ -292,6 +323,8 @@ void main() {
 
     testWidgets('an invalid passkey is rejected without a network attempt',
         (tester) async {
+      // The mount probe must fail so the manual passkey form is up.
+      backend.tryConnectResult = false;
       await pumpConnect(tester, initialUrl: 'http://192.168.1.10:4464');
       await tester.tap(find.widgetWithText(TextButton, 'Paste Passkey'));
       await tester.pump();
@@ -303,7 +336,8 @@ void main() {
       await tester.pump();
 
       expect(find.text('Invalid passkey format'), findsOneWidget);
-      expect(backend.tryConnectCalls, 0);
+      // Only the mount's refused probe; decoding never reaches the network.
+      expect(backend.tryConnectCalls, 1);
       expect(connectedCalls, 0);
     });
 
@@ -311,15 +345,20 @@ void main() {
         (tester) async {
       backend.tryConnectResult = false;
       await pumpConnect(tester, initialUrl: 'http://192.168.1.10:4464');
+      expect(find.text('Manual Entry'), findsOneWidget);
 
+      // The manual button is a reachability-only check now: it re-probes and
+      // reports, but persists nothing and never completes onboarding.
       await tester.tap(find.widgetWithText(OutlinedButton, 'Test Connection'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
+      expect(backend.tryConnectCalls, 2);
       expect(find.text('Server returned status 500'), findsOneWidget);
       expect(find.text('Manual Entry'), findsOneWidget);
       expect(connectedCalls, 0);
       expect(backend.savedUrls, isEmpty);
+      expect(backend.savedCredentials, isEmpty);
     });
 
     testWidgets('a passkey carrying encryption_available=false still '
@@ -332,7 +371,11 @@ void main() {
         'encryption_available': false,
       })));
 
+      backend.tryConnectResult = false;
       await pumpConnect(tester, initialUrl: 'http://unreachable.invalid:1');
+      expect(find.text('Manual Entry'), findsOneWidget);
+      backend.tryConnectResult = true;
+
       await tester.tap(find.widgetWithText(TextButton, 'Paste Passkey'));
       await tester.pump();
       await tester.enterText(fieldByLabel('Paste passkey here'), passkey);
@@ -343,7 +386,7 @@ void main() {
       // OnboardingPasskey parses the flag, but _processPasskey/_testConnection
       // ignore it: a successful probe always installs the token and ApiClient
       // derives an AES key from it. Lock that interop contract here.
-      expect(backend.tryConnectCalls, 1);
+      expect(backend.tryConnectCalls, 2);
       expect(backend.lastTryUrl, 'http://10.0.0.9:4464');
       expect(backend.lastTryUsername, 'enc-user');
       expect(connectedCalls, 1);
@@ -363,36 +406,39 @@ void main() {
 
     testWidgets('success stores the token and completes onboarding',
         (tester) async {
-      backend.loginToken = 'jwt-123';
       await pumpConnect(tester);
+      await tester.enterText(fieldByLabel('Username'), 'admin');
       await tester.enterText(fieldByLabel('Password'), 'secret');
 
       await tester.tap(find.widgetWithText(FilledButton, 'Login'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
-      expect(backend.loginCalls, 1);
-      expect(backend.lastLoginUsername, 'admin');
-      expect(backend.lastLoginPassword, 'secret');
-      expect(backend.setTokens, ['jwt-123']);
+      // Login re-probes with the entered credentials via tryConnect (not the
+      // legacy login() token call): one verification probe plus the login.
+      expect(backend.tryConnectCalls, 2);
+      expect(backend.lastTryUsername, 'admin');
+      expect(backend.lastTryPassword, 'secret');
       expect(backend.savedCredentials, [('admin', 'secret')]);
       expect(backend.savedUrls, ['http://localhost:4464']);
-      expect(apiClient.token, 'jwt-123');
+      expect(apiClient.token, 'detected-token');
       expect(connectedCalls, 1);
     });
 
     testWidgets('failure leaves the client unauthenticated', (tester) async {
-      backend.loginToken = null;
       await pumpConnect(tester);
+      await tester.enterText(fieldByLabel('Username'), 'admin');
       await tester.enterText(fieldByLabel('Password'), 'wrong');
+      // The verification probe succeeds; only the login attempt is refused.
+      backend.tryConnectResult = false;
 
       await tester.tap(find.widgetWithText(FilledButton, 'Login'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 50));
 
-      // The connected card does not render _error (see UX-REVIEW.md), so we
-      // assert the observable state instead of the missing message.
-      expect(backend.loginCalls, 1);
+      // The card renders the failure banner now instead of failing silently.
+      expect(find.textContaining('Login failed'), findsOneWidget);
+      expect(backend.tryConnectCalls, 2);
       expect(backend.setTokens, isEmpty);
       expect(backend.savedCredentials, isEmpty);
       expect(apiClient.token, isNull);
@@ -400,16 +446,17 @@ void main() {
       expect(find.widgetWithText(FilledButton, 'Login'), findsOneWidget);
     });
 
-    testWidgets('empty password is rejected before calling the backend',
+    testWidgets('empty credentials are rejected before calling the backend',
         (tester) async {
       await pumpConnect(tester);
 
       await tester.tap(find.widgetWithText(FilledButton, 'Login'));
       await tester.pump();
 
-      // As above, the validation message is not rendered on the connected
-      // card; verify that no login request or state change occurred.
-      expect(backend.loginCalls, 0);
+      // The validation message renders on the card; only the verification
+      // probe ran, and no login request or state change occurred.
+      expect(find.text('Username and password are required'), findsOneWidget);
+      expect(backend.tryConnectCalls, 1);
       expect(backend.setTokens, isEmpty);
       expect(apiClient.token, isNull);
       expect(connectedCalls, 0);

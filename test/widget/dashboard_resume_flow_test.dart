@@ -18,6 +18,7 @@ import 'package:cognithor_frontend/reuseable_widgets/shimmer_widget.dart';
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
 import 'package:cognithor_frontend/services/backend_service.dart';
 import 'package:cognithor_frontend/services/cache_service.dart';
+import 'package:cognithor_frontend/services/encryption_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -54,6 +55,9 @@ void main() {
   setUp(() {
     fake = FakeHttp();
     apiClient = ApiClient();
+    // The merged dashboard treats a missing token as no committed session
+    // and drops the runtime fetch as stale; authenticate so data loads.
+    apiClient.setToken('test-jwt');
     backend = _FakeBackend();
     DataCache.instance.invalidateAll();
     // The screen prefetches settings in the background; harmless empty
@@ -87,8 +91,31 @@ void main() {
   http.Request putAt(int index) => fake.requests
       .where((r) => r.method == 'PUT')
       .toList()[index] as http.Request;
-  Map<String, dynamic> putBodyAt(int index) =>
-      jsonDecode(putAt(index).body) as Map<String, dynamic>;
+
+  /// The card's binary pause/resume button became a status menu: tap the menu
+  /// button for the current status, then pick the target status item.
+  Future<void> selectStatus(
+    WidgetTester tester,
+    String current,
+    String target,
+  ) async {
+    await tester.tap(find.byTooltip('Change status ($current)'));
+    await pumpSettled(tester);
+    await tester
+        .tap(find.widgetWithText(PopupMenuItem<String>, target));
+    await pumpSettled(tester);
+    // Let the menu's pop transition finish so its items leave the tree
+    // before badge-text assertions run (well under the SnackBar lifetime).
+    await tester.pump(const Duration(milliseconds: 300));
+  }
+  // Authenticated writes go over the wire encrypted; decrypt before
+  // asserting on the payload the backend would apply.
+  Map<String, dynamic> putBodyAt(int index) => jsonDecode(
+        EncryptionService.decrypt(
+          jsonDecode(putAt(index).body) as Map<String, dynamic>,
+          apiClient.derivedKey!,
+        ),
+      ) as Map<String, dynamic>;
 
   group('DashboardScreen resume flow', () {
     testWidgets('resuming a paused agent PUTs active and confirms via snackbar',
@@ -103,8 +130,7 @@ void main() {
         await pumpSettled(tester);
         expect(find.text('Paused'), findsOneWidget);
 
-        await tester.tap(find.byTooltip('Resume agent'));
-        await pumpSettled(tester);
+        await selectStatus(tester, 'Paused', 'Active');
       });
 
       expect(fake.callCount('PUT', '/agents/a1'), 1);
@@ -127,8 +153,7 @@ void main() {
         await startDashboard(tester);
         await pumpSettled(tester);
 
-        await tester.tap(find.byTooltip('Resume agent'));
-        await pumpSettled(tester);
+        await selectStatus(tester, 'Paused', 'Active');
       });
 
       expect(fake.callCount('PUT', '/agents/a1'), 1);
@@ -153,12 +178,10 @@ void main() {
         await startDashboard(tester);
         await pumpSettled(tester);
 
-        await tester.tap(find.byTooltip('Pause agent'));
-        await pumpSettled(tester);
+        await selectStatus(tester, 'Active', 'Paused');
         expect(find.text('Paused'), findsOneWidget);
 
-        await tester.tap(find.byTooltip('Resume agent'));
-        await pumpSettled(tester);
+        await selectStatus(tester, 'Paused', 'Active');
       });
 
       expect(fake.callCount('PUT', '/agents/a1'), 2);
@@ -178,8 +201,7 @@ void main() {
         await startDashboard(tester);
         await pumpSettled(tester);
 
-        await tester.tap(find.byTooltip('Resume agent'));
-        await pumpSettled(tester);
+        await selectStatus(tester, 'Paused', 'Active');
         expect(fake.callCount('PUT', '/agents/a1'), 1);
 
         // Gate the next GET. A cache hit would render the resumed 'active'

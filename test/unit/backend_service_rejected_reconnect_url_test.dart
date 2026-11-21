@@ -32,12 +32,6 @@ class _TestBackendService extends BackendConnectionService {
       (store['username'], store['password']);
 
   @override
-  Future<void> saveToken(String token) async => store['token'] = token;
-
-  @override
-  Future<String?> loadToken() async => store['token'];
-
-  @override
   Future<void> clearCredentials() async {
     store.remove('username');
     store.remove('password');

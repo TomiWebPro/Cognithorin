@@ -1,4 +1,5 @@
 import 'package:cognithor_frontend/reuseable_widgets/setup_dialog.dart';
+import 'package:cognithor_frontend/theme/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -44,30 +45,39 @@ void main() {
     expect(find.text('setup-route'), findsOneWidget);
   });
 
-  testWidgets('lays out a 440px card on a black scrim', (tester) async {
+  testWidgets('lays out a 440px card on a themed scrim', (tester) async {
     await tester.pumpWidget(shell(const SetupDialog(child: SizedBox())));
     await tester.pump();
 
+    // Two ConstrainedBoxes wrap the card now (viewport min-height + 440px
+    // max-width); select the width-constraining one explicitly.
     final constrained = tester.widget<ConstrainedBox>(
-      find.ancestor(
-        of: find.byType(Card),
-        matching: find.byType(ConstrainedBox),
+      find.byWidgetPredicate(
+        (w) =>
+            w is ConstrainedBox &&
+            w.constraints.maxWidth == 440 &&
+            w.constraints.minHeight == 0,
       ),
     );
     expect(constrained.constraints.maxWidth, 440);
 
+    // fe-ux derives the scrim from the ambient scheme instead of hardcoded
+    // black54, and the card is flat/themed (zero margin, theme elevation).
+    final expectedScrim =
+        Theme.of(tester.element(find.byType(SetupDialog))).colorScheme.scrim.withValues(alpha: 0.54);
     final scrim = tester.widget<Material>(
-      find.byWidgetPredicate((w) => w is Material && w.color == Colors.black54),
+      find.byWidgetPredicate(
+          (w) => w is Material && w.color == expectedScrim),
     );
-    expect(scrim.color, Colors.black54);
+    expect(scrim.color, expectedScrim);
 
     final card = tester.widget<Card>(find.byType(Card));
-    expect(card.margin, const EdgeInsets.all(24));
-    expect(card.elevation, 12);
+    expect(card.margin, EdgeInsets.zero);
+    expect(card.elevation, isNull); // elevation comes from CardTheme (0)
     expect(card.shape, isA<RoundedRectangleBorder>());
     expect(
       (card.shape as RoundedRectangleBorder).borderRadius,
-      BorderRadius.circular(16),
+      BorderRadius.circular(AppSpacing.radiusLg),
     );
   });
 }

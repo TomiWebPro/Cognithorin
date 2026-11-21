@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
+import 'package:cognithor_frontend/services/api_service/models.dart';
 import 'package:cognithor_frontend/services/api_service/provider_service.dart';
 import 'package:cognithor_frontend/settings/model_management_screen.dart';
 import 'package:flutter/material.dart';
@@ -85,6 +86,12 @@ void main() {
                     providerName: providerName,
                     models: models,
                     activeModels: activeModels,
+                    provider: ProviderRecord(
+                      name: providerName,
+                      baseUrl: 'https://api.example.com',
+                      models: models,
+                      activeModels: activeModels,
+                    ),
                     providerService: service,
                     onSave: onSave,
                   ),
@@ -140,9 +147,9 @@ void main() {
         tester.widget<TextField>(field('Model ID').at(0)).controller!.text,
         'GPT-4o',
       );
-      // One active (check) and one inactive (empty circle) indicator.
-      expect(find.byIcon(Icons.check_circle), findsOneWidget);
-      expect(find.byIcon(Icons.radio_button_unchecked), findsOneWidget);
+      // The active indicator is a Switch per row: one on, one off.
+      final switches = tester.widgetList<Switch>(find.byType(Switch)).toList();
+      expect(switches.map((s) => s.value), [true, false]);
       expect(saveCalls, 0);
     });
 
@@ -247,8 +254,8 @@ void main() {
   });
 
   group('ModelManagementScreen test model', () {
-    testWidgets('an available result activates the model and shows latency',
-        (tester) async {
+    testWidgets('an available result is diagnostic-only: shows latency and '
+        'leaves the routing flags untouched', (tester) async {
       await pumpScreen(
         tester,
         activeModels: const <String, bool>{'gpt-4o': false, 'claude': false},
@@ -261,12 +268,13 @@ void main() {
       expect(find.text('Latency: 42 ms'), findsOneWidget);
       await dismissDialog(tester);
 
+      // Availability never writes the routing flag: both rows stay inactive.
       await tapSave(tester);
-      expect(savedActive['claude'], isTrue);
+      expect(savedActive, isEmpty);
     });
 
-    testWidgets('an unavailable result deactivates the model and shows the '
-        'backend error', (tester) async {
+    testWidgets('an unavailable result leaves an active model active and shows '
+        'the backend error', (tester) async {
       service.testResult = <String, dynamic>{
         'available': false,
         'error': 'bad key',
@@ -283,10 +291,10 @@ void main() {
       await dismissDialog(tester);
 
       await tapSave(tester);
-      expect(savedActive['claude'], isFalse);
+      expect(savedActive['claude'], isTrue);
     });
 
-    testWidgets('a thrown test error deactivates the model and shows a '
+    testWidgets('a thrown test error leaves an active model active and shows a '
         'snackbar', (tester) async {
       service.testError = Exception('offline');
       await pumpScreen(
@@ -298,7 +306,7 @@ void main() {
 
       expect(find.text('Exception: offline'), findsOneWidget);
       await tapSave(tester);
-      expect(savedActive['claude'], isFalse);
+      expect(savedActive['claude'], isTrue);
     });
 
     testWidgets('an empty model name is not tested', (tester) async {
@@ -308,7 +316,11 @@ void main() {
         activeModels: const <String, bool>{},
       );
 
-      await tapTest(tester, 0);
+      // A blank row cannot be probed until it is named; its button carries
+      // the save-first tooltip instead of 'Test model'.
+      expect(find.byTooltip('Test model'), findsNothing);
+      await tester.tap(find.widgetWithIcon(IconButton, Icons.wifi_find));
+      await tester.pumpAndSettle();
 
       expect(service.testedModels, isEmpty);
       expect(find.text('Model OK'), findsNothing);
@@ -354,8 +366,8 @@ void main() {
   /// shape the dialog actually renders — in particular the "Output tokens"
   /// row, which is conditional on the field being non-null, not on success.
   group('ModelManagementScreen test result payload', () {
-    testWidgets('a passing probe shows latency and output tokens and activates '
-        'the model', (tester) async {
+    testWidgets('a passing probe shows latency and output tokens but leaves '
+        'the routing flags untouched', (tester) async {
       service.testResult = <String, dynamic>{
         'available': true,
         'latency_ms': 42.6,
@@ -376,7 +388,7 @@ void main() {
       await dismissDialog(tester);
 
       await tapSave(tester);
-      expect(savedActive['gpt-4o'], isTrue);
+      expect(savedActive, isEmpty);
     });
 
     testWidgets('a failed probe still shows its token count and the backend '
@@ -401,7 +413,7 @@ void main() {
       await dismissDialog(tester);
 
       await tapSave(tester);
-      expect(savedActive['claude'], isFalse);
+      expect(savedActive['claude'], isTrue);
     });
 
     testWidgets('an exception payload omits latency but shows a zero token '
@@ -427,7 +439,7 @@ void main() {
       await dismissDialog(tester);
 
       await tapSave(tester);
-      expect(savedActive['claude'], isFalse);
+      expect(savedActive['claude'], isTrue);
     });
 
     testWidgets('a payload without "available" is treated as unavailable',
@@ -449,7 +461,7 @@ void main() {
       await dismissDialog(tester);
 
       await tapSave(tester);
-      expect(savedActive['gpt-4o'], isFalse);
+      expect(savedActive['gpt-4o'], isTrue);
     });
   });
 }

@@ -1,12 +1,13 @@
 /// Hermetic tripwires for the client-side teardown performed by
-/// `MyApp._onDisconnect` (lib/main.dart lines 87-93).
+/// `MyApp._onDisconnect`.
 ///
-/// The existing app-root tests only assert that the secure token is wiped and
-/// the UI falls back to "Disconnected"; they never inspect the two live objects
-/// MyApp owns — its [ApiClient] and [BackendConnectionService]. This file drives
-/// a real onboarding login through to an authenticated dashboard (so there IS a
-/// token, an AES derived key and a non-default base URL to clear), then
-/// disconnects through the real Settings UI and locks the full teardown:
+/// The existing app-root tests only assert that the secure credentials are
+/// wiped and the UI falls back to "Disconnected"; they never inspect the two
+/// live objects MyApp owns — its [ApiClient] and [BackendConnectionService].
+/// This file drives a real onboarding login through to an authenticated
+/// dashboard (so there IS a token, an AES derived key and a non-default base
+/// URL to clear), then disconnects through the real Settings UI and locks the
+/// full teardown:
 ///   * ApiClient base URL reset to the localhost default,
 ///   * ApiClient token *and* derived key cleared,
 ///   * BackendConnectionService currentUrl / backendInfo / token cleared and
@@ -141,13 +142,17 @@ void main() {
 
     fake.jsonGet('', rootBody);
     fake.jsonPost('/token', <String, dynamic>{'access_token': 'app-jwt'});
+    // tryConnect verifies the authenticated channel after minting the token.
+    fake.jsonGet('/users/me', <String, dynamic>{'username': 'admin'});
     registerAuthenticatedDataRoutes();
 
-    // No password on the probe: detect the backend but leave the Login button.
+    // No credentials on the probe: detect the backend but leave the Login
+    // button for the card's explicit sign-in.
     await tapWithFake(
       tester,
       find.widgetWithText(OutlinedButton, 'Test Connection'),
     );
+    await tester.enterText(fieldByLabel('Username'), 'admin');
     await tester.enterText(fieldByLabel('Password'), 'pw');
     await tapWithFake(tester, find.widgetWithText(FilledButton, 'Login'));
 
@@ -200,7 +205,11 @@ void main() {
     expect(backend.currentUrl, 'http://backend.test:4464');
     expect(backend.backendInfo, isNotNull);
     expect(backend.token, 'app-jwt');
-    expect(secureStore['secure_token'], 'app-jwt');
+    // The JWT itself is never written to secure storage (in-memory only and
+    // re-minted via POST /token on restore); only the credentials persist.
+    expect(secureStore['secure_token'], isNull);
+    expect(secureStore['secure_username'], 'admin');
+    expect(secureStore['secure_password'], 'pw');
 
     await disconnectFromSettings(tester);
 
@@ -211,7 +220,8 @@ void main() {
     expect(backend.currentUrl, isNull);
     expect(backend.backendInfo, isNull);
     expect(backend.token, isNull);
-    expect(secureStore['secure_token'], isNull);
+    expect(secureStore['secure_username'], isNull);
+    expect(secureStore['secure_password'], isNull);
     expect(find.byType(DashboardScreen), findsNothing);
     expect(find.byType(ConnectContent), findsOneWidget);
   });

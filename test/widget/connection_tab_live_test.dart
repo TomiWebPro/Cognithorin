@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
+import 'package:cognithor_frontend/services/api_service/settings_service.dart';
 import 'package:cognithor_frontend/services/backend_service.dart';
 import 'package:cognithor_frontend/settings/tabs/connection_tab.dart';
 import 'package:flutter/material.dart';
@@ -27,6 +29,15 @@ class LiveConnectionBackend extends BackendConnectionService {
   int tryConnectCalls = 0;
   String? lastTryUrl;
   final List<String> savedUrls = [];
+
+  /// Credentials the reconnect screen's automatic probe picks up, modelling
+  /// the login saved to secure storage on the original sign-in.
+  String? savedUsername;
+  String? savedPassword;
+
+  /// Gates the next tryConnect when set, so a test can leave the reconnect
+  /// route while its automatic probe is still in flight.
+  Completer<void>? tryConnectGate;
 
   /// Flip to false to drive the rejected-reconnect path. `url` is left
   /// untouched here so these tests isolate ConnectionTab's `onConnected`
@@ -67,6 +78,13 @@ class LiveConnectionBackend extends BackendConnectionService {
   Future<String?> autoDetect() async => null;
 
   @override
+  Future<(String?, String?)> loadCredentials() async =>
+      (savedUsername, savedPassword);
+
+  @override
+  Future<void> saveCredentials(String username, String password) async {}
+
+  @override
   Future<bool> tryConnect(
     String url, {
     String? username,
@@ -74,6 +92,8 @@ class LiveConnectionBackend extends BackendConnectionService {
   }) async {
     tryConnectCalls++;
     lastTryUrl = url;
+    final gate = tryConnectGate;
+    if (gate != null) await gate.future;
     if (!connectOk) {
       err = rejectMessage;
       return false;
@@ -176,7 +196,9 @@ void main() {
           body: ConnectionTab(
             apiClient: apiClient,
             backendService: backend,
+            settingsService: SettingsService(apiClient),
             onDisconnect: () => disconnects++,
+            onOpenSecurity: () {},
           ),
         ),
       ),
@@ -256,21 +278,16 @@ void main() {
       backend.url = 'http://10.0.0.2:4464';
       backend.info = LiveConnectionBackend.kInfo;
       backend.tokenValue = 'tok-reconnect';
+      // The saved login lets the reconnect screen's automatic probe finish
+      // the authenticated hand-off with no manual steps.
+      backend.savedUsername = 'admin';
+      backend.savedPassword = 's3cret';
 
       await pumpConnection(tester);
       expect(backend.monitorStarts, 1);
 
       await tester.tap(find.widgetWithText(OutlinedButton, 'Reconnect'));
       await tester.pumpAndSettle();
-      // Reconnect screen is manual entry (initialUrl is non-null); the
-      // embedded credentials arrive via a passkey, not a password field.
-      expect(find.text('Manual Entry'), findsOneWidget);
-
-      await tester.tap(find.widgetWithText(TextButton, 'Paste Passkey'));
-      await tester.pumpAndSettle();
-      await tester.enterText(fieldByLabel('Paste passkey here'), passkey());
-      await tapApplyPasskey(tester);
-      await pumpSettled(tester);
 
       expect(backend.tryConnectCalls, 1);
       expect(backend.lastTryUrl, 'http://10.0.0.2:4464');
@@ -297,12 +314,19 @@ void main() {
       backend.url = 'http://10.0.0.2:4464';
       await pumpConnection(tester);
 
+      // Hold the automatic probe open so the route can be left mid-attempt.
+      final gate = Completer<void>();
+      backend.tryConnectGate = gate;
       await tester.tap(find.widgetWithText(OutlinedButton, 'Reconnect'));
       await pumpSettled(tester);
       await tester.tap(find.byType(BackButton));
       await pumpAndSettleSafe(tester);
+      gate.complete();
+      await pumpSettled(tester);
 
-      expect(backend.tryConnectCalls, 0);
+      // The probe started (opening Reconnect always probes) but its success
+      // landed after the route was gone, so nothing was committed.
+      expect(backend.tryConnectCalls, 1);
       expect(backend.monitorStarts, 1);
       expect(backend.savedUrls, isEmpty);
       expect(apiClient.setBaseUrls, isEmpty);
@@ -326,14 +350,19 @@ void main() {
       backend.tokenValue = 'tok-existing';
       backend.connectOk = false;
       backend.rejectMessage = 'backend refused the candidate';
+      // The saved login makes the automatic probe authenticated, like a real
+      // reconnect; the backend still refuses it.
+      backend.savedUsername = 'admin';
+      backend.savedPassword = 's3cret';
 
       await pumpConnection(tester);
       expect(backend.monitorStarts, 1);
 
       await tester.tap(find.widgetWithText(OutlinedButton, 'Reconnect'));
       await tester.pumpAndSettle();
-      // Reconnect opens on manual entry pre-filled from the current URL. Its
-      // initial "Could not reach" banner is replaced by the probe result.
+      // The refused automatic probe leaves the manual form up with the
+      // backend's error; a passkey is the retry path from here.
+      expect(backend.tryConnectCalls, 1);
       expect(find.text('Manual Entry'), findsOneWidget);
 
       await tester.tap(find.widgetWithText(TextButton, 'Paste Passkey'));
@@ -347,10 +376,10 @@ void main() {
         'no URL, token, save or monitoring change', (tester) async {
       await startRejectedReconnect(tester);
 
-      expect(backend.tryConnectCalls, 1);
+      // The automatic probe plus the passkey retry both reached the backend.
+      expect(backend.tryConnectCalls, 2);
       expect(backend.lastTryUrl, 'http://10.0.0.2:4464');
       expect(find.text('backend refused the candidate'), findsOneWidget);
-      expect(find.text('Could not reach http://10.0.0.2:4464'), findsNothing);
 
       // onConnected never fires: the live client and service keep the old
       // session's URL/token, nothing is persisted, monitoring is not restarted
@@ -373,7 +402,10 @@ void main() {
       await pumpConnection(tester);
       await tester.tap(find.widgetWithText(OutlinedButton, 'Reconnect'));
       await tester.pumpAndSettle();
-      expect(find.text('Could not reach http://10.0.0.2:4464'), findsOneWidget);
+      // The unauthenticated automatic probe fails with no message, so the
+      // generic fallback is shown on the manual form.
+      expect(find.text('Connection failed'), findsOneWidget);
+      expect(find.text('Manual Entry'), findsOneWidget);
 
       await tester.tap(find.widgetWithText(TextButton, 'Paste Passkey'));
       await tester.pumpAndSettle();
@@ -381,9 +413,8 @@ void main() {
       await tapApplyPasskey(tester);
       await pumpSettled(tester);
 
-      expect(backend.tryConnectCalls, 1);
+      expect(backend.tryConnectCalls, 2);
       expect(find.text('Connection failed'), findsOneWidget);
-      expect(find.text('Could not reach http://10.0.0.2:4464'), findsNothing);
       expect(backend.savedUrls, isEmpty);
       expect(apiClient.setBaseUrls, isEmpty);
       expect(apiClient.setTokens, isEmpty);
@@ -394,14 +425,15 @@ void main() {
       await startRejectedReconnect(tester);
       expect(find.text('backend refused the candidate'), findsOneWidget);
 
-      // The rejected probe left the host/port/credentials in the manual form,
-      // so "Test Connection" re-issues the same attempt without re-entering a
-      // passkey. Flipping the fake models the backend coming back up.
+      // The rejected passkey stays retained, so re-applying it re-issues the
+      // same authenticated attempt without re-entering anything. Flipping the
+      // fake models the backend coming back up.
       backend.connectOk = true;
-      await tester.tap(find.widgetWithText(OutlinedButton, 'Test Connection'));
+      await tester.enterText(fieldByLabel('Paste passkey here'), passkey());
+      await tapApplyPasskey(tester);
       await pumpSettled(tester);
 
-      expect(backend.tryConnectCalls, 2);
+      expect(backend.tryConnectCalls, 3);
       expect(backend.lastTryUrl, 'http://10.0.0.2:4464');
       // Both the ConnectContent and ConnectionTab's onConnected callback apply
       // the winning URL/token exactly once each, and monitoring restarts.

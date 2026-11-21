@@ -431,15 +431,14 @@ class _SecurityTabState extends State<SecurityTab> {
       // bumps token_version and invalidates the JWT ApiClient just received.
       widget.apiClient.setToken(newToken);
       widget.backendService.setToken(newToken);
-      // The two holders above are in-memory only. Secure storage still holds
-      // the old JWT, so an app restart would silently undo this refresh and
-      // fall back to the shorter-lived token. Persist the rotated token too.
-      // A storage failure is non-fatal: the in-memory holders are already
-      // rotated, and the heartbeat re-login re-persists a token once the old
-      // one expires, so do not report the (successful) refresh as failed.
-      try {
-        await widget.backendService.saveToken(newToken);
-      } catch (_) {}
+      // Both holders above are in-memory only by design: the merged
+      // BackendConnectionService documents that the JWT is never written to
+      // secure storage (only the username/password credentials are persisted,
+      // and a fresh JWT is minted from them on restart), so there is no
+      // saveToken/loadToken API and nothing further to persist here. A
+      // storage failure is non-fatal anyway: the in-memory holders are already
+      // rotated, and the heartbeat re-login re-establishes a token once the
+      // old one expires, so do not report the (successful) refresh as failed.
       // POST /settings/token/refresh also reports the active TTL. Parse it
       // defensively (a numeric or numeric-string value) and keep the previous
       // value on a malformed response — the token itself was rotated fine.

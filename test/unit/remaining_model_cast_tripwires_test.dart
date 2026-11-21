@@ -1,22 +1,21 @@
 import 'package:cognithor_frontend/services/api_service/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// Strict-cast tripwires for the model readers the latest cast-contract batch
+/// Coercion contracts for the model readers the latest cast-contract batch
 /// (`stats_runtime_cast_tripwires_test.dart`) did not reach.
 ///
-/// `parser_coercion_tripwires_test.dart` locks the strict parsers for
+/// `parser_coercion_tripwires_test.dart` locks the coerced parsers for
 /// `ProviderRecord`/`AppRecord`/`AppParameter`, and the stats/runtime batch
-/// covers `PeriodTokenUsage`/`AgentTokenSummary`/`AgentRuntime`. These five
-/// readers parse the same independently-versioned backend payloads but only
-/// ever had their happy-path/default values asserted in `models_test.dart`, so
-/// a coercion pass could quietly change their failure contract.
+/// covers `PeriodTokenUsage`/`AgentTokenSummary`/`AgentRuntime`. These readers
+/// parse the same independently-versioned backend payloads but only ever had
+/// their happy-path/default values asserted in `models_test.dart`, so a
+/// coercion pass could quietly change their failure contract.
 ///
-/// This branch (`build/fe-test`) still builds against the *strict* parsers: a
-/// wrongly-typed field throws a [TypeError] (the `?? default` fallbacks only
-/// handle `null`, never a wrong runtime type). These are deliberately
-/// tripwires, not an endorsement. When the fe-api coercion changes land here,
-/// flip each expectation to the coerced value in the same commit that merges
-/// the code. All assertions are pure and hermetic — no I/O or clock.
+/// The `AgentRecord` group below locks the merged fe-api coercion: every field
+/// is coerced through the shared helpers exactly like `ProviderRecord`. The
+/// remaining groups in this file still build against the *strict* parsers: a
+/// wrongly-typed field throws a [TypeError] there. All assertions are pure and
+/// hermetic — no I/O or clock.
 void main() {
   group('UsageInfo strict-cast tripwires', () {
     test('stringified counters throw on the as int? cast', () {
@@ -92,33 +91,32 @@ void main() {
     });
   });
 
-  group('AgentRecord strict-cast tripwires', () {
-    test('non-string agent_id and name throw on the as String? cast', () {
+  group('AgentRecord coerced casts', () {
+    test('non-string agent_id and name are stringified', () {
       for (final key in ['agent_id', 'name']) {
-        expect(
-          () => AgentRecord.fromJson({key: 42}),
-          throwsA(isA<TypeError>()),
-          reason: '$key should reject a numeric echo',
-        );
+        final agent = AgentRecord.fromJson({key: 42});
+        final value = key == 'agent_id' ? agent.agentId : agent.name;
+        expect(value, '42', reason: '$key should stringify a numeric echo');
       }
     });
 
-    test('stringified or fractional counters throw on the as int? cast', () {
+    test('stringified or fractional counters are coerced to int', () {
       for (final key in ['context_window', 'max_past_actions']) {
-        expect(
-          () => AgentRecord.fromJson({key: '4'}),
-          throwsA(isA<TypeError>()),
-          reason: '$key should reject a string echo',
-        );
-        expect(
-          () => AgentRecord.fromJson({key: 4.5}),
-          throwsA(isA<TypeError>()),
-          reason: '$key should reject a fractional echo',
-        );
+        final fromString = AgentRecord.fromJson({key: '4'});
+        final fromFraction = AgentRecord.fromJson({key: 4.5});
+        final stringValue = key == 'context_window'
+            ? fromString.contextWindow
+            : fromString.maxPastActions;
+        final fractionValue = key == 'context_window'
+            ? fromFraction.contextWindow
+            : fromFraction.maxPastActions;
+        expect(stringValue, 4, reason: '$key should parse a string echo');
+        expect(fractionValue, 4,
+            reason: '$key should truncate a fractional echo');
       }
     });
 
-    test('non-bool toggles throw on the as bool? cast', () {
+    test('non-bool toggles are coerced to bool', () {
       for (final key in [
         'agent_can_change_max_past_actions',
         'show_context_window',
@@ -126,41 +124,43 @@ void main() {
         'show_diary',
         'show_time',
       ]) {
-        expect(
-          () => AgentRecord.fromJson({key: 'true'}),
-          throwsA(isA<TypeError>()),
-          reason: '$key should reject a string echo',
-        );
+        final agent = AgentRecord.fromJson({key: 'true'});
+        final value = switch (key) {
+          'agent_can_change_max_past_actions' =>
+            agent.agentCanChangeMaxPastActions,
+          'show_context_window' => agent.showContextWindow,
+          'show_notes' => agent.showNotes,
+          'show_diary' => agent.showDiary,
+          _ => agent.showTime,
+        };
+        expect(value, isTrue, reason: '$key should coerce a string echo');
       }
     });
 
-    test('a non-string status throws on the as String? cast', () {
-      expect(
-        () => AgentRecord.fromJson({'status': 7}),
-        throwsA(isA<TypeError>()),
-      );
+    test('a non-string status is stringified', () {
+      expect(AgentRecord.fromJson({'status': 7}).status, '7');
     });
 
-    test('non-string optional refs and timestamps throw on as String?', () {
+    test('non-string optional refs and timestamps are stringified', () {
       for (final key in [
         'model_ref',
         'backup_model_ref',
         'created_at',
         'updated_at',
       ]) {
-        expect(
-          () => AgentRecord.fromJson({key: 99}),
-          throwsA(isA<TypeError>()),
-          reason: '$key should reject a numeric echo',
-        );
+        final agent = AgentRecord.fromJson({key: 99});
+        final value = switch (key) {
+          'model_ref' => agent.modelRef,
+          'backup_model_ref' => agent.backupModelRef,
+          'created_at' => agent.createdAt,
+          _ => agent.updatedAt,
+        };
+        expect(value, '99', reason: '$key should stringify a numeric echo');
       }
     });
 
-    test('a stringified database id throws on the as int? cast', () {
-      expect(
-        () => AgentRecord.fromJson({'id': '7'}),
-        throwsA(isA<TypeError>()),
-      );
+    test('a stringified database id is parsed to int', () {
+      expect(AgentRecord.fromJson({'id': '7'}).id, 7);
     });
   });
 

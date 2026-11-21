@@ -209,16 +209,27 @@ void main() {
 
       expect(fake.callCount('PUT', '/agents/a1'), 1);
       expect(find.textContaining('ApiException(500)'), findsOneWidget);
-      // Rolled back to the seeded value, not the attempted 20.
+      // The dialog stays open with the attempted value while the row behind
+      // it is rolled back to the seeded value.
+      expect(find.text('Edit Past Actions Limit — a1'), findsOneWidget);
+      expect(find.text('20'), findsOneWidget);
       expect(find.text('7'), findsOneWidget);
-      expect(find.text('20'), findsNothing);
     });
   });
 
   group('Agent Diary view', () {
+    /// The Diary chip navigates to the Diary tab focused on the agent (no
+    /// dialog). The transit tabs fetch on mount while the tab animation passes
+    /// through them; the assertions below only concern the diary fetch.
+    void stubTransitTabs() {
+      fake.jsonGet('/agents/a1/notes', {'notes': <dynamic>[]});
+      fake.jsonGet('/agents/a1/tabs', <dynamic>[]);
+    }
+
     testWidgets('fetches the diary and renders each entry date and content',
         (tester) async {
       registerBaseRoutes();
+      stubTransitTabs();
       fake.jsonGet('/agents/a1/diary', {
         'entries': [
           diaryEntry('2026-11-18', 'Fixed the router.'),
@@ -232,15 +243,17 @@ void main() {
       });
 
       expect(fake.callCount('GET', '/agents/a1/diary'), 1);
-      expect(find.text('Diary — Alpha'), findsOneWidget);
+      expect(find.text('Alpha (a1)'), findsOneWidget);
       expect(find.text('2026-11-18'), findsOneWidget);
       expect(find.text('Fixed the router.'), findsOneWidget);
       expect(find.text('2026-11-19'), findsOneWidget);
       expect(find.text('Added a fallback.'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
     });
 
     testWidgets('an empty diary renders the empty state', (tester) async {
       registerBaseRoutes();
+      stubTransitTabs();
       fake.jsonGet('/agents/a1/diary', {'entries': <dynamic>[]});
       await openAgentDetail(tester);
 
@@ -248,13 +261,14 @@ void main() {
         await tapChip(tester, 'Diary');
       });
 
-      expect(find.text('Diary — Alpha'), findsOneWidget);
+      expect(find.text('Alpha (a1)'), findsOneWidget);
       expect(find.text('No diary entries'), findsOneWidget);
     });
 
     testWidgets('a malformed payload (no entries key) falls back to the empty '
         'state', (tester) async {
       registerBaseRoutes();
+      stubTransitTabs();
       fake.jsonGet('/agents/a1/diary', <String, dynamic>{});
       await openAgentDetail(tester);
 
@@ -262,13 +276,14 @@ void main() {
         await tapChip(tester, 'Diary');
       });
 
-      expect(find.text('Diary — Alpha'), findsOneWidget);
+      expect(find.text('Alpha (a1)'), findsOneWidget);
       expect(find.text('No diary entries'), findsOneWidget);
     });
 
-    testWidgets('a failed fetch shows an error and opens no dialog',
+    testWidgets('a failed fetch shows the empty state and opens no dialog',
         (tester) async {
       registerBaseRoutes();
+      stubTransitTabs();
       fake.jsonGet('/agents/a1/diary', {'detail': 'boom'}, statusCode: 500);
       await openAgentDetail(tester);
 
@@ -276,8 +291,10 @@ void main() {
         await tapChip(tester, 'Diary');
       });
 
-      expect(find.textContaining('ApiException(500)'), findsOneWidget);
-      expect(find.text('Diary — Alpha'), findsNothing);
+      expect(fake.callCount('GET', '/agents/a1/diary'), 1);
+      expect(find.text('No diary entries'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 }

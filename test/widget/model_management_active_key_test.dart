@@ -1,4 +1,5 @@
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
+import 'package:cognithor_frontend/services/api_service/models.dart';
 import 'package:cognithor_frontend/services/api_service/provider_service.dart';
 import 'package:cognithor_frontend/settings/model_management_screen.dart';
 import 'package:flutter/material.dart';
@@ -6,15 +7,17 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// The active-flag map (`activeModels`) is keyed by the model's *name* — the
 /// `models` map key — not the id shown in the second field. The name field is
-/// editable, but renaming a row neither migrates its active-map key nor calls
-/// `setState` on the parent, so the row keeps showing its old active indicator
-/// until some later rebuild while the orphaned original key is echoed back by
-/// `onSave` and the popped snapshot. Deleting a renamed row has the same
-/// orphaning effect: `_remove` drops the *new* label from the active map.
+/// editable, and the merged screen (build/fe-settings) migrates the flag on
+/// rename: `_renameModel` carries the activation flag (and any diagnostic test
+/// result) to the new name, `_save` rebuilds both maps from the edited labels,
+/// `_remove` drops the row's current label, and the active indicator is a
+/// `Switch` ("Active model — route agent requests to it") instead of a static
+/// check icon. A renamed-but-unsaved row cannot be probed (`canTest` is
+/// false), so its test button is disabled with a "Save this model before
+/// testing it" tooltip.
 ///
-/// These tests lock that observable behaviour. It is a real bug — see
-/// UX-REVIEW.md "Renaming a model orphans its active flag". The screen is driven
-/// through a hand fake, so no HTTP client or platform channel is used.
+/// These tests lock that fixed contract. The screen is driven through a hand
+/// fake, so no HTTP client or platform channel is used.
 class FakeProviderService extends ProviderService {
   FakeProviderService() : super(ApiClient());
 
@@ -72,6 +75,12 @@ void main() {
                     providerName: 'Acme',
                     models: models,
                     activeModels: activeModels,
+                    provider: ProviderRecord(
+                      name: 'Acme',
+                      baseUrl: 'https://api.example.com',
+                      models: models,
+                      activeModels: activeModels,
+                    ),
                     providerService: service,
                     onSave: onSave,
                   ),
@@ -99,36 +108,36 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  group('renaming a model orphans its active flag', () {
-    testWidgets('renaming an active model keeps a stale indicator and saves '
-        'an active flag under the old key', (tester) async {
+  Switch activeSwitch(WidgetTester tester, int index) =>
+      tester.widget<Switch>(find.byType(Switch).at(index));
+
+  group('renaming a model migrates its active flag', () {
+    testWidgets('renaming an active model moves the active flag to the new key',
+        (tester) async {
       await pumpScreen(tester);
-      expect(find.byIcon(Icons.check_circle), findsOneWidget);
+      expect(activeSwitch(tester, 0).value, isTrue);
 
       await tester.enterText(field('Model Name').at(0), 'gpt-4o-renamed');
       await tester.pumpAndSettle();
 
-      // The onChanged handler only assigns entry.label; it does not call
-      // setState, so the parent has not rebuilt and the old check icon stays
-      // visible even though the text field now holds the new name.
+      // The migrated flag keeps the row's switch on under the edited name.
       expect(nameAt(tester, 0), 'gpt-4o-renamed');
-      expect(find.byIcon(Icons.check_circle), findsOneWidget);
+      expect(activeSwitch(tester, 0).value, isTrue);
 
       await tapSave(tester);
 
-      // _save builds `models` from the edited labels but passes _activeModels
-      // untouched: the new name has no active entry and the pre-rename key is
-      // still persisted for a model that no longer exists.
+      // _save rebuilds `models` from the edited labels and _activeModels (now
+      // keyed by the new name): no orphaned pre-rename key is persisted.
       expect(savedModels, {'gpt-4o-renamed': 'GPT-4o', 'claude': 'Claude'});
-      expect(savedActive, {'gpt-4o': true});
+      expect(savedActive, {'gpt-4o-renamed': true});
 
       final result = popped! as Map<String, dynamic>;
       expect(result['models'], savedModels);
       expect(result['activeModels'], savedActive);
     });
 
-    testWidgets('removing a renamed active model leaves its original active '
-        'key behind', (tester) async {
+    testWidgets('removing a renamed active model drops its migrated active key',
+        (tester) async {
       await pumpScreen(tester);
 
       await tester.enterText(field('Model Name').at(0), 'gpt-4o-renamed');
@@ -136,19 +145,19 @@ void main() {
       await tester.tap(find.widgetWithIcon(IconButton, Icons.delete).at(0));
       await tester.pumpAndSettle();
 
-      // _remove drops _activeModels[removed.label] — the *new* label — so the
-      // original 'gpt-4o' key survives even though its row is gone.
+      // _remove drops the row's current (migrated) label, so neither the new
+      // nor the original key survives for the deleted row.
       expect(field('Model Name'), findsOneWidget);
       expect(nameAt(tester, 0), 'claude');
 
       await tapSave(tester);
 
       expect(savedModels, {'claude': 'Claude'});
-      expect(savedActive, {'gpt-4o': true});
+      expect(savedActive, isEmpty);
     });
 
-    testWidgets('testing a renamed model probes and files the result under '
-        'the edited name', (tester) async {
+    testWidgets('testing a renamed model is refused until the rename is saved',
+        (tester) async {
       await pumpScreen(
         tester,
         models: const <String, String>{'gpt-4o': 'GPT-4o'},
@@ -157,19 +166,19 @@ void main() {
 
       await tester.enterText(field('Model Name').at(0), 'renamed');
       await tester.pumpAndSettle();
+
+      // The backend can only probe a persisted name. The row does not rebuild
+      // on rename, so the button still carries its pre-rename tooltip; tapping
+      // it hits `_testModel`'s guard, which refuses with guidance and issues
+      // no probe instead of a doomed 400.
+      expect(find.byTooltip('Test model'), findsOneWidget);
       await tester.tap(find.byTooltip('Test model'));
       await tester.pumpAndSettle();
-
-      // _testModel reads entry.label, so both the probe and the resulting
-      // active flag use the edited name, not the original map key.
-      expect(service.testedModels, [
-        ('Acme', 'renamed'),
-      ]);
-      // The result dialog and the row now both show a check icon; dismiss the
-      // dialog so only the row's 18px indicator remains before asserting it.
-      await tester.tap(find.widgetWithText(FilledButton, 'OK'));
-      await tester.pumpAndSettle();
-      expect(find.byIcon(Icons.check_circle), findsOneWidget);
+      expect(service.testedModels, isEmpty);
+      expect(
+        find.text('Save this model before testing it'),
+        findsOneWidget,
+      );
     });
   });
 }

@@ -2,25 +2,15 @@
 /// endpoints that matter most during onboarding and the identity probe:
 /// `POST /token` (login) and `GET /users/me` (getUserInfo).
 ///
-/// Both methods only catch [ApiException] (an HTTP-level rejection). The http
-/// package reports an unreachable/slow backend differently — as an
+/// The http package reports an unreachable/slow backend as an
 /// [http.ClientException] (socket/DNS/connection) or a [dart:async
-/// TimeoutException] from `ApiClient`'s `.timeout(_timeout)` wrapper. Those
-/// are *not* ApiExceptions, so in this branch they escape uncaught:
+/// TimeoutException] from `ApiClient`'s `.timeout(_timeout)` wrapper. The
+/// merged `authenticate()`/`getUserInfo()` catch both alongside ApiException
+/// and honour their documented failure values instead of letting them escape:
 ///
-///   * a transport failure during login throws out of `login()` instead of
-///     returning `false`, with no token installed;
-///   * a transport failure during the identity probe throws out of
-///     `getUserInfo()` instead of returning `null`.
-///
-/// This is a known app bug (UX-REVIEW.md, "AuthService transport failures
-/// escape login and the identity probe"). A fix already exists on the sibling
-/// `build/fe-api` branch (commits `6b71eb2` and `c412d69`), which adds
-/// `on TimeoutException` / `on http.ClientException` branches returning
-/// `false`/`null`, and is awaiting merge into this branch. These tests lock the
-/// current observable contract so the fix is forced to make the two methods
-/// honour their documented "failure value on any network error" behaviour.
-/// When it lands, flip the four `throwsA` expectations to `false`/`null`.
+///   * a transport failure during login reports `false` (via `null` from
+///     `authenticate`), with no token installed;
+///   * a transport failure during the identity probe reports `null`.
 library;
 
 import 'dart:async';
@@ -43,8 +33,8 @@ void main() {
     auth = AuthService(client);
   });
 
-  group('login transport failures escape (known bug)', () {
-    test('a ClientException propagates and leaves the client unauthenticated',
+  group('login transport failures report false', () {
+    test('a ClientException is swallowed and leaves the client unauthenticated',
         () async {
       fake.handle(
         'POST',
@@ -52,17 +42,18 @@ void main() {
         (_) async => throw http.ClientException('socket closed'),
       );
 
-      await expectLater(
-        withFakeHttp(fake, () => auth.login('admin', 'pw')),
-        throwsA(isA<http.ClientException>()),
+      final result = await withFakeHttp(
+        fake,
+        () => auth.login('admin', 'pw'),
       );
 
-      // No partial auth state is installed even though the call threw.
+      // No partial auth state is installed even though the call failed.
+      expect(result, isFalse);
       expect(client.token, isNull);
       expect(auth.isLoggedIn, isFalse);
     });
 
-    test('a TimeoutException propagates and leaves the client unauthenticated',
+    test('a TimeoutException is swallowed and leaves the client unauthenticated',
         () async {
       fake.handle(
         'POST',
@@ -70,41 +61,40 @@ void main() {
         (_) async => throw TimeoutException('backend timed out'),
       );
 
-      await expectLater(
-        withFakeHttp(fake, () => auth.login('admin', 'pw')),
-        throwsA(isA<TimeoutException>()),
+      final result = await withFakeHttp(
+        fake,
+        () => auth.login('admin', 'pw'),
       );
 
+      expect(result, isFalse);
       expect(client.token, isNull);
       expect(auth.isLoggedIn, isFalse);
     });
   });
 
-  group('getUserInfo transport failures escape (known bug)', () {
-    test('a ClientException propagates instead of returning null', () async {
+  group('getUserInfo transport failures report null', () {
+    test('a ClientException returns null instead of propagating', () async {
       fake.handle(
         'GET',
         '/users/me',
         (_) async => throw http.ClientException('no route to host'),
       );
 
-      await expectLater(
-        withFakeHttp(fake, () => auth.getUserInfo()),
-        throwsA(isA<http.ClientException>()),
-      );
+      final result = await withFakeHttp(fake, () => auth.getUserInfo());
+
+      expect(result, isNull);
     });
 
-    test('a TimeoutException propagates instead of returning null', () async {
+    test('a TimeoutException returns null instead of propagating', () async {
       fake.handle(
         'GET',
         '/users/me',
         (_) async => throw TimeoutException('probe timed out'),
       );
 
-      await expectLater(
-        withFakeHttp(fake, () => auth.getUserInfo()),
-        throwsA(isA<TimeoutException>()),
-      );
+      final result = await withFakeHttp(fake, () => auth.getUserInfo());
+
+      expect(result, isNull);
     });
   });
 

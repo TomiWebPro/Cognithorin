@@ -170,7 +170,9 @@ void main() {
       expect(find.text('No apps registered'), findsNothing);
 
       apps.failGetApps = false;
-      await tester.tap(find.byType(FloatingActionButton));
+      // Two mini FABs now share the corner (Register + Refresh); target the
+      // refresh one by tooltip.
+      await tester.tap(find.byTooltip('Refresh apps'));
       await pumpSettled(tester);
 
       expect(apps.getAppsCalls, 2);

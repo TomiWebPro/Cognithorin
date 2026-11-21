@@ -20,6 +20,7 @@ import 'dart:typed_data';
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
 import 'package:cognithor_frontend/services/api_service/provider_service.dart';
 import 'package:cognithor_frontend/services/api_service/settings_service.dart';
+import 'package:cognithor_frontend/services/backend_service.dart';
 import 'package:cognithor_frontend/services/encryption_service.dart';
 import 'package:cognithor_frontend/settings/tabs/security_tab.dart';
 import 'package:flutter/material.dart';
@@ -69,7 +70,11 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: SecurityTab(settingsService: settings, apiClient: client),
+          body: SecurityTab(
+            settingsService: settings,
+            apiClient: client,
+            backendService: BackendConnectionService(),
+          ),
         ),
       ),
     );
@@ -177,7 +182,7 @@ void main() {
       expect(find.text('Token refreshed successfully'), findsNothing);
     });
 
-    testWidgets('a refresh response with no token is a silent no-op that does '
+    testWidgets('a refresh response with no token surfaces an error and does '
         'not re-key', (tester) async {
       fake.jsonGet('/settings/security', enc(securityPayload(), oldKey));
       fake.jsonPost('/settings/token/refresh', enc(<String, dynamic>{}, oldKey));
@@ -190,8 +195,16 @@ void main() {
       expect(fake.callCount('POST', '/settings/token/refresh'), 1);
       expect(client.token, _oldToken);
       expect(client.derivedKey, oldKey);
+      // A 200 without an access_token is a failure with feedback, not a
+      // silent no-op: nothing is rotated and the user is told.
       expect(find.text('Token refreshed successfully'), findsNothing);
-      expect(find.textContaining('Failed to refresh token'), findsNothing);
+      expect(
+        find.textContaining(
+          'Failed to refresh token: Exception: Refresh response did not '
+          'contain an access token',
+        ),
+        findsOneWidget,
+      );
     });
   });
 }

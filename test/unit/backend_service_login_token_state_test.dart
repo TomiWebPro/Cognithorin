@@ -1,14 +1,13 @@
 /// Locks the onboarding `login()` ownership contract: a standalone
-/// [BackendConnectionService.login] persists the token to storage and returns
-/// it, but deliberately leaves the service's in-memory `token` and the
-/// installed [ApiClient]'s token untouched. The widget layer is responsible
-/// for wiring those (`ConnectContent._login` calls `backendService.setToken`
-/// and `apiClient.setToken` with the returned value) — see `connect_screen.dart`.
-///
-/// `backend_service_test.dart` locks the persisted token and the request body
-/// but never asserts `service.token` after a successful login, so a regression
-/// that changed this division of responsibility would go unnoticed. All
-/// storage and HTTP are in-memory fakes; no plugin channel or socket is used.
+/// [BackendConnectionService.login] keeps the returned JWT in memory only — it
+/// is deliberately not written to secure storage (on restart the app re-logins
+/// with the stored credentials) — and installs it on the attached [ApiClient]
+/// (which re-derives the AES-256-GCM key and syncs the service token through
+/// `onTokenChanged`). Callers never read the token back from storage.
+/// `backend_service_test.dart` locks the request body but never asserts where
+/// the token lands, so a regression that changed this division of
+/// responsibility would go unnoticed. All storage and HTTP are in-memory
+/// fakes; no plugin channel or socket is used.
 library;
 
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
@@ -29,12 +28,6 @@ class _TestBackendService extends BackendConnectionService {
   @override
   Future<(String?, String?)> loadCredentials() async =>
       (store['username'], store['password']);
-
-  @override
-  Future<void> saveToken(String token) async => store['token'] = token;
-
-  @override
-  Future<String?> loadToken() async => store['token'];
 
   @override
   Future<void> clearCredentials() async {
@@ -68,8 +61,7 @@ void main() {
     );
   }
 
-  test('a successful login persists the token but leaves in-memory state alone',
-      () async {
+  test('a successful login returns the token without persisting it', () async {
     await connectAnonymously();
     fake.jsonPost('/token', {'access_token': 'fresh-jwt'});
 
@@ -79,15 +71,17 @@ void main() {
     );
 
     expect(token, 'fresh-jwt');
-    expect(service.store['token'], 'fresh-jwt');
-    // The returned token must be explicitly applied by the caller; login()
-    // itself does not promote the service to authenticated.
+    // The JWT stays in memory only: nothing is written to storage, so a
+    // restart re-logs in with the stored credentials for a fresh token.
+    expect(service.store.containsKey('token'), isFalse);
+    // With no ApiClient attached there is nothing to install the token on,
+    // so the service token is untouched.
     expect(service.token, isNull);
     expect(service.status, ConnectionStatus.connected);
     expect(service.error, isNull);
   });
 
-  test('a successful login does not overwrite an installed api client token',
+  test('a successful login installs the token on the attached api client',
       () async {
     await connectAnonymously();
     final api = ApiClient();
@@ -102,10 +96,10 @@ void main() {
     );
 
     expect(token, 'fresh-jwt');
-    expect(service.store['token'], 'fresh-jwt');
-    expect(service.token, isNull);
-    // Wiring the new token into the ApiClient is the caller's job; until it
-    // sets it, requests would still carry the previous token.
-    expect(api.token, 'stale-jwt');
+    expect(service.store.containsKey('token'), isFalse);
+    // Installing the JWT on the ApiClient syncs the service token through
+    // onTokenChanged, so the authenticated tier is ready immediately.
+    expect(service.token, 'fresh-jwt');
+    expect(api.token, 'fresh-jwt');
   });
 }

@@ -38,10 +38,9 @@ void main() {
     fake.jsonDelete('/alarms/x1');
   });
 
-  /// TRIPWIRE: the request URL is currently path-only, so the backend's
-  /// required `?agent_id=a1` is absent. Once the tab appends the owner,
-  /// expect `url.queryParameters['agent_id'] == 'a1'`.
-  testWidgets('cancelling an alarm DELETEs without the required agent_id '
+  /// The tab appends the alarm owner as `?agent_id=<owner>`, satisfying the
+  /// backend's required query parameter (see the module docstring).
+  testWidgets('cancelling an alarm DELETEs with the required agent_id '
       'query parameter', (tester) async {
     await withFakeHttp(fake, () async {
       await tester.pumpWidget(
@@ -63,7 +62,7 @@ void main() {
 
     final del = fake.requests.lastWhere((r) => r.method == 'DELETE');
     expect(del.url.path, '/alarms/x1');
-    expect(del.url.queryParameters['agent_id'], isNull,
+    expect(del.url.queryParameters['agent_id'], 'a1',
         reason: 'backend requires ?agent_id=<owner> to cancel an alarm');
   });
 }

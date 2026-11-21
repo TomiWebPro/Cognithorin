@@ -143,6 +143,8 @@ void main() {
 
   /// Mounts the real connect screen in manual-entry mode and applies a
   /// passkey, which triggers the credentialed Test Connection path.
+  /// `autoReconnect` is off so the saved URL is pre-filled but never probed:
+  /// the merged screen reconnects automatically by default.
   Future<void> connectViaPasskey(WidgetTester tester) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -152,6 +154,7 @@ void main() {
             apiClient: apiClient,
             onConnected: () => connectedCalls++,
             initialUrl: _connectedUrl,
+            autoReconnect: false,
           ),
         ),
       ),

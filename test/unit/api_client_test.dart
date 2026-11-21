@@ -59,9 +59,9 @@ void main() {
     test('onUnauthorized callback can be registered', () {
       final client = ApiClient();
       var calls = 0;
-      client.onUnauthorized = () => calls++;
+      client.onUnauthorized = (message, token) => calls++;
 
-      client.onUnauthorized?.call();
+      client.onUnauthorized?.call('', null);
 
       expect(calls, 1);
     });

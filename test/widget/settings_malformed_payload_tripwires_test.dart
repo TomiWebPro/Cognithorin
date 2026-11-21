@@ -1,21 +1,15 @@
-/// Hermetic tripwires for two settings-tab behaviours caused by malformed
-/// backend payloads. Their fixes live on sibling branches but are not merged
-/// into this branch:
-///   * `7825198` (fe-settings) — harden config-schema list reads against
-///     scalar/string payloads;
-///   * `8bdc007` (fe-settings) — harden the alarm "triggered" flag against
-///     stringified payloads.
+/// Hermetic coverage for two settings-tab behaviours caused by malformed
+/// backend payloads, now hardened on the merged branch:
+///   * `AppsTab._schemaList` coerces a scalar/string `config_schema`
+///     (and `parameters`/`outputs`) to an empty list instead of throwing a
+///     `TypeError` out of the Details/Configure button's `onPressed`;
+///   * `AlarmsTab._alarmTriggered` parses stringified `"true"` (and 1/yes)
+///     instead of comparing with `== true`, so a fired alarm no longer renders
+///     as pending with a Cancel action the backend would reject.
 ///
-/// Today `AppsTab` casts `manifest['config_schema']` (and `parameters`/
-/// `outputs`) straight to `List<dynamic>?`, so a scalar value throws a
-/// `TypeError` out of the Details/Configure button's `onPressed` and takes
-/// down the interaction. `AlarmsTab` uses `alarm['triggered'] == true`, so a
-/// cached/hand-edited `"true"` renders a fired alarm as still pending, with an
-/// orange icon and a Cancel action the backend would reject.
-///
-/// These tests lock the CURRENT behaviour via in-memory fakes only (no socket,
-/// platform channel or secure storage). Once a fix lands, invert them to
-/// assert the defensive reader's fallback. See UX-REVIEW.md for the filed bugs.
+/// These tests lock the defensive-reader contract via in-memory fakes only (no
+/// socket, platform channel or secure storage). See UX-REVIEW.md for the filed
+/// bugs.
 library;
 
 import 'dart:convert';
@@ -75,7 +69,7 @@ void main() {
     return captured;
   }
 
-  group('AppsTab scalar config_schema (tripwire)', () {
+  group('AppsTab scalar config_schema (hardened)', () {
     late _FakeAppService apps;
     final agents = [AgentRecord(agentId: 'a1', name: 'Alpha')];
 
@@ -116,7 +110,8 @@ void main() {
       await pumpSettled(tester);
     }
 
-    testWidgets('Details throws a TypeError and opens no dialog', (tester) async {
+    testWidgets('Details coerces the scalar and opens the dialog',
+        (tester) async {
       await pumpTab(tester);
 
       final errors = await tapCapturingErrors(
@@ -124,13 +119,12 @@ void main() {
         find.widgetWithText(TextButton, 'Details'),
       );
 
-      expect(errors, isNotEmpty);
-      expect(errors.first.exception, isA<TypeError>());
-      // showDialog is never reached: no detail rows appear.
-      expect(find.text('App ID'), findsNothing);
+      expect(errors, isEmpty);
+      // The dialog renders with the scalar schema coerced to an empty list.
+      expect(find.text('App ID'), findsOneWidget);
     });
 
-    testWidgets('Configure throws a TypeError and opens no dialog',
+    testWidgets('Configure coerces the scalar and reports no settings',
         (tester) async {
       await pumpTab(tester);
 
@@ -139,13 +133,18 @@ void main() {
         find.byTooltip('Configure'),
       );
 
-      expect(errors, isNotEmpty);
-      expect(errors.first.exception, isA<TypeError>());
+      // The scalar coerces to an empty schema, so instead of a dialog the tab
+      // reports that there is nothing to configure — and nothing throws.
+      expect(errors, isEmpty);
+      expect(
+        find.text('This app has no configurable settings'),
+        findsOneWidget,
+      );
       expect(find.text('Configure Broken App for Alpha'), findsNothing);
     });
   });
 
-  group('AlarmsTab stringified triggered flag (tripwire)', () {
+  group('AlarmsTab stringified triggered flag (hardened)', () {
     late FakeHttp fake;
     late ApiClient apiClient;
 
@@ -184,16 +183,16 @@ void main() {
       });
     }
 
-    testWidgets('a string "true" renders as pending with a Cancel action',
-        (tester) async {
+    testWidgets('a string "true" renders the triggered state', (tester) async {
       await pumpAlarms(tester, triggered: 'true');
 
       expect(find.text('Fired alarm'), findsOneWidget);
-      // `== true` is false for the string, so the fired state is lost.
-      expect(find.text('Triggered'), findsNothing);
-      expect(find.byIcon(Icons.alarm), findsOneWidget);
-      expect(find.byIcon(Icons.alarm_off), findsNothing);
-      expect(find.byIcon(Icons.cancel), findsOneWidget);
+      // `_alarmTriggered` parses the string spelling, so the fired state is
+      // kept: no Cancel action the backend would reject.
+      expect(find.text('Triggered'), findsOneWidget);
+      expect(find.byIcon(Icons.alarm_off), findsOneWidget);
+      expect(find.byIcon(Icons.alarm), findsNothing);
+      expect(find.byIcon(Icons.cancel), findsNothing);
     });
 
     testWidgets('a real boolean true still renders the triggered state',

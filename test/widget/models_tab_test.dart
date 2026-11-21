@@ -69,6 +69,9 @@ void main() {
             providers: providers,
             providerService: service,
             onReload: () => reloads++,
+            onManageModels: (_) {},
+            onOpenProviders: () {},
+            onToggleActive: (_, _, _) async {},
           ),
         ),
       ),
@@ -77,11 +80,23 @@ void main() {
   }
 
   group('ModelsTab rendering', () {
-    testWidgets('shows the empty state and its hint', (tester) async {
+    testWidgets('shows the empty states and their hints', (tester) async {
+      // With no providers at all the tab routes to the Providers tab.
       await pumpModels(tester, <ProviderRecord>[]);
 
+      expect(find.text('No providers configured'), findsOneWidget);
+      expect(
+        find.text('Add a provider, then manage its models'),
+        findsOneWidget,
+      );
+
+      // With providers but no models anywhere the tab offers Manage models.
+      await pumpModels(tester, [
+        provider(models: <String, String>{}),
+      ]);
+
       expect(find.text('No models configured'), findsOneWidget);
-      expect(find.text('Add models via provider settings'), findsOneWidget);
+      expect(find.text('Add models from a provider'), findsOneWidget);
     });
 
     testWidgets('lists every model across providers with active state',
@@ -136,8 +151,9 @@ void main() {
   });
 
   group('ModelsTab test connection', () {
-    testWidgets('an available model activates and reports latency/tokens',
-        (tester) async {
+    testWidgets(
+        'an available model result is diagnostic-only and leaves the '
+        'active flag untouched', (tester) async {
       service.result = {
         'available': true,
         'latency_ms': 123,
@@ -156,7 +172,10 @@ void main() {
 
       await tester.tap(find.widgetWithText(FilledButton, 'OK'));
       await tester.pumpAndSettle();
-      expect(find.byIcon(Icons.check_circle), findsOneWidget);
+      // Availability never overwrites the persisted routing flag: the row
+      // started inactive and stays inactive.
+      expect(find.byIcon(Icons.radio_button_unchecked), findsOneWidget);
+      expect(find.byIcon(Icons.check_circle), findsNothing);
     });
 
     /// The result dialog also identifies *which* provider/model was probed.
@@ -182,8 +201,9 @@ void main() {
       expect(find.text('Model: claude-3 (Claude 3 Opus)'), findsOneWidget);
     });
 
-    testWidgets('an unavailable model deactivates and shows the error',
-        (tester) async {
+    testWidgets(
+        'an unavailable model result is diagnostic-only and leaves the '
+        'active flag untouched', (tester) async {
       service.result = {'available': false, 'error': 'quota exceeded'};
       await pumpModels(tester, [
         provider(activeModels: {'gpt-4': true}),
@@ -199,11 +219,13 @@ void main() {
 
       await tester.tap(find.widgetWithText(FilledButton, 'OK'));
       await tester.pumpAndSettle();
-      expect(find.byIcon(Icons.radio_button_unchecked), findsOneWidget);
-      expect(find.byIcon(Icons.check_circle), findsNothing);
+      // The row started active and stays active despite the failed probe.
+      expect(find.byIcon(Icons.check_circle), findsOneWidget);
+      expect(find.byIcon(Icons.radio_button_unchecked), findsNothing);
     });
 
-    testWidgets('a thrown error shows a snackbar and deactivates the model',
+    testWidgets(
+        'a thrown error shows a snackbar and leaves the active flag untouched',
         (tester) async {
       service.errorToThrow = 'boom';
       await pumpModels(tester, [
@@ -215,7 +237,8 @@ void main() {
 
       expect(service.tested, ['OpenAI/gpt-4']);
       expect(find.text('boom'), findsOneWidget);
-      expect(find.byIcon(Icons.radio_button_unchecked), findsOneWidget);
+      expect(find.byIcon(Icons.check_circle), findsOneWidget);
+      expect(find.byIcon(Icons.radio_button_unchecked), findsNothing);
       // onReload is only called on a returned result, not on a thrown error.
       expect(reloads, 0);
     });

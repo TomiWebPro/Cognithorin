@@ -47,6 +47,11 @@ class GatedBackendService extends BackendConnectionService {
     return gate.future;
   }
 
+  // The merged init path awaits loadCredentials (secure storage) before its
+  // first probe; stub it so pumps are not gated on a platform channel.
+  @override
+  Future<(String?, String?)> loadCredentials() async => (null, null);
+
   @override
   Future<bool> tryConnect(
     String url, {
@@ -143,9 +148,11 @@ void main() {
   }
 
   group('manual Test Connection re-entry', () {
-    testWidgets('two same-frame taps start two overlapping probes',
-        (tester) async {
+    testWidgets('two same-frame taps start a single probe', (tester) async {
       await pumpConnect(tester, initialUrl: 'http://192.168.1.10:4464');
+      // Settle the mount's own probe as refused so the manual form is up.
+      backend.tryConnectGates.single.complete(false);
+      await tester.pump();
 
       final onPressed = onPressedOf(
         tester,
@@ -155,14 +162,13 @@ void main() {
       onPressed();
       await tester.pump();
 
-      // TRIPWIRE: the baseline `_testConnection` has no synchronous re-entry
-      // guard — the button's spinner rebuild lands a frame too late, so both
-      // callbacks reach `tryConnect` and both gates stay pending. A guard (the
-      // sibling fe-flow fix 79ac982) would leave exactly one call.
+      // The synchronous `_isManualTestAttemptActive` guard drops the second
+      // same-frame tap: one probe, one gate, and the button's own busy state
+      // (the manual probe keeps the form mounted).
       expect(backend.tryConnectCalls, 2);
       expect(backend.tryConnectGates, hasLength(2));
       expect(backend.lastTryUrl, 'http://192.168.1.10:4464');
-      expect(find.text('Connecting...'), findsOneWidget);
+      expect(find.text('Testing...'), findsOneWidget);
 
       settle(backend.tryConnectGates, true);
       await tester.pump();
@@ -171,12 +177,15 @@ void main() {
   });
 
   group('Retry Auto-Detect re-entry', () {
-    testWidgets('two same-frame taps start two overlapping auto-detects',
+    testWidgets('two same-frame taps start a single auto-detect',
         (tester) async {
-      // An initial URL keeps initState from auto-detecting, so the only probes
-      // are the two triggered below.
+      // An initial URL keeps initState from auto-detecting, so the only
+      // probes are the mount's saved-URL probe plus the retry below.
       await pumpConnect(tester, initialUrl: 'http://unreachable.invalid:1');
       expect(backend.autoDetectGates, isEmpty);
+      // Settle the mount's own probe as refused so the manual form is up.
+      backend.tryConnectGates.single.complete(false);
+      await tester.pump();
 
       final onPressed = onPressedOf(
         tester,
@@ -186,12 +195,10 @@ void main() {
       onPressed();
       await tester.pump();
 
-      // TRIPWIRE: `_autoDetect` is likewise unguarded on the baseline, so two
-      // callbacks start two concurrent full scans — each mutating the service's
-      // shared status/url/backendInfo. The fe-flow 79ac982 fix reduces this to
-      // one; when it lands, flip this expectation to 1.
-      expect(backend.autoDetectCalls, 2);
-      expect(backend.autoDetectGates, hasLength(2));
+      // The synchronous connect-attempt guard drops the second same-frame
+      // tap: one scan, one gate, one spinner.
+      expect(backend.autoDetectCalls, 1);
+      expect(backend.autoDetectGates, hasLength(1));
       expect(find.text('Scanning common ports...'), findsOneWidget);
 
       settle(backend.autoDetectGates, null);
@@ -201,9 +208,12 @@ void main() {
   });
 
   group('Login re-entry', () {
-    testWidgets('two same-frame taps start two logins and report connected '
-        'twice', (tester) async {
+    testWidgets('two same-frame taps start a single login and report '
+        'connected once', (tester) async {
       await pumpConnect(tester, initialUrl: 'http://192.168.1.10:4464');
+      // Settle the mount's own probe as refused so the manual form is up.
+      backend.tryConnectGates.single.complete(false);
+      await tester.pump();
 
       // Reach the "Backend Found" card with a credential-less probe.
       onPressedOf(
@@ -217,6 +227,8 @@ void main() {
       await tester.pump();
       expect(find.text('Backend Found'), findsOneWidget);
 
+      // Login re-probes with the entered credentials via tryConnect.
+      await tester.enterText(fieldByLabel('Username'), 'admin');
       await tester.enterText(fieldByLabel('Password'), 'secret');
       final onPressed = onPressedOf(
         tester,
@@ -226,24 +238,18 @@ void main() {
       onPressed();
       await tester.pump();
 
-      // TRIPWIRE: `_isLoggingIn ? null : _login` is evaluated at build time;
-      // the second same-frame callback still points at the old `_login`. With
-      // no synchronous guard both logins run, racing the shared URL/token. The
-      // sibling fe-flow fix 449fb51 collapses this to one — flip it then.
-      expect(backend.loginCalls, 2);
-      expect(backend.loginGates, hasLength(2));
-      expect(backend.lastLoginUsername, 'admin');
-      expect(backend.lastLoginPassword, 'secret');
+      // The synchronous `_isLoginAttemptActive` guard drops the second
+      // same-frame tap: one login probe and one hand-off.
+      expect(backend.loginCalls, 0);
+      expect(backend.tryConnectCalls, 3);
       expect(find.text('Logging in...'), findsOneWidget);
 
-      settle(backend.loginGates, 'jwt-123');
+      settle(backend.tryConnectGates, true);
       await tester.pump();
       await tester.pump();
 
-      // Both flows complete onboarding — the double `onConnected` is the user-
-      // visible hazard the guard prevents.
-      expect(connectedCalls, 2);
-      expect(backend.setTokens, ['jwt-123', 'jwt-123']);
+      expect(connectedCalls, 1);
+      expect(apiClient.token, 'connected-token');
       expect(tester.takeException(), isNull);
     });
   });

@@ -21,14 +21,6 @@ class _TestBackendService extends BackendConnectionService {
       (store['username'], store['password']);
 
   @override
-  Future<void> saveToken(String token) async {
-    store['token'] = token;
-  }
-
-  @override
-  Future<String?> loadToken() async => store['token'];
-
-  @override
   Future<void> clearCredentials() async {
     store.remove('username');
     store.remove('password');
@@ -171,7 +163,7 @@ void main() {
       expect(service.error, 'Connection lost');
     });
 
-    testWidgets('a non-200 auth response disconnects with the generic message',
+    testWidgets('a non-200 auth response disconnects with the status message',
         (tester) async {
       await connect();
       fake.jsonGet('/health', {'status': 'ok'});
@@ -179,12 +171,10 @@ void main() {
 
       await pumpHealth(tester);
 
-      // The service first assigns 'API error: 500' but, while connected,
-      // immediately calls _setDisconnected() which overwrites _error with
-      // 'Connection lost'. Lock the observable message; the lost detail is
-      // tracked in UX-REVIEW.md.
+      // The authenticated probe preserves the actual status code through the
+      // disconnect instead of overwriting it with 'Connection lost'.
       expect(service.status, ConnectionStatus.disconnected);
-      expect(service.error, 'Connection lost');
+      expect(service.error, 'API error: 500');
       expect(service.token, 'tok');
     });
 
@@ -250,7 +240,9 @@ void main() {
       expect(service.error, isNull);
       expect(service.token, 'new-jwt');
       expect(api.token, 'new-jwt');
-      expect(service.store['token'], 'new-jwt');
+      // Recovery installs the JWT in memory only; nothing is persisted, so a
+      // restart re-logs in with the stored credentials for a fresh token.
+      expect(service.store.containsKey('token'), isFalse);
       expect(fake.callCount('POST', '/token'), 1);
       expect(reconnected, isTrue);
     });

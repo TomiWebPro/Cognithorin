@@ -48,6 +48,9 @@ void main() {
   setUp(() {
     fake = FakeHttp();
     apiClient = ApiClient();
+    // The merged dashboard treats a missing token as no committed session
+    // and drops the runtime fetch as stale; authenticate so data loads.
+    apiClient.setToken('test-jwt');
     backend = _FakeBackend();
     // The cache is a singleton; clear it so every case exercises a fresh GET.
     DataCache.instance.invalidateAll();
@@ -205,20 +208,26 @@ void main() {
         expect(badgeColor(tester, label), color, reason: 'badge for $status');
       }
 
-      // The pause/resume affordance keeps its own semantics: a paused agent
-      // has a red status but a green "resume" button; an active one has a
-      // green status but an orange "pause" button.
+      // The pause/resume affordance is a status menu now: the button shows the
+      // current status icon in the status colour, and the menu reaches all
+      // three backend statuses (active/paused/idle).
       await renderDashboard(tester, [
         _runtimeJson(id: 'a1', name: 'Alpha', status: 'paused'),
       ]);
-      expect(tester.widget<Icon>(find.byIcon(Icons.play_arrow_rounded)).color,
-          Colors.green);
+      expect(find.byTooltip('Change status (Paused)'), findsOneWidget);
+      expect(
+        tester.widget<Icon>(find.byIcon(Icons.pause_circle)).color,
+        Colors.red,
+      );
 
       await renderDashboard(tester, [
         _runtimeJson(id: 'a1', name: 'Alpha', status: 'active'),
       ]);
-      expect(tester.widget<Icon>(find.byIcon(Icons.pause_rounded)).color,
-          Colors.orange);
+      expect(find.byTooltip('Change status (Active)'), findsOneWidget);
+      expect(
+        tester.widget<Icon>(find.byIcon(Icons.play_circle_fill)).color,
+        Colors.green,
+      );
     });
   });
 }

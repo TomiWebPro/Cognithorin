@@ -119,8 +119,8 @@ void main() {
       expect(find.byType(DashboardScreen), findsNothing);
     });
 
-    testWidgets('a reachable saved URL restores straight to the dashboard',
-        (tester) async {
+    testWidgets('a reachable saved URL without credentials lands on the '
+        'found card, not the dashboard', (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{
         'backend_url': 'http://backend.test:4464',
       });
@@ -129,12 +129,19 @@ void main() {
 
       await pumpApp(tester);
 
-      expect(find.byType(DashboardScreen), findsOneWidget);
-      expect(find.byType(ConnectContent), findsNothing);
+      // A reachable backend is not enough for the dashboard: without a token
+      // the home gate keeps the connect screen, and the successful anonymous
+      // probe leaves the "Backend Found" card with its explicit Login.
+      expect(find.byType(ConnectContent), findsOneWidget);
+      expect(find.byType(DashboardScreen), findsNothing);
+      expect(find.text('Backend Found'), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Login'), findsOneWidget);
       expect(fake.wasCalled('GET', ''), isTrue);
       final probe = fake.requests.firstWhere((r) => r.url.path == '');
       expect(probe.url.host, 'backend.test');
       expect(probe.url.port, 4464);
+      expect(fake.callCount('POST', '/token'), 0);
+      expect(fake.callCount('GET', '/agents/runtime'), 0);
     });
 
     testWidgets('an unreachable saved URL falls back to prefilled onboarding',
@@ -153,6 +160,12 @@ void main() {
         '192.168.1.50',
       );
       expect(tester.widget<TextField>(portField()).controller!.text, '9000');
+      expect(
+        find.text(
+          'Could not reach the saved backend. Check the address or scan a passkey.',
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('saved credentials authenticate prefetch after restore',
@@ -203,19 +216,29 @@ void main() {
 
       expect(find.byType(ConnectContent), findsOneWidget);
       expect(find.byType(DashboardScreen), findsNothing);
-      // Failed restore does not silently clear the previously stored token.
-      expect(secureStore['secure_token'], 'old-jwt');
       // tryConnect failed at /token, so it never probed /users/me and no
-      // dashboard prefetch was kicked off.
+      // dashboard prefetch was kicked off. The stored credentials survive
+      // the failed restore for a later retry (the JWT itself is never
+      // persisted, so there is no token entry to clear).
       expect(fake.callCount('POST', '/token'), 1);
       expect(fake.callCount('GET', '/users/me'), 0);
       expect(fake.callCount('GET', '/agents/runtime'), 0);
-      // Onboarding is prefilled with the saved address and reports it down.
+      expect(secureStore['secure_username'], 'admin');
+      expect(secureStore['secure_password'], 'stale-pw');
+      // A legacy token entry from an older build is neither read nor cleared:
+      // the JWT is in-memory only now, so `secure_token` is a dead key.
+      expect(secureStore['secure_token'], 'old-jwt');
+      // Onboarding is prefilled with the saved address and explains the
+      // rejected credentials with the recovery steps.
       expect(tester.widget<TextField>(hostField()).controller!.text,
           'backend.test');
       expect(tester.widget<TextField>(portField()).controller!.text, '4464');
-      expect(find.text('Could not reach http://backend.test:4464'),
-          findsOneWidget);
+      expect(
+        find.text(
+          'Could not sign in with the saved credentials. Check the address, then tap Test Connection, then tap Login to sign in again.',
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('an unavailable authenticated channel falls back even though '
@@ -236,13 +259,18 @@ void main() {
 
       expect(find.byType(ConnectContent), findsOneWidget);
       expect(find.byType(DashboardScreen), findsNothing);
-      // login() saved the token before the probe failed, and MyApp did not
-      // apply it to its ApiClient because tryConnect returned false.
-      expect(secureStore['secure_token'], 'fresh-jwt');
+      // The token login minted a JWT but the channel check refused it, so
+      // tryConnect failed: nothing is applied and the JWT is not persisted
+      // anywhere (in-memory only).
+      expect(secureStore['secure_token'], isNull);
       expect(fake.callCount('GET', '/users/me'), 1);
       expect(fake.callCount('GET', '/agents/runtime'), 0);
-      expect(find.text('Could not reach http://backend.test:4464'),
-          findsOneWidget);
+      expect(
+        find.text(
+          'Could not sign in with the saved credentials. Check the address, then tap Test Connection, then tap Login to sign in again.',
+        ),
+        findsOneWidget,
+      );
     });
   });
 
@@ -264,17 +292,15 @@ void main() {
 
       await pumpApp(tester);
 
-      expect(find.byType(DashboardScreen), findsOneWidget);
-      expect(find.byType(ConnectContent), findsNothing);
+      // Anonymous restore never opens the dashboard: the successful probe
+      // leaves the found card with its explicit Login instead.
+      expect(find.byType(ConnectContent), findsOneWidget);
+      expect(find.byType(DashboardScreen), findsNothing);
+      expect(find.text('Backend Found'), findsOneWidget);
       // The incomplete pair is ignored: no login and no authenticated probe.
       expect(fake.callCount('POST', '/token'), 0);
       expect(fake.callCount('GET', '/users/me'), 0);
-      // Even a backend that would accept credentials is probed anonymously;
-      // the dashboard traffic therefore carries no bearer token.
-      final runtime = fake.requests.firstWhere(
-        (r) => r.url.path == '/agents/runtime',
-      );
-      expect(runtime.headers.containsKey('Authorization'), isFalse);
+      expect(fake.callCount('GET', '/agents/runtime'), 0);
       // The stray username is left in storage, not silently cleared.
       expect(secureStore['secure_username'], 'admin');
       expect(secureStore.containsKey('secure_password'), isFalse);
@@ -291,16 +317,14 @@ void main() {
 
       await pumpApp(tester);
 
-      expect(find.byType(DashboardScreen), findsOneWidget);
-      expect(find.byType(ConnectContent), findsNothing);
       // Mirror of the username-only case: still no token login for a partial
-      // pair, so a stored password alone cannot authenticate the restore.
+      // pair, so a stored password alone leaves the found card up.
+      expect(find.byType(ConnectContent), findsOneWidget);
+      expect(find.byType(DashboardScreen), findsNothing);
+      expect(find.text('Backend Found'), findsOneWidget);
       expect(fake.callCount('POST', '/token'), 0);
       expect(fake.callCount('GET', '/users/me'), 0);
-      final runtime = fake.requests.firstWhere(
-        (r) => r.url.path == '/agents/runtime',
-      );
-      expect(runtime.headers.containsKey('Authorization'), isFalse);
+      expect(fake.callCount('GET', '/agents/runtime'), 0);
       expect(secureStore['secure_password'], 'pw');
       expect(secureStore.containsKey('secure_username'), isFalse);
     });
@@ -326,7 +350,9 @@ void main() {
       );
       expect(tester.widget<TextField>(portField()).controller!.text, '9000');
       expect(
-        find.text('Could not reach http://192.168.1.50:9000'),
+        find.text(
+          'Could not reach the saved backend. Check the address or scan a passkey.',
+        ),
         findsOneWidget,
       );
       // The incomplete pair survives the failed restore for a later retry.

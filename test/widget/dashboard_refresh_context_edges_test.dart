@@ -53,6 +53,9 @@ void main() {
   setUp(() {
     fake = FakeHttp();
     apiClient = ApiClient();
+    // The merged dashboard treats a missing token as no committed session
+    // and drops the runtime fetch as stale; authenticate so data loads.
+    apiClient.setToken('test-jwt');
     DataCache.instance.invalidateAll();
     // DashboardScreen prefetches settings in the background.
     fake.jsonGet('/providers', <dynamic>[]);

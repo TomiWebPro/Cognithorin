@@ -76,15 +76,17 @@ void main() {
       expect(restored.isActive, isTrue);
     });
 
-    test('fromJson coerces active_models strictly to booleans', () {
+    test('fromJson coerces active_models tolerantly to booleans', () {
       final provider = ProviderRecord.fromJson({
         'name': 'p',
         'active_models': {'yes': true, 'truthy': 1, 'no': 'false'},
       });
 
+      // Numeric 1 and textual 'true'/'1'/'yes' count as active; anything else
+      // (including 'false') counts as inactive.
       expect(provider.activeModels, {
         'yes': true,
-        'truthy': false,
+        'truthy': true,
         'no': false,
       });
     });
@@ -225,8 +227,8 @@ void main() {
       expect(runtime.diaryCount, 2);
       expect(runtime.latestDiary, 'did stuff');
       expect(runtime.alarmsCount, 1);
-      expect(runtime.alarms.single['id'], 9);
-      expect(runtime.openTabs.single['url'], 'https://x');
+      expect(runtime.alarms.single.id, '9');
+      expect(runtime.openTabs, hasLength(1));
       expect(runtime.installedAppsCount, 10);
       expect(runtime.enabledAppsCount, 6);
       expect(runtime.contextWindow, 4096);
@@ -303,9 +305,10 @@ void main() {
         runs: 5,
       );
 
-      // remainingMs intentionally excludes only generating + harness time;
-      // idlePct additionally subtracts requested wait time.
-      expect(timing.remainingMs, 700.0);
+      // remainingMs excludes generating + harness + requested wait time, and
+      // is clamped at zero so an overbooked row cannot show negative idle;
+      // idlePct additionally clamps to [0, 100].
+      expect(timing.remainingMs, 400.0);
       expect(timing.generatingPct, 20);
       expect(timing.harnessPct, 10);
       expect(timing.waitPct, 30);
@@ -313,7 +316,7 @@ void main() {
       expect(timing.generatingLabel, '200ms');
       expect(timing.harnessLabel, '100ms');
       expect(timing.waitLabel, '300ms');
-      expect(timing.idleLabel, '700ms');
+      expect(timing.idleLabel, '400ms');
       expect(timing.totalLabel, '1.0s');
     });
 

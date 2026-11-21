@@ -13,12 +13,13 @@ import '../helpers/fake_http.dart';
 /// Locks the Settings -> Agents -> "Diary" action-chip flow end to end.
 ///
 /// `agents_tab_test.dart` only asserts that the chip fires a callback carrying
-/// the agent id; it never drives the real [SettingsScreen._viewDiary] handler
-/// wired to `onViewDiary`. That handler issues `GET /agents/{id}/diary`, parses
-/// the `entries` list into `DiaryEntry` rows and renders an AlertDialog (or an
-/// error snackbar on failure). It was executed as a bare tear-off in every
-/// existing test but its observable behavior had zero assertions. All traffic
-/// goes through [FakeHttp], so the flow stays hermetic and socket-free.
+/// the agent id. The merged flow navigates instead of opening a dialog: the
+/// chip calls `SettingsScreen._openAgentSection(agentId, 'diary')`, which
+/// focuses that agent and animates to the Diary tab, where `DiaryTab` issues
+/// `GET /agents/{id}/diary` and renders the entries inline (or its empty
+/// state on failure). These tests drive that whole path through the real
+/// [SettingsScreen] with all traffic on the in-memory [FakeHttp], so the flow
+/// stays hermetic and socket-free.
 class FakeBackend extends BackendConnectionService {
   @override
   bool get isConnected => false;
@@ -111,9 +112,18 @@ void main() {
     });
   }
 
+  /// The Diary tab sits past the Apps/Notes tabs, which fetch on mount when
+  /// the tab animation passes through them. Stub those so the flow stays
+  /// hermetic; the assertions below only concern the diary fetch.
+  void stubTransitTabs(String agentId) {
+    fake.jsonGet('/agents/$agentId/notes', {'notes': <dynamic>[]});
+    fake.jsonGet('/agents/$agentId/tabs', <dynamic>[]);
+  }
+
   group('SettingsScreen agent diary view', () {
-    testWidgets('tapping Diary fetches that agent\'s diary and lists every '
-        'entry with its date and content', (tester) async {
+    testWidgets('tapping Diary navigates to the Diary tab and lists that '
+        'agent\'s entries', (tester) async {
+      stubTransitTabs('agent-42');
       fake.jsonGet('/agents/agent-42/diary', {
         'entries': [
           {'date': '2026-11-01', 'content': 'First note'},
@@ -127,9 +137,11 @@ void main() {
         await settle(tester);
       });
 
-      // The request targets the tapped agent's id, not a hard-coded one.
+      // The request targets the tapped agent's id, not a hard-coded one, and
+      // the Diary tab lands focused on that agent.
       expect(fake.callCount('GET', '/agents/agent-42/diary'), 1);
-      expect(find.text('Diary — Alpha'), findsOneWidget);
+      expect(find.text('Alpha (agent-42)'), findsOneWidget);
+      expect(find.text('Date filter (YYYY-MM-DD)'), findsOneWidget);
       expect(find.text('2026-11-01'), findsOneWidget);
       expect(find.text('First note'), findsOneWidget);
       expect(find.text('2026-11-02'), findsOneWidget);
@@ -138,6 +150,7 @@ void main() {
     });
 
     testWidgets('a diary with no entries shows the empty state', (tester) async {
+      stubTransitTabs('agent-42');
       fake.jsonGet('/agents/agent-42/diary', {'entries': <dynamic>[]});
       await openAgentDiaryChip(tester);
 
@@ -147,7 +160,7 @@ void main() {
       });
 
       expect(fake.callCount('GET', '/agents/agent-42/diary'), 1);
-      expect(find.text('Diary — Alpha'), findsOneWidget);
+      expect(find.text('Alpha (agent-42)'), findsOneWidget);
       expect(find.text('No diary entries'), findsOneWidget);
     });
 
@@ -155,6 +168,7 @@ void main() {
         (tester) async {
       // The backend normally sends `entries`, but a cached/shaped body without
       // it must not throw on the `as List<dynamic>?` cast path.
+      stubTransitTabs('agent-42');
       fake.jsonGet('/agents/agent-42/diary', <String, dynamic>{});
       await openAgentDiaryChip(tester);
 
@@ -163,12 +177,13 @@ void main() {
         await settle(tester);
       });
 
-      expect(find.text('Diary — Alpha'), findsOneWidget);
+      expect(find.text('Alpha (agent-42)'), findsOneWidget);
       expect(find.text('No diary entries'), findsOneWidget);
     });
 
-    testWidgets('a failed diary fetch shows an error snackbar and no dialog',
+    testWidgets('a failed diary fetch shows the empty state and no dialog',
         (tester) async {
+      stubTransitTabs('agent-42');
       fake.jsonGet(
         '/agents/agent-42/diary',
         {'detail': 'boom'},
@@ -182,14 +197,16 @@ void main() {
       });
 
       expect(fake.callCount('GET', '/agents/agent-42/diary'), 1);
-      // `_showError` surfaces the raw ApiException string (same fidelity
-      // contract locked for the other settings error paths).
-      expect(find.textContaining('ApiException(500)'), findsWidgets);
-      expect(find.text('Diary — Alpha'), findsNothing);
-      expect(find.text('No diary entries'), findsNothing);
+      // The tab degrades to its empty state (same contract as the standalone
+      // DiaryTab suite); no dialog opens and nothing throws.
+      expect(find.text('No diary entries'), findsOneWidget);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(tester.takeException(), isNull);
     });
 
-    testWidgets('the Close button dismisses the diary dialog', (tester) async {
+    testWidgets('navigating back to Agents shows the agent list again',
+        (tester) async {
+      stubTransitTabs('agent-42');
       fake.jsonGet('/agents/agent-42/diary', {
         'entries': [
           {'date': '2026-11-01', 'content': 'First note'},
@@ -200,28 +217,29 @@ void main() {
       await withFakeHttp(fake, () async {
         await tapDiaryChip(tester);
         await settle(tester);
-        expect(find.text('Diary — Alpha'), findsOneWidget);
+        expect(find.text('First note'), findsOneWidget);
 
-        await tester.tap(find.widgetWithText(FilledButton, 'Close'));
+        await tester.tap(find.text('Agents'));
         await settle(tester);
       });
 
-      expect(find.text('Diary — Alpha'), findsNothing);
+      expect(find.text('Alpha (agent-42)'), findsNothing);
       expect(find.text('First note'), findsNothing);
     });
 
     testWidgets('a diary fetch that settles after the screen is disposed '
-        'never opens a dialog', (tester) async {
+        'is dropped silently', (tester) async {
+      stubTransitTabs('agent-42');
       final gate = Completer<http.StreamedResponse>();
       fake.handle('GET', '/agents/agent-42/diary', (_) => gate.future);
       await openAgentDiaryChip(tester);
 
       await withFakeHttp(fake, () async {
         await tapDiaryChip(tester);
-        await tester.pump();
+        await settle(tester);
       });
       expect(fake.callCount('GET', '/agents/agent-42/diary'), 1);
-      expect(find.text('Diary — Alpha'), findsNothing);
+      expect(find.text('First note'), findsNothing);
 
       // Leave Settings before the backend answers.
       await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
@@ -236,9 +254,10 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       await tester.pump();
 
-      // The `if (!mounted) return;` guard drops the late response.
-      expect(find.text('Diary — Alpha'), findsNothing);
+      // The late response lands on a disposed tree: nothing renders, nothing
+      // throws.
       expect(find.text('Late note'), findsNothing);
+      expect(tester.takeException(), isNull);
     });
   });
 }

@@ -62,6 +62,9 @@ void main() {
   setUp(() {
     fake = FakeHttp();
     apiClient = ApiClient();
+    // The merged dashboard treats a missing token as no committed session
+    // and drops the runtime fetch as stale; authenticate so data loads.
+    apiClient.setToken('test-jwt');
     backend = FakeBackend();
     disconnects = 0;
     DataCache.instance.invalidateAll();
@@ -73,6 +76,22 @@ void main() {
   });
 
   tearDown(() => DataCache.instance.invalidateAll());
+
+  /// The card's binary pause/resume button became a status menu: tap the menu
+  /// button for the current status, then pick the target status item.
+  Future<void> selectStatus(
+    WidgetTester tester,
+    String current,
+    String target,
+  ) async {
+    await tester.tap(find.byTooltip('Change status ($current)'));
+    await pumpSettled(tester);
+    await tester.tap(find.widgetWithText(PopupMenuItem<String>, target));
+    await pumpSettled(tester);
+    // Let the menu's pop transition finish so its items leave the tree
+    // before badge-text assertions run (well under the SnackBar lifetime).
+    await tester.pump(const Duration(milliseconds: 300));
+  }
 
   Future<void> startDashboard(WidgetTester tester) async {
     await tester.pumpWidget(
@@ -171,8 +190,7 @@ void main() {
         await startDashboard(tester);
         await pumpSettled(tester);
 
-        await tester.tap(find.byTooltip('Pause agent'));
-        await pumpSettled(tester);
+        await selectStatus(tester, 'Active', 'Paused');
 
         expect(find.text('Operation Failed'), findsOneWidget);
         expect(find.text('Active'), findsOneWidget); // status rolled back

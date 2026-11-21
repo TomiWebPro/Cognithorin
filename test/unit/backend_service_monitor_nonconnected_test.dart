@@ -37,14 +37,6 @@ class _TestBackendService extends BackendConnectionService {
       (store['username'], store['password']);
 
   @override
-  Future<void> saveToken(String token) async {
-    store['token'] = token;
-  }
-
-  @override
-  Future<String?> loadToken() async => store['token'];
-
-  @override
   Future<void> clearCredentials() async {
     store.remove('username');
     store.remove('password');
@@ -125,8 +117,8 @@ void main() {
       expect(notifications, 0);
     });
 
-    testWidgets('a failed 401 recovery overwrites the error but keeps the '
-        'status and emits no notification', (tester) async {
+    testWidgets('a failed 401 recovery disconnects with authentication lost '
+        'and notifies', (tester) async {
       await connect(); // no saved credentials -> recovery has nothing to use
       await dropToFailed();
 
@@ -139,16 +131,15 @@ void main() {
       await pumpHealth(tester);
 
       // _tryRecover() bails immediately (no credentials), so 'Authentication
-      // lost' is written unconditionally — but because the status is not
-      // `connected`, neither the disconnect transition nor its notification
-      // runs. The observable result is a changed error string on an otherwise
-      // unchanged, unnotified failed service.
+      // lost' is written and — matching the onUnauthorized callback's failure
+      // handler — the disconnect and its notification run unconditionally, so
+      // listeners never keep showing the stale previous error.
       expect(fake.callCount('GET', '/health'), 1);
       expect(fake.callCount('GET', '/users/me'), 1);
       expect(fake.wasCalled('POST', '/token'), isFalse);
-      expect(service.status, ConnectionStatus.failed);
+      expect(service.status, ConnectionStatus.disconnected);
       expect(service.error, 'Authentication lost');
-      expect(notifications, 0);
+      expect(notifications, 1);
     });
   });
 }

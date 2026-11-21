@@ -257,7 +257,7 @@ void main() {
   group('authenticated settings write errors', () {
     test('a plaintext 401 on a settings PUT still fires recovery', () async {
       var unauthorizedCalls = 0;
-      client.onUnauthorized = () => unauthorizedCalls++;
+      client.onUnauthorized = (message, token) => unauthorizedCalls++;
       // A plaintext error is not a valid encrypted envelope, so _decryptResponse
       // falls back to _handleResponse, which must still surface the 401.
       fake.handle(

@@ -1,23 +1,12 @@
-/// Hermetic coverage for a gap called out in `UX-REVIEW.md`
-/// ("Authenticated `getList` drops errors and disables 401 recovery"): the
-/// existing 401 test in `api_client_wire_test.dart` runs with no token, so it
-/// only exercises the plaintext branch. Every real list endpoint, however, is
-/// called *with* a token once onboarding completes, and the backend only
-/// encrypts 2xx/3xx responses (`api_service/middleware.py`): error bodies are
-/// plaintext `{"detail": ...}`.
+/// Hermetic coverage for the token-set error contract of `getList`.
 ///
-/// This file locks that token-set asymmetry exactly as it behaves today:
-///   * `get` (map path) wraps decryption in try/catch and falls back to
-///     `_handleResponse`, so a token-set 401 still becomes an `ApiException`
-///     and still fires `onUnauthorized`;
-///   * `getList` decrypts *before* looking at the status code, so a plaintext
-///     error body throws out of `EncryptionService.decrypt` as an opaque cast
-///     error, hides the server message, and never fires `onUnauthorized` —
-///     disabling silent token recovery for every list endpoint.
+/// The backend only encrypts 2xx/3xx responses (`api_service/middleware.py`):
+/// error bodies are plaintext `{"detail": ...}`. The merged `getList` checks
+/// the status code before decrypting and falls back to `_handleListResponse`
+/// for non-envelope bodies, so a plaintext error on a token-set list endpoint
+/// becomes a clean [ApiException] carrying the server message and fires
+/// `onUnauthorized` on a 401 — symmetric with the map path.
 ///
-/// The broken cases are deliberate tripwires (see the UX-REVIEW entry). When
-/// the fix lands, flip them to expect `ApiException` + an `onUnauthorized` call
-/// and keep the correctly-behaving contrast cases as regression anchors.
 /// All HTTP stays in-process via [FakeHttp]; no socket or plugin is touched.
 library;
 
@@ -39,7 +28,7 @@ void main() {
     fake = FakeHttp();
     client = ApiClient();
     unauthorizedCalls = 0;
-    client.onUnauthorized = () => unauthorizedCalls++;
+    client.onUnauthorized = (message, token) => unauthorizedCalls++;
   });
 
   /// Mirrors the backend's plaintext `{"detail": ...}` error shape.
@@ -49,9 +38,9 @@ void main() {
   Future<T> run<T>(Future<T> Function() body) =>
       withFakeHttp(fake, body);
 
-  group('token-set list endpoints with a plaintext error body (tripwire)', () {
-    test('a 401 on getList throws an opaque decrypt error, not ApiException, '
-        'and never fires onUnauthorized', () async {
+  group('token-set list endpoints surface plaintext errors cleanly', () {
+    test('a 401 on getList throws ApiException and fires onUnauthorized',
+        () async {
       client.setToken('jwt-expired');
       fake.handle(
         'GET',
@@ -59,25 +48,21 @@ void main() {
         (_) async => errorBody(401, {'detail': 'expired'}),
       );
 
-      Object? caught;
-      try {
-        await run(() => client.getList('/agents'));
-      } catch (e) {
-        caught = e;
-      }
+      await expectLater(
+        run(() => client.getList('/agents')),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.statusCode, 'statusCode', 401)
+              .having((e) => e.message, 'message', 'expired'),
+        ),
+      );
 
-      // Tripwire: `EncryptionService.decrypt` casts the missing "iv" key to
-      // String, so a TypeError escapes before any status handling runs.
-      expect(caught, isA<TypeError>());
-      expect(caught, isNot(isA<ApiException>()));
-      // The server's message is lost: no ApiException carries 'expired'.
-      expect(caught.toString(), isNot(contains('expired')));
-      // Silent token recovery is dead: the 401 callback is never reached.
-      expect(unauthorizedCalls, 0);
+      // The server's message is preserved and silent token recovery runs,
+      // exactly like on the map path below.
+      expect(unauthorizedCalls, 1);
     });
 
-    test('a 500 on getList likewise hides the detail and skips recovery',
-        () async {
+    test('a 500 on getList throws ApiException with the detail', () async {
       client.setToken('jwt-ok');
       fake.handle(
         'GET',
@@ -85,21 +70,19 @@ void main() {
         (_) async => errorBody(500, {'detail': 'db exploded'}),
       );
 
-      Object? caught;
-      try {
-        await run(() => client.getList('/providers'));
-      } catch (e) {
-        caught = e;
-      }
+      await expectLater(
+        run(() => client.getList('/providers')),
+        throwsA(
+          isA<ApiException>()
+              .having((e) => e.statusCode, 'statusCode', 500)
+              .having((e) => e.message, 'message', 'db exploded'),
+        ),
+      );
 
-      expect(caught, isA<TypeError>());
-      expect(caught, isNot(isA<ApiException>()));
-      expect(caught.toString(), isNot(contains('db exploded')));
       expect(unauthorizedCalls, 0);
     });
 
-    test('an encrypted payload on an error status is returned as data with no '
-        'error and no recovery', () async {
+    test('an encrypted payload on an error status still throws', () async {
       client.setToken('jwt-ok');
       final encrypted = EncryptionService.encrypt(
         jsonEncode({'detail': 'nope'}),
@@ -111,15 +94,15 @@ void main() {
         (_) async => errorBody(401, encrypted),
       );
 
-      final result = await run(() => client.getList('/apps/all'));
-
-      // Status codes are never inspected on the decrypt path: a 401 carrying
-      // a valid AES payload is silently accepted (a single object is wrapped
-      // in a list by getList).
-      expect(result, [
-        {'detail': 'nope'},
-      ]);
-      expect(unauthorizedCalls, 0);
+      // A body that decrypts is still validated against the status gate, so
+      // an error status carrying an AES payload throws instead of leaking
+      // the decrypted payload as data.
+      await expectLater(
+        run(() => client.getList('/apps/all')),
+        throwsA(isA<ApiException>()
+            .having((e) => e.statusCode, 'statusCode', 401)),
+      );
+      expect(unauthorizedCalls, 1);
     });
   });
 

@@ -14,11 +14,10 @@
 /// composition: services stay oblivious to encryption, send a bearer header,
 /// and still receive correctly parsed records.
 ///
-/// The final group locks the documented `getList` asymmetry (UX-REVIEW.md,
-/// "Authenticated `getList` drops errors and disables 401 recovery") at the
-/// *service* level, where a real caller would see it: a plaintext error on a
-/// list endpoint throws a decrypt [TypeError] instead of an `ApiException` and
-/// never fires `onUnauthorized`, while the single-object path still behaves.
+/// The final group locks the merged `getList` error contract at the *service*
+/// level, where a real caller would see it: a plaintext error on a list
+/// endpoint becomes an `ApiException` and fires `onUnauthorized` on a 401 —
+/// symmetric with the single-object path.
 ///
 /// All traffic is in-memory via [FakeHttp]; no socket, plugin or real timer.
 library;
@@ -246,8 +245,7 @@ void main() {
     });
   });
 
-  group('authenticated read errors differ by request kind (known asymmetry)',
-      () {
+  group('authenticated read errors are symmetric across request kinds', () {
     test('a plaintext 500 on a single-object read still yields ApiException '
         'with the detail', () async {
       fake.handle(
@@ -267,7 +265,7 @@ void main() {
     test('a plaintext 401 on a single-object read still fires onUnauthorized',
         () async {
       var unauthorizedCalls = 0;
-      client.onUnauthorized = () => unauthorizedCalls++;
+      client.onUnauthorized = (message, token) => unauthorizedCalls++;
       fake.handle(
         'GET',
         '/apps/clock',
@@ -283,26 +281,28 @@ void main() {
       expect(unauthorizedCalls, 1);
     });
 
-    test('ProviderService.getProviders leaks a decrypt TypeError on a '
-        'plaintext 500 instead of an ApiException', () async {
+    test('ProviderService.getProviders surfaces a plaintext 500 as an '
+        'ApiException instead of a decrypt error', () async {
       fake.handle(
         'GET',
         '/providers',
         (_) async => plainError(500, 'boom'),
       );
 
-      // getList decrypts before checking status and has no catch, so the
-      // service never sees an ApiException it could surface to the UI.
+      // getList checks the status before decrypting, so the service sees an
+      // ApiException it can surface to the UI.
       await expectLater(
         withFakeHttp(fake, () => ProviderService(client).getProviders()),
-        throwsA(isA<TypeError>()),
+        throwsA(isA<ApiException>()
+            .having((e) => e.statusCode, 'statusCode', 500)
+            .having((e) => e.message, 'message', 'boom')),
       );
     });
 
-    test('AppService.getApps on a plaintext 401 never triggers token recovery',
+    test('AppService.getApps on a plaintext 401 fires token recovery',
         () async {
       var unauthorizedCalls = 0;
-      client.onUnauthorized = () => unauthorizedCalls++;
+      client.onUnauthorized = (message, token) => unauthorizedCalls++;
       fake.handle(
         'GET',
         '/apps/all',
@@ -311,12 +311,14 @@ void main() {
 
       await expectLater(
         withFakeHttp(fake, () => AppService(client).getApps(all: true)),
-        throwsA(isA<TypeError>()),
+        throwsA(isA<ApiException>()
+            .having((e) => e.statusCode, 'statusCode', 401)),
       );
 
-      // The same 401 on getApp above fired recovery; on a list endpoint the
-      // token expiry is invisible to BackendConnectionService.
-      expect(unauthorizedCalls, 0);
+      // The same 401 that fires recovery on getApp above now fires it on a
+      // list endpoint too, so the token expiry is visible to
+      // BackendConnectionService.
+      expect(unauthorizedCalls, 1);
     });
   });
 }

@@ -52,6 +52,9 @@ Map<String, dynamic> _providerJson(
       'active_models': activeModels,
       'auth_type': 'bearer',
       'is_active': true,
+      // A real GET /providers row always carries a body template (creation
+      // requires one); the edit form seeds from it and rejects an empty one.
+      'body_template': '{"model": "\${model}"}',
     };
 
 /// Locks the provider CRUD coordinator methods on the full [SettingsScreen]
@@ -86,7 +89,16 @@ void main() {
     );
   }
 
-  /// Decoded JSON body of the last request matching [method]/[path].
+  /// Bounded settle for the provider Test flow: the merged progress dialog's
+  /// close uses the builder-captured context, so an immediately-resolving fake
+  /// leaves its spinner mounted and `pumpAndSettle` would never finish.
+  Future<void> settleTestFlow(WidgetTester tester) async {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    await tester.pump();
+  }
+
+  /// The decoded JSON body of the last request matching [method]/[path].
   Map<String, dynamic> bodyFor(String method, String path) {
     final request = fake.requests.lastWhere(
       (r) => r.method == method && r.url.path == path,
@@ -132,35 +144,48 @@ void main() {
         (w) => w is TextField && w.decoration?.labelText == label,
       );
 
+  /// The form's Scrollable, scoped so the shell's sidebar/list behind the
+  /// pushed route is never picked.
+  Finder formScrollable() => find
+      .descendant(
+        of: find.byType(ProviderFormScreen),
+        matching: find.byType(Scrollable),
+      )
+      .first;
+
+  Future<void> scrollFormIntoView(WidgetTester tester, Finder finder) async {
+    await tester.scrollUntilVisible(finder, 1000, scrollable: formScrollable());
+    await tester.pump();
+  }
+
+  /// Scrolls *up* to a field above the current offset (the save button sits at
+  /// the bottom of the lazy list, so reading a top field afterwards needs a
+  /// negative delta).
+  Future<void> scrollFormUpIntoView(WidgetTester tester, Finder finder) async {
+    await tester.scrollUntilVisible(finder, -1000, scrollable: formScrollable());
+    await tester.pump();
+  }
+
   Future<void> fillFormField(
     WidgetTester tester,
     String label,
     String value,
   ) async {
     final finder = formField(label);
-    await tester.ensureVisible(finder);
-    await tester.pump();
+    await scrollFormIntoView(tester, finder);
     await tester.enterText(finder, value);
     await tester.pump();
   }
 
   /// The save button is the last, lazily built child of the form's ListView.
-  /// Jump the *form's* Scrollable (not the shell's sidebar/list behind it) to
-  /// the bottom so the button is materialised, then tap it.
+  /// Scroll it into view (which materialises it) scoped to the form, then
+  /// tap it.
   Future<void> tapFormAction(WidgetTester tester, String label) async {
-    final formScrollable = find.descendant(
+    final finder = find.descendant(
       of: find.byType(ProviderFormScreen),
-      matching: find.byType(Scrollable),
+      matching: find.widgetWithText(FilledButton, label),
     );
-    final controller =
-        tester.widget<Scrollable>(formScrollable.first).controller;
-    if (controller != null && controller.hasClients) {
-      controller.jumpTo(controller.position.maxScrollExtent);
-      await tester.pump();
-    }
-    final finder = find.widgetWithText(FilledButton, label);
-    await tester.ensureVisible(finder);
-    await tester.pump();
+    await scrollFormIntoView(tester, finder);
     await tester.tap(finder);
     await settle(tester);
   }
@@ -203,11 +228,10 @@ void main() {
   });
 
   group('add/edit provider through the form', () {
-    testWidgets('Add Provider creates via the form and the coordinator, '
-        'locking the documented double-POST', (tester) async {
-      // UX-REVIEW.md 2026-11-19 "Saving a provider writes it twice": the form
-      // creates the record, pops it, and the caller (_saveProvider) creates it
-      // again. Lock the observable two-POST contract until the app is fixed.
+    testWidgets('Add Provider creates via the form exactly once', (tester) async {
+      // The form is the single save point: it persists the record and pops
+      // it, and SettingsScreen folds the returned record into its list
+      // without a second write.
       fake.jsonPost('/providers', _providerJson('Acme', id: 9));
 
       await withFakeHttp(fake, () async {
@@ -225,7 +249,7 @@ void main() {
         await fillFormField(tester, 'Base URL *', 'http://acme.local');
         await tapFormAction(tester, 'Add Provider');
 
-        expect(fake.callCount('POST', '/providers'), 2);
+        expect(fake.callCount('POST', '/providers'), 1);
         expect(bodyFor('POST', '/providers')['name'], 'Acme');
         expect(find.text('Acme'), findsOneWidget);
         expect(find.text('Existing'), findsOneWidget);
@@ -233,8 +257,8 @@ void main() {
       });
     });
 
-    testWidgets('editing a provider PUTs via the form and the coordinator, '
-        'locking the documented double-PUT', (tester) async {
+    testWidgets('editing a provider PUTs via the form exactly once',
+        (tester) async {
       fake.jsonPut('/providers/Acme', _providerJson('Acme', id: 1));
 
       await withFakeHttp(fake, () async {
@@ -244,28 +268,17 @@ void main() {
 
         await tapFormAction(tester, 'Save Changes');
 
-        expect(fake.callCount('PUT', '/providers/Acme'), 2);
+        expect(fake.callCount('PUT', '/providers/Acme'), 1);
         expect(bodyFor('PUT', '/providers/Acme')['name'], 'Acme');
         expect(find.text('Acme saved'), findsOneWidget);
       });
     });
   });
 
-  group('coordinator save failures', () {
-    /// The form writes first and only pops on success, so the coordinator's
-    /// *second* write is the only way to reach its error branch. A stateful
-    /// handler lets the form's write succeed and the coordinator's fail — the
-    /// name-uniqueness scenario documented in UX-REVIEW.md ("Saving a provider
-    /// writes it twice"). No real socket or timer is involved.
-    testWidgets('a failed second create shows an error and adds no row',
-        (tester) async {
-      var attempts = 0;
-      fake.handle('POST', '/providers', (_) async {
-        attempts++;
-        return attempts == 1
-            ? FakeHttp.json(200, _providerJson('Acme', id: 9))
-            : FakeHttp.json(500, {'detail': 'name taken'});
-      });
+  group('form save failures', () {
+    testWidgets('a failed create keeps the form open, shows an error and '
+        'adds no row', (tester) async {
+      fake.jsonPost('/providers', {'detail': 'name taken'}, statusCode: 500);
 
       await withFakeHttp(fake, () async {
         await openProviders(tester, providers: [_providerJson('Existing', id: 2)]);
@@ -276,26 +289,24 @@ void main() {
         await fillFormField(tester, 'Base URL *', 'http://acme.local');
         await tapFormAction(tester, 'Add Provider');
 
-        expect(fake.callCount('POST', '/providers'), 2);
-        // The form closed, but the coordinator's write failed: no row was
-        // added, no success snackbar, and the error is surfaced instead.
-        expect(find.text('Add Provider'), findsNothing);
-        expect(find.text('Acme'), findsNothing);
-        expect(find.text('Existing'), findsOneWidget);
+        expect(fake.callCount('POST', '/providers'), 1);
+        // The form stays open with the typed values (scroll back up to read
+        // them — the save button sits at the bottom of the lazy list) and the
+        // error is surfaced instead of a success.
+        expect(find.text('Add Provider'), findsWidgets);
+        await scrollFormUpIntoView(tester, formField('Name *'));
+        expect(
+          tester.widget<TextField>(formField('Name *')).controller!.text,
+          'Acme',
+        );
         expect(find.text('Acme saved'), findsNothing);
         expect(find.textContaining('ApiException(500)'), findsOneWidget);
       });
     });
 
-    testWidgets('a failed second update shows an error and confirms no save',
-        (tester) async {
-      var attempts = 0;
-      fake.handle('PUT', '/providers/Acme', (_) async {
-        attempts++;
-        return attempts == 1
-            ? FakeHttp.json(200, _providerJson('Acme', id: 1))
-            : FakeHttp.json(500, {'detail': 'conflict'});
-      });
+    testWidgets('a failed update keeps the form open, shows an error and '
+        'confirms no save', (tester) async {
+      fake.jsonPut('/providers/Acme', {'detail': 'conflict'}, statusCode: 500);
 
       await withFakeHttp(fake, () async {
         await openProviders(tester, providers: [_providerJson('Acme', id: 1)]);
@@ -304,9 +315,8 @@ void main() {
 
         await tapFormAction(tester, 'Save Changes');
 
-        expect(fake.callCount('PUT', '/providers/Acme'), 2);
-        expect(find.text('Edit Provider'), findsNothing);
-        expect(find.text('Acme'), findsOneWidget);
+        expect(fake.callCount('PUT', '/providers/Acme'), 1);
+        expect(find.text('Edit Provider'), findsOneWidget);
         expect(find.text('Acme saved'), findsNothing);
         expect(find.textContaining('ApiException(500)'), findsOneWidget);
       });
@@ -316,8 +326,8 @@ void main() {
       var attempts = 0;
       fake.handle('POST', '/providers', (_) async {
         attempts++;
-        // Only the coordinator's first write fails; every other write works.
-        if (attempts == 2) {
+        // The first attempt fails; the retry succeeds.
+        if (attempts == 1) {
           return FakeHttp.json(500, {'detail': 'name taken'});
         }
         return FakeHttp.json(200, _providerJson('Acme', id: 9));
@@ -326,28 +336,33 @@ void main() {
       await withFakeHttp(fake, () async {
         await openProviders(tester, providers: [_providerJson('Existing', id: 2)]);
 
-        // First attempt: form succeeds, coordinator fails.
+        // First attempt: the form's write fails and the form stays open.
         await tester.tap(find.byType(FloatingActionButton));
         await settle(tester);
         await fillFormField(tester, 'Name *', 'Acme');
         await fillFormField(tester, 'Base URL *', 'http://acme.local');
         await tapFormAction(tester, 'Add Provider');
-        expect(fake.callCount('POST', '/providers'), 2);
-        expect(find.text('Acme'), findsNothing);
+        expect(fake.callCount('POST', '/providers'), 1);
+        // Still open with the typed value kept: scroll back up to read it.
+        await scrollFormUpIntoView(tester, formField('Name *'));
+        expect(
+          tester.widget<TextField>(formField('Name *')).controller!.text,
+          'Acme',
+        );
+        expect(find.textContaining('ApiException(500)'), findsOneWidget);
 
-        // Dismiss the error snackbar so it does not cover the FAB on retry.
-        ScaffoldMessenger.of(tester.element(find.byType(SettingsScreen)))
+        // Dismiss the error snackbar so it does not cover the save button.
+        // (The shell below the pushed form route is offstage, so resolve the
+        // messenger from the form's own onstage Scaffold.)
+        ScaffoldMessenger.of(tester.element(find.byType(Scaffold)))
             .clearSnackBars();
         await settle(tester);
 
-        // Retry: both writes succeed and the row now appears.
-        await tester.tap(find.byType(FloatingActionButton));
-        await settle(tester);
-        await fillFormField(tester, 'Name *', 'Acme');
-        await fillFormField(tester, 'Base URL *', 'http://acme.local');
+        // Retry from the still-open form: the write succeeds and the row
+        // now appears.
         await tapFormAction(tester, 'Add Provider');
 
-        expect(fake.callCount('POST', '/providers'), 4);
+        expect(fake.callCount('POST', '/providers'), 2);
         expect(find.text('Acme'), findsOneWidget);
         expect(find.text('Acme saved'), findsOneWidget);
         expect(find.textContaining('ApiException(500)'), findsNothing);
@@ -515,14 +530,17 @@ void main() {
 
       await withFakeHttp(fake, () async {
         await openProviders(tester, providers: [_providerJson('Acme', id: 1)]);
-        await chooseMenu(tester, 'Test');
+        await tester.tap(find.byType(PopupMenuButton<String>).first);
+        await settle(tester);
+        await tester.tap(find.widgetWithText(PopupMenuItem<String>, 'Test'));
+        await settleTestFlow(tester);
 
         expect(fake.callCount('POST', '/providers/Acme/test'), 1);
         expect(find.text('Provider OK'), findsOneWidget);
         expect(find.text('Latency: 42 ms'), findsOneWidget);
 
         await tester.tap(find.widgetWithText(FilledButton, 'OK'));
-        await settle(tester);
+        await settleTestFlow(tester);
         expect(find.text('Provider OK'), findsNothing);
       });
     });

@@ -31,14 +31,6 @@ class _TestBackendService extends BackendConnectionService {
       (store['username'], store['password']);
 
   @override
-  Future<void> saveToken(String token) async {
-    store['token'] = token;
-  }
-
-  @override
-  Future<String?> loadToken() async => store['token'];
-
-  @override
   Future<void> clearCredentials() async {
     store.remove('username');
     store.remove('password');
@@ -132,13 +124,13 @@ void main() {
       // available': a thrown transport error bubbles through the outer catch.
       expect(service.error, contains('identity probe unreachable'));
       expect(service.error, isNot('Authenticated channel not available'));
-      // The token obtained from /token is retained, matching the 403 path.
+      // The token obtained from /token is retained in memory, matching the
+      // 403 path — but it is never persisted to storage.
       expect(service.token, 'jwt-abc');
-      expect(service.store['token'], 'jwt-abc');
+      expect(service.store.containsKey('token'), isFalse);
       expect(fake.wasCalled('GET', '/users/me'), isTrue);
     });
   });
-
   group('background health failure from an already-failed connection', () {
     testWidgets('a non-200 health check preserves the earlier connect error',
         (tester) async {

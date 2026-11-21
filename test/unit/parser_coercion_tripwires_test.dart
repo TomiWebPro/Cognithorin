@@ -1,55 +1,44 @@
 import 'package:cognithor_frontend/services/api_service/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// Tripwires for the parser-coercion work the `fe-api` dept has merged into
-/// `build/frontend` (commits `38afbac`, `910466c`, `921f96c`, `a0c4f59`,
-/// `0e9bcf3`, `0872d14`): scalar echoes of string/bool/int fields and
-/// fractional-or-string numerics are coerced there instead of rejected.
+/// Coercion contracts for the parser-coercion work the `fe-api` dept merged
+/// (commits `38afbac`, `910466c`, `921f96c`, `a0c4f59`, `0e9bcf3`,
+/// `0872d14`): scalar echoes of string/bool/int fields and fractional-or-string
+/// numerics are coerced instead of rejected.
 ///
-/// This branch (`build/fe-test`) still builds against the *strict* parsers, so
-/// these tests lock what the app actually does today: a `TypeError` for a
-/// wrongly-typed field, or a silently-wrong flag. They are deliberately
-/// tripwires, not endorsement of the behaviour. When the `fe-api` coercion
-/// changes land on this branch, flip each expectation to the coerced value in
-/// the same commit that merges the code (the way the existing
-/// `service_response_edges_test.dart` tripwires are written).
+/// These tests lock the merged behaviour: every wrongly-typed field below is
+/// coerced to the documented value instead of throwing a `TypeError`.
 void main() {
-  group('ProviderRecord strict-cast tripwires (fe-api coercion pending)', () {
-    test('a non-string name throws on the required as String cast', () {
-      expect(
-        () => ProviderRecord.fromJson({
-          'name': 123,
-          'base_url': 'http://x',
-        }),
-        throwsA(isA<TypeError>()),
-      );
+  group('ProviderRecord coerced casts', () {
+    test('a non-string name is stringified', () {
+      final record = ProviderRecord.fromJson({
+        'name': 123,
+        'base_url': 'http://x',
+      });
+      expect(record.name, '123');
     });
 
-    test('a numeric headers_template value throws on the as String cast', () {
-      expect(
-        () => ProviderRecord.fromJson({
-          'name': 'p',
-          'headers_template': {'X-Retry': 3},
-        }),
-        throwsA(isA<TypeError>()),
-      );
+    test('a numeric headers_template value is stringified', () {
+      final record = ProviderRecord.fromJson({
+        'name': 'p',
+        'headers_template': {'X-Retry': 3},
+      });
+      expect(record.headersTemplate, {'X-Retry': '3'});
     });
 
-    test('a numeric models value throws on the as String cast', () {
-      expect(
-        () => ProviderRecord.fromJson({
-          'name': 'p',
-          'models': {'gpt-4o': 1},
-        }),
-        throwsA(isA<TypeError>()),
-      );
+    test('a numeric models value is stringified', () {
+      final record = ProviderRecord.fromJson({
+        'name': 'p',
+        'models': {'gpt-4o': 1},
+      });
+      expect(record.models, {'gpt-4o': '1'});
     });
 
-    /// Unlike the casts above, `active_models` uses `v == true`, so a scalar
-    /// truthy echo does not throw — it is silently read as *inactive*. This is
-    /// the exact bug `fe-api` commit `921f96c` fixes; lock the wrong result so
-    /// the coercion change is forced to update this expectation.
-    test('a scalar truthy active_models echo is silently read as inactive', () {
+    /// Unlike the casts above, `active_models` used to use `v == true`, so a
+    /// scalar truthy echo was silently read as *inactive*. The coercion fix
+    /// (`921f96c`) routes values through `_coerceBool`, so truthy scalars
+    /// now read as active.
+    test('a scalar truthy active_models echo is read as active', () {
       final numeric = ProviderRecord.fromJson({
         'name': 'p',
         'active_models': {'gpt-4o': 1},
@@ -59,75 +48,77 @@ void main() {
         'active_models': {'gpt-4o': 'true'},
       });
 
-      expect(numeric.activeModels['gpt-4o'], isFalse);
-      expect(textual.activeModels['gpt-4o'], isFalse);
+      expect(numeric.activeModels['gpt-4o'], isTrue);
+      expect(textual.activeModels['gpt-4o'], isTrue);
     });
 
-    test('numeric is_streaming / is_active flags throw on the as bool? cast',
-        () {
+    test('numeric is_streaming / is_active flags are coerced to bool', () {
       expect(
-        () => ProviderRecord.fromJson({'name': 'p', 'is_streaming': 1}),
-        throwsA(isA<TypeError>()),
+        ProviderRecord.fromJson({'name': 'p', 'is_streaming': 1}).isStreaming,
+        isTrue,
       );
       expect(
-        () => ProviderRecord.fromJson({'name': 'p', 'is_active': 1}),
-        throwsA(isA<TypeError>()),
+        ProviderRecord.fromJson({'name': 'p', 'is_active': 1}).isActive,
+        isTrue,
       );
     });
 
-    test('fractional numeric fields throw on the strict as int? cast', () {
+    test('fractional numeric fields are truncated to int', () {
       for (final key in ['max_retries', 'timeout_seconds', 'max_concurrent']) {
-        expect(
-          () => ProviderRecord.fromJson({'name': 'p', key: 3.0}),
-          throwsA(isA<TypeError>()),
-          reason: '$key should reject a SQLite REAL encoding today',
-        );
+        final record = ProviderRecord.fromJson({'name': 'p', key: 3.0});
+        final value = switch (key) {
+          'max_retries' => record.maxRetries,
+          'timeout_seconds' => record.timeoutSeconds,
+          _ => record.maxConcurrent,
+        };
+        expect(value, 3, reason: '$key should truncate a SQLite REAL encoding');
       }
     });
 
-    test('numeric-string numeric fields throw on the strict as int? cast', () {
+    test('numeric-string numeric fields are parsed to int', () {
       expect(
-        () => ProviderRecord.fromJson({'name': 'p', 'timeout_seconds': '60'}),
-        throwsA(isA<TypeError>()),
+        ProviderRecord.fromJson({'name': 'p', 'timeout_seconds': '60'})
+            .timeoutSeconds,
+        60,
       );
     });
   });
 
-  group('AppRecord / AppParameter strict-cast tripwires (fe-api coercion '
-      'pending)', () {
-    test('a fractional timeout_seconds throws on the strict as int? cast', () {
+  group('AppRecord / AppParameter coerced casts', () {
+    test('a fractional timeout_seconds is truncated to int', () {
       expect(
-        () => AppRecord.fromJson({'app_id': 'clock', 'timeout_seconds': 30.0}),
-        throwsA(isA<TypeError>()),
+        AppRecord.fromJson({'app_id': 'clock', 'timeout_seconds': 30.0})
+            .timeoutSeconds,
+        30,
       );
     });
 
-    test('a numeric-string timeout_seconds throws on the strict as int? cast',
-        () {
+    test('a numeric-string timeout_seconds is parsed to int', () {
       expect(
-        () => AppRecord.fromJson({'app_id': 'clock', 'timeout_seconds': '30'}),
-        throwsA(isA<TypeError>()),
+        AppRecord.fromJson({'app_id': 'clock', 'timeout_seconds': '30'})
+            .timeoutSeconds,
+        30,
       );
     });
 
-    test('a scalar required flag throws on the strict as bool? cast', () {
+    test('a scalar required flag is coerced to bool', () {
       expect(
-        () => AppParameter.fromJson({'name': 'op', 'required': 1}),
-        throwsA(isA<TypeError>()),
+        AppParameter.fromJson({'name': 'op', 'required': 1}).required,
+        isTrue,
       );
     });
 
-    test('a numeric manifest default throws on the strict as String? cast', () {
+    test('a numeric manifest default is kept verbatim', () {
       expect(
-        () => AppParameter.fromJson({'name': 'poll', 'default': 20}),
-        throwsA(isA<TypeError>()),
+        AppParameter.fromJson({'name': 'poll', 'default': 20}).defaultValue,
+        20,
       );
     });
 
-    test('a numeric enum entry throws on the strict as String cast', () {
+    test('numeric enum entries are stringified', () {
       expect(
-        () => AppParameter.fromJson({'name': 'op', 'enum': [1, 2]}),
-        throwsA(isA<TypeError>()),
+        AppParameter.fromJson({'name': 'op', 'enum': [1, 2]}).enumValues,
+        ['1', '2'],
       );
     });
   });
@@ -135,16 +126,10 @@ void main() {
   /// The first tripwire batch locked the *numeric* provider echoes (`name`,
   /// `models`, `headers_template` values, bool flags, numeric fields). Commit
   /// `910466c` (fe-api) also coerces every other string-valued provider field
-  /// through `_coerceString`/`?.toString()`, but this branch still uses a
-  /// strict `as String?` cast for each one. Lock that strictness here so the
-  /// coercion merge has to update these expectations instead of silently
-  /// changing what a malformed provider row does.
-  group('ProviderRecord scalar-string echoes (fe-api _coerceString pending)',
-      () {
-    test('scalar URL / path / template fields throw on the as String? cast',
-        () {
-      // `_coerceString(value, fallback)` in fe-api turns each of these into
-      // `value.toString()` (e.g. 3 -> '3'); today the strict cast throws.
+  /// through `_coerceString`/`?.toString()`: each scalar below stringifies
+  /// instead of throwing.
+  group('ProviderRecord scalar-string echoes (coerced)', () {
+    test('scalar URL / path / template fields are stringified', () {
       for (final key in [
         'base_url',
         'endpoint_path',
@@ -154,87 +139,74 @@ void main() {
         'response_usage_input_path',
         'response_usage_output_path',
       ]) {
-        expect(
-          () => ProviderRecord.fromJson({'name': 'p', key: 3}),
-          throwsA(isA<TypeError>()),
-          reason: '$key should reject a JSON number today',
-        );
+        final record = ProviderRecord.fromJson({'name': 'p', key: 3});
+        final value = record.toJson()[key];
+        expect(value, '3', reason: '$key should stringify a JSON number');
       }
     });
 
-    test('a scalar nullable string field throws on the as String? cast', () {
+    test('a scalar nullable string field is stringified', () {
       // These two have no `?? fallback`, so fe-api keeps them nullable via
-      // `?.toString()`; the strict cast on this branch still throws.
+      // `?.toString()`; a scalar still stringifies instead of throwing.
       for (final key in ['auth_header_name', 'response_usage_cost_path']) {
-        expect(
-          () => ProviderRecord.fromJson({'name': 'p', key: 3}),
-          throwsA(isA<TypeError>()),
-          reason: '$key should reject a JSON number today',
-        );
+        final record = ProviderRecord.fromJson({'name': 'p', key: 3});
+        final value = record.toJson()[key];
+        expect(value, '3', reason: '$key should stringify a JSON number');
       }
     });
   });
 
   /// fe-api's `_coerceStringMap` decodes a JSON-encoded object for the three
   /// map-valued provider fields, mirroring the backend's own row converters
-  /// (`_j`/`_jd`/`_jb` in `endpoint/database.py`). The strict `as Map` cast on
-  /// this branch rejects such a scalar echo with a TypeError. Lock the three
-  /// fields separately so a partial coercion merge is caught.
-  group('ProviderRecord stringified-map echoes (fe-api _coerceStringMap '
-      'pending)', () {
-    test('a JSON-encoded models string throws on the strict as Map cast', () {
-      expect(
-        () => ProviderRecord.fromJson({
-          'name': 'p',
-          'models': '{"gpt-4o":"GPT 4o"}',
-        }),
-        throwsA(isA<TypeError>()),
-      );
+  /// (`_j`/`_jd`/`_jb` in `endpoint/database.py`). A stringified map is
+  /// decoded the same way the backend decodes it instead of throwing.
+  group('ProviderRecord stringified-map echoes (decoded)', () {
+    test('a JSON-encoded models string is decoded to a map', () {
+      final record = ProviderRecord.fromJson({
+        'name': 'p',
+        'models': '{"gpt-4o":"GPT 4o"}',
+      });
+      expect(record.models, {'gpt-4o': 'GPT 4o'});
     });
 
-    test('a JSON-encoded headers_template string throws on the strict as Map '
-        'cast', () {
-      expect(
-        () => ProviderRecord.fromJson({
-          'name': 'p',
-          'headers_template': '{"X-Tenant":"acme"}',
-        }),
-        throwsA(isA<TypeError>()),
-      );
+    test('a JSON-encoded headers_template string is decoded to a map', () {
+      final record = ProviderRecord.fromJson({
+        'name': 'p',
+        'headers_template': '{"X-Tenant":"acme"}',
+      });
+      expect(record.headersTemplate, {'X-Tenant': 'acme'});
     });
 
-    test('a JSON-encoded active_models string throws on the strict as Map cast',
-        () {
-      expect(
-        () => ProviderRecord.fromJson({
-          'name': 'p',
-          'active_models': '{"gpt-4o":true}',
-        }),
-        throwsA(isA<TypeError>()),
-      );
+    test('a JSON-encoded active_models string is decoded to a map', () {
+      final record = ProviderRecord.fromJson({
+        'name': 'p',
+        'active_models': '{"gpt-4o":true}',
+      });
+      expect(record.activeModels, {'gpt-4o': true});
     });
   });
 
   /// Commit `0872d14` (fe-api) coerces the remaining AppParameter string
   /// fields and accepts a scalar `enum` as a one-element list via
-  /// `_coerceStringList`. This branch casts all four strictly, so lock the
-  /// TypeError until that merge lands and these expectations are flipped to
-  /// the coerced values ('3' / ['send']).
-  group('AppParameter scalar echoes (fe-api coercion pending)', () {
-    test('scalar name / type / description throw on the as String? cast', () {
+  /// `_coerceStringList`: scalars stringify and a scalar enum becomes a
+  /// single-element list.
+  group('AppParameter scalar echoes (coerced)', () {
+    test('scalar name / type / description are stringified', () {
       for (final key in ['name', 'type', 'description']) {
-        expect(
-          () => AppParameter.fromJson({key: 3}),
-          throwsA(isA<TypeError>()),
-          reason: '$key should reject a JSON number today',
-        );
+        final param = AppParameter.fromJson({key: 3});
+        final value = switch (key) {
+          'name' => param.name,
+          'type' => param.type,
+          _ => param.description,
+        };
+        expect(value, '3', reason: '$key should stringify a JSON number');
       }
     });
 
-    test('a scalar enum (not a list) throws on the as List<dynamic>? cast', () {
+    test('a scalar enum becomes a single-element list', () {
       expect(
-        () => AppParameter.fromJson({'name': 'op', 'enum': 'send'}),
-        throwsA(isA<TypeError>()),
+        AppParameter.fromJson({'name': 'op', 'enum': 'send'}).enumValues,
+        ['send'],
       );
     });
   });

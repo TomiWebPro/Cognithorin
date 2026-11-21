@@ -223,7 +223,9 @@ void main() {
       await withFakeHttp(fake, () async {
         await tester.tap(find.byType(FloatingActionButton));
         await pumpSettled(tester);
-        await tester.enterText(fieldByLabel('Time'), '2026-06-09T11:00:00Z');
+        // Far-future: the merged form rejects past agent-times against the
+        // agent clock, and the old fixed 2026 date has aged into the past.
+        await tester.enterText(fieldByLabel('Time'), '2126-06-09T11:00:00Z');
         await tester.enterText(fieldByLabel('Message'), 'Wake up');
         await tester.tap(find.widgetWithText(FilledButton, 'Create'));
         await pumpSettled(tester);

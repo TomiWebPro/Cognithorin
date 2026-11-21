@@ -59,6 +59,9 @@ void main() {
     setUp(() {
       fake = FakeHttp();
       apiClient = ApiClient();
+      // The merged screens guard every fetch with a committed-session check
+      // that requires an authenticated client (JWT is in-memory only).
+      apiClient.setToken('test-jwt');
     });
 
     testWidgets('an agent row with no _name renders its raw id', (tester) async {
@@ -89,7 +92,9 @@ void main() {
 
       await withFakeHttp(fake, () async {
         await tester.pumpWidget(
-          MaterialApp(home: StatsScreen(apiClient: apiClient)),
+          MaterialApp(
+              home: StatsScreen(
+                  apiClient: apiClient, backendService: _FakeBackend())),
         );
         // Three sequential awaits settle over a handful of frames; the loading
         // spinner animates indefinitely so pumpAndSettle is not usable here.
@@ -111,6 +116,9 @@ void main() {
     setUp(() {
       fake = FakeHttp();
       apiClient = ApiClient();
+      // The merged dashboard guards every fetch with a committed-session
+      // check that requires an authenticated client (JWT is in-memory only).
+      apiClient.setToken('test-jwt');
       backend = _FakeBackend();
       // Harmless responses for the screen's background settings prefetch.
       fake.jsonGet('/providers', <dynamic>[]);
@@ -147,8 +155,10 @@ void main() {
         await pumpSettled(tester);
 
         expect(find.text('Context — Alpha'), findsOneWidget);
+        // Fractional seconds are stripped but the zone is kept and labelled,
+        // so a UTC instant never reads as local time.
         expect(
-          find.text('Last updated: 2026-02-03 10:15:30'),
+          find.text('Last updated: 2026-02-03 10:15:30 UTC'),
           findsOneWidget,
         );
         // No raw ISO junk (the '.123456Z' tail) leaked into the label.
@@ -181,6 +191,7 @@ void main() {
             body: SecurityTab(
               settingsService: settings,
               apiClient: apiClient,
+              backendService: _FakeBackend(),
             ),
           ),
         ),

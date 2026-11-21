@@ -13,12 +13,12 @@
 ///
 /// The lower layer's cast failures are locked in isolation elsewhere
 /// (`service_response_cast_tripwires_test.dart`) and the screen's 500 -> 200
-/// recovery is locked in `dashboard_screen_test.dart`, but nothing couples a
-/// *persistent* parse drift to the mounted screen's Retry loop. These tests do
-/// exactly that, and lock the CURRENT dead-end as a tripwire. A fix on the
-/// sibling `build/fe-flow` branch (coerce/count-guard runtime fields instead
-/// of strict casts) is awaiting merge into this branch; when it lands, invert
-/// the "Retry dead-end" expectations to a rendered card / empty state.
+/// recovery is locked in `dashboard_screen_test.dart`. The `build/fe-flow`
+/// tolerant-parse fix has landed: field-level drift now degrades through
+/// `_fetchRuntimes`' guarded fallback instead of parking on ErrorWithRetry.
+/// These tests lock that recovery: drifted payloads render (with defaulted
+/// fields) or degrade to the refreshable empty state — never a Retry
+/// dead-end.
 ///
 /// Hermetic by construction: all HTTP is in-memory via [FakeHttp], the backend
 /// service is a hand fake, and no timers, sockets or snapshots are used.
@@ -27,7 +27,6 @@ library;
 import 'package:cognithor_frontend/dashboard/agent_card.dart';
 import 'package:cognithor_frontend/dashboard/dashboard_screen.dart';
 import 'package:cognithor_frontend/reuseable_widgets/error_with_retry.dart';
-import 'package:cognithor_frontend/reuseable_widgets/shimmer_widget.dart';
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
 import 'package:cognithor_frontend/services/backend_service.dart';
 import 'package:cognithor_frontend/services/cache_service.dart';
@@ -47,6 +46,9 @@ void main() {
   setUp(() {
     fake = FakeHttp();
     apiClient = ApiClient();
+    // The merged dashboard treats a missing token as no committed session
+    // and drops the runtime fetch as stale; authenticate so data loads.
+    apiClient.setToken('test-jwt');
     runtimeGets = 0;
     DataCache.instance.invalidateAll();
 
@@ -104,87 +106,72 @@ void main() {
         'notes_count': notesCount,
       };
 
-  group('dashboard runtime-field drift is a permanent Retry dead-end', () {
-    testWidgets('a stringified count parses as an error and Retry never '
-        'recovers against the same payload', (tester) async {
+  group('dashboard runtime-field drift degrades instead of dead-ending', () {
+    testWidgets('a stringified count falls back to a defaulted card with no '
+        'error state', (tester) async {
       serveDrifted(<dynamic>[
         runtime(id: 'a1', name: 'Alpha', notesCount: '3'),
       ]);
 
       await withFakeHttp(fake, () async {
         await startDashboard(tester);
-
-        // The 200 response is accepted by the transport, then the strict cast
-        // `notes_count as int?` throws inside AgentRuntime.fromJson. The
-        // dashboard cannot tell this from a network failure.
-        expect(find.byType(ErrorWithRetry), findsOneWidget);
-        expect(find.textContaining("type 'String' is not a subtype"), findsOneWidget);
-        expect(find.byType(AgentCard), findsNothing);
-        expect(find.byType(DashboardShimmer), findsNothing);
-        expect(runtimeGets, 1);
-
-        await tapRetry(tester);
       });
 
-      // TRIPWIRE: Retry re-fetches the identical payload and lands in the
-      // identical error state — no card, no recovery, no diagnosis.
+      // The typed parse throws on the drifted field, so the guarded fallback
+      // re-fetches and defaults the unreadable count: the card renders with
+      // no ErrorWithRetry and no Retry button at all.
       expect(runtimeGets, 2);
-      expect(find.byType(ErrorWithRetry), findsOneWidget);
-      expect(find.byType(AgentCard), findsNothing);
+      expect(find.byType(ErrorWithRetry), findsNothing);
+      expect(find.widgetWithText(FilledButton, 'Retry'), findsNothing);
+      expect(find.byType(AgentCard), findsOneWidget);
+      expect(find.text('Alpha'), findsOneWidget);
     });
 
-    testWidgets('a float context window is likewise an unrecoverable parse '
-        'error', (tester) async {
+    testWidgets('a float context window is truncated to an int card',
+        (tester) async {
       serveDrifted(<dynamic>[
         runtime(id: 'b2', name: 'Bravo', contextWindow: 12.5),
       ]);
 
       await withFakeHttp(fake, () async {
         await startDashboard(tester);
-
-        expect(find.byType(ErrorWithRetry), findsOneWidget);
-        expect(find.textContaining("type 'double' is not a subtype"), findsOneWidget);
-        expect(find.byType(AgentCard), findsNothing);
-
-        await tapRetry(tester);
       });
 
-      expect(runtimeGets, 2);
-      expect(find.byType(ErrorWithRetry), findsOneWidget);
-      expect(find.byType(AgentCard), findsNothing);
+      // The typed model already coerces a finite double, so no fallback
+      // re-fetch is needed — one GET renders the truncated card directly.
+      expect(runtimeGets, 1);
+      expect(find.byType(ErrorWithRetry), findsNothing);
+      expect(find.byType(AgentCard), findsOneWidget);
+      expect(find.text('Bravo'), findsOneWidget);
+      expect(find.text('CW: 12'), findsOneWidget);
     });
 
-    testWidgets('a scalar list element fails the runtime cast and Retry '
-        'repeats it', (tester) async {
+    testWidgets('a scalar list element degrades to the refreshable empty '
+        'state', (tester) async {
       serveDrifted(<dynamic>['not-a-runtime-map']);
 
       await withFakeHttp(fake, () async {
         await startDashboard(tester);
-
-        expect(find.byType(ErrorWithRetry), findsOneWidget);
-        expect(find.textContaining('is not a subtype'), findsOneWidget);
-        expect(find.byType(AgentCard), findsNothing);
-
-        await tapRetry(tester);
       });
 
+      // The non-map element is filtered out, leaving zero runtimes: the
+      // refreshable empty state, not a looping Retry.
       expect(runtimeGets, 2);
-      expect(find.byType(ErrorWithRetry), findsOneWidget);
+      expect(find.byType(ErrorWithRetry), findsNothing);
       expect(find.byType(AgentCard), findsNothing);
+      expect(find.text('No agents configured'), findsOneWidget);
     });
   });
 
-  group('contrast: Retry itself works when the drift is corrected', () {
-    testWidgets('a changed, well-shaped payload on Retry does render cards',
+  group('contrast: genuine transport failures still surface Retry', () {
+    testWidgets('a 500 then a good payload still goes through ErrorWithRetry',
         (tester) async {
       var attempt = 0;
       fake.handle('GET', '/agents/runtime', (_) async {
         runtimeGets++;
         attempt++;
         return Future.value(attempt == 1
-            ? FakeHttp.json(200, <dynamic>[
-                runtime(id: 'a1', name: 'Alpha', notesCount: '3'),
-              ])
+            ? FakeHttp.json(500, {'detail': 'backend exploded'})
             : FakeHttp.json(200, <dynamic>[
                 runtime(id: 'a1', name: 'Alpha', notesCount: 3),
               ]));
@@ -199,7 +186,7 @@ void main() {
         await tapRetry(tester);
       });
 
-      // The Retry wiring is fine: it is the *persistent* drift that dead-ends.
+      // The Retry wiring is intact for real failures: recovery renders cards.
       expect(runtimeGets, 2);
       expect(find.byType(ErrorWithRetry), findsNothing);
       expect(find.byType(AgentCard), findsOneWidget);

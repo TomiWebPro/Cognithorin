@@ -11,6 +11,7 @@ library;
 
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
 import 'package:cognithor_frontend/services/api_service/settings_service.dart';
+import 'package:cognithor_frontend/services/backend_service.dart';
 import 'package:cognithor_frontend/settings/tabs/security_tab.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -56,6 +57,7 @@ void main() {
           body: SecurityTab(
             settingsService: _KeyringSettingsService(apiClient, payload),
             apiClient: apiClient,
+            backendService: BackendConnectionService(),
           ),
         ),
       ),

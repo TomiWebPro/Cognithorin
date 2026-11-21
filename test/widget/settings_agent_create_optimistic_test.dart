@@ -137,14 +137,14 @@ void main() {
           tester,
           name: 'Beta',
           contextWindow: '8192',
-          pastActions: '1', // parsed as 1, clamped to 3 in both row and body
+          pastActions: '7',
         );
 
         // The POST is still pending: the optimistic row is the only visible
         // trace of the new agent, carrying the typed name and CW.
         expect(fake.callCount('POST', '/agents'), 1);
         expect(find.textContaining('__temp_'), findsOneWidget);
-        expect(find.text('Beta'), findsOneWidget);
+        expect(find.text('Beta'), findsNWidgets(2)); // row + dialog field
         expect(find.textContaining('CW: 8192'), findsOneWidget);
         expect(find.text('Agent Beta created'), findsNothing);
 
@@ -160,20 +160,38 @@ void main() {
       expect(find.text('Beta'), findsOneWidget);
       expect(find.text('Agent Beta created'), findsOneWidget);
 
-      // The whole create body is on the wire, including the four visibility
-      // flags that every other add test leaves unchecked.
+      // The whole create body is on the wire. The router ignores the legacy
+      // show_context_window/show_notes/show_diary flags (backend defaults
+      // apply), so only the supported toggles are forwarded.
       expect(bodyFor('POST', '/agents'), {
         'name': 'Beta',
         'context_window': 8192,
-        'max_past_actions': 3,
-        'show_context_window': true,
-        'show_notes': true,
-        'show_diary': true,
+        'max_past_actions': 7,
+        'agent_can_change_max_past_actions': false,
         'show_time': true,
       });
     });
 
-    testWidgets('the default create body carries all four visibility flags',
+    testWidgets('a past-actions value below 3 is rejected without a POST',
+        (tester) async {
+      await withFakeHttp(fake, () async {
+        await openAgents(tester);
+        await submitCreate(
+          tester,
+          name: 'Beta',
+          contextWindow: '8192',
+          pastActions: '1', // below the documented minimum of 3
+        );
+      });
+
+      // Inline validation blocks the write: no POST, no temp row, dialog open.
+      expect(fake.callCount('POST', '/agents'), 0);
+      expect(find.text('Must be at least 3'), findsOneWidget);
+      expect(find.textContaining('__temp_'), findsNothing);
+      expect(find.text('Agent Beta created'), findsNothing);
+    });
+
+    testWidgets('the default create body carries the supported toggles',
         (tester) async {
       fake.jsonPost('/agents', _agentJson('a2', 'Gamma'));
 
@@ -186,15 +204,13 @@ void main() {
         'name': 'Gamma',
         'context_window': 4096,
         'max_past_actions': 15,
-        'show_context_window': true,
-        'show_notes': true,
-        'show_diary': true,
+        'agent_can_change_max_past_actions': false,
         'show_time': true,
       });
     });
 
-    testWidgets('a failed in-flight create removes the temp row and shows the '
-        'error', (tester) async {
+    testWidgets('a failed in-flight create removes the temp row, keeps the '
+        'dialog open and shows the error', (tester) async {
       final gate = Completer<http.StreamedResponse>();
       fake.handle('POST', '/agents', (_) => gate.future);
 
@@ -205,14 +221,16 @@ void main() {
         // Still pending: the optimistic row is visible even though the request
         // will ultimately fail.
         expect(find.textContaining('__temp_'), findsOneWidget);
-        expect(find.text('Delta'), findsOneWidget);
+        expect(find.text('Delta'), findsNWidgets(2)); // row + dialog field
 
         gate.complete(FakeHttp.json(500, {'detail': 'name taken'}));
         await settle(tester);
       });
 
+      // The temp row is rolled back but the dialog stays mounted with every
+      // value intact, carrying the failure inline for a retry.
       expect(find.textContaining('__temp_'), findsNothing);
-      expect(find.text('Delta'), findsNothing);
+      expect(find.text('Delta'), findsOneWidget); // the open dialog's field
       expect(find.textContaining('ApiException(500)'), findsOneWidget);
       expect(find.text('Agent Delta created'), findsNothing);
     });

@@ -10,17 +10,15 @@ import '../helpers/fake_http.dart';
 
 /// The provider-save flow is covered in isolation by
 /// `provider_form_screen_test.dart` (the form writes once and pops its record)
-/// and by `settings_screen_test.dart` (the coordinator writes once). No test
-/// drove the *real* wiring between the two: `SettingsScreen._openProviderForm`
-/// takes the record the form already persisted and hands it to
-/// `_saveProvider`, which persists it a second time.
+/// and by `settings_screen_test.dart` (the coordinator folds the record). This
+/// suite drives the *real* wiring between the two: `SettingsScreen._openProviderForm`
+/// takes the record the form already persisted and folds it into its list and
+/// cache — exactly once.
 ///
-/// UX-REVIEW.md ("Saving a provider writes it twice", high severity) documents
-/// the bug. These tests lock the observable contract as a tripwire: one
-/// "Add Provider" tap issues two POSTs to /providers, and one "Save Changes"
-/// tap issues two PUTs to /providers/{name}. Once the app saves in exactly one
-/// place, change the write-count expectations from `2` to `1` (the second-write
-/// failure case will then need a different setup, since no second write occurs).
+/// (An earlier revision locked a double-write bug — "Saving a provider writes
+/// it twice" — where the coordinator persisted the record a second time. The
+/// merged fix made the form the single save point; these tests lock the
+/// single-write contract that replaced it.)
 class _FakeBackend extends BackendConnectionService {
   @override
   bool get isConnected => false;
@@ -64,6 +62,9 @@ void main() {
         'base_url': 'https://api.acme.test',
         'endpoint_path': '/v1/chat',
         'is_active': true,
+        // A real GET /providers row always carries a body template (creation
+        // requires one); the edit form seeds from it and rejects an empty one.
+        'body_template': '{"model": "\${model}"}',
       };
 
   /// Enough frames/elapsed time for the 200 ms sidebar animation, the
@@ -108,9 +109,18 @@ void main() {
         (w) => w is TextField && w.decoration?.labelText == label,
       );
 
+  /// The form's Scrollable, scoped so the shell's sidebar/list behind the
+  /// pushed route is never picked.
+  Finder formScrollable() => find
+      .descendant(
+        of: find.byType(ProviderFormScreen),
+        matching: find.byType(Scrollable),
+      )
+      .first;
+
   Future<void> fill(WidgetTester tester, String label, String value) async {
     final finder = field(label);
-    await tester.ensureVisible(finder);
+    await tester.scrollUntilVisible(finder, 1000, scrollable: formScrollable());
     await tester.pump();
     await tester.enterText(finder, value);
     await tester.pump();
@@ -118,26 +128,14 @@ void main() {
 
   Future<void> tapSave(WidgetTester tester, String label) async {
     // The form is a lazy ListView; the save button is its last child and is
-    // not built until scrolled into view (the add case gets there via the
-    // field fills, the edit case needs an explicit jump).
-    final scrollable = tester.widget<Scrollable>(
-      find
-          .descendant(
-            of: find.byType(ProviderFormScreen),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
-    scrollable.controller?.jumpTo(scrollable.controller!.position.maxScrollExtent);
-    await tester.pump();
-
-    // Scope to the form: the "Add Provider" label also exists on the
-    // ProvidersTab button still mounted behind the pushed route.
+    // not built until scrolled into view. Scroll-until-visible materialises
+    // it (scoped to the form: the "Add Provider" label also exists on the
+    // ProvidersTab button still mounted behind the pushed route).
     final finder = find.descendant(
       of: find.byType(ProviderFormScreen),
       matching: find.widgetWithText(FilledButton, label),
     );
-    await tester.ensureVisible(finder);
+    await tester.scrollUntilVisible(finder, 1000, scrollable: formScrollable());
     await tester.pump();
     await tester.tap(finder);
     // Let the form's write + pop and the coordinator's follow-up write settle.
@@ -149,8 +147,7 @@ void main() {
   }
 
   group('provider save through the full SettingsScreen', () {
-    testWidgets('adding writes the provider twice: form POST + coordinator '
-        'POST', (tester) async {
+    testWidgets('adding writes the provider once from the form', (tester) async {
       seedRoutes(<Map<String, dynamic>>[]);
 
       await withFakeHttp(fake, () async {
@@ -163,15 +160,14 @@ void main() {
         await tapSave(tester, 'Add Provider');
       });
 
-      // The form persists the record, then _openProviderForm passes the same
-      // record to _saveProvider, which persists it again.
-      expect(fake.callCount('POST', '/providers'), 2,
-          reason: 'expected one POST from the form and one from the coordinator');
+      // The form persists the record; _openProviderForm folds the returned
+      // record into its list without a second write.
+      expect(fake.callCount('POST', '/providers'), 1);
       expect(find.text('Acme'), findsWidgets);
+      expect(find.text('Acme saved'), findsOneWidget);
     });
 
-    testWidgets('editing writes the provider twice: form PUT + coordinator '
-        'PUT', (tester) async {
+    testWidgets('editing writes the provider once from the form', (tester) async {
       seedRoutes(<Map<String, dynamic>>[
         providerJson('Acme', id: 3),
       ]);
@@ -186,21 +182,14 @@ void main() {
         await tapSave(tester, 'Save Changes');
       });
 
-      expect(fake.callCount('PUT', '/providers/Acme'), 2,
-          reason: 'expected one PUT from the form and one from the coordinator');
+      expect(fake.callCount('PUT', '/providers/Acme'), 1);
+      expect(find.text('Acme saved'), findsOneWidget);
     });
 
-    testWidgets('a rejected second write shows a spurious error after the '
-        'form already succeeded', (tester) async {
+    testWidgets('a rejected form write keeps the form open and shows the '
+        'error', (tester) async {
       seedRoutes(<Map<String, dynamic>>[]);
-      var postCount = 0;
-      fake.handle('POST', '/providers', (request) async {
-        postCount++;
-        if (postCount == 2) {
-          return FakeHttp.json(500, {'detail': 'duplicate name'});
-        }
-        return FakeHttp.json(200, providerJson('Acme'));
-      });
+      fake.jsonPost('/providers', {'detail': 'duplicate name'}, statusCode: 500);
 
       await withFakeHttp(fake, () async {
         await openProviders(tester);
@@ -213,10 +202,11 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
       });
 
-      expect(postCount, 2);
-      // The form's first POST succeeded and popped; the coordinator's second
-      // POST is rejected, so the user is left with an error snackbar for a
-      // save the form already treated as done.
+      // The single write is rejected, so the form stays open with the error
+      // and no row is added.
+      expect(fake.callCount('POST', '/providers'), 1);
+      expect(find.text('Add Provider'), findsWidgets); // title + save button
+      expect(find.text('Acme saved'), findsNothing);
       expect(find.textContaining('ApiException(500)'), findsOneWidget);
     });
   });

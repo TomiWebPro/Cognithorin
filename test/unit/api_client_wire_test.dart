@@ -209,7 +209,8 @@ void main() {
       ]);
     });
 
-    test('getList wraps an encrypted single object in a list', () async {
+    test('getList rejects an encrypted single object with a shape error',
+        () async {
       client.setToken('jwt-secret');
       final encrypted = EncryptionService.encrypt(
         jsonEncode({'agent_id': 'solo'}),
@@ -217,11 +218,16 @@ void main() {
       );
       fake.jsonGet('/one', encrypted);
 
-      final result = await withFakeHttp(fake, () => client.getList('/one'));
-
-      expect(result, [
-        {'agent_id': 'solo'},
-      ]);
+      // Every list endpoint returns a JSON array: a single object is a
+      // backend shape change, so getList raises a clear ApiException naming
+      // the path and the runtime type instead of wrapping it in a list.
+      await expectLater(
+        withFakeHttp(fake, () => client.getList('/one')),
+        throwsA(isA<ApiException>()
+            .having((e) => e.statusCode, 'statusCode', 200)
+            .having((e) => e.message, 'message',
+                contains('Expected a JSON array from /one'))),
+      );
     });
 
     test('a plain response is still read when a key is set', () async {
@@ -293,7 +299,7 @@ void main() {
     test('a 401 calls onUnauthorized for both map and list requests',
         () async {
       var unauthorizedCalls = 0;
-      client.onUnauthorized = () => unauthorizedCalls++;
+      client.onUnauthorized = (message, token) => unauthorizedCalls++;
       fake.handle(
         'GET',
         '/map401',

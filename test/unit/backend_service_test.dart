@@ -26,14 +26,6 @@ class TestBackendService extends BackendConnectionService {
       (store['username'], store['password']);
 
   @override
-  Future<void> saveToken(String token) async {
-    store['token'] = token;
-  }
-
-  @override
-  Future<String?> loadToken() async => store['token'];
-
-  @override
   Future<void> clearCredentials() async {
     store.remove('username');
     store.remove('password');
@@ -141,7 +133,8 @@ void main() {
       expect(result, isTrue);
       expect(service.status, ConnectionStatus.connected);
       expect(service.token, 'jwt-abc');
-      expect(service.store['token'], 'jwt-abc');
+      // The JWT stays in memory only: nothing is written to storage.
+      expect(service.store.containsKey('token'), isFalse);
       expect(fake.callCount('POST', '/token'), 1);
       final meRequest =
           fake.requests.firstWhere((r) => r.url.path == '/users/me');
@@ -257,7 +250,8 @@ void main() {
       );
     }
 
-    test('posts credentials and persists the returned token', () async {
+    test('posts credentials and returns the token without persisting it',
+        () async {
       await connect();
       fake.jsonPost('/token', {'access_token': 'fresh-jwt'});
 
@@ -267,7 +261,7 @@ void main() {
       );
 
       expect(token, 'fresh-jwt');
-      expect(service.store['token'], 'fresh-jwt');
+      expect(service.store.containsKey('token'), isFalse);
       final req = fake.requests.firstWhere((r) => r.url.path == '/token')
           as http.Request;
       expect(req.headers['Content-Type'], 'application/json');
@@ -348,12 +342,10 @@ void main() {
       expect(service.status, ConnectionStatus.failed);
     });
 
-    /// UX-REVIEW.md 2026-11-19 "autoDetect leaves shared connection state
-    /// pointing at the last probe": every concurrent tryConnect mutates the
-    /// same _status/_currentUrl/_backendInfo/_error. Lock the *observable*
-    /// consequence with a deterministic completion order so the bug's symptom
-    /// is exact and a future fix is directly verifiable.
-    test('leaves shared state pointing at the last probe to finish', () async {
+    /// autoDetect re-applies the winning URL's state once the probes settle,
+    /// so the shared connection state points at the detected backend instead
+    /// of the last probe to finish.
+    test('re-applies the winning URL state once the probes settle', () async {
       const defaultUrls = [
         'http://localhost:4464',
         'http://localhost:8000',
@@ -417,14 +409,11 @@ void main() {
 
       // The reliable return-value contract: first reachable in list order.
       expect(detected, defaultUrls.first);
-      // The raced shared state: currentUrl/status/backendInfo are overwritten
-      // by the last probe to finish (the successful one here).
-      expect(service.currentUrl, defaultUrls.last);
+      // The fixed shared state: autoDetect re-applies the winning URL, marks
+      // the connection alive and clears the error left by the losing probes.
+      expect(service.currentUrl, defaultUrls.first);
       expect(service.status, ConnectionStatus.connected);
-      expect(service.backendInfo!.message, 'Last backend');
-      // A successful probe never clears _error, so the last *failing* probe's
-      // message survives even though the service ends up connected.
-      expect(service.error, 'Server returned status 500');
+      expect(service.error, isNull);
     });
 
     test('probes exactly the six documented default URLs once each', () async {
@@ -482,7 +471,7 @@ void main() {
       return api;
     }
 
-    test('onUnauthorized re-authenticates, saves the token and notifies',
+    test('onUnauthorized re-authenticates, keeps the token in memory and notifies',
         () async {
       await service.saveCredentials('admin', 'pw');
       final api = await connectedClient();
@@ -495,11 +484,12 @@ void main() {
         (onSignal) => service.onReconnected = onSignal,
       );
 
-      withFakeHttp(fake, () => api.onUnauthorized!.call());
+      withFakeHttp(fake, () => api.onUnauthorized!.call('', null));
       await reconnected;
 
       expect(service.token, 'new-jwt');
-      expect(service.store['token'], 'new-jwt');
+      // The recovered JWT stays in memory only; nothing is persisted.
+      expect(service.store.containsKey('token'), isFalse);
       expect(api.token, 'new-jwt');
       expect(service.status, ConnectionStatus.connected);
       expect(service.error, isNull);
@@ -514,7 +504,7 @@ void main() {
         () => service.status == ConnectionStatus.disconnected,
       );
 
-      withFakeHttp(fake, () => api.onUnauthorized!.call());
+      withFakeHttp(fake, () => api.onUnauthorized!.call('', null));
       await done;
 
       expect(service.status, ConnectionStatus.disconnected);
@@ -532,7 +522,7 @@ void main() {
         () => service.status == ConnectionStatus.disconnected,
       );
 
-      withFakeHttp(fake, () => api.onUnauthorized!.call());
+      withFakeHttp(fake, () => api.onUnauthorized!.call('', null));
       await done;
 
       expect(service.status, ConnectionStatus.disconnected);

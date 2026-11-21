@@ -31,6 +31,11 @@ class _FakeBackend extends BackendConnectionService {
   @override
   Future<String?> autoDetect() async => null; // hermetic: no port probes
 
+  // The merged init path awaits loadCredentials (secure storage) before its
+  // first probe; stub it so pumps are not gated on a platform channel.
+  @override
+  Future<(String?, String?)> loadCredentials() async => (null, null);
+
   @override
   Future<bool> tryConnect(
     String url, {
@@ -197,9 +202,15 @@ void main() {
     expect(backend.savedCredentials, isEmpty);
     expect(connectedCalls, 0);
 
+    // Login re-probes with the entered credentials via tryConnect (not the
+    // legacy login() token call).
+    final username = find.byWidgetPredicate(
+      (w) => w is TextField && w.decoration?.labelText == 'Username',
+    );
     final password = find.byWidgetPredicate(
       (w) => w is TextField && w.decoration?.labelText == 'Password',
     );
+    await tester.enterText(username, 'admin');
     await tester.enterText(password, 'pw');
     await tester.tap(find.widgetWithText(FilledButton, 'Login'));
     await tester.pump();
@@ -207,24 +218,23 @@ void main() {
 
     expect(backend.savedUrls, [url]);
     expect(backend.savedCredentials, [('admin', 'pw')]);
-    expect(backend.setTokens, ['login-jwt']);
-    expect(apiClient.token, 'login-jwt');
+    expect(backend.setTokens, isEmpty);
+    expect(apiClient.token, 'qr-token');
     expect(connectedCalls, 1);
   });
 
-  testWidgets('a scanned https URL is probed over http and drives the found '
+  testWidgets('a scanned https URL is probed as-is and drives the found '
       'card', (tester) async {
     await pumpConnect(tester);
 
     await simulateScan(tester, 'https://10.0.0.5:8443');
 
-    // _processQrText accepts an https:// QR, but _buildUrl always emits http://.
-    // The probe and the "Backend Found" card therefore both carry the
-    // downgraded URL; the scanned https string is never used as-is.
-    expect(backend.tries, [('http://10.0.0.5:8443', null, null)]);
+    // _processQrText probes the exact scanned URL: rebuilding it from
+    // host/port used to silently drop https, pointing at the wrong endpoint.
+    expect(backend.tries, [('https://10.0.0.5:8443', null, null)]);
     expect(find.text('Backend Found'), findsOneWidget);
-    expect(find.text('http://10.0.0.5:8443'), findsOneWidget);
-    expect(find.text('https://10.0.0.5:8443'), findsNothing);
+    expect(find.text('https://10.0.0.5:8443'), findsOneWidget);
+    expect(find.text('http://10.0.0.5:8443'), findsNothing);
     expect(connectedCalls, 0);
   });
 
@@ -303,31 +313,23 @@ void main() {
     expect(find.text('Manual Entry'), findsOneWidget);
   });
 
-  testWidgets('a malformed http QR payload throws and leaves no connection '
-      'side effects', (tester) async {
+  testWidgets('a malformed http QR payload shows the invalid-QR error and '
+      'leaves no connection side effects', (tester) async {
     await pumpConnect(tester);
 
-    // The FormatException escapes the async scan callback after the pop, so it
-    // is not available via takeException(); capture it in a nested zone the
-    // same way apps_tab_load_failure_test.dart captures its escaping error.
-    final captured = <Object>[];
-    await runZonedGuarded(
-      () async {
-        await tester.tap(find.widgetWithText(TextButton, 'Scan with Camera'));
-        final navigator =
-            Navigator.of(tester.element(find.byType(ConnectContent)));
-        navigator.pop('http://[');
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 50));
-      },
-      (error, _) => captured.add(error),
-    );
+    await tester.tap(find.widgetWithText(TextButton, 'Scan with Camera'));
+    final navigator = Navigator.of(tester.element(find.byType(ConnectContent)));
+    navigator.pop('http://[');
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
 
-    // Tripwire: _processQrText only checks the http(s) prefix before calling
-    // Uri.parse, with no try/catch. A string that starts with http:// but is
-    // not a valid URI crashes onboarding instead of showing the invalid-QR
-    // error. Filed in UX-REVIEW.md; once guarded, expect the error text here.
-    expect(captured, [isA<FormatException>()]);
+    // _processQrText parses defensively: an unscannable string surfaces the
+    // invalid-QR error instead of crashing onboarding.
+    expect(
+      find.text('Scanned QR does not contain a valid URL or passkey'),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
     expect(backend.tries, isEmpty);
     expect(backend.savedUrls, isEmpty);
     expect(connectedCalls, 0);

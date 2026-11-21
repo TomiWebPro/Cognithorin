@@ -121,20 +121,21 @@ void main() {
       expect(result.map((u) => u['username']), ['admin', 'guest']);
     });
 
-    /// `ApiClient.getList` wraps a non-list payload in a single-element list,
-    /// so an encrypted single user still becomes a one-row `getUsers` result
-    /// rather than throwing on the service's `cast`. Locked here because every
-    /// other getUsers test feeds a real list.
-    test('getUsers wraps a single encrypted object into a one-row list',
+    /// `ApiClient.getList` raises a shape error for a non-list payload, so
+    /// an encrypted single user surfaces as an ApiException rather than a
+    /// one-row `getUsers` result.
+    test('getUsers rejects a single encrypted object with a shape error',
         () async {
       fake.jsonGet('/settings/users',
           encrypted({'username': 'solo', 'role': 'admin'}));
 
-      final result = await withFakeHttp(fake, () => service.getUsers());
-
-      expect(result, [
-        {'username': 'solo', 'role': 'admin'},
-      ]);
+      await expectLater(
+        withFakeHttp(fake, () => service.getUsers()),
+        throwsA(isA<ApiException>()
+            .having((e) => e.statusCode, 'statusCode', 200)
+            .having((e) => e.message, 'message',
+                contains('Expected a JSON array'))),
+      );
     });
   });
 
@@ -161,7 +162,7 @@ void main() {
     test('a plaintext 401 on getSecuritySettings fires onUnauthorized',
         () async {
       var unauthorizedCalls = 0;
-      client.onUnauthorized = () => unauthorizedCalls++;
+      client.onUnauthorized = (message, token) => unauthorizedCalls++;
       fake.handle(
         'GET',
         '/settings/security',
@@ -177,11 +178,11 @@ void main() {
       expect(unauthorizedCalls, 1);
     });
 
-    /// The list path (`getList`) decrypts before checking status and has no
-    /// catch (UX-REVIEW.md, "Authenticated `getList` drops errors and disables
-    /// 401 recovery"). getUsers rides that path, so the caller sees a decrypt
-    /// TypeError instead of an ApiException and recovery never runs.
-    test('a plaintext 500 on getUsers leaks a decrypt TypeError', () async {
+    /// The list path (`getList`) checks the status before decrypting, so a
+    /// plaintext error becomes a clean ApiException and a 401 still fires
+    /// recovery — symmetric with the map path above.
+    test('a plaintext 500 on getUsers yields ApiException with the detail',
+        () async {
       fake.handle(
         'GET',
         '/settings/users',
@@ -190,13 +191,15 @@ void main() {
 
       await expectLater(
         withFakeHttp(fake, () => service.getUsers()),
-        throwsA(isA<TypeError>()),
+        throwsA(isA<ApiException>()
+            .having((e) => e.statusCode, 'statusCode', 500)
+            .having((e) => e.message, 'message', 'users down')),
       );
     });
 
-    test('a plaintext 401 on getUsers never triggers token recovery', () async {
+    test('a plaintext 401 on getUsers fires token recovery', () async {
       var unauthorizedCalls = 0;
-      client.onUnauthorized = () => unauthorizedCalls++;
+      client.onUnauthorized = (message, token) => unauthorizedCalls++;
       fake.handle(
         'GET',
         '/settings/users',
@@ -205,10 +208,12 @@ void main() {
 
       await expectLater(
         withFakeHttp(fake, () => service.getUsers()),
-        throwsA(isA<TypeError>()),
+        throwsA(isA<ApiException>()
+            .having((e) => e.statusCode, 'statusCode', 401)
+            .having((e) => e.message, 'message', 'expired')),
       );
 
-      expect(unauthorizedCalls, 0);
+      expect(unauthorizedCalls, 1);
     });
   });
 }
