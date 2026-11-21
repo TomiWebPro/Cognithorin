@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../services/api_service/api_client.dart';
 import '../services/api_service/provider_service.dart';
 import '../services/api_service/agent_service.dart';
+import '../services/api_service/runtime_service.dart';
+import '../services/api_service/stats_service.dart';
 import '../services/api_service/settings_service.dart';
 import '../services/api_service/app_service.dart';
 import '../services/api_service/models.dart';
@@ -12,6 +14,10 @@ import '../reuseable_widgets/error_with_retry.dart';
 import '../reuseable_widgets/shimmer_widget.dart';
 import 'provider_form_screen.dart';
 import 'model_management_screen.dart';
+import 'model_test_provider_service.dart';
+import 'fleet_stats_dialog.dart';
+import 'test_result_format.dart';
+import 'agent_section_nav.dart';
 import 'tabs/connection_tab.dart';
 import 'tabs/providers_tab.dart';
 import 'tabs/models_tab.dart';
@@ -43,6 +49,8 @@ class _SettingsScreenState extends State<SettingsScreen>
     with SingleTickerProviderStateMixin {
   late final ProviderService _providerService;
   late final AgentService _agentService;
+  late final RuntimeService _runtimeService;
+  late final StatsService _statsService;
   late final SettingsService _settingsService;
   late final AppService _appService;
   late final TabController _tabController;
@@ -54,12 +62,36 @@ class _SettingsScreenState extends State<SettingsScreen>
   bool _loading = true;
   bool _sidebarExpanded = true;
   String? _error;
+  /// Agent handed to a sibling tab when navigating from the Agents tab.
+  String? _focusedAgentId;
+  /// Bumped on every hand-off so re-selecting the same agent still re-focuses
+  /// a tab whose dropdown the user changed in the meantime.
+  int _focusToken = 0;
+  /// Bumped whenever the Time tab successfully writes /time/config. The Alarms
+  /// tab caches that config to validate agent-time alarms against the backend's
+  /// clock; without this signal its hint, inline validator and ratio row would
+  /// stay stale after a clock change made through the tab's own "Configure
+  /// time" shortcut, rejecting genuinely future times (or accepting past ones).
+  int _clockVersion = 0;
+  /// Bumped when the Security tab successfully changes a backend setting it
+  /// owns: the login password (mirrored into `frontend_password`, which drives
+  /// the onboarding passkey/QR) as well as token expiry and DB encryption, all
+  /// of which the Connection tab displays read-only from GET /settings.
+  /// TabBarView keeps that tab alive, so without this signal it would keep
+  /// showing stale values until a manual refresh or reconnect.
+  int _settingsVersion = 0;
 
   @override
   void initState() {
     super.initState();
-    _providerService = ProviderService(widget.apiClient);
+    // The per-model Test buttons on the Models tab and in Model Management
+    // probe through this service. Use the body-based test route so models whose
+    // names contain '/' (the backend's own seeded openrouter models all do) are
+    // reachable — see ModelTestProviderService.
+    _providerService = ModelTestProviderService(widget.apiClient);
     _agentService = AgentService(widget.apiClient);
+    _runtimeService = RuntimeService(widget.apiClient);
+    _statsService = StatsService(widget.apiClient);
     _settingsService = SettingsService(widget.apiClient);
     _appService = AppService(widget.apiClient);
     _tabController = TabController(length: 10, vsync: this);
@@ -147,6 +179,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       _cache.set('settings:agents', agents, group: 'agents');
       if (!mounted) return;
       setState(() => _agents..clear()..addAll(agents));
+      _ensureFocusedAgentValid(agents);
     } catch (_) {
       if (_agents.isEmpty) { rethrow; }
     }
@@ -179,8 +212,102 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
+  /// An agent action can need a model before any provider/model exists. The old
+  /// bare error snackbar only said "add a provider" and left no way to act on it
+  /// from the Agents tab — a navigation dead-end. Route to the tab that actually
+  /// closes the gap: Providers when nothing is configured yet (models live inside
+  /// a provider), Models when providers exist but have no models (the Models
+  /// empty state already links on to Providers).
+  void _showNoModelsHint() {
+    if (!mounted) return;
+    final hasProviders = _providers.isNotEmpty;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(hasProviders
+            ? 'No models configured yet — add models to a provider first.'
+            : 'No models available yet — add a provider first.'),
+        action: SnackBarAction(
+          label: hasProviders ? 'Models' : 'Providers',
+          onPressed: () => _tabController.animateTo(hasProviders ? 2 : 1),
+        ),
+      ),
+    );
+  }
+
+  /// Navigates to an agent-scoped section. Data sections are sibling tabs that
+  /// receive [agentId] so they open on that agent's data instead of whichever
+  /// agent they happened to remember (usually the first). Context and Runtime
+  /// are dialogs rather than tabs, but [AgentSectionNav] now links them too, so
+  /// open them here from any of the other views. Callers that are themselves a
+  /// dialog pop it before calling this; the shared nav bar does that for us.
+  void _openAgentSection(String agentId, String section) {
+    // Stats is the dialog counterpart of Context/Runtime: open it filtered to
+    // this agent so the jump lands on the clicked agent's numbers. Opening a
+    // dialog here is safe even from the Context/Runtime dialogs because those
+    // pop themselves before calling this method.
+    if (section == 'stats') {
+      _viewFleetStats(agentId: agentId);
+      return;
+    }
+    if (section == 'context' || section == 'runtime') {
+      for (final agent in _agents) {
+        if (agent.agentId != agentId) continue;
+        if (section == 'context') {
+          _viewContext(agent);
+        } else {
+          _viewRuntime(agent);
+        }
+        return;
+      }
+      return;
+    }
+    final index = switch (section) {
+      'apps' => 4,
+      'notes' => 5,
+      'diary' => 6,
+      'alarms' => 7,
+      _ => -1,
+    };
+    if (index < 0) return;
+    setState(() {
+      _focusedAgentId = agentId;
+      _focusToken++;
+    });
+    _tabController.animateTo(index);
+  }
+
+  /// Keeps the cross-tab agent hand-off pointing at a real agent.
+  ///
+  /// The sibling data tabs seed their dropdown from [_focusedAgentId] and only
+  /// re-sync when [_focusToken] changes. If that agent is deleted (here or in
+  /// another session) the stale id is no longer among the tab's `agents`, so a
+  /// rebuilt dropdown fails Flutter's "value must be one of the items" assert.
+  /// Re-point to a surviving agent and bump the token so every tab re-syncs to
+  /// a valid selection. When no agents remain, clear the focus; tabs then show
+  /// their empty state, and a later load/add re-establishes a valid focus.
+  void _ensureFocusedAgentValid(List<AgentRecord> agents) {
+    if (agents.isEmpty) {
+      if (_focusedAgentId != null) {
+        setState(() {
+          _focusedAgentId = null;
+          _focusToken++;
+        });
+      }
+      return;
+    }
+    if (_focusedAgentId != null &&
+        agents.any((a) => a.agentId == _focusedAgentId)) {
+      return;
+    }
+    setState(() {
+      _focusedAgentId = agents.first.agentId;
+      _focusToken++;
+    });
+  }
+
   Future<void> _deleteAgent(String agentId) async {
     setState(() => _agents.removeWhere((a) => a.agentId == agentId));
+    _ensureFocusedAgentValid(_agents);
     try {
       await _agentService.deleteAgent(agentId);
       _cache.invalidateGroup('agents');
@@ -192,103 +319,249 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   void _addAgent() {
+    // POST /agents rejects a missing name and a max_past_actions below 3, and
+    // requires context_window to be an integer. Use a Form with inline
+    // validators so bad input is reported here instead of silently falling back
+    // to defaults (or, for an empty name, closing nothing and doing nothing).
+    // The router also accepts model_ref / backup_model_ref,
+    // agent_can_change_max_past_actions and show_time on create — expose them
+    // so a new agent is fully configured in one pass instead of requiring an
+    // immediate second edit in the Agents tab. (`show_context_window` /
+    // `show_notes` / `show_diary` are NOT forwarded by the router, so they are
+    // intentionally left out of the payload and the backend applies defaults.)
+    final formKey = GlobalKey<FormState>();
     final nameCtrl = TextEditingController();
     final cwCtrl = TextEditingController(text: '4096');
     final paCtrl = TextEditingController(text: '15');
+
+    // Reuse the same "provider::model" refs the link dialog builds, so a model
+    // picked here is exactly what the Agents tab would have stored later.
+    final modelRefs = <String>[];
+    for (final p in _providers) {
+      for (final m in p.models.keys) {
+        modelRefs.add('${p.name}::$m');
+      }
+    }
+
+    // Local dialog state — StatefulBuilder rebuilds only this dialog subtree.
+    String primaryModel = '';
+    String backupModel = '';
+    bool canChangePa = false;
+    bool showTime = true;
+    // POST /agents can be rejected (empty name, PA < 3, network blip). Keep the
+    // dialog mounted until the write succeeds so a failure does not discard
+    // everything the user just typed, and show the error inline for a retry —
+    // the same pattern every other create dialog in Settings already uses.
+    var saving = false;
+    String? error;
+
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Add Agent'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: nameCtrl,
-              decoration: const InputDecoration(
-                  labelText: 'Name', border: OutlineInputBorder(), isDense: true),
-              autofocus: true,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Add Agent'),
+          content: SingleChildScrollView(
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'Name', border: OutlineInputBorder(), isDense: true),
+                    autofocus: true,
+                    validator: (v) =>
+                        v == null || v.trim().isEmpty ? 'Required' : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: cwCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'Context Window', border: OutlineInputBorder(), isDense: true),
+                    keyboardType: TextInputType.number,
+                    validator: (v) {
+                      final value = int.tryParse(v?.trim() ?? '');
+                      if (value == null || value < 1) {
+                        return 'Enter a positive whole number';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: paCtrl,
+                    decoration: const InputDecoration(
+                        labelText: 'Past Actions Limit (min 3)', border: OutlineInputBorder(), isDense: true),
+                    keyboardType: TextInputType.number,
+                    validator: (v) {
+                      final value = int.tryParse(v?.trim() ?? '');
+                      if (value == null || value < 3) {
+                        return 'Must be at least 3';
+                      }
+                      return null;
+                    },
+                  ),
+                  if (modelRefs.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: primaryModel,
+                      decoration: const InputDecoration(
+                          labelText: 'Primary Model', border: OutlineInputBorder(), isDense: true),
+                      items: [
+                        const DropdownMenuItem<String>(value: '', child: Text('(none)')),
+                        for (final ref in modelRefs)
+                          DropdownMenuItem<String>(
+                              value: ref,
+                              child: Text(ref,
+                                  style: const TextStyle(fontSize: 13))),
+                      ],
+                      onChanged: (v) =>
+                          setDialogState(() => primaryModel = v ?? ''),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: backupModel,
+                      decoration: const InputDecoration(
+                          labelText: 'Backup Model', border: OutlineInputBorder(), isDense: true),
+                      items: [
+                        const DropdownMenuItem<String>(value: '', child: Text('(none)')),
+                        for (final ref in modelRefs)
+                          DropdownMenuItem<String>(
+                              value: ref,
+                              child: Text(ref,
+                                  style: const TextStyle(fontSize: 13))),
+                      ],
+                      onChanged: (v) =>
+                          setDialogState(() => backupModel = v ?? ''),
+                    ),
+                  ] else
+                    const Padding(
+                      padding: EdgeInsets.only(top: 12),
+                      child: Text(
+                        'No models available yet — add a provider to link models at creation.',
+                        style: TextStyle(fontSize: 11, color: Colors.grey),
+                      ),
+                    ),
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Agent can change past actions',
+                        style: TextStyle(fontSize: 13)),
+                    value: canChangePa,
+                    onChanged: (v) => setDialogState(() => canChangePa = v),
+                  ),
+                  SwitchListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Time tab',
+                        style: TextStyle(fontSize: 13)),
+                    value: showTime,
+                    onChanged: (v) => setDialogState(() => showTime = v),
+                  ),
+                  if (error != null) ...[
+                    const SizedBox(height: 8),
+                    Text('Failed to create agent: $error',
+                        style: TextStyle(
+                            fontSize: 12, color: Theme.of(ctx).colorScheme.error)),
+                  ],
+                ],
+              ),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: cwCtrl,
-              decoration: const InputDecoration(
-                  labelText: 'Context Window', border: OutlineInputBorder(), isDense: true),
-              keyboardType: TextInputType.number,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: paCtrl,
-              decoration: const InputDecoration(
-                  labelText: 'Past Actions Limit (min 3)', border: OutlineInputBorder(), isDense: true),
-              keyboardType: TextInputType.number,
+          ),
+          actions: [
+            TextButton(
+                onPressed: saving ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel')),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (!formKey.currentState!.validate()) return;
+                      final name = nameCtrl.text.trim();
+                      final cw = int.tryParse(cwCtrl.text.trim()) ?? 4096;
+                      final pa = int.tryParse(paCtrl.text.trim()) ?? 15;
+                      final primaryRef = primaryModel.isEmpty ? null : primaryModel;
+                      final backupRef = backupModel.isEmpty ? null : backupModel;
+                      setDialogState(() {
+                        saving = true;
+                        error = null;
+                      });
+
+                      final tempId = '__temp_${DateTime.now().millisecondsSinceEpoch}';
+                      final tempAgent = AgentRecord(
+                        agentId: tempId,
+                        name: name,
+                        status: 'active',
+                        contextWindow: cw,
+                        maxPastActions: pa < 3 ? 3 : pa,
+                        modelRef: primaryRef,
+                        backupModelRef: backupRef,
+                        showContextWindow: true,
+                        agentCanChangeMaxPastActions: canChangePa,
+                        showNotes: true,
+                        showDiary: true,
+                        showTime: showTime,
+                      );
+                      setState(() => _agents.add(tempAgent));
+
+                      try {
+                        final agent = await _agentService.createAgent({
+                          'name': name,
+                          'context_window': cw,
+                          'max_past_actions': pa < 3 ? 3 : pa,
+                          'agent_can_change_max_past_actions': canChangePa,
+                          'show_time': showTime,
+                          'model_ref': ?primaryRef,
+                          'backup_model_ref': ?backupRef,
+                        });
+                        _cache.invalidateGroup('agents');
+                        if (!mounted) return;
+                        setState(() {
+                          _agents.removeWhere((a) => a.agentId == tempId);
+                          _agents.add(agent);
+                        });
+                        _ensureFocusedAgentValid(_agents);
+                        if (ctx.mounted) Navigator.pop(ctx);
+                        _showSuccess('Agent $name created');
+                      } catch (e) {
+                        setState(() => _agents.removeWhere((a) => a.agentId == tempId));
+                        // Keep the dialog mounted with every value intact so the
+                        // user can fix the input and retry without retyping it.
+                        if (ctx.mounted) {
+                          setDialogState(() {
+                            saving = false;
+                            error = e.toString();
+                          });
+                        }
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('Create'),
             ),
           ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () async {
-              final name = nameCtrl.text.trim();
-              if (name.isEmpty) return;
-              final cw = int.tryParse(cwCtrl.text) ?? 4096;
-              final pa = int.tryParse(paCtrl.text) ?? 15;
-              Navigator.pop(ctx);
-
-              final tempId = '__temp_${DateTime.now().millisecondsSinceEpoch}';
-              final tempAgent = AgentRecord(
-                agentId: tempId,
-                name: name,
-                status: 'active',
-                contextWindow: cw,
-                maxPastActions: pa < 3 ? 3 : pa,
-                modelRef: null,
-                backupModelRef: null,
-                showContextWindow: true,
-                agentCanChangeMaxPastActions: false,
-                showNotes: true,
-                showDiary: true,
-                showTime: true,
-              );
-              setState(() => _agents.add(tempAgent));
-
-              try {
-                final agent = await _agentService.createAgent({
-                  'name': name,
-                  'context_window': cw,
-                  'max_past_actions': pa < 3 ? 3 : pa,
-                  'show_context_window': true,
-                  'show_notes': true,
-                  'show_diary': true,
-                  'show_time': true,
-                });
-                _cache.invalidateGroup('agents');
-                if (!mounted) return;
-                setState(() {
-                  _agents.removeWhere((a) => a.agentId == tempId);
-                  _agents.add(agent);
-                });
-                _showSuccess('Agent $name created');
-              } catch (e) {
-                setState(() => _agents.removeWhere((a) => a.agentId == tempId));
-                _showError(e.toString());
-              }
-            },
-            child: const Text('Create'),
-          ),
-        ],
       ),
     );
   }
 
-  Future<void> _updateAgentField(String agentId, Map<String, dynamic> fields) async {
+  /// Returns true only when the backend accepted the write. Failures are
+  /// already surfaced here via [_showError] (and the optimistic copy rolled
+  /// back), so callers that also show a "saved" message must check the result
+  /// instead of reporting success for a rejected 404/422.
+  Future<bool> _updateAgentField(String agentId, Map<String, dynamic> fields) async {
     final idx = _agents.indexWhere((a) => a.agentId == agentId);
-    if (idx < 0) return;
+    if (idx < 0) return false;
     final oldAgent = _agents[idx];
 
     final updated = AgentRecord(
       id: oldAgent.id,
       agentId: oldAgent.agentId,
-      name: oldAgent.name,
+      name: fields['name'] as String? ?? oldAgent.name,
       status: fields['status'] as String? ?? oldAgent.status,
       contextWindow: fields['context_window'] as int? ?? oldAgent.contextWindow,
       maxPastActions: fields['max_past_actions'] as int? ?? oldAgent.maxPastActions,
@@ -299,87 +572,279 @@ class _SettingsScreenState extends State<SettingsScreen>
       showNotes: fields['show_notes'] as bool? ?? oldAgent.showNotes,
       showDiary: fields['show_diary'] as bool? ?? oldAgent.showDiary,
       showTime: fields['show_time'] as bool? ?? oldAgent.showTime,
+      // The Agents tab renders these two fields (added for GET /agents), so
+      // carry them through the optimistic copy. Omitting them blanked both
+      // Created/Updated rows for the whole session after any edit — every
+      // Rename, status change, CW/PA edit, model link and toggle goes through
+      // this method.
+      createdAt: oldAgent.createdAt,
+      updatedAt: oldAgent.updatedAt,
     );
     setState(() => _agents[idx] = updated);
 
     try {
-      await _agentService.updateAgent(agentId, fields);
+      final saved = await _agentService.updateAgent(agentId, fields);
       _cache.invalidateGroup('agents');
+      // PUT /agents/{id} returns the full record with a freshly bumped
+      // `updated_at` (and the unchanged `created_at`). Fold that authoritative
+      // response in so the displayed timestamps reflect the write instead of
+      // staying stale until the next reload. Fall back to the previous values
+      // if an older backend omits them. Re-find by id: a background reload can
+      // reorder/replace the list while the PUT is in flight.
+      // The write already succeeded at this point; a lost widget only skips the
+      // local fold-in, so still report success to the caller.
+      if (!mounted) return true;
+      setState(() {
+        final currentIdx = _agents.indexWhere((a) => a.agentId == agentId);
+        if (currentIdx >= 0) {
+          _agents[currentIdx] = AgentRecord(
+            id: saved.id,
+            agentId: saved.agentId,
+            name: saved.name,
+            status: saved.status,
+            contextWindow: saved.contextWindow,
+            maxPastActions: saved.maxPastActions,
+            modelRef: saved.modelRef,
+            backupModelRef: saved.backupModelRef,
+            showContextWindow: saved.showContextWindow,
+            agentCanChangeMaxPastActions: saved.agentCanChangeMaxPastActions,
+            showNotes: saved.showNotes,
+            showDiary: saved.showDiary,
+            showTime: saved.showTime,
+            createdAt: saved.createdAt ?? oldAgent.createdAt,
+            updatedAt: saved.updatedAt ?? oldAgent.updatedAt,
+          );
+        }
+      });
     } catch (e) {
-      setState(() => _agents[idx] = oldAgent);
+      // Roll back the same way the success branch folds the saved record back
+      // in: re-find by id and guard `mounted`. A background reload (heartbeat
+      // reconnect, create/delete elsewhere) can reorder or replace _agents while
+      // the PUT is in flight — writing `oldAgent` to the captured `idx` would
+      // stamp it onto whichever row now sits there, or setState after dispose.
+      // Only restore when the optimistic copy is still the live row: if a reload
+      // already put authoritative data there, that must not be clobbered by the
+      // stale pre-write snapshot.
+      if (mounted) {
+        final currentIdx = _agents.indexWhere((a) => a.agentId == agentId);
+        if (currentIdx >= 0 && identical(_agents[currentIdx], updated)) {
+          setState(() => _agents[currentIdx] = oldAgent);
+        }
+      }
       _showError(e.toString());
+      return false;
+    }
+    return true;
+  }
+
+  /// Reads the authoritative agent record from the backend's single-entity
+  /// capability (GET /agents/{agent_id}) before an edit dialog is seeded from
+  /// it. The agents list is loaded once per session and cached, so an agent
+  /// changed in another session left the cached row stale — the edit dialogs
+  /// showed old values. Refresh first, use the fresh record for the dialog and
+  /// fold it into the in-memory list so display and optimistic writes agree.
+  /// Best-effort: a failed lookup keeps the cached row as a usable fallback
+  /// (the dialogs still work offline / during a backend blip).
+  Future<AgentRecord> _freshAgentForEdit(AgentRecord cached) async {
+    try {
+      final fresh = await _agentService.getAgent(cached.agentId);
+      if (mounted) {
+        final idx = _agents.indexWhere((a) => a.agentId == cached.agentId);
+        if (idx >= 0) setState(() => _agents[idx] = fresh);
+      }
+      return fresh;
+    } catch (_) {
+      return cached;
     }
   }
 
-  void _editContextWindow(AgentRecord agent) {
+  Future<void> _editContextWindow(AgentRecord agent) async {
+    agent = await _freshAgentForEdit(agent);
+    if (!mounted) return;
+    final formKey = GlobalKey<FormState>();
     final cwCtrl = TextEditingController(text: agent.contextWindow.toString());
+    var saving = false;
+    String? error;
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Edit Context Window — ${agent.agentId}'),
-        content: TextField(
-          controller: cwCtrl,
-          decoration: const InputDecoration(
-              labelText: 'Context Window', border: OutlineInputBorder(), isDense: true),
-          keyboardType: TextInputType.number,
-          autofocus: true,
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () async {
-              final cw = int.tryParse(cwCtrl.text);
-              if (cw == null) return;
-              Navigator.pop(ctx);
-              await _updateAgentField(agent.agentId, {'context_window': cw});
-              _showSuccess('Context window updated');
-            },
-            child: const Text('Save'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Edit Context Window — ${agent.agentId}'),
+          // Hold this edit to the same rule as the Add Agent form: a positive
+          // whole number. The backend only coerces context_window to int (no
+          // lower bound), so a typo or 0 would otherwise be persisted and leave
+          // the agent with a broken context window. A bare TextField also gave
+          // no feedback on bad input — it just closed nothing and did nothing.
+          content: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: cwCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Context Window', border: OutlineInputBorder(), isDense: true),
+                  keyboardType: TextInputType.number,
+                  autofocus: true,
+                  validator: (v) {
+                    final value = int.tryParse(v?.trim() ?? '');
+                    if (value == null || value < 1) {
+                      return 'Enter a positive whole number';
+                    }
+                    return null;
+                  },
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Text('Failed to save: $error',
+                      style: TextStyle(
+                          fontSize: 12, color: Theme.of(ctx).colorScheme.error)),
+                ],
+              ],
+            ),
           ),
-        ],
+          actions: [
+            TextButton(
+                onPressed: saving ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel')),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (!formKey.currentState!.validate()) return;
+                      final cw = int.parse(cwCtrl.text.trim());
+                      setDialogState(() {
+                        saving = true;
+                        error = null;
+                      });
+                      // Only report success when the backend actually accepted
+                      // the write; _updateAgentField rolls back and shows the
+                      // error itself on a 404/422.
+                      final ok = await _updateAgentField(
+                          agent.agentId, {'context_window': cw});
+                      if (!ctx.mounted) return;
+                      if (ok) {
+                        Navigator.pop(ctx);
+                        _showSuccess('Context window updated');
+                      } else {
+                        setDialogState(() {
+                          saving = false;
+                          error = 'Could not update the context window';
+                        });
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('Save'),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  void _editPastActions(AgentRecord agent) {
+  Future<void> _editPastActions(AgentRecord agent) async {
+    agent = await _freshAgentForEdit(agent);
+    if (!mounted) return;
+    final formKey = GlobalKey<FormState>();
     final paCtrl = TextEditingController(text: agent.maxPastActions.toString());
+    var saving = false;
+    String? error;
     showDialog(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text('Edit Past Actions Limit — ${agent.agentId}'),
-        content: TextField(
-          controller: paCtrl,
-          decoration: const InputDecoration(
-              labelText: 'Past Actions (min 3)', border: OutlineInputBorder(), isDense: true),
-          keyboardType: TextInputType.number,
-          autofocus: true,
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
-          FilledButton(
-            onPressed: () async {
-              final pa = int.tryParse(paCtrl.text);
-              if (pa == null || pa < 3) return;
-              Navigator.pop(ctx);
-              await _updateAgentField(agent.agentId, {'max_past_actions': pa});
-              _showSuccess('Past actions limit updated');
-            },
-            child: const Text('Save'),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text('Edit Past Actions Limit — ${agent.agentId}'),
+          // PUT /agents/{id} rejects max_past_actions below 3 (same as POST),
+          // so mirror that bound inline instead of silently ignoring bad input.
+          content: Form(
+            key: formKey,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextFormField(
+                  controller: paCtrl,
+                  decoration: const InputDecoration(
+                      labelText: 'Past Actions (min 3)', border: OutlineInputBorder(), isDense: true),
+                  keyboardType: TextInputType.number,
+                  autofocus: true,
+                  validator: (v) {
+                    final value = int.tryParse(v?.trim() ?? '');
+                    if (value == null || value < 3) {
+                      return 'Must be at least 3';
+                    }
+                    return null;
+                  },
+                ),
+                if (error != null) ...[
+                  const SizedBox(height: 8),
+                  Text('Failed to save: $error',
+                      style: TextStyle(
+                          fontSize: 12, color: Theme.of(ctx).colorScheme.error)),
+                ],
+              ],
+            ),
           ),
-        ],
+          actions: [
+            TextButton(
+                onPressed: saving ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel')),
+            FilledButton(
+              onPressed: saving
+                  ? null
+                  : () async {
+                      if (!formKey.currentState!.validate()) return;
+                      final pa = int.parse(paCtrl.text.trim());
+                      setDialogState(() {
+                        saving = true;
+                        error = null;
+                      });
+                      final ok = await _updateAgentField(
+                          agent.agentId, {'max_past_actions': pa});
+                      if (!ctx.mounted) return;
+                      if (ok) {
+                        Navigator.pop(ctx);
+                        _showSuccess('Past actions limit updated');
+                      } else {
+                        setDialogState(() {
+                          saving = false;
+                          error = 'Could not update the past actions limit';
+                        });
+                      }
+                    },
+              child: saving
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Text('Save'),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  void _linkModel(AgentRecord agent, {required bool backup}) {
+  Future<void> _linkModel(AgentRecord agent, {required bool backup}) async {
+    agent = await _freshAgentForEdit(agent);
+    if (!mounted) return;
     final modelRefs = <String>[];
     for (final p in _providers) {
       for (final m in p.models.keys) {
         modelRefs.add('${p.name}::$m');
       }
     }
-    if (modelRefs.isEmpty) {
-      _showError('No models available. Add a provider first.');
+    final field = backup ? 'backup_model_ref' : 'model_ref';
+    final current = backup ? agent.backupModelRef : agent.modelRef;
+    // PUT /agents/{id} persists these refs with COALESCE(?, model_ref): a null
+    // keeps the existing link, while an empty string clears it. Expose the
+    // clear case explicitly so a linked model can be unlinked from the UI.
+    final canUnlink = current != null && current.isNotEmpty;
+    if (modelRefs.isEmpty && !canUnlink) {
+      _showNoModelsHint();
       return;
     }
     showDialog(
@@ -387,77 +852,570 @@ class _SettingsScreenState extends State<SettingsScreen>
       builder: (ctx) => SimpleDialog(
         title: Text(backup ? 'Link Backup Model' : 'Link Primary Model'),
         children: [
-          SizedBox(
-            height: 300,
-            width: double.maxFinite,
-            child: ListView.builder(
-              itemCount: modelRefs.length,
-              itemBuilder: (ctx, i) => ListTile(
-                dense: true,
-                title: Text(modelRefs[i], style: const TextStyle(fontSize: 14)),
-                selected: (backup ? agent.backupModelRef : agent.modelRef) == modelRefs[i],
-                onTap: () async {
-                  Navigator.pop(ctx);
-                  await _updateAgentField(
-                    agent.agentId,
-                    backup ? {'backup_model_ref': modelRefs[i]} : {'model_ref': modelRefs[i]},
-                  );
-                  _showSuccess('Model linked');
-                },
+          if (canUnlink)
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.link_off, size: 18),
+              title: const Text('None (unlink)', style: TextStyle(fontSize: 14)),
+              selected: false,
+              onTap: () async {
+                Navigator.pop(ctx);
+                final ok = await _updateAgentField(agent.agentId, {field: ''});
+                if (ok) _showSuccess('Model unlinked');
+              },
+            ),
+          if (canUnlink && modelRefs.isNotEmpty) const Divider(height: 1),
+          if (modelRefs.isNotEmpty)
+            SizedBox(
+              height: 300,
+              width: double.maxFinite,
+              child: ListView.builder(
+                itemCount: modelRefs.length,
+                itemBuilder: (ctx, i) => ListTile(
+                  dense: true,
+                  title: Text(modelRefs[i], style: const TextStyle(fontSize: 14)),
+                  selected: current == modelRefs[i],
+                  onTap: () async {
+                    Navigator.pop(ctx);
+                    final ok = await _updateAgentField(agent.agentId, {field: modelRefs[i]});
+                    if (ok) _showSuccess('Model linked');
+                  },
+                ),
               ),
             ),
-          ),
         ],
       ),
     );
   }
 
-  Future<void> _viewDiary(AgentRecord agent) async {
+  Future<void> _viewContext(AgentRecord agent) async {
     try {
-      final data = await widget.apiClient.get('/agents/${agent.agentId}/diary');
-      final entries = (data['entries'] as List<dynamic>?)
-              ?.map((e) => DiaryEntry.fromJson(e as Map<String, dynamic>))
-              .toList() ??
-          [];
+      // Read GET /agents/{id}/context directly instead of going through
+      // RuntimeService.getAgentContext. That service re-casts both fields with
+      // `as String?`, which throws a TypeError on a non-string before this
+      // method ever sees the data — so the defensive toString() reads below
+      // (and the guard they replace) would never actually run. A stale/cached
+      // payload can carry a structured context blob or a numeric timestamp;
+      // reading the raw response here lets every field be coerced safely, the
+      // same way the two runtime views below read their agent-data endpoints.
+      final data = await widget.apiClient.get(
+        '/agents/${Uri.encodeComponent(agent.agentId)}/context',
+      );
+      final contextText = data['context']?.toString() ?? '';
+      final lastUpdated = data['last_updated']?.toString();
       if (!mounted) return;
       showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: Text('Diary — ${agent.name}'),
+          title: Text('Context — ${agent.name}'),
           content: SizedBox(
             width: double.maxFinite,
-            child: entries.isEmpty
-                ? const Text('No diary entries')
-                : ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: entries.length,
-                    itemBuilder: (ctx, i) {
-                      final e = entries[i];
-                      return Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(8),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(e.date,
-                                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                              const SizedBox(height: 4),
-                              Text(e.content, style: const TextStyle(fontSize: 13)),
-                            ],
-                          ),
-                        ),
-                      );
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (lastUpdated != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text('Last updated: $lastUpdated',
+                          style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                    ),
+                  Text(
+                    contextText.isEmpty ? 'No context available' : contextText,
+                    style: const TextStyle(fontSize: 13),
+                  ),
+                  // The Context dialog is an agent-data view just like the
+                  // Runtime dialog and the Apps/Notes/Diary/Alarms tabs, all of
+                  // which offer AgentSectionNav — it was the only one with no
+                  // way to reach that agent's other sections without bouncing
+                  // back through the Agents tab. Close and hand the agent to
+                  // the destination tab, exactly as the Runtime dialog does.
+                  const SizedBox(height: 12),
+                  const Divider(height: 1),
+                  const SizedBox(height: 4),
+                  const Text('Go to agent data',
+                      style: TextStyle(fontSize: 12, color: Colors.grey)),
+                  AgentSectionNav(
+                    agentId: agent.agentId,
+                    current: 'context',
+                    onOpen: (agentId, section) {
+                      Navigator.pop(ctx);
+                      _openAgentSection(agentId, section);
                     },
                   ),
+                ],
+              ),
+            ),
           ),
           actions: [
-            FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Close'),
+            ),
           ],
         ),
       );
     } catch (e) {
       _showError(e.toString());
     }
+  }
+
+  /// Exposes the backend's agent-runtime capability (GET /agents/{id}/runtime).
+  /// The runtime record aggregates recent actions, memory counts, alarms, open
+  /// tabs and installed-app counts that are otherwise scattered across tabs or
+  /// not visible at all in the settings UI.
+  Future<void> _viewRuntime(AgentRecord agent) async {
+    try {
+      final runtime = await _runtimeService.getAgentRuntime(agent.agentId);
+      // The runtime routers read alarms from app.state.alarm_service, but the
+      // backend registers that service as app.state.alarm_svc — so runtime.alarms
+      // and runtime.alarmsCount come back empty even when the agent has alarms.
+      // GET /agents/{id}/alarms is the authoritative, working source; prefer it
+      // here so the Runtime view surfaces every alarm the backend offers, and
+      // fall back to the runtime payload only if that lookup fails.
+      List<Map<String, dynamic>>? agentAlarms;
+      try {
+        final data =
+            await widget.apiClient.get('/agents/${agent.agentId}/alarms');
+        agentAlarms = _alarmRecords(data['alarms']);
+      } catch (_) {}
+      final alarms = agentAlarms ?? runtime.alarms;
+      final alarmsCount = agentAlarms?.length ?? runtime.alarmsCount;
+      if (!mounted) return;
+      showDialog(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text('Runtime — ${agent.name}'),
+          content: SizedBox(
+            width: double.maxFinite,
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _runtimeSection('Overview', [
+                    _runtimeRow('Context Window', runtime.contextWindow.toString()),
+                    _runtimeRow('Notes', runtime.notesCount.toString()),
+                    _runtimeRow('Diary Entries', runtime.diaryCount.toString()),
+                    _runtimeRow('Alarms', alarmsCount.toString()),
+                    _runtimeRow('Apps Installed',
+                        '${runtime.installedAppsCount} (${runtime.enabledAppsCount} enabled)'),
+                    _runtimeRow('Open Tabs', runtime.openTabs.length.toString()),
+                  ]),
+                  if (runtime.latestDiary != null &&
+                      runtime.latestDiary!.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    _runtimeSection('Latest Diary', [
+                      Text(runtime.latestDiary!,
+                          style: const TextStyle(fontSize: 12)),
+                    ]),
+                  ],
+                  // GET /agents/{id}/runtime returns the agent's notes as full
+                  // records (and was meant to do the same for alarms). Surface
+                  // both lists here so the dialog shows *which* notes and alarms
+                  // an agent has, not just the counts in Overview. Notes come
+                  // from the runtime payload; alarms come from the dedicated
+                  // /alarms endpoint above because the runtime copy is never
+                  // populated by the backend. AgentSectionNav below still jumps
+                  // to the full editors.
+                  const SizedBox(height: 12),
+                  _runtimeSection('Notes (${runtime.notes.length})', [
+                    if (runtime.notes.isEmpty)
+                      const Text('None',
+                          style: TextStyle(fontSize: 12, color: Colors.grey))
+                    else
+                      ...runtime.notes.map((note) => Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _runtimeField(note, const ['title']).isEmpty
+                                      ? '(untitled)'
+                                      : _runtimeField(note, const ['title']),
+                                  style: const TextStyle(
+                                      fontSize: 12, fontWeight: FontWeight.w600),
+                                ),
+                                if (_runtimeField(note, const ['content'])
+                                    .isNotEmpty)
+                                  Text(
+                                      _runtimeField(note, const ['content']),
+                                      style: const TextStyle(fontSize: 11)),
+                                if (_runtimeField(note, const ['created_at'])
+                                    .isNotEmpty)
+                                  Text(
+                                      _runtimeField(note, const ['created_at']),
+                                      style: const TextStyle(
+                                          fontSize: 10, color: Colors.grey)),
+                              ],
+                            ),
+                          )),
+                  ]),
+                  const SizedBox(height: 12),
+                  _runtimeSection('Alarms (${alarms.length})', [
+                    if (alarms.isEmpty)
+                      const Text('None',
+                          style: TextStyle(fontSize: 12, color: Colors.grey))
+                    else
+                      ...alarms.map((alarm) => Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _runtimeField(alarm, const ['message']).isEmpty
+                                      ? '(no message)'
+                                      : _runtimeField(alarm, const ['message']),
+                                  style: const TextStyle(
+                                      fontSize: 12, fontWeight: FontWeight.w600),
+                                ),
+                                Text(
+                                  '${_runtimeField(alarm, const ['alarm_time', 'time'])}'
+                                  '  ·  ${_runtimeField(alarm, const ['time_type'])}'
+                                  '${_alarmTriggered(alarm) ? '  · triggered' : ''}',
+                                  style: const TextStyle(
+                                      fontSize: 11, color: Colors.grey),
+                                ),
+                              ],
+                            ),
+                          )),
+                  ]),
+                  const SizedBox(height: 12),
+                  _runtimeSection(
+                      'Recent Actions (${runtime.recentActions.length})', [
+                    if (runtime.recentActions.isEmpty)
+                      const Text('None',
+                          style: TextStyle(fontSize: 12, color: Colors.grey))
+                    else
+                      ...runtime.recentActions.map((a) => Padding(
+                            padding: const EdgeInsets.only(bottom: 6),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                // Read role/timestamp through the same defensive
+                                // wire reader as summary/content below. A stale or
+                                // cached runtime payload can carry these as empty
+                                // strings or non-strings; normalising them here
+                                // keeps the row consistent with the rest of the
+                                // dialog and shows '?' for an empty role instead
+                                // of a blank leading space.
+                                Text(
+                                  '${_runtimeField(a, const ['role']).isEmpty ? '?' : _runtimeField(a, const ['role'])}'
+                                  '  ${_runtimeField(a, const ['created_at'])}',
+                                  style: const TextStyle(
+                                      fontSize: 11, color: Colors.grey),
+                                ),
+                                const SizedBox(height: 2),
+                                // Read the backend's text defensively, just like
+                                // the notes/alarms sections above: a stale or
+                                // cached payload can carry a non-string summary
+                                // or content, and `as String?` throws a type
+                                // error (it does not yield null) on one, taking
+                                // down the whole Runtime dialog. Falling back
+                                // from summary to content also covers an empty
+                                // summary, which the old `??` check let blank.
+                                Text(
+                                  _runtimeField(a, const ['summary', 'content']),
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              ],
+                            ),
+                          )),
+                  ]),
+                  const SizedBox(height: 12),
+                  _runtimeSection('Open Tabs (${runtime.openTabs.length})', [
+                    if (runtime.openTabs.isEmpty)
+                      const Text('None',
+                          style: TextStyle(fontSize: 12, color: Colors.grey))
+                    else
+                      ...runtime.openTabs.map((t) => Padding(
+                            padding: const EdgeInsets.only(bottom: 4),
+                            child: Text(
+                              _runtimeOpenTabLabel(t),
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          )),
+                  ]),
+                  // The runtime dialog is the one place that aggregates this
+                  // agent's notes/diary/alarms/apps counts, yet — unlike every
+                  // data tab — it offered no way to open those sections for
+                  // this agent. Close the dialog and hand the agent to the
+                  // destination tab, exactly as the Agents tab's chips do.
+                  const SizedBox(height: 12),
+                  const Divider(height: 1),
+                  const SizedBox(height: 4),
+                  const Text('Go to agent data',
+                      style: TextStyle(fontSize: 12, color: Colors.grey)),
+                  AgentSectionNav(
+                    agentId: agent.agentId,
+                    current: 'runtime',
+                    onOpen: (agentId, section) {
+                      Navigator.pop(ctx);
+                      _openAgentSection(agentId, section);
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      );
+    } catch (e) {
+      _showError(e.toString());
+    }
+  }
+
+  /// Exposes the backend's batched runtime capability (GET /agents/runtime).
+  /// One call returns recent actions, memory counts, alarms, open tabs and
+  /// installed-app counts for every agent — a fleet-wide status view that the
+  /// per-agent dialog cannot provide. Tapping a row drills into that agent's
+  /// detailed runtime.
+  ///
+  /// The two per-agent stats capabilities are folded in as best-effort extras:
+  /// GET /stats/timing/by-agent and GET /stats/tokens/by-agent. Both routers
+  /// accept a `periods` query parameter (1h/3h/12h/24h/7d/all), so the dialog
+  /// lets the user pick the window instead of pinning every row to 24h. A
+  /// stats outage must never hide the runtime data, so each is fetched and
+  /// parsed independently.
+  Future<void> _viewFleetRuntime() async {
+    try {
+      final runtimes = await _runtimeService.getAllRuntimes();
+      // The batched /agents/runtime router reads alarms from
+      // app.state.alarm_service, but the backend registers that service as
+      // app.state.alarm_svc — so every agent's alarms_count comes back 0 even
+      // when alarms exist. GET /agents/{id}/alarms is the authoritative, working
+      // source (the per-agent Runtime dialog already prefers it). Fetch each
+      // agent's alarms best-effort and override the count here, so the fleet
+      // overview cannot report a misleading zero. A failed lookup simply keeps
+      // the runtime payload's value, matching the per-agent fallback.
+      final alarmCounts = <String, int>{};
+      await Future.wait(runtimes.map((r) async {
+        final agentId = r.agent.agentId;
+        try {
+          final data = await widget.apiClient.get('/agents/$agentId/alarms');
+          final alarms = _alarmRecords(data['alarms']);
+          if (alarms != null) alarmCounts[agentId] = alarms.length;
+        } catch (_) {}
+      }));
+      if (!mounted) return;
+      showDialog(
+        context: context,
+        builder: (ctx) => _FleetRuntimeDialog(
+          runtimes: runtimes,
+          alarmCounts: alarmCounts,
+          loadStats: _loadFleetStats,
+          onSelectAgent: (agent) {
+            Navigator.pop(ctx);
+            _viewRuntime(agent);
+          },
+        ),
+      );
+    } catch (e) {
+      _showError(e.toString());
+    }
+  }
+
+  /// Exposes the backend's global stats capabilities (GET /stats/tokens and
+  /// GET /stats/timing). Unlike the per-agent Fleet Runtime view, these
+  /// aggregate across every agent and accept a period + optional agent_id
+  /// filter, so all six windows and a single-agent drill-down are selectable.
+  void _viewFleetStats({String? agentId}) {
+    showDialog(
+      context: context,
+      builder: (ctx) => FleetStatsDialog(
+        statsService: _statsService,
+        agents: _agents,
+        // Arriving from another agent-data view via the 'stats' nav chip must
+        // open on that agent; the global card still opens on "All agents".
+        initialAgentId: agentId,
+        // Filtering the global stats to one agent makes the dialog an
+        // agent-data view. Offer the same section jump bar every other such
+        // view has; pop this dialog first so the destination (a tab or the
+        // Context/Runtime dialog) is not opened behind it.
+        onOpenAgentSection: (agentId, section) {
+          Navigator.of(ctx).pop();
+          _openAgentSection(agentId, section);
+        },
+      ),
+    );
+  }
+
+  /// Reads one of the nested maps in a `GET /stats/*/by-agent` response
+  /// defensively. The router proxies the tracker's nested dicts verbatim with
+  /// no validation, so a stale/cached payload (or a hand-edited stats row) can
+  /// carry a non-map `agents` or a non-map per-agent entry. `as Map<String,
+  /// dynamic>?` throws a TypeError on a wrong type rather than yielding null —
+  /// and because the whole fetch sits inside a single try/catch, one malformed
+  /// agent would discard the timing/token data for every *other* valid agent
+  /// in that window. Skip malformed values so every valid agent still surfaces,
+  /// matching the agent-data list readers in the individual tabs.
+  static Map<String, dynamic> _statsAgentMap(dynamic value) =>
+      value is Map<String, dynamic> ? value : const <String, dynamic>{};
+
+  /// Fetches the per-agent timing and token breakdowns. GET
+  /// /stats/timing/by-agent and GET /stats/tokens/by-agent return
+  /// `{"agents": {<id>: {<period>: {...}}}}` and accept a comma-separated
+  /// `periods` list: every requested window comes back in the same call. The
+  /// overview used to request only one window, leaving that backend capability
+  /// with no surface here (the global FleetStatsDialog already exposes it).
+  /// [compare] asks for every default window in one call per endpoint and keeps
+  /// the results keyed by agent id and period. Both paths are best-effort: a
+  /// stats outage leaves that breakdown empty without hiding the overview.
+  Future<_FleetStats> _loadFleetStats(String period,
+      {bool compare = false}) async {
+    final periods = compare ? _fleetStatPeriods : [period];
+    final timing = <String, TimingBreakdown>{};
+    final timingByPeriod = <String, Map<String, TimingBreakdown>>{};
+    try {
+      final stats = await _statsService.getTimingByAgent(periods: periods);
+      final agents = _statsAgentMap(stats['agents']);
+      for (final entry in agents.entries) {
+        final byPeriod = _statsAgentMap(entry.value);
+        if (compare) {
+          timingByPeriod[entry.key] = {
+            for (final p in periods)
+              if (byPeriod[p] is Map<String, dynamic>)
+                p: TimingBreakdown.fromJson(byPeriod[p] as Map<String, dynamic>),
+          };
+        } else {
+          final breakdown = byPeriod[period];
+          if (breakdown is Map<String, dynamic>) {
+            timing[entry.key] = TimingBreakdown.fromJson(breakdown);
+          }
+        }
+      }
+    } catch (_) {}
+
+    final tokens = <String, PeriodTokenUsage>{};
+    final tokensByPeriod = <String, Map<String, PeriodTokenUsage>>{};
+    try {
+      final stats = await _statsService.getTokenUsageByAgent(periods: periods);
+      final agents = _statsAgentMap(stats['agents']);
+      for (final entry in agents.entries) {
+        final byPeriod = _statsAgentMap(entry.value);
+        if (compare) {
+          tokensByPeriod[entry.key] = {
+            for (final p in periods)
+              if (byPeriod[p] is Map<String, dynamic>)
+                p: PeriodTokenUsage.fromJson(byPeriod[p] as Map<String, dynamic>),
+          };
+        } else {
+          final breakdown = byPeriod[period];
+          if (breakdown is Map<String, dynamic>) {
+            tokens[entry.key] = PeriodTokenUsage.fromJson(breakdown);
+          }
+        }
+      }
+    } catch (_) {}
+
+    return _FleetStats(
+      timing: timing,
+      tokens: tokens,
+      timingByPeriod: timingByPeriod,
+      tokensByPeriod: tokensByPeriod,
+    );
+  }
+
+  Widget _runtimeSection(String title, List<Widget> children) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(title,
+            style: const TextStyle(
+                fontWeight: FontWeight.bold, fontSize: 13)),
+        const SizedBox(height: 6),
+        ...children,
+      ],
+    );
+  }
+
+  Widget _runtimeRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label,
+              style: const TextStyle(
+                  fontWeight: FontWeight.w600, fontSize: 12)),
+          Text(value, style: const TextStyle(fontSize: 12)),
+        ],
+      ),
+    );
+  }
+
+  /// Reads the alarm list from GET /agents/{id}/alarms defensively.
+  ///
+  /// The router proxies stored alarm rows verbatim, so a stale/hand-edited row
+  /// can carry a non-map element. A bare `as Map<String, dynamic>` throws a
+  /// TypeError on such an element (it does not yield null); both runtime views
+  /// wrap this read in `catch (_)`, which then discards the *whole* list and
+  /// falls back to the runtime payload's alarms — which are always empty due to
+  /// the backend's `alarm_service`/`alarm_svc` naming mismatch. One malformed
+  /// row would therefore hide every real alarm. Skip bad entries so the valid
+  /// ones still surface, and return null only when the payload has no list at
+  /// all (preserving the existing fallback).
+  static List<Map<String, dynamic>>? _alarmRecords(dynamic value) {
+    if (value is! List) return null;
+    return value.whereType<Map<String, dynamic>>().toList();
+  }
+
+  /// Reads an alarm's `triggered` flag defensively. Both runtime views
+  /// re-fetch /agents/{id}/alarms (the runtime payload's alarm copy is never
+  /// populated by the backend), and a cached/stringified flag ("true"/"1")
+  /// compared directly with `== true` would render a fired alarm as pending.
+  /// Parse the common spellings, matching the Alarms tab's reader.
+  static bool _alarmTriggered(Map<String, dynamic> alarm) {
+    final value = alarm['triggered'];
+    if (value is bool) return value;
+    final raw = value?.toString().trim().toLowerCase();
+    return raw == 'true' || raw == '1' || raw == 'yes';
+  }
+
+  /// Reads the first non-empty field from a runtime record, trying each key in
+  /// order. Runtime notes carry `id`/`title` while the Notes tab's list uses
+  /// `note_id`, and alarms carry `alarm_time` where the create response uses
+  /// `time`; tolerating both shapes keeps an older/cached payload from blanking
+  /// a row (or throwing on a stale cast).
+  static String _runtimeField(Map<String, dynamic> record, List<String> keys) {
+    for (final key in keys) {
+      final value = record[key];
+      if (value != null && value.toString().isNotEmpty) {
+        return value.toString();
+      }
+    }
+    return '';
+  }
+
+  /// Renders one open-tab row of the per-agent Runtime dialog. The two runtime
+  /// routers disagree on the keys: GET /agents/{id}/runtime emits
+  /// `tab_label`/`is_persistent`, while the batched GET /agents/runtime emits
+  /// `label`/`persistent`. This dialog reads the single-agent endpoint, so the
+  /// old `label`/`persistent` lookup missed both fields — tabs showed a bare
+  /// app id and never a persistence marker. Read both spellings so a cached
+  /// payload of either shape still renders the human-readable label.
+  static String _runtimeOpenTabLabel(Map<String, dynamic> tab) {
+    final label = _runtimeField(tab, const ['tab_label', 'label']);
+    final appId = _runtimeField(tab, const ['app_id']);
+    final tabId = _runtimeField(tab, const ['tab_id']);
+    final name = label.isNotEmpty ? label : (appId.isNotEmpty ? appId : tabId);
+    final parts = <String>[name, if (appId.isNotEmpty) appId];
+    // Both routers emit real booleans, but a cached/hand-edited payload can
+    // carry them as strings. `== true` then misses the marker entirely, so a
+    // persisted tab renders as transient. Parse through the shared boolean
+    // wire reader used by the other routers' flags.
+    if (parseBoolFlag(tab['is_persistent']) ||
+        parseBoolFlag(tab['persistent'])) {
+      parts.add('persistent');
+    }
+    return parts.join('  ·  ');
   }
 
   Future<void> _deleteProvider(String name) async {
@@ -475,35 +1433,26 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
   }
 
-  Future<void> _saveProvider(ProviderRecord record) async {
-    try {
-      final isNew = record.id == null;
-      if (isNew) {
-        final created = await _providerService.createProvider(record);
-        _cache.invalidateGroup('providers');
-        setState(() => _providers.add(created));
-      } else {
-        final updated = await _providerService.updateProvider(record.name, record);
-        _cache.invalidateGroup('providers');
-        setState(() {
-          final idx = _providers.indexWhere((p) => p.name == record.name);
-          if (idx >= 0) _providers[idx] = updated;
-        });
-      }
-      _showSuccess('${record.name} saved');
-    } catch (e) {
-      _showError(e.toString());
-    }
-  }
-
   Future<void> _manageModels(ProviderRecord provider) async {
+    // This was the last provider editor still seeded straight from the cached
+    // list row. The provider list is loaded once per session (and reused from
+    // the cache), so models added/removed/renamed in another session left this
+    // screen showing stale names and IDs — saving them PUT the whole record
+    // back and silently clobbered the newer model set. Read the authoritative
+    // record from GET /providers/{name} first, exactly as the provider edit
+    // form does, and seed both the editor and its pre-test restore snapshot
+    // from that fresh record. Best-effort: a failed lookup keeps the cached row
+    // as a usable offline fallback.
+    final fresh = await _freshProviderForEdit(provider);
+    if (!mounted) return;
     final result = await Navigator.push<Map<String, dynamic>>(
       context,
       MaterialPageRoute(
         builder: (_) => ModelManagementScreen(
-          providerName: provider.name,
-          models: provider.models,
-          activeModels: provider.activeModels,
+          providerName: fresh.name,
+          models: fresh.models,
+          activeModels: fresh.activeModels,
+          provider: fresh,
           providerService: _providerService,
           onSave: _updateProviderModels,
         ),
@@ -513,7 +1462,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       final models = result['models'] as Map<String, String>;
       final activeModels = result['activeModels'] as Map<String, bool>;
       setState(() {
-        final idx = _providers.indexWhere((p) => p.name == provider.name);
+        final idx = _providers.indexWhere((p) => p.name == fresh.name);
         if (idx >= 0) {
           _providers[idx].models..clear()..addAll(models);
           _providers[idx].activeModels..clear()..addAll(activeModels);
@@ -552,19 +1501,182 @@ class _SettingsScreenState extends State<SettingsScreen>
     await _providerService.updateProvider(name, updated);
   }
 
+  /// Toggles the backend's `active_models[model]` routing flag directly from
+  /// the Models tab. Reuses the full-record PUT in [_updateProviderModels]
+  /// (the backend has no dedicated activation route) and refreshes from the
+  /// server so the Models row mirrors the persisted state.
+  ///
+  /// That PUT serialises every provider field, so seed it from the authoritative
+  /// GET /providers/{name} record first — exactly like the list's `is_active` /
+  /// `is_streaming` toggles and the model/provider editors. The cached list row
+  /// was captured at load time; persisting it here would silently clobber any
+  /// model set or routing flag changed since then from another session (or by
+  /// the backend's own test-model route, which rewrites `active_models` and
+  /// `is_active`).
+  Future<void> _toggleModelActive(
+      String providerName, String modelName, bool active) async {
+    final idx = _providers.indexWhere((p) => p.name == providerName);
+    if (idx < 0) return;
+    // [_freshProviderForEdit] folds the authoritative record into
+    // _providers[idx], so the full-record PUT below — which reads the other
+    // fields back from that same list entry — preserves everything the user
+    // did not touch. Best-effort: a failed lookup leaves the cached row usable.
+    final fresh = await _freshProviderForEdit(_providers[idx]);
+    if (!mounted) return;
+    final activeModels = Map<String, bool>.from(fresh.activeModels);
+    if (active) {
+      activeModels[modelName] = true;
+    } else {
+      activeModels.remove(modelName);
+    }
+    await _updateProviderModels(providerName, fresh.models, activeModels);
+    await _loadProviders();
+  }
+
+  /// Flips the backend's `is_active` router flag from the Providers tab list.
+  /// There is no dedicated activation route — PUT /providers/{name} takes the
+  /// whole record — so read the authoritative record first (the list is cached
+  /// and may be stale), change only `is_active`, and PUT it back so every other
+  /// field is preserved. Reload afterwards so the card's resolved active router
+  /// and the row's flag reflect what the backend actually persisted.
+  ///
+  /// Note the flag is a *fallback*: get_active_provider() prefers the first
+  /// provider (by name) with a truthy active_models entry, so `is_active` only
+  /// decides the router while no model is individually activated. The Providers
+  /// info card explains that rule; this action just exposes the flag directly.
+  Future<void> _toggleProviderActive(
+      ProviderRecord provider, bool active) async {
+    final fresh = await _freshProviderForEdit(provider);
+    final updated = ProviderRecord(
+      id: fresh.id,
+      name: fresh.name,
+      apiKey: fresh.apiKey,
+      baseUrl: fresh.baseUrl,
+      endpointPath: fresh.endpointPath,
+      models: fresh.models,
+      activeModels: fresh.activeModels,
+      headersTemplate: fresh.headersTemplate,
+      authType: fresh.authType,
+      authHeaderName: fresh.authHeaderName,
+      bodyTemplate: fresh.bodyTemplate,
+      responseContentPath: fresh.responseContentPath,
+      responseUsageInputPath: fresh.responseUsageInputPath,
+      responseUsageOutputPath: fresh.responseUsageOutputPath,
+      responseUsageCostPath: fresh.responseUsageCostPath,
+      isStreaming: fresh.isStreaming,
+      isActive: active,
+      maxRetries: fresh.maxRetries,
+      timeoutSeconds: fresh.timeoutSeconds,
+      maxConcurrent: fresh.maxConcurrent,
+    );
+    try {
+      await _providerService.updateProvider(fresh.name, updated);
+    } catch (e) {
+      _showError('Could not update active router: $e');
+    }
+    await _loadProviders();
+  }
+
+  /// Flips the backend's `is_streaming` router capability from the Providers
+  /// list. `HttpProvider.chat` branches on this flag to parse the response as an
+  /// SSE stream vs. a single JSON body (endpoint/providers.py), so it decides
+  /// whether a provider can be used at all with a streaming-only endpoint. It
+  /// used to be reachable only by opening the full Edit form; the list already
+  /// shows routing/auth state, so expose the switch right there.
+  ///
+  /// There is no dedicated activation route — PUT /providers/{name} takes the
+  /// whole record — so read the authoritative record first (the list is cached
+  /// and may be stale), change only `is_streaming`, and PUT it back so every
+  /// other field is preserved. The provider record's `isStreaming` is mutable,
+  /// but going through a fresh copy keeps the write consistent with
+  /// [_toggleProviderActive] and avoids clobbering a concurrent edit. Reload
+  /// afterwards so the row reflects what the backend actually persisted.
+  Future<void> _toggleProviderStreaming(
+      ProviderRecord provider, bool streaming) async {
+    final fresh = await _freshProviderForEdit(provider);
+    final updated = ProviderRecord(
+      id: fresh.id,
+      name: fresh.name,
+      apiKey: fresh.apiKey,
+      baseUrl: fresh.baseUrl,
+      endpointPath: fresh.endpointPath,
+      models: fresh.models,
+      activeModels: fresh.activeModels,
+      headersTemplate: fresh.headersTemplate,
+      authType: fresh.authType,
+      authHeaderName: fresh.authHeaderName,
+      bodyTemplate: fresh.bodyTemplate,
+      responseContentPath: fresh.responseContentPath,
+      responseUsageInputPath: fresh.responseUsageInputPath,
+      responseUsageOutputPath: fresh.responseUsageOutputPath,
+      responseUsageCostPath: fresh.responseUsageCostPath,
+      isStreaming: streaming,
+      isActive: fresh.isActive,
+      maxRetries: fresh.maxRetries,
+      timeoutSeconds: fresh.timeoutSeconds,
+      maxConcurrent: fresh.maxConcurrent,
+    );
+    try {
+      await _providerService.updateProvider(fresh.name, updated);
+    } catch (e) {
+      _showError('Could not update streaming mode: $e');
+    }
+    await _loadProviders();
+  }
+
+  /// Reads the authoritative provider record from the backend's single-entity
+  /// capability (GET /providers/{name}) before an edit form is seeded from it.
+  /// The providers list is loaded once per session and cached, so a provider
+  /// changed in another session left the cached row stale — opening the form
+  /// showed the old values and saving PUT them straight back, silently
+  /// clobbering the newer record. Refresh first, capture the fresh record for
+  /// the form, and fold it into the in-memory list so both agree. Best-effort:
+  /// a failed lookup keeps the cached row as a usable fallback (the form still
+  /// works offline / during a backend blip). The name is read-only on edit, so
+  /// `existing.name` is a stable key; encode it in case of unusual names.
+  Future<ProviderRecord> _freshProviderForEdit(ProviderRecord cached) async {
+    try {
+      final data = await widget.apiClient.get(
+        '/providers/${Uri.encodeComponent(cached.name)}',
+      );
+      final fresh = ProviderRecord.fromJson(data);
+      if (mounted) {
+        final idx = _providers.indexWhere((p) => p.name == cached.name);
+        if (idx >= 0) setState(() => _providers[idx] = fresh);
+      }
+      return fresh;
+    } catch (_) {
+      return cached;
+    }
+  }
+
   Future<void> _openProviderForm(ProviderRecord? existing) async {
+    // Seed the edit form from the backend's live record, not the cached list
+    // row (see [_freshProviderForEdit]). Adds are unaffected.
+    final seed = existing == null ? null : await _freshProviderForEdit(existing);
+    if (existing != null && !mounted) return;
     final result = await Navigator.push<ProviderRecord>(
       context,
       MaterialPageRoute(
         builder: (_) => ProviderFormScreen(
-          existing: existing,
+          existing: seed,
           providerService: _providerService,
         ),
       ),
     );
-    if (result != null) {
-      await _saveProvider(result);
-    }
+    // ProviderFormScreen already persisted the record before popping. Fold the
+    // returned server record into local state instead of POST/PUT-ing twice.
+    if (result == null || !mounted) return;
+    _cache.invalidateGroup('providers');
+    setState(() {
+      final idx = _providers.indexWhere((p) => p.name == result.name);
+      if (idx >= 0) {
+        _providers[idx] = result;
+      } else {
+        _providers.add(result);
+      }
+    });
+    _showSuccess('${result.name} saved');
   }
 
   @override
@@ -587,7 +1699,13 @@ class _SettingsScreenState extends State<SettingsScreen>
                           ConnectionTab(
                             apiClient: widget.apiClient,
                             backendService: widget.backendService,
+                            settingsService: _settingsService,
+                            settingsVersion: _settingsVersion,
                             onDisconnect: widget.onDisconnect,
+                            // The token-TTL and DB-encryption values shown as
+                            // read-only here are owned by the Security tab
+                            // (index 9); its rows tap through to the editor.
+                            onOpenSecurity: () => _tabController.animateTo(9),
                           ),
                           ProvidersTab(
                             providers: _providers,
@@ -596,11 +1714,19 @@ class _SettingsScreenState extends State<SettingsScreen>
                             onEdit: (p) => _openProviderForm(p),
                             onAdd: () => _openProviderForm(null),
                             onManageModels: _manageModels,
+                            onToggleActive: _toggleProviderActive,
+                            onToggleStreaming: _toggleProviderStreaming,
                           ),
                           ModelsTab(
                             providers: _providers,
                             providerService: _providerService,
                             onReload: _loadProviders,
+                            onManageModels: _manageModels,
+                            onToggleActive: _toggleModelActive,
+                            // No models live on a provider record until one
+                            // exists. Send users to the Providers tab (index 1)
+                            // from the Models empty state instead of a dead end.
+                            onOpenProviders: () => _tabController.animateTo(1),
                           ),
                           AgentsTab(
                             agents: _agents,
@@ -610,32 +1736,84 @@ class _SettingsScreenState extends State<SettingsScreen>
                             onEditPastActions: _editPastActions,
                             onToggleField: _updateAgentField,
                             onLinkModel: _linkModel,
-                            onViewDiary: _viewDiary,
+                            onViewContext: _viewContext,
+                            onViewRuntime: _viewRuntime,
+                            onViewFleetRuntime: _viewFleetRuntime,
+                            onViewFleetStats: () => _viewFleetStats(),
+                            onOpenAgentSection: _openAgentSection,
                           ),
                           AppsTab(
                             apiClient: widget.apiClient,
                             appService: _appService,
                             agents: _agents,
                             onRefresh: _loadApps,
+                            initialAgentId: _focusedAgentId,
+                            focusToken: _focusToken,
+                            onOpenAgentSection: _openAgentSection,
+                            // Apps are installed per agent, so an empty agent
+                            // list leaves the install hints dead ends. Link to
+                            // Agents (index 3), matching the other agent-data
+                            // tabs, so one can be created right here.
+                            onOpenAgents: () => _tabController.animateTo(3),
                           ),
                           NotesTab(
                             apiClient: widget.apiClient,
                             agents: _agents,
+                            initialAgentId: _focusedAgentId,
+                            focusToken: _focusToken,
+                            onOpenAgentSection: _openAgentSection,
+                            // An empty data tab links to Agents (index 3),
+                            // where an agent can actually be created.
+                            onOpenAgents: () => _tabController.animateTo(3),
                           ),
                           DiaryTab(
                             apiClient: widget.apiClient,
                             agents: _agents,
+                            initialAgentId: _focusedAgentId,
+                            focusToken: _focusToken,
+                            onOpenAgentSection: _openAgentSection,
+                            onOpenAgents: () => _tabController.animateTo(3),
                           ),
                           AlarmsTab(
                             apiClient: widget.apiClient,
                             agents: _agents,
+                            initialAgentId: _focusedAgentId,
+                            focusToken: _focusToken,
+                            onOpenAgentSection: _openAgentSection,
+                            onOpenAgents: () => _tabController.animateTo(3),
+                            // Alarm times are checked against the agent clock
+                            // configured on the Time tab (index 8). Send users
+                            // straight there instead of a sidebar hunt when an
+                            // `agent` alarm is rejected as being in the past.
+                            onOpenTime: () => _tabController.animateTo(8),
+                            // Re-read /time/config whenever the clock changes so
+                            // the tab validates against the backend's *current*
+                            // clock rather than the snapshot it took at init.
+                            clockVersion: _clockVersion,
                           ),
                           TimeTab(
                             apiClient: widget.apiClient,
+                            onClockChanged: () {
+                              if (mounted) setState(() => _clockVersion++);
+                            },
+                            // Alarms link here to configure the clock its
+                            // times are validated against; complete the round
+                            // trip so a clock change leads straight back to
+                            // the alarms it governs.
+                            onOpenAlarms: () => _tabController.animateTo(7),
                           ),
                           SecurityTab(
                             settingsService: _settingsService,
                             apiClient: widget.apiClient,
+                            backendService: widget.backendService,
+                            // Password changes mirror into `frontend_password`
+                            // (which GET /onboarding/passkey builds from), and
+                            // token-expiry / DB-encryption edits are shown
+                            // read-only on the Connection tab from GET /settings.
+                            // Let that tab invalidate its caches for all of them.
+                            onSettingsChanged: () {
+                              if (mounted) setState(() => _settingsVersion++);
+                            },
                           ),
                         ],
                       ),
@@ -705,6 +1883,323 @@ class _SettingsScreenState extends State<SettingsScreen>
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Per-agent stats, keyed by agent id. [timing]/[tokens] hold the single
+/// selected window; the [timingByPeriod]/[tokensByPeriod] maps (agent id →
+/// window) hold every window returned when compare mode asks the backend for
+/// all default periods in one call.
+class _FleetStats {
+  final Map<String, TimingBreakdown> timing;
+  final Map<String, PeriodTokenUsage> tokens;
+  final Map<String, Map<String, TimingBreakdown>> timingByPeriod;
+  final Map<String, Map<String, PeriodTokenUsage>> tokensByPeriod;
+  const _FleetStats({
+    required this.timing,
+    required this.tokens,
+    this.timingByPeriod = const {},
+    this.tokensByPeriod = const {},
+  });
+}
+
+/// Windows offered by the backend stats routers on the by-agent endpoints.
+const _fleetStatPeriods = <String>['1h', '3h', '12h', '24h', '7d', 'all'];
+
+/// Fleet runtime dialog with a live period selector. The runtime rows are
+/// fetched once by the parent; changing the window refetches only the two
+/// best-effort stats breakdowns so the user can compare short and long views
+/// without leaving the overview. "Compare all periods" asks those same endpoints
+/// for every backend default window in a single call each and shows all of them
+/// side by side, instead of reopening the dialog once per window.
+class _FleetRuntimeDialog extends StatefulWidget {
+  final List<AgentRuntime> runtimes;
+  /// Working alarm counts keyed by agent id. The payload's alarms_count is
+  /// always 0 (backend reads the wrong app.state service name), so the parent
+  /// fetches these from GET /agents/{id}/alarms before opening the dialog.
+  final Map<String, int> alarmCounts;
+  final Future<_FleetStats> Function(String period, {bool compare}) loadStats;
+  final void Function(AgentRecord agent) onSelectAgent;
+
+  const _FleetRuntimeDialog({
+    required this.runtimes,
+    required this.alarmCounts,
+    required this.loadStats,
+    required this.onSelectAgent,
+  });
+
+  @override
+  State<_FleetRuntimeDialog> createState() => _FleetRuntimeDialogState();
+}
+
+class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
+  String _period = '24h';
+  final _customPeriodCtrl = TextEditingController();
+  bool _customOpen = false;
+  String? _customError;
+  /// Mirrors the global FleetStatsDialog's compare mode: request every backend
+  /// default window in one call per endpoint and show them side by side.
+  bool _compare = false;
+  _FleetStats? _stats;
+  bool _loadingStats = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _fetchStats();
+  }
+
+  @override
+  void dispose() {
+    _customPeriodCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _fetchStats() async {
+    final requestedPeriod = _period;
+    final compare = _compare;
+    setState(() => _loadingStats = true);
+    final stats = await widget.loadStats(requestedPeriod, compare: compare);
+    // A faster response for a newer window/mode must not overwrite this one.
+    if (!mounted || _period != requestedPeriod || _compare != compare) return;
+    setState(() {
+      _stats = stats;
+      _loadingStats = false;
+    });
+  }
+
+  void _toggleCompare(bool? value) {
+    if (value == null || value == _compare) return;
+    setState(() => _compare = value);
+    _fetchStats();
+  }
+
+  /// One timing row. Extracted so normal and compare mode share the exact same
+  /// labels (including the backend's per-window `runs` count and the explicit
+  /// "no data" for agents absent from a window).
+  String _timingLine(String period, TimingBreakdown? timing) => timing == null
+      ? '$period timing: no data'
+      : '$period timing  ·  gen ${timing.generatingLabel}'
+          '  ·  harness ${timing.harnessLabel}'
+          '  ·  wait ${timing.waitLabel}'
+          '  ·  idle ${timing.idlePct.toStringAsFixed(0)}%'
+          '  ·  ${timing.runs} runs';
+
+  String _tokenLine(String period, PeriodTokenUsage? tokens) => tokens == null
+      ? '$period tokens: no data'
+      : '$period tokens  ·  in ${tokens.inputTokens}'
+          '  ·  out ${tokens.outputTokens}'
+          '  ·  ${tokens.runs} runs'
+          '  ·  cost \$${tokens.cost.toStringAsFixed(4)}';
+
+  void _changePeriod(String? value) {
+    if (value == null) return;
+    if (value == customStatsPeriod) {
+      setState(() {
+        _customOpen = true;
+        _customPeriodCtrl.text =
+            _fleetStatPeriods.contains(_period) ? '' : _period;
+        _customError = null;
+      });
+      return;
+    }
+    final changed = value != _period;
+    setState(() {
+      _customOpen = false;
+      _period = value;
+    });
+    if (changed) _fetchStats();
+  }
+
+  void _applyCustomPeriod() {
+    final text = _customPeriodCtrl.text.trim();
+    if (!isValidStatsPeriod(text)) {
+      setState(() => _customError = 'Use 6h, 30d, 0.5h, or all');
+      return;
+    }
+    final changed = text != _period;
+    setState(() {
+      _customError = null;
+      _customOpen = false;
+      _period = text;
+    });
+    if (changed) _fetchStats();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final stats = _stats;
+    return AlertDialog(
+      title: const Text('Fleet Runtime Overview'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                const Text('Stats window', style: TextStyle(fontSize: 12)),
+                const SizedBox(width: 12),
+                DropdownButton<String>(
+                  value: _customOpen || !_fleetStatPeriods.contains(_period)
+                      ? customStatsPeriod
+                      : _period,
+                  items: [
+                    for (final period in _fleetStatPeriods)
+                      DropdownMenuItem(value: period, child: Text(period)),
+                    const DropdownMenuItem(
+                      value: customStatsPeriod,
+                      child: Text('Custom…'),
+                    ),
+                  ],
+                  onChanged: _changePeriod,
+                ),
+                if (_loadingStats) ...[
+                  const SizedBox(width: 12),
+                  const SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ],
+              ],
+            ),
+            // The by-agent routers accept a comma-separated `periods` list and
+            // return every window in one response. This toggle exposes that
+            // capability instead of forcing one dialog per window (the global
+            // stats dialog already offers the same comparison).
+            Row(
+              children: [
+                SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: Checkbox(
+                    value: _compare,
+                    onChanged: _toggleCompare,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                const Text('Compare all periods',
+                    style: TextStyle(fontSize: 11)),
+              ],
+            ),
+            if (_customOpen)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _customPeriodCtrl,
+                        decoration: InputDecoration(
+                          labelText: 'Window (e.g. 6h, 30d, 0.5h, all)',
+                          errorText: _customError,
+                          isDense: true,
+                        ),
+                        onSubmitted: (_) => _applyCustomPeriod(),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      onPressed: _applyCustomPeriod,
+                      child: const Text('Apply'),
+                    ),
+                  ],
+                ),
+              ),
+            const SizedBox(height: 8),
+            if (widget.runtimes.isEmpty)
+              const Text('No agents configured')
+            else
+              Flexible(
+                child: ListView.builder(
+                  shrinkWrap: true,
+                  itemCount: widget.runtimes.length,
+                  itemBuilder: (ctx, i) {
+                    final r = widget.runtimes[i];
+                    final agentId = r.agent.agentId;
+                    // Compare mode reads every window from the single per-agent
+                    // response; normal mode reads only the selected window.
+                    // Agents with no recorded runs in a window are absent from
+                    // it, so each row shows an explicit "no data" rather than a
+                    // misleading 0.
+                    final statLines = <String>[
+                      if (_compare)
+                        for (final p in _fleetStatPeriods) ...[
+                          _timingLine(p, stats?.timingByPeriod[agentId]?[p]),
+                          _tokenLine(p, stats?.tokensByPeriod[agentId]?[p]),
+                        ]
+                      else ...[
+                        _timingLine(_period, stats?.timing[agentId]),
+                        _tokenLine(_period, stats?.tokens[agentId]),
+                      ],
+                    ];
+                    // GET /agents/runtime returns `latest_diary` (the most
+                    // recent entry's content, truncated to 200 chars by the
+                    // router) alongside each agent's diary count. The per-agent
+                    // Runtime dialog already renders it as "Latest Diary", but
+                    // this fleet-wide view dropped it and showed only the count
+                    // — leaving a real backend field with no surface here. Show
+                    // a compact snippet on the row; the full text (and the
+                    // dedicated Diary tab) stays one tap away via onSelectAgent.
+                    final latestDiary = r.latestDiary;
+                    final diaryLine = latestDiary != null &&
+                            latestDiary.trim().isNotEmpty
+                        ? 'Diary: ${latestDiary.length > 120 ? '${latestDiary.substring(0, 120)}…' : latestDiary}'
+                        : null;
+                    return Card(
+                      margin: const EdgeInsets.only(bottom: 6),
+                      child: ListTile(
+                        dense: true,
+                        // Match the Agents tab's three-state status display:
+                        // idle is sleeping (woken by an alarm), not running.
+                        leading: Icon(
+                          switch (r.agent.status) {
+                            'paused' => Icons.pause_circle,
+                            'idle' => Icons.nightlight_round,
+                            _ => Icons.play_circle,
+                          },
+                          size: 20,
+                          color: switch (r.agent.status) {
+                            'paused' => Colors.red,
+                            'idle' => Colors.orange,
+                            _ => Colors.green,
+                          },
+                        ),
+                        title: Text(
+                          r.agent.name,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        subtitle: Text(
+                          [
+                            'CW ${r.contextWindow}  ·  Notes ${r.notesCount}  ·  '
+                            'Diary ${r.diaryCount}  ·  Alarms '
+                            '${widget.alarmCounts[r.agent.agentId] ?? r.alarmsCount}',
+                            'Apps ${r.enabledAppsCount}/${r.installedAppsCount} enabled  ·  '
+                            'Tabs ${r.openTabs.length}  ·  Actions ${r.recentActions.length}',
+                            ?diaryLine,
+                            ...statLines,
+                          ].join('\n'),
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        isThreeLine: true,
+                        onTap: () => widget.onSelectAgent(r.agent),
+                      ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Close'),
+        ),
+      ],
     );
   }
 }
