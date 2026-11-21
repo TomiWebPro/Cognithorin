@@ -176,6 +176,18 @@ class _ConnectContentState extends State<ConnectContent> {
   // the current attempt settles instead of silently losing the user's input.
   bool _hasQueuedProbe = false;
   String? _queuedProbeUrl;
+  // Whether the queued probe came from the editable Host/Port fields rather
+  // than an explicit URL (a scanned QR or a saved address). Such a probe is
+  // replayed with its URL snapshotted at request time, which means it no
+  // longer goes through _runTestConnection's `url == null` manual-address
+  // validation. Remember its origin so the replay can validate it first (see
+  // [_releaseProbeGuard]) — otherwise an out-of-range port (e.g. carried by a
+  // passkey, or typed while another probe was in flight) produces a generic
+  // "address is invalid" failure from a probe the user never saw start,
+  // instead of the specific "Port must be a number..." hint that exists for
+  // this input. No new widget — the existing [_validateManualAddress] and
+  // [_abortProbeWithError] (which restores the form and its banner) are reused.
+  bool _queuedProbeFromFields = false;
   // Replay a queued probe with the semantics it was requested with. A manual
   // "Test Connection" is a reachability-only check that keeps the form mounted;
   // replaying it as a full authenticated probe would silently sign in (and swap
@@ -1028,6 +1040,7 @@ class _ConnectContentState extends State<ConnectContent> {
       // detect, for instance) can retarget the address fields before this runs,
       // which would otherwise send a passkey's credentials to its last host.
       _queuedProbeUrl = useFields ? _manualUrl() : url;
+      _queuedProbeFromFields = useFields;
       _queuedProbeAuthenticate = true;
       _queuedProbeKeepFormMounted = false;
       return;
@@ -1053,27 +1066,44 @@ class _ConnectContentState extends State<ConnectContent> {
     // retried forever.
     final queuedUrl = _queuedProbeUrl;
     final hasProbe = _hasQueuedProbe;
+    final queuedFromFields = _queuedProbeFromFields;
     final queuedAuthenticate = _queuedProbeAuthenticate;
     final queuedKeepFormMounted = _queuedProbeKeepFormMounted;
     final hasAutoDetect = _hasQueuedAutoDetect;
     _hasQueuedProbe = false;
     _queuedProbeUrl = null;
+    _queuedProbeFromFields = false;
     if (hasProbe) {
-      // Leave the auto-detect request queued. Starting the scan here would just
-      // hit the guard [queuedUrl]'s probe is about to re-acquire, and clearing
-      // the flag would silently drop the explicit "Retry Auto-Detect" tap —
-      // no scan, no feedback — when both taps landed during the same probe.
-      // That probe's own `finally` calls this method again once it settles,
-      // replaying the scan whatever the probe's outcome, so no explicit tap is
-      // lost. If the screen was disposed mid-probe (a successful login swapped
-      // the home), the flag dies with the State and the early `!mounted` return
-      // above skips the replay — there is nothing left to drive.
-      _testConnection(
-        url: queuedUrl,
-        authenticate: queuedAuthenticate,
-        keepFormMounted: queuedKeepFormMounted,
-      );
-      return;
+      // A field-sourced probe is replayed here as an explicit URL, so it skips
+      // the `_validateManualAddress()` call `_runTestConnection` makes for a
+      // direct field probe. Validate it now so its invalid address still gets
+      // the specific inline hint and restores the editable form, instead of
+      // firing a doomed request (an out-of-range port throws a FormatException
+      // in tryConnect) and surfacing a generic failure for an attempt the user
+      // never saw start. Reuses [_validateManualAddress] and
+      // [_abortProbeWithError] — no new widget.
+      final addressError =
+          queuedFromFields ? _validateManualAddress() : null;
+      if (addressError != null) {
+        _abortProbeWithError(addressError);
+      } else {
+        // Leave the auto-detect request queued. Starting the scan here would
+        // just hit the guard [queuedUrl]'s probe is about to re-acquire, and
+        // clearing the flag would silently drop the explicit "Retry Auto-
+        // Detect" tap — no scan, no feedback — when both taps landed during
+        // the same probe. That probe's own `finally` calls this method again
+        // once it settles, replaying the scan whatever the probe's outcome, so
+        // no explicit tap is lost. If the screen was disposed mid-probe (a
+        // successful login swapped the home), the flag dies with the State and
+        // the early `!mounted` return above skips the replay — there is
+        // nothing left to drive.
+        _testConnection(
+          url: queuedUrl,
+          authenticate: queuedAuthenticate,
+          keepFormMounted: queuedKeepFormMounted,
+        );
+        return;
+      }
     }
     // No probe to run first: clear and replay the auto-detect request now.
     _hasQueuedAutoDetect = false;
@@ -1162,6 +1192,7 @@ class _ConnectContentState extends State<ConnectContent> {
       // A field-based probe has no explicit URL: snapshot the address now so a
       // later retarget cannot redirect the replay to a different backend.
       _queuedProbeUrl = url ?? _manualUrl();
+      _queuedProbeFromFields = url == null;
       _queuedProbeAuthenticate = authenticate;
       _queuedProbeKeepFormMounted = keepFormMounted;
       return;
