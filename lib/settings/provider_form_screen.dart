@@ -191,34 +191,77 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
     'max_tokens',
     'system_prompt',
   };
-  static final _placeholderPattern =
-      RegExp(r'\$\{([A-Za-z_][A-Za-z0-9_]*)\}');
+  // Anchored to a single character so hasMatch() can't match the empty string.
+  static final _templateNameStart = RegExp(r'^[A-Za-z_]$');
+  static final _templateNameRest = RegExp(r'^[A-Za-z0-9_]$');
 
+  // HttpProvider.chat() substitutes with Python's string.Template.substitute(),
+  // which accepts FOUR forms: '$$' (literal dollar), '$name' and '${name}'
+  // (placeholders), and anything else is an invalid placeholder that raises
+  // ValueError/KeyError on *every* chat request. Validating only '${...}' let a
+  // bare '$top' (common in URL query strings) or a '$schema' JSON key pass this
+  // form and break the provider long after it reported "saved". Mirror the
+  // backend's full template grammar inline, including the '$$' escape.
   static String? _validateBodyTemplate(String? value) {
     final template = value?.trim() ?? '';
     if (template.isEmpty) return 'Required';
 
-    for (final match in _placeholderPattern.allMatches(template)) {
-      final name = match.group(1)!;
+    final substituted = StringBuffer();
+    var i = 0;
+    while (i < template.length) {
+      final ch = template[i];
+      if (ch != r'$') {
+        substituted.write(ch);
+        i++;
+        continue;
+      }
+      // '$$' is the escape for a literal dollar sign.
+      if (i + 1 < template.length && template[i + 1] == r'$') {
+        substituted.write(r'$');
+        i += 2;
+        continue;
+      }
+
+      String name;
+      int end;
+      if (i + 1 < template.length && template[i + 1] == '{') {
+        final close = template.indexOf('}', i + 2);
+        if (close == -1) {
+          return "Unclosed '\${' placeholder — terminate it with '}'";
+        }
+        name = template.substring(i + 2, close);
+        end = close + 1;
+      } else {
+        if (i + 1 >= template.length ||
+            !_templateNameStart.hasMatch(template[i + 1])) {
+          return "Invalid '\$' — write '\$\$' for a literal dollar sign";
+        }
+        var j = i + 2;
+        while (j < template.length && _templateNameRest.hasMatch(template[j])) {
+          j++;
+        }
+        name = template.substring(i + 1, j);
+        end = j;
+      }
+
       if (!_bodyPlaceholders.contains(name)) {
-        return 'Unknown placeholder \${$name}. Allowed: '
+        return 'Unknown placeholder \$$name. Allowed: '
             '${_bodyPlaceholders.join(', ')}';
       }
-    }
-
-    // Substitute representative values the way the backend does, then require
-    // the result to be valid JSON. `messages_json` is injected unquoted, so use
-    // a JSON list here; the others are scalar strings/values.
-    final sample = template.replaceAllMapped(_placeholderPattern, (match) {
-      return switch (match.group(1)) {
+      // Substitute representative values the way the backend does.
+      // `messages_json` is injected unquoted, so use a JSON list here; the
+      // others are scalar values.
+      substituted.write(switch (name) {
         'messages_json' => '[]',
         'temperature' => '0.7',
         'max_tokens' => '4096',
         _ => 'model',
-      };
-    });
+      });
+      i = end;
+    }
+
     try {
-      jsonDecode(sample);
+      jsonDecode(substituted.toString());
     } catch (_) {
       return 'Template must produce valid JSON after substitution';
     }
@@ -533,8 +576,9 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
                   helperText:
                       'Placeholders: \${model}, \${messages_json}, '
                       '\${temperature}, \${max_tokens}, \${system_prompt} '
-                      '(optional — extracts system messages when present)',
-                  helperMaxLines: 3,
+                      '(optional — extracts system messages when present). '
+                      'Escape a literal \$ as \$\$.',
+                  helperMaxLines: 4,
                 ),
                 maxLines: 4,
                 keyboardType: TextInputType.multiline,
