@@ -1909,16 +1909,23 @@ class TabsInfo {
 /// Acknowledgement returned by `PATCH /tabs/{tab_id}/persist`.
 class TabPersistenceResult {
   final String tabId;
-  final bool isPersistent;
+
+  /// Null when the response omits `is_persistent`: a partial/hand-edited reply
+  /// must not overwrite the caller's optimistic switch value with `false`.
+  /// Coerced like other wire flags so a stringified `"true"`/`"1"` cannot throw
+  /// a TypeError on the strict `as bool?` cast.
+  final bool? isPersistent;
 
   const TabPersistenceResult({
     required this.tabId,
-    required this.isPersistent,
+    this.isPersistent,
   });
 
   factory TabPersistenceResult.fromJson(Map<String, dynamic> json) =>
       TabPersistenceResult(
         tabId: json['tab_id'] as String? ?? '',
-        isPersistent: json['is_persistent'] as bool? ?? false,
+        isPersistent: json.containsKey('is_persistent')
+            ? _coerceBool(json['is_persistent'])
+            : null,
       );
 }

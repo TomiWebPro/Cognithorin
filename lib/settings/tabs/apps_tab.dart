@@ -1,9 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
 import '../../services/api_service/api_client.dart';
-import '../../services/encryption_service.dart';
 import '../../services/cancel_token.dart';
 import '../../services/api_service/app_service.dart';
 import '../../services/api_service/models.dart';
@@ -837,6 +835,7 @@ class _AppsTabState extends State<AppsTab> {
                     ),
                   _OpenTabsSection(
                     apiClient: widget.apiClient,
+                    appService: widget.appService,
                     agents: widget.agents,
                     initialAgentId: _selectedAgentId,
                     focusToken: widget.focusToken,
@@ -1253,12 +1252,14 @@ class _AppsTabState extends State<AppsTab> {
 ///   GET  /agents/{agent_id}/tabs        — list an agent's open app tabs
 ///   PATCH /tabs/{tab_id}/persist        — toggle a tab's persistence
 ///
-/// ApiClient has no PATCH verb, so the toggle issues an authenticated (and, when
-/// a token is present, payload-encrypted) http.patch that mirrors ApiClient's
-/// request/response handling. The switch updates optimistically and rolls back
-/// on failure.
+/// Both reads and writes go through the API client: the list via
+/// `ApiClient.getList`, the toggle via [AppService.toggleTabPersistence] (which
+/// uses `ApiClient.patch`). No URI, token, encryption or error handling is
+/// duplicated here (issue #359 — never bypass the API client). The switch
+/// updates optimistically and rolls back on failure.
 class _OpenTabsSection extends StatefulWidget {
   final ApiClient apiClient;
+  final AppService appService;
   final List<AgentRecord> agents;
   final String? initialAgentId;
   final int focusToken;
@@ -1268,6 +1269,7 @@ class _OpenTabsSection extends StatefulWidget {
 
   const _OpenTabsSection({
     required this.apiClient,
+    required this.appService,
     required this.agents,
     this.initialAgentId,
     this.focusToken = 0,
@@ -1394,48 +1396,19 @@ class _OpenTabsSectionState extends State<_OpenTabsSection> {
     }
   }
 
+  /// Route the PATCH through [AppService]/[ApiClient] like every other backend
+  /// call (issue #359). This used to hand-roll the URI, Bearer header, payload
+  /// encryption and response decryption with `http.patch`, duplicating the
+  /// transport's auth/401/integrity handling and silently drifting from it.
+  ///
+  /// The service model keeps "field absent" as a null confirmation so the
+  /// caller retains its optimistic switch value, matching the old contract.
   Future<bool?> _patchTabPersistence(String tabId, bool persistent) async {
-    final client = widget.apiClient;
-    final uri = Uri.parse('${client.baseUrl}/tabs/$tabId/persist');
-    final headers = <String, String>{'Content-Type': 'application/json'};
-    final token = client.token;
-    if (token != null) headers['Authorization'] = 'Bearer $token';
-
-    final body = <String, dynamic>{'persistent': persistent};
-    final key = client.derivedKey;
-    final payload = key != null
-        ? EncryptionService.encrypt(jsonEncode(body), key)
-        : body;
-
-    final response = await http
-        .patch(uri, headers: headers, body: jsonEncode(payload))
-        .timeout(const Duration(seconds: 30));
-
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      String message = response.reasonPhrase ?? 'Unknown error';
-      try {
-        final decoded = jsonDecode(response.body) as Map<String, dynamic>;
-        message = decoded['detail'] as String? ?? message;
-      } catch (_) {}
-      throw Exception(message);
-    }
-
-    if (key == null || response.body.isEmpty) return null;
-    try {
-      final enc = jsonDecode(response.body) as Map<String, dynamic>;
-      final plain = EncryptionService.decrypt(enc, key);
-      final result = jsonDecode(plain) as Map<String, dynamic>;
-      // The router returns a real bool, but a cached/hand-edited payload can
-      // carry "true"/"0" as a string. `as bool?` throws on a String, which the
-      // enclosing catch turns into `null` — silently dropping the confirmed
-      // value and leaving the optimistic switch unverified. Parse defensively
-      // while keeping "field absent" as null (caller keeps its optimistic
-      // value), matching how other boolean wire flags are read.
-      if (!result.containsKey('is_persistent')) return null;
-      return parseBoolFlag(result['is_persistent']);
-    } catch (_) {
-      return null;
-    }
+    final result = await widget.appService.toggleTabPersistence(
+      tabId,
+      persistent: persistent,
+    );
+    return result.isPersistent;
   }
 
   void _showSnack(String message, {required bool success}) {
