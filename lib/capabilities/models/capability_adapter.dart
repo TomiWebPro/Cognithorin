@@ -1,0 +1,284 @@
+/// Defensive adapter from the current (v1) backend app records to canonical
+/// capability models.
+///
+/// The backend is authoritative but currently v1: `config_schema` is a flat
+/// list, `AppRecord.manifest` is an unvalidated JSON string, `AgentAppRecord`
+/// carries no revision fields, and there is no agent-settings endpoint. This
+/// adapter normalises those shapes without inventing backend state:
+///
+///   * secret fields arrive as `password` and become canonical `secret`;
+///   * unrecognised keys are preserved in `unknownFields`;
+///   * the decoded manifest *and* its original source string are kept so a
+///     later host can re-interpret a descriptor it did not understand;
+///   * malformed JSON and scalar echoes degrade to empty values instead of
+///     throwing, so one bad row cannot take down a whole catalog load.
+library;
+
+import 'dart:convert';
+
+import '../../services/api_service/models.dart';
+import 'capability_descriptor.dart';
+import 'capability_state.dart';
+import 'field_schema.dart';
+
+/// Result of deriving a capability's effective state: the state plus a reason
+/// the UI can show ("hidden because …" is part of the world, not a detail).
+class CapabilityStateResult {
+  final CapabilityState state;
+  final String reason;
+
+  const CapabilityStateResult(this.state, this.reason);
+}
+
+class CapabilityAdapter {
+  /// Decode a JSON object string tolerantly. A non-object, malformed or empty
+  /// payload yields an empty map rather than throwing.
+  static Map<String, dynamic> decodeObject(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return <String, dynamic>{};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map) return Map<String, dynamic>.from(decoded);
+    } catch (_) {
+      // A malformed manifest is not a reason to drop the whole app: identity
+      // still comes from AppRecord and the raw source is preserved.
+    }
+    return <String, dynamic>{};
+  }
+
+  /// Stable, deterministic fingerprint of the raw manifest. This is a local
+  /// change-detection digest (FNV-1a), not a backend signature or a sha256.
+  static String fingerprint(String raw) {
+    var hash = 0x811c9dc5;
+    for (final byte in utf8.encode(raw)) {
+      hash ^= byte;
+      hash = (hash * 0x01000193) & 0xffffffff;
+    }
+    return 'fnv1a:${hash.toRadixString(16).padLeft(8, '0')}';
+  }
+
+  /// Build a canonical descriptor from an `AppRecord`.
+  static CapabilityDescriptor adaptAppRecord(AppRecord record) {
+    final raw = record.manifest;
+    final decoded = decodeObject(raw);
+    final source = decoded.isEmpty ? _fromRecord(record) : decoded;
+
+    // Fill identity/execution hints that a minimal manifest did not declare.
+    // Values actually present in the manifest always win.
+    final identity = Map<String, dynamic>.from(source);
+    identity.putIfAbsent('app_id', () => record.appId);
+    identity.putIfAbsent('name', () => record.name);
+    identity.putIfAbsent('description', () => record.description);
+    identity.putIfAbsent('version', () => record.version);
+    identity.putIfAbsent('author', () => record.author);
+    identity.putIfAbsent('icon', () => record.icon);
+    identity.putIfAbsent('timeout_seconds', () => record.timeoutSeconds);
+    identity.putIfAbsent(
+        'requires_confirmation', () => record.requiresConfirmation);
+    identity.putIfAbsent('is_available', () => record.isAvailable);
+
+    final plugin = PluginIdentity.fromJson(identity);
+    final tool = ToolSchema.fromJson(identity);
+    final schemaVersion = _int(source['schema_version'], 1);
+    final isAvailable = _bool(source['is_available'] ?? record.isAvailable);
+
+    final installationFields = source.containsKey('installation_settings')
+        ? _fields(_nestedList(source['installation_settings'], 'fields'))
+        : _fields(source['config_schema']);
+
+    final agentSettingsRaw = source['agent_settings'];
+    final agentSettingsSections = AgentSettingsSection.parse(
+      agentSettingsRaw is Map ? agentSettingsRaw['sections'] : agentSettingsRaw,
+      fallbackAppId: plugin.id,
+    );
+
+    final ui = source['ui'] is Map
+        ? Map<String, dynamic>.from(source['ui'] as Map)
+        : <String, dynamic>{};
+
+    final consumed = <String>{
+      'app_id',
+      'name',
+      'description',
+      'version',
+      'author',
+      'icon',
+      'type',
+      'directory',
+      'parameters',
+      'outputs',
+      'requires_confirmation',
+      'timeout_seconds',
+      'config_schema',
+      'is_available',
+      'schema_version',
+      'plugin',
+      'tool',
+      'installation_settings',
+      'agent_settings',
+      'permissions',
+      'ui',
+      'lifecycle',
+      'events',
+      'id',
+      'created_at',
+      'updated_at',
+    };
+    final unknown = Map<String, dynamic>.from(source)
+      ..removeWhere((k, _) => consumed.contains(k));
+
+    return CapabilityDescriptor(
+      schemaVersion: schemaVersion,
+      isAvailable: isAvailable,
+      plugin: plugin,
+      tool: tool,
+      installationFields: installationFields,
+      agentSettingsSections: agentSettingsSections,
+      permissions: PermissionDescriptor.parse(source['permissions']),
+      surfaces: SurfaceDescriptor.parse(ui['surfaces']),
+      actions: ActionDescriptor.parse(ui['actions']),
+      lifecycle: LifecycleDescriptor.fromJson(source),
+      events: _stringList(source['events']),
+      rawManifest: source,
+      rawManifestSource: raw,
+      rawManifestFingerprint: fingerprint(raw ?? jsonEncode(source)),
+      unknownFields: unknown,
+    );
+  }
+
+  /// Build an installation from an `AgentAppRecord`.
+  static CapabilityInstallation adaptAgentAppRecord(AgentAppRecord record) {
+    final config = decodeObject(record.config);
+    return CapabilityInstallation(
+      appId: record.appId,
+      agentId: record.agentId,
+      isEnabled: record.isEnabled,
+      config: config,
+      rawConfigString: record.config,
+      // v1 exposes no revision; keep null rather than fabricating one.
+      configRevision: null,
+      installedAt: record.installedAt,
+      updatedAt: record.updatedAt,
+    );
+  }
+
+  /// Derive the effective state from a descriptor and its optional
+  /// installation. Pure logic: the registry applies this without network I/O.
+  ///
+  /// Priority: unavailable (source/incompatible) → available (not installed) →
+  /// installed-disabled → needs-configuration → enabled. An uninstalled
+  /// unavailable capability is reported unavailable, because it cannot be
+  /// enabled at all.
+  static CapabilityStateResult deriveState({
+    required CapabilityDescriptor descriptor,
+    CapabilityInstallation? installation,
+  }) {
+    if (descriptor.unsupported) {
+      return CapabilityStateResult(
+        CapabilityState.unavailable,
+        'Descriptor schema v${descriptor.schemaVersion} is not supported by '
+            'this host (max v${CapabilityAdapterSupport.maxSchemaVersion}).',
+      );
+    }
+    if (!descriptor.isAvailable) {
+      return const CapabilityStateResult(
+        CapabilityState.unavailable,
+        'Capability source is missing, globally disabled or incompatible.',
+      );
+    }
+    if (installation == null) {
+      return const CapabilityStateResult(
+        CapabilityState.available,
+        'Present in the catalog but not installed for this agent.',
+      );
+    }
+    if (!installation.isEnabled) {
+      return const CapabilityStateResult(
+        CapabilityState.installedDisabled,
+        'Installed but disabled; settings and history remain inspectable.',
+      );
+    }
+
+    final missing = _missingRequired(descriptor, installation);
+    if (missing.isNotEmpty) {
+      return CapabilityStateResult(
+        CapabilityState.needsConfiguration,
+        'Installed but missing required settings: ${missing.join(', ')}.',
+      );
+    }
+    return const CapabilityStateResult(
+      CapabilityState.enabled,
+      'Installed, enabled and configuration satisfied.',
+    );
+  }
+
+  /// Required, non-secret fields with neither a declared default nor a stored
+  /// value. Secret values are write-only and never returned, so a required
+  /// secret is assumed satisfied rather than guessed as missing.
+  static List<String> _missingRequired(
+    CapabilityDescriptor descriptor,
+    CapabilityInstallation installation,
+  ) {
+    final missing = <String>[];
+    for (final field in descriptor.installationFields) {
+      if (!field.required || field.secret) continue;
+      if (field.defaultValue != null) continue;
+      final value = installation.config[field.key];
+      if (value == null ||
+          (value is String && value.trim().isEmpty) ||
+          (value is List && value.isEmpty) ||
+          (value is Map && value.isEmpty)) {
+        missing.add(field.key);
+      }
+    }
+    return missing;
+  }
+
+  static Map<String, dynamic> _fromRecord(AppRecord record) => <String, dynamic>{
+        'app_id': record.appId,
+        'name': record.name,
+        'description': record.description,
+        'version': record.version,
+        'author': record.author,
+        'icon': record.icon,
+        'timeout_seconds': record.timeoutSeconds,
+        'requires_confirmation': record.requiresConfirmation,
+        'is_available': record.isAvailable,
+      };
+
+  static List<FieldSchema> _fields(Object? v) {
+    if (v is! List) return const [];
+    return v
+        .whereType<Map>()
+        .map((e) => FieldSchema.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  static List<Object?> _nestedList(Object? parent, String key) {
+    if (parent is! Map) return const [];
+    final v = parent[key];
+    return v is List ? v : const [];
+  }
+
+  static List<String> _stringList(Object? v) {
+    if (v is List) return v.map((e) => e.toString()).toList();
+    if (v == null) return const [];
+    return [v.toString()];
+  }
+
+  static bool _bool(Object? v) {
+    if (v is bool) return v;
+    if (v is num) return v != 0;
+    if (v is String) {
+      final s = v.toLowerCase();
+      return s == 'true' || s == '1' || s == 'yes';
+    }
+    return false;
+  }
+
+  static int _int(Object? v, int fallback) {
+    if (v is int) return v;
+    if (v is num) return v.toInt();
+    if (v is String) return int.tryParse(v) ?? fallback;
+    return fallback;
+  }
+}

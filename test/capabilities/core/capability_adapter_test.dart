@@ -1,0 +1,374 @@
+import 'dart:convert';
+
+import 'package:cognithor_frontend/capabilities/models/capability_adapter.dart';
+import 'package:cognithor_frontend/capabilities/models/capability_descriptor.dart';
+import 'package:cognithor_frontend/capabilities/models/capability_state.dart';
+import 'package:cognithor_frontend/capabilities/models/field_schema.dart';
+import 'package:cognithor_frontend/services/api_service/models.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('CapabilityAdapter.adaptAppRecord (v1 manifest)', () {
+    test('adapts a flat config_schema and maps password to secret', () {
+      final manifest = <String, dynamic>{
+        'app_id': 'example_mail',
+        'name': 'Example Mail',
+        'description': 'Addressed messages.',
+        'version': '1.2.0',
+        'author': 'dept/mem',
+        'icon': '✉',
+        'parameters': [
+          <String, dynamic>{
+            'name': 'op',
+            'type': 'string',
+            'required': false,
+            'enum': ['send', 'inbox', 'sent'],
+          },
+        ],
+        'outputs': [
+          <String, dynamic>{'name': 'success', 'type': 'boolean', 'required': true},
+        ],
+        'config_schema': [
+          <String, dynamic>{
+            'name': 'smtp_password',
+            'type': 'password',
+            'label': 'SMTP password',
+            'required': true,
+          },
+          <String, dynamic>{
+            'name': 'max_rows',
+            'type': 'integer',
+            'label': 'Max rows',
+            'required': false,
+            'default': 20,
+          },
+        ],
+      };
+      final record = AppRecord(
+        appId: 'example_mail',
+        name: 'Example Mail',
+        manifest: jsonEncode(manifest),
+      );
+
+      final d = CapabilityAdapter.adaptAppRecord(record);
+
+      expect(d.schemaVersion, 1, reason: 'v1 manifests are schema version 1');
+      expect(d.plugin.id, 'example_mail');
+      expect(d.plugin.name, 'Example Mail');
+      expect(d.plugin.version, '1.2.0');
+      expect(d.tool.parameters.single.options.map((o) => o.value),
+          ['send', 'inbox', 'sent']);
+      expect(d.tool.outputs.single.key, 'success');
+
+      expect(d.installationFields, hasLength(2));
+      final password = d.installationFields.firstWhere(
+        (f) => f.key == 'smtp_password',
+      );
+      expect(password.type, CapabilityFieldType.secret);
+      expect(password.secret, isTrue);
+      expect(password.rawType, 'password',
+          reason: 'the original wire type is preserved for re-interpretation');
+      final rows = d.installationFields.firstWhere((f) => f.key == 'max_rows');
+      expect(rows.defaultValue, 20);
+    });
+
+    test('keeps unknown top-level fields and the raw manifest', () {
+      final manifest = <String, dynamic>{
+        'app_id': 'future_app',
+        'name': 'Future App',
+        'config_schema': [],
+        'future_flag': <String, dynamic>{'nested': true},
+      };
+      final source = jsonEncode(manifest);
+      final d = CapabilityAdapter.adaptAppRecord(
+        AppRecord(appId: 'future_app', name: 'Future App', manifest: source),
+      );
+
+      expect(d.unknownFields['future_flag'], isNotNull);
+      expect(d.rawManifest['future_flag'], isNotNull);
+      expect(d.rawManifestSource, source);
+      expect(d.rawManifestFingerprint,
+          CapabilityAdapter.fingerprint(source));
+    });
+
+    test('a malformed manifest degrades to AppRecord identity without throwing',
+        () {
+      final d = CapabilityAdapter.adaptAppRecord(AppRecord(
+        appId: 'odd_app',
+        name: 'Odd App',
+        manifest: '{not valid json',
+      ));
+
+      expect(d.plugin.id, 'odd_app');
+      expect(d.plugin.name, 'Odd App');
+      expect(d.installationFields, isEmpty);
+      expect(d.rawManifestSource, '{not valid json');
+    });
+
+    test('a scalar config_schema yields no fields instead of a crash', () {
+      final d = CapabilityAdapter.adaptAppRecord(AppRecord(
+        appId: 'odd_app',
+        name: 'Odd App',
+        manifest: jsonEncode(<String, dynamic>{
+          'app_id': 'odd_app',
+          'config_schema': 'not-a-list',
+        }),
+      ));
+
+      expect(d.installationFields, isEmpty);
+    });
+  });
+
+  group('CapabilityAdapter.adaptAppRecord (v2-shaped descriptor)', () {
+    test('reads nested descriptor sections', () {
+      final manifest = <String, dynamic>{
+        'schema_version': 2,
+        'plugin': <String, dynamic>{
+          'id': 'example_mail',
+          'name': 'Example Mail',
+          'version': '1.2.0',
+          'min_host': '1.0.0',
+        },
+        'installation_settings': <String, dynamic>{
+          'fields': [
+            <String, dynamic>{
+              'key': 'max_rows',
+              'type': 'integer',
+              'apply': 'next_turn',
+            },
+          ],
+        },
+        'agent_settings': <String, dynamic>{
+          'sections': [
+            <String, dynamic>{
+              'id': 'notifications',
+              'label': 'Mail notifications',
+              'fields': [
+                <String, dynamic>{'key': 'notify', 'type': 'boolean'},
+              ],
+            },
+          ],
+        },
+        'permissions': [
+          <String, dynamic>{'id': 'net.smtp', 'label': 'SMTP', 'default': false},
+        ],
+        'ui': <String, dynamic>{
+          'surfaces': [
+            <String, dynamic>{
+              'id': 'mailbox',
+              'type': 'messages',
+              'label': 'Mail',
+              'order': 20,
+              'visible_when': <String, dynamic>{'state': ['enabled']},
+              'data': <String, dynamic>{'op': 'inbox'},
+            },
+          ],
+          'actions': [
+            <String, dynamic>{
+              'id': 'send',
+              'type': 'message',
+              'label': 'Send',
+              'params': [
+                <String, dynamic>{
+                  'key': 'to',
+                  'type': 'string',
+                  'required': true,
+                },
+              ],
+            },
+          ],
+        },
+        'lifecycle': <String, dynamic>{
+          'auto_enable': false,
+          'disable_behavior': 'archive_tabs',
+        },
+        'events': ['message.sent', 'message.received'],
+      };
+
+      final d = CapabilityAdapter.adaptAppRecord(AppRecord(
+        appId: 'example_mail',
+        name: 'Example Mail',
+        manifest: jsonEncode(manifest),
+      ));
+
+      expect(d.schemaVersion, 2);
+      expect(d.unsupported, isFalse);
+      expect(d.plugin.minHost, '1.0.0');
+      expect(d.installationFields.single.apply, CapabilityApplyTiming.nextTurn);
+      expect(d.agentSettingsSections.single.id, 'notifications');
+      expect(d.agentSettingsSections.single.appId, 'example_mail');
+      expect(d.permissions.single.id, 'net.smtp');
+      expect(d.surfaces.single.visibleStates, ['enabled']);
+      expect(d.surfaces.single.data['op'], 'inbox');
+      expect(d.actions.single.params.single.required, isTrue);
+      expect(d.lifecycle.disableBehavior, 'archive_tabs');
+      expect(d.events, ['message.sent', 'message.received']);
+    });
+
+    test('a schema version above the host ceiling is flagged unsupported', () {
+      final d = CapabilityAdapter.adaptAppRecord(AppRecord(
+        appId: 'v3_app',
+        name: 'V3 App',
+        manifest: jsonEncode(<String, dynamic>{
+          'schema_version': 3,
+          'plugin': {'id': 'v3_app', 'name': 'V3 App'},
+        }),
+      ));
+
+      expect(d.unsupported, isTrue);
+    });
+  });
+
+  group('CapabilityAdapter.adaptAgentAppRecord', () {
+    test('decodes config JSON and does not fabricate a revision', () {
+      final installation = CapabilityAdapter.adaptAgentAppRecord(
+        AgentAppRecord(
+          agentId: 'agent-1',
+          appId: 'example_mail',
+          isEnabled: true,
+          config: jsonEncode(<String, dynamic>{'max_rows': 30}),
+        ),
+      );
+
+      expect(installation.agentId, 'agent-1');
+      expect(installation.appId, 'example_mail');
+      expect(installation.isEnabled, isTrue);
+      expect(installation.config['max_rows'], 30);
+      expect(installation.configRevision, isNull,
+          reason: 'v1 exposes no config_revision');
+    });
+
+    test('a malformed config string degrades to an empty map', () {
+      final installation = CapabilityAdapter.adaptAgentAppRecord(
+        AgentAppRecord(
+          agentId: 'agent-1',
+          appId: 'example_mail',
+          config: '[broken',
+        ),
+      );
+
+      expect(installation.config, isEmpty);
+      expect(installation.rawConfigString, '[broken');
+    });
+  });
+
+  group('CapabilityAdapter.deriveState', () {
+    CapabilityDescriptor descriptorWithRequired() =>
+        CapabilityAdapter.adaptAppRecord(AppRecord(
+          appId: 'gated_app',
+          name: 'Gated App',
+          manifest: jsonEncode(<String, dynamic>{
+            'app_id': 'gated_app',
+            'name': 'Gated App',
+            'config_schema': [
+              <String, dynamic>{
+                'name': 'api_key',
+                'type': 'password',
+                'required': true,
+              },
+              <String, dynamic>{
+                'name': 'workspace',
+                'type': 'string',
+                'required': true,
+              },
+              <String, dynamic>{
+                'name': 'max_rows',
+                'type': 'integer',
+                'required': false,
+                'default': 20,
+              },
+            ],
+          }),
+        ));
+
+    CapabilityInstallation installation({
+      bool enabled = true,
+      Map<String, dynamic> config = const {},
+    }) =>
+        CapabilityAdapter.adaptAgentAppRecord(AgentAppRecord(
+          agentId: 'agent-1',
+          appId: 'gated_app',
+          isEnabled: enabled,
+          config: jsonEncode(config),
+        ));
+
+    test('not installed means available', () {
+      final result = CapabilityAdapter.deriveState(
+        descriptor: descriptorWithRequired(),
+      );
+
+      expect(result.state, CapabilityState.available);
+      expect(result.reason, isNotEmpty);
+    });
+
+    test('installed but disabled means installed_disabled', () {
+      final result = CapabilityAdapter.deriveState(
+        descriptor: descriptorWithRequired(),
+        installation: installation(enabled: false),
+      );
+
+      expect(result.state, CapabilityState.installedDisabled);
+    });
+
+    test('enabled with a missing required field needs configuration', () {
+      final result = CapabilityAdapter.deriveState(
+        descriptor: descriptorWithRequired(),
+        installation: installation(),
+      );
+
+      expect(result.state, CapabilityState.needsConfiguration);
+      expect(result.reason, contains('workspace'));
+      expect(result.reason, isNot(contains('api_key')),
+          reason: 'required secrets are write-only and cannot be judged');
+    });
+
+    test('an empty required string still needs configuration', () {
+      final result = CapabilityAdapter.deriveState(
+        descriptor: descriptorWithRequired(),
+        installation: installation(config: {'workspace': '   '}),
+      );
+
+      expect(result.state, CapabilityState.needsConfiguration);
+    });
+
+    test('a satisfied config means enabled', () {
+      final result = CapabilityAdapter.deriveState(
+        descriptor: descriptorWithRequired(),
+        installation: installation(config: {'workspace': '/tmp/work'}),
+      );
+
+      expect(result.state, CapabilityState.enabled);
+    });
+
+    test('a globally unavailable source is unavailable', () {
+      final d = CapabilityAdapter.adaptAppRecord(AppRecord(
+        appId: 'gone_app',
+        name: 'Gone App',
+        isAvailable: false,
+        manifest: jsonEncode(<String, dynamic>{
+          'app_id': 'gone_app',
+          'name': 'Gone App',
+          'is_available': false,
+        }),
+      ));
+
+      final result = CapabilityAdapter.deriveState(descriptor: d);
+      expect(result.state, CapabilityState.unavailable);
+    });
+
+    test('an unsupported descriptor is unavailable with an explanation', () {
+      final d = CapabilityAdapter.adaptAppRecord(AppRecord(
+        appId: 'v3_app',
+        name: 'V3 App',
+        manifest: jsonEncode(<String, dynamic>{
+          'schema_version': 3,
+          'plugin': {'id': 'v3_app', 'name': 'V3 App'},
+        }),
+      ));
+
+      final result = CapabilityAdapter.deriveState(descriptor: d);
+      expect(result.state, CapabilityState.unavailable);
+      expect(result.reason, contains('not supported'));
+    });
+  });
+}

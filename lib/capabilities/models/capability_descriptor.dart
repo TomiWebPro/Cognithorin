@@ -1,0 +1,363 @@
+/// Versioned capability descriptor model.
+///
+/// A descriptor is the host's canonical view of a backend app manifest. It is
+/// built defensively by `CapabilityAdapter` from either a v1 manifest JSON
+/// string (`AppRecord.manifest`) or a v2-shaped descriptor object. Fields the
+/// host does not understand are kept in [unknownFields], and the decoded source
+/// JSON is kept in [rawManifest] so a later host can re-interpret it.
+library;
+
+import 'field_schema.dart';
+
+/// Plugin identity, derived from `app_id`/`name`/… in v1 or `plugin.*` in v2.
+class PluginIdentity {
+  final String id;
+  final String name;
+  final String version;
+  final String author;
+  final String icon;
+  final String description;
+  final String license;
+  final int api;
+  final String minHost;
+
+  const PluginIdentity({
+    this.id = '',
+    this.name = '',
+    this.version = '1.0.0',
+    this.author = 'system',
+    this.icon = '◆',
+    this.description = '',
+    this.license = '',
+    this.api = 0,
+    this.minHost = '',
+  });
+
+  static PluginIdentity fromJson(Map<String, dynamic> json) {
+    // v2 nests identity under `plugin`; v1 keeps it at the top level.
+    final p = json['plugin'] is Map
+        ? Map<String, dynamic>.from(json['plugin'] as Map)
+        : json;
+    return PluginIdentity(
+      id: (p['id'] ?? p['app_id'] ?? '').toString(),
+      name: (p['name'] ?? '').toString(),
+      version: (p['version'] ?? '1.0.0').toString(),
+      author: (p['author'] ?? 'system').toString(),
+      icon: (p['icon'] ?? '◆').toString(),
+      description: (p['description'] ?? '').toString(),
+      license: (p['license'] ?? '').toString(),
+      api: _int(p['api'], 0),
+      minHost: (p['min_host'] ?? '').toString(),
+    );
+  }
+
+  static int _int(Object? v, int fallback) {
+    if (v is int) return v;
+    if (v is num) return v.toInt();
+    if (v is String) return int.tryParse(v) ?? fallback;
+    return fallback;
+  }
+}
+
+/// The agent-facing tool surface: `parameters`/`outputs` plus execution hints.
+class ToolSchema {
+  final List<FieldSchema> parameters;
+  final List<FieldSchema> outputs;
+  final int timeoutSeconds;
+  final bool requiresConfirmation;
+
+  const ToolSchema({
+    this.parameters = const [],
+    this.outputs = const [],
+    this.timeoutSeconds = 30,
+    this.requiresConfirmation = false,
+  });
+
+  static ToolSchema fromJson(Map<String, dynamic> json) {
+    // v1 keeps tool params at the top level; v2 nests them under `tool`.
+    final t = json['tool'] is Map
+        ? Map<String, dynamic>.from(json['tool'] as Map)
+        : json;
+    return ToolSchema(
+      parameters: _fields(t['parameters']),
+      outputs: _fields(t['outputs']),
+      timeoutSeconds: _int(t['timeout_seconds'], 30),
+      requiresConfirmation: _bool(t['requires_confirmation']),
+    );
+  }
+
+  static List<FieldSchema> _fields(Object? v) {
+    if (v is! List) return const [];
+    return v
+        .whereType<Map>()
+        .map((e) => FieldSchema.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+  }
+
+  static int _int(Object? v, int fallback) {
+    if (v is int) return v;
+    if (v is num) return v.toInt();
+    if (v is String) return int.tryParse(v) ?? fallback;
+    return fallback;
+  }
+
+  static bool _bool(Object? v) {
+    if (v is bool) return v;
+    if (v is num) return v != 0;
+    if (v is String) {
+      final s = v.toLowerCase();
+      return s == 'true' || s == '1' || s == 'yes';
+    }
+    return false;
+  }
+}
+
+/// A declared permission the host must show next to the capability.
+class PermissionDescriptor {
+  final String id;
+  final String label;
+  final String reason;
+  final bool defaultAllowed;
+  final Map<String, dynamic> raw;
+
+  const PermissionDescriptor({
+    this.id = '',
+    this.label = '',
+    this.reason = '',
+    this.defaultAllowed = false,
+    this.raw = const {},
+  });
+
+  static List<PermissionDescriptor> parse(Object? v) {
+    if (v is! List) return const [];
+    return v.whereType<Map>().map((e) {
+      final m = Map<String, dynamic>.from(e);
+      return PermissionDescriptor(
+        id: (m['id'] ?? '').toString(),
+        label: (m['label'] ?? '').toString(),
+        reason: (m['reason'] ?? '').toString(),
+        defaultAllowed: m['default'] == true ||
+            m['default'].toString().toLowerCase() == 'true',
+        raw: m,
+      );
+    }).toList();
+  }
+}
+
+/// A declarative world pane contributed by the plugin.
+class SurfaceDescriptor {
+  final String id;
+  final String type;
+  final String label;
+  final int order;
+  final List<String> visibleStates;
+  final Map<String, dynamic> data;
+  final Map<String, dynamic> raw;
+
+  const SurfaceDescriptor({
+    this.id = '',
+    this.type = '',
+    this.label = '',
+    this.order = 0,
+    this.visibleStates = const [],
+    this.data = const {},
+    this.raw = const {},
+  });
+
+  static List<SurfaceDescriptor> parse(Object? v) {
+    if (v is! List) return const [];
+    return v.whereType<Map>().map((e) {
+      final m = Map<String, dynamic>.from(e);
+      final when = m['visible_when'];
+      List<String> states = const [];
+      if (when is Map && when['state'] != null) {
+        final s = when['state'];
+        states = s is List
+            ? s.map((x) => x.toString()).toList()
+            : [s.toString()];
+      }
+      return SurfaceDescriptor(
+        id: (m['id'] ?? '').toString(),
+        type: (m['type'] ?? '').toString(),
+        label: (m['label'] ?? '').toString(),
+        order: m['order'] is num ? (m['order'] as num).toInt() : 0,
+        visibleStates: states,
+        data: m['data'] is Map
+            ? Map<String, dynamic>.from(m['data'] as Map)
+            : <String, dynamic>{},
+        raw: m,
+      );
+    }).toList();
+  }
+}
+
+/// A human-invokable operation contributed by the plugin.
+class ActionDescriptor {
+  final String id;
+  final String type;
+  final String label;
+  final String submitLabel;
+  final String wake;
+  final List<String> visibleStates;
+  final List<FieldSchema> params;
+  final Map<String, dynamic> raw;
+
+  const ActionDescriptor({
+    this.id = '',
+    this.type = '',
+    this.label = '',
+    this.submitLabel = '',
+    this.wake = '',
+    this.visibleStates = const [],
+    this.params = const [],
+    this.raw = const {},
+  });
+
+  static List<ActionDescriptor> parse(Object? v) {
+    if (v is! List) return const [];
+    return v.whereType<Map>().map((e) {
+      final m = Map<String, dynamic>.from(e);
+      final when = m['visible_when'];
+      List<String> states = const [];
+      if (when is Map && when['state'] != null) {
+        final s = when['state'];
+        states = s is List
+            ? s.map((x) => x.toString()).toList()
+            : [s.toString()];
+      }
+      final params = m['params'];
+      return ActionDescriptor(
+        id: (m['id'] ?? '').toString(),
+        type: (m['type'] ?? '').toString(),
+        label: (m['label'] ?? '').toString(),
+        submitLabel: (m['submit_label'] ?? '').toString(),
+        wake: (m['wake'] ?? '').toString(),
+        visibleStates: states,
+        params: params is List
+            ? params
+                .whereType<Map>()
+                .map((p) => FieldSchema.fromJson(Map<String, dynamic>.from(p)))
+                .toList()
+            : const [],
+        raw: m,
+      );
+    }).toList();
+  }
+}
+
+/// A plugin-contributed section of the agent settings surface.
+class AgentSettingsSection {
+  final String id;
+  final String scope;
+  final String? appId;
+  final String label;
+  final List<FieldSchema> fields;
+  final Map<String, dynamic> raw;
+
+  const AgentSettingsSection({
+    this.id = '',
+    this.scope = 'app',
+    this.appId,
+    this.label = '',
+    this.fields = const [],
+    this.raw = const {},
+  });
+
+  static List<AgentSettingsSection> parse(Object? v, {String? fallbackAppId}) {
+    if (v is! List) return const [];
+    return v.whereType<Map>().map((e) {
+      final m = Map<String, dynamic>.from(e);
+      final fields = m['fields'];
+      return AgentSettingsSection(
+        id: (m['id'] ?? '').toString(),
+        scope: (m['scope'] ?? 'app').toString(),
+        appId: m['app_id']?.toString() ?? fallbackAppId,
+        label: (m['label'] ?? '').toString(),
+        fields: fields is List
+            ? fields
+                .whereType<Map>()
+                .map((f) => FieldSchema.fromJson(Map<String, dynamic>.from(f)))
+                .toList()
+            : const [],
+        raw: m,
+      );
+    }).toList();
+  }
+}
+
+/// Lifecycle hints from a v2 descriptor. Absent values stay at their
+/// conservative defaults; nothing here is executed by the client.
+class LifecycleDescriptor {
+  final bool autoEnable;
+  final String disableBehavior;
+  final String uninstallData;
+
+  const LifecycleDescriptor({
+    this.autoEnable = false,
+    this.disableBehavior = '',
+    this.uninstallData = '',
+  });
+
+  static LifecycleDescriptor fromJson(Map<String, dynamic> json) {
+    final l = json['lifecycle'] is Map
+        ? Map<String, dynamic>.from(json['lifecycle'] as Map)
+        : <String, dynamic>{};
+    return LifecycleDescriptor(
+      autoEnable: l['auto_enable'] == true,
+      disableBehavior: (l['disable_behavior'] ?? '').toString(),
+      uninstallData: (l['uninstall_data'] ?? '').toString(),
+    );
+  }
+}
+
+/// Canonical capability descriptor.
+class CapabilityDescriptor {
+  final int schemaVersion;
+  final bool isAvailable;
+  final PluginIdentity plugin;
+  final ToolSchema tool;
+  final List<FieldSchema> installationFields;
+  final List<AgentSettingsSection> agentSettingsSections;
+  final List<PermissionDescriptor> permissions;
+  final List<SurfaceDescriptor> surfaces;
+  final List<ActionDescriptor> actions;
+  final LifecycleDescriptor lifecycle;
+  final List<String> events;
+  final Map<String, dynamic> rawManifest;
+
+  /// The original manifest JSON string, preserved verbatim so a later host can
+  /// re-interpret a descriptor it did not understand. `null` when the backend
+  /// supplied no manifest at all.
+  final String? rawManifestSource;
+  final String rawManifestFingerprint;
+  final Map<String, dynamic> unknownFields;
+
+  const CapabilityDescriptor({
+    this.schemaVersion = 1,
+    this.isAvailable = true,
+    this.plugin = const PluginIdentity(),
+    this.tool = const ToolSchema(),
+    this.installationFields = const [],
+    this.agentSettingsSections = const [],
+    this.permissions = const [],
+    this.surfaces = const [],
+    this.actions = const [],
+    this.lifecycle = const LifecycleDescriptor(),
+    this.events = const [],
+    this.rawManifest = const {},
+    this.rawManifestSource,
+    this.rawManifestFingerprint = '',
+    this.unknownFields = const {},
+  });
+
+  /// True when this descriptor declares a schema version this host cannot
+  /// render. Such a capability must be shown as unsupported/unavailable, never
+  /// silently dropped or coerced.
+  bool get unsupported => schemaVersion > CapabilityAdapterSupport.maxSchemaVersion;
+}
+
+/// The host's declared descriptor ceiling. Kept as a separate constant so a
+/// future host can raise support without changing model shape.
+class CapabilityAdapterSupport {
+  static const int maxSchemaVersion = 2;
+}
