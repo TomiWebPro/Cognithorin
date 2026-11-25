@@ -32,6 +32,146 @@ class ApiIntegrityException extends ApiException {
   String toString() => 'ApiIntegrityException($statusCode): $message';
 }
 
+/// Where a backend URL lives, for the purpose of deciding whether credentials
+/// may travel to it over an unencrypted (HTTP) connection.
+///
+/// Hostnames are classified conservatively: only literal loopback addresses,
+/// `localhost`/`*.localhost` names, and literal private/link-local IP ranges
+/// count as local. A DNS name such as `backend.test` can resolve anywhere, so
+/// it is [publicNetwork] even when it happens to point at a machine on the LAN.
+enum NetworkZone { loopback, localNetwork, publicNetwork, invalid }
+
+/// Transport policy for credential-bearing requests (`POST /token`).
+///
+/// Implements the vision's "Safe by default" rule at the transport boundary:
+/// credentials never leave the device over cleartext HTTP unless the target is
+/// loopback, or the caller has made an explicit, narrowly scoped local-network
+/// development opt-in. Public hosts are *never* eligible for cleartext
+/// credentials — the opt-in is scoped to loopback/LAN and cannot be widened
+/// into a general "allow plaintext on the internet" switch. HTTPS is always
+/// allowed. Classification is pure string parsing (no `dart:io`), so the same
+/// policy holds on web.
+class TransportSecurity {
+  TransportSecurity._();
+
+  /// The network zone of [url]'s host, independent of its scheme.
+  static NetworkZone hostZone(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.host.isEmpty) return NetworkZone.invalid;
+    return _zoneOfHost(uri.host.toLowerCase());
+  }
+
+  /// Whether credentials may be sent to [url] over its configured scheme.
+  ///
+  /// [allowLocalNetworkCleartext] is the explicit development opt-in. It only
+  /// extends permission to RFC1918/link-local IP targets; it deliberately has
+  /// no effect on public hosts or on malformed URLs.
+  static bool allowsCredentials(
+    String url, {
+    bool allowLocalNetworkCleartext = false,
+  }) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.host.isEmpty) return false;
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme == 'https') return true;
+    if (scheme != 'http') return false;
+    switch (_zoneOfHost(uri.host.toLowerCase())) {
+      case NetworkZone.loopback:
+        return true;
+      case NetworkZone.localNetwork:
+        return allowLocalNetworkCleartext;
+      case NetworkZone.publicNetwork:
+      case NetworkZone.invalid:
+        return false;
+    }
+  }
+
+  static NetworkZone _zoneOfHost(String host) {
+    // RFC 6761: `localhost` and any `*.localhost` name resolve to loopback.
+    if (host == 'localhost' ||
+        host == 'localhost.localdomain' ||
+        host.endsWith('.localhost')) {
+      return NetworkZone.loopback;
+    }
+    final v4 = _parseIpv4(host);
+    if (v4 != null) {
+      if (v4[0] == 127) return NetworkZone.loopback;
+      if (v4[0] == 10 ||
+          (v4[0] == 172 && v4[1] >= 16 && v4[1] <= 31) ||
+          (v4[0] == 192 && v4[1] == 168) ||
+          (v4[0] == 169 && v4[1] == 254)) {
+        return NetworkZone.localNetwork;
+      }
+      return NetworkZone.publicNetwork;
+    }
+    // IPv6: loopback, unique-local (fc00::/7) and link-local (fe80::/10) are
+    // local. An IPv4-mapped address inherits the embedded IPv4's zone.
+    if (host.startsWith('::ffff:')) {
+      final mapped = _parseIpv4(host.substring(7));
+      if (mapped != null) return _zoneOfIpv4(mapped);
+    }
+    if (host == '::1') return NetworkZone.loopback;
+    if (host.startsWith('fc') || host.startsWith('fd')) {
+      return NetworkZone.localNetwork;
+    }
+    if (RegExp(r'^fe[89ab]').hasMatch(host)) return NetworkZone.localNetwork;
+    // Anything else (including an unparseable IPv6 literal or a DNS name) is
+    // treated as public so an ambiguous target can never silently receive a
+    // cleartext credential.
+    return NetworkZone.publicNetwork;
+  }
+
+  static NetworkZone _zoneOfIpv4(List<int> v4) {
+    if (v4[0] == 127) return NetworkZone.loopback;
+    if (v4[0] == 10 ||
+        (v4[0] == 172 && v4[1] >= 16 && v4[1] <= 31) ||
+        (v4[0] == 192 && v4[1] == 168) ||
+        (v4[0] == 169 && v4[1] == 254)) {
+      return NetworkZone.localNetwork;
+    }
+    return NetworkZone.publicNetwork;
+  }
+
+  static List<int>? _parseIpv4(String host) {
+    final parts = host.split('.');
+    if (parts.length != 4) return null;
+    final bytes = <int>[];
+    for (final part in parts) {
+      if (part.isEmpty || part.length > 3) return null;
+      // Reject zero-padded octets: they are ambiguous (some parsers read them
+      // as octal) and must not slip past the policy in a different spelling.
+      if (part.length > 1 && part.startsWith('0')) return null;
+      final value = int.tryParse(part);
+      if (value == null || value < 0 || value > 255) return null;
+      bytes.add(value);
+    }
+    return bytes;
+  }
+}
+
+/// Raised *before* a credential-bearing request is issued when its target is
+/// not eligible for cleartext credentials under [TransportSecurity].
+///
+/// A subtype of [ApiException] so typed callers (e.g. `AuthService`) keep their
+/// existing "transport/auth failure → null/false" contract rather than seeing
+/// a new unhandled exception; callers that inspect the type can tell a local
+/// security refusal from a remote HTTP rejection.
+class CleartextCredentialsBlocked extends ApiException {
+  final String url;
+  final NetworkZone zone;
+
+  CleartextCredentialsBlocked(this.url, this.zone)
+      : super(
+          0,
+          'Refusing to send credentials over cleartext HTTP to ${zone.name} '
+          'address "$url". Use HTTPS, or enable the explicit local-network '
+          'development opt-in.',
+        );
+
+  @override
+  String toString() => 'CleartextCredentialsBlocked: $message';
+}
+
 class ApiClient {
   String _baseUrl;
   String? _token;
@@ -68,6 +208,34 @@ class ApiClient {
 
   ApiClient({this._baseUrl = 'http://localhost:8000', Duration? timeout})
       : _timeout = timeout ?? const Duration(seconds: 60);
+
+  /// Explicit, narrowly scoped development opt-in for cleartext credentials.
+  ///
+  /// Off by default. When on, credentials may be sent over plain HTTP only to
+  /// [NetworkZone.localNetwork] targets (RFC1918/link-local IPs and loopback);
+  /// [TransportSecurity] still refuses public hosts and malformed URLs. This is
+  /// deliberately a property of the transport, not a global static, so each
+  /// client can be opted in independently and a test never inherits another
+  /// client's permission.
+  bool _allowLocalNetworkCleartextCredentials = false;
+
+  bool get allowLocalNetworkCleartextCredentials =>
+      _allowLocalNetworkCleartextCredentials;
+
+  void setAllowLocalNetworkCleartextCredentials(bool enabled) {
+    _allowLocalNetworkCleartextCredentials = enabled;
+  }
+
+  /// Fail closed before any bytes leave the device. See [TransportSecurity].
+  void _guardCredentialTransport() {
+    if (TransportSecurity.allowsCredentials(
+      _baseUrl,
+      allowLocalNetworkCleartext: _allowLocalNetworkCleartextCredentials,
+    )) {
+      return;
+    }
+    throw CleartextCredentialsBlocked(_baseUrl, TransportSecurity.hostZone(_baseUrl));
+  }
 
   String get baseUrl => _baseUrl;
 
@@ -251,6 +419,13 @@ class ApiClient {
     Map<String, dynamic>? body,
     CancelToken? cancelToken,
   }) async {
+    // `postRaw` is the credential-bearing tier (`POST /token` with the user's
+    // username/password in a plain JSON body). Refuse unsafe targets before
+    // constructing the request: no socket is opened, no credential is encoded
+    // into a body, and AuthService sees an ApiException it already reduces to
+    // a failed login. All other verbs carry a JWT, not a plaintext password,
+    // and are governed by the AES/JWT layer rather than this guard.
+    _guardCredentialTransport();
     final uri = Uri.parse('$_baseUrl$path');
     final headers = <String, String>{
       'Content-Type': 'application/json',
