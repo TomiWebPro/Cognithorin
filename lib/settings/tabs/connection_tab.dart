@@ -122,7 +122,9 @@ class _ConnectionTabState extends State<ConnectionTab> {
   @override
   void dispose() {
     widget.backendService.removeListener(_onServiceChanged);
-    widget.backendService.stopMonitoring();
+    // The backend service is app-scoped. Its health monitor is started by the
+    // app shell and stopped only when the session/app is torn down; leaving
+    // this tab must not cancel connection-loss detection for the whole app.
     for (final controller in _settingControllers.values) {
       controller.dispose();
     }

@@ -19,6 +19,8 @@ import '../helpers/fake_http.dart';
 /// Hermetic backend: the shell only reads connection state and toggles
 /// monitoring. No socket, timer, secure storage or preference is touched.
 class FakeBackend extends BackendConnectionService {
+  int monitorStops = 0;
+
   @override
   bool get isConnected => false;
 
@@ -35,7 +37,7 @@ class FakeBackend extends BackendConnectionService {
   void startMonitoring() {}
 
   @override
-  void stopMonitoring() {}
+  void stopMonitoring() => monitorStops++;
 
   @override
   Future<String?> autoDetect() async => null;
@@ -148,6 +150,31 @@ void main() {
         await settle(tester);
         expect(find.byType(AgentsTab), findsOneWidget);
         expect(find.byType(SecurityTab), findsNothing);
+      });
+    });
+
+    testWidgets('switching away from Connection keeps app-wide monitoring active',
+        (tester) async {
+      emptyLists();
+      await withFakeHttp(fake, () async {
+        await pumpSettings(tester);
+
+        expect(find.byType(ConnectionTab), findsOneWidget);
+        expect(backend.monitorStops, 0);
+
+        await tester.tap(find.text('Providers'));
+        await settle(tester);
+
+        // TabBarView disposes the Connection tab when it leaves the viewport.
+        // That child teardown must not cancel the shared backend health timer.
+        expect(find.byType(ConnectionTab), findsNothing);
+        expect(backend.monitorStops, 0);
+
+        await tester.tap(find.text('Connection'));
+        await settle(tester);
+
+        expect(find.byType(ConnectionTab), findsOneWidget);
+        expect(backend.monitorStops, 0);
       });
     });
 
