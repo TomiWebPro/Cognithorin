@@ -54,6 +54,11 @@ class _SettingsScreenState extends State<SettingsScreen>
   late final AppService _appService;
   late final TabController _tabController;
   final DataCache _cache = DataCache.instance;
+  /// Tab bodies are expensive: several start authenticated loads in initState.
+  /// Keep a placeholder until the user first selects a destination, then retain
+  /// that mounted body so switching tabs does not discard its local state.
+  final Set<int> _visitedTabs = {0};
+  int _lastTabIndex = 0;
 
   final List<ProviderRecord> _providers = [];
   final List<AgentRecord> _agents = [];
@@ -116,7 +121,12 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   void _onTabChanged() {
-    if (mounted) setState(() {});
+    final index = _tabController.index;
+    // The controller notifies on every animation frame. Only a real page change
+    // can introduce a new tab body or change the sidebar's selected destination.
+    if (!mounted || index == _lastTabIndex) return;
+    _lastTabIndex = index;
+    setState(() => _visitedTabs.add(index));
   }
 
   @override
@@ -1666,125 +1676,14 @@ class _SettingsScreenState extends State<SettingsScreen>
                     : TabBarView(
                         controller: _tabController,
                         children: [
-                          ConnectionTab(
-                            apiClient: widget.apiClient,
-                            backendService: widget.backendService,
-                            settingsService: _settingsService,
-                            settingsVersion: _settingsVersion,
-                            onDisconnect: widget.onDisconnect,
-                            // The token-TTL and DB-encryption values shown as
-                            // read-only here are owned by the Security tab
-                            // (index 9); its rows tap through to the editor.
-                            onOpenSecurity: () => _tabController.animateTo(9),
-                          ),
-                          ProvidersTab(
-                            providers: _providers,
-                            providerService: _providerService,
-                            onDelete: _deleteProvider,
-                            onEdit: (p) => _openProviderForm(p),
-                            onAdd: () => _openProviderForm(null),
-                            onManageModels: _manageModels,
-                            onToggleActive: _toggleProviderActive,
-                            onToggleStreaming: _toggleProviderStreaming,
-                          ),
-                          ModelsTab(
-                            providers: _providers,
-                            providerService: _providerService,
-                            onReload: _loadProviders,
-                            onManageModels: _manageModels,
-                            onToggleActive: _toggleModelActive,
-                            // No models live on a provider record until one
-                            // exists. Send users to the Providers tab (index 1)
-                            // from the Models empty state instead of a dead end.
-                            onOpenProviders: () => _tabController.animateTo(1),
-                          ),
-                          AgentsTab(
-                            agents: _agents,
-                            onDelete: _deleteAgent,
-                            onAdd: _addAgent,
-                            onEditContextWindow: _editContextWindow,
-                            onEditPastActions: _editPastActions,
-                            onToggleField: _updateAgentField,
-                            onLinkModel: _linkModel,
-                            onViewContext: _viewContext,
-                            onViewRuntime: _viewRuntime,
-                            onViewFleetRuntime: _viewFleetRuntime,
-                            onViewFleetStats: () => _viewFleetStats(),
-                            onOpenAgentSection: _openAgentSection,
-                          ),
-                          AppsTab(
-                            apiClient: widget.apiClient,
-                            appService: _appService,
-                            agents: _agents,
-                            onRefresh: _loadApps,
-                            initialAgentId: _focusedAgentId,
-                            focusToken: _focusToken,
-                            onOpenAgentSection: _openAgentSection,
-                            // Apps are installed per agent, so an empty agent
-                            // list leaves the install hints dead ends. Link to
-                            // Agents (index 3), matching the other agent-data
-                            // tabs, so one can be created right here.
-                            onOpenAgents: () => _tabController.animateTo(3),
-                          ),
-                          NotesTab(
-                            apiClient: widget.apiClient,
-                            agents: _agents,
-                            initialAgentId: _focusedAgentId,
-                            focusToken: _focusToken,
-                            onOpenAgentSection: _openAgentSection,
-                            // An empty data tab links to Agents (index 3),
-                            // where an agent can actually be created.
-                            onOpenAgents: () => _tabController.animateTo(3),
-                          ),
-                          DiaryTab(
-                            apiClient: widget.apiClient,
-                            agents: _agents,
-                            initialAgentId: _focusedAgentId,
-                            focusToken: _focusToken,
-                            onOpenAgentSection: _openAgentSection,
-                            onOpenAgents: () => _tabController.animateTo(3),
-                          ),
-                          AlarmsTab(
-                            apiClient: widget.apiClient,
-                            agents: _agents,
-                            initialAgentId: _focusedAgentId,
-                            focusToken: _focusToken,
-                            onOpenAgentSection: _openAgentSection,
-                            onOpenAgents: () => _tabController.animateTo(3),
-                            // Alarm times are checked against the agent clock
-                            // configured on the Time tab (index 8). Send users
-                            // straight there instead of a sidebar hunt when an
-                            // `agent` alarm is rejected as being in the past.
-                            onOpenTime: () => _tabController.animateTo(8),
-                            // Re-read /time/config whenever the clock changes so
-                            // the tab validates against the backend's *current*
-                            // clock rather than the snapshot it took at init.
-                            clockVersion: _clockVersion,
-                          ),
-                          TimeTab(
-                            apiClient: widget.apiClient,
-                            onClockChanged: () {
-                              if (mounted) setState(() => _clockVersion++);
-                            },
-                            // Alarms link here to configure the clock its
-                            // times are validated against; complete the round
-                            // trip so a clock change leads straight back to
-                            // the alarms it governs.
-                            onOpenAlarms: () => _tabController.animateTo(7),
-                          ),
-                          SecurityTab(
-                            settingsService: _settingsService,
-                            apiClient: widget.apiClient,
-                            backendService: widget.backendService,
-                            // Password changes mirror into `frontend_password`
-                            // (which GET /onboarding/passkey builds from), and
-                            // token-expiry / DB-encryption edits are shown
-                            // read-only on the Connection tab from GET /settings.
-                            // Let that tab invalidate its caches for all of them.
-                            onSettingsChanged: () {
-                              if (mounted) setState(() => _settingsVersion++);
-                            },
-                          ),
+                          for (int i = 0; i < 10; i++)
+                            if (_visitedTabs.contains(i))
+                              _KeepAliveTab(
+                                key: ValueKey(i),
+                                child: _buildTab(i),
+                              )
+                            else
+                              const SizedBox.shrink(),
                         ],
                       ),
           ),
@@ -1792,6 +1691,101 @@ class _SettingsScreenState extends State<SettingsScreen>
       ),
     );
   }
+
+  Widget _buildTab(int index) => switch (index) {
+        0 => ConnectionTab(
+          apiClient: widget.apiClient,
+          backendService: widget.backendService,
+          settingsService: _settingsService,
+          settingsVersion: _settingsVersion,
+          onDisconnect: widget.onDisconnect,
+          onOpenSecurity: () => _tabController.animateTo(9),
+        ),
+        1 => ProvidersTab(
+          providers: _providers,
+          providerService: _providerService,
+          onDelete: _deleteProvider,
+          onEdit: (p) => _openProviderForm(p),
+          onAdd: () => _openProviderForm(null),
+          onManageModels: _manageModels,
+          onToggleActive: _toggleProviderActive,
+          onToggleStreaming: _toggleProviderStreaming,
+        ),
+        2 => ModelsTab(
+          providers: _providers,
+          providerService: _providerService,
+          onReload: _loadProviders,
+          onManageModels: _manageModels,
+          onToggleActive: _toggleModelActive,
+          onOpenProviders: () => _tabController.animateTo(1),
+        ),
+        3 => AgentsTab(
+          agents: _agents,
+          onDelete: _deleteAgent,
+          onAdd: _addAgent,
+          onEditContextWindow: _editContextWindow,
+          onEditPastActions: _editPastActions,
+          onToggleField: _updateAgentField,
+          onLinkModel: _linkModel,
+          onViewContext: _viewContext,
+          onViewRuntime: _viewRuntime,
+          onViewFleetRuntime: _viewFleetRuntime,
+          onViewFleetStats: () => _viewFleetStats(),
+          onOpenAgentSection: _openAgentSection,
+        ),
+        4 => AppsTab(
+          apiClient: widget.apiClient,
+          appService: _appService,
+          agents: _agents,
+          onRefresh: _loadApps,
+          initialAgentId: _focusedAgentId,
+          focusToken: _focusToken,
+          onOpenAgentSection: _openAgentSection,
+          onOpenAgents: () => _tabController.animateTo(3),
+        ),
+        5 => NotesTab(
+          apiClient: widget.apiClient,
+          agents: _agents,
+          initialAgentId: _focusedAgentId,
+          focusToken: _focusToken,
+          onOpenAgentSection: _openAgentSection,
+          onOpenAgents: () => _tabController.animateTo(3),
+        ),
+        6 => DiaryTab(
+          apiClient: widget.apiClient,
+          agents: _agents,
+          initialAgentId: _focusedAgentId,
+          focusToken: _focusToken,
+          onOpenAgentSection: _openAgentSection,
+          onOpenAgents: () => _tabController.animateTo(3),
+        ),
+        7 => AlarmsTab(
+          apiClient: widget.apiClient,
+          agents: _agents,
+          initialAgentId: _focusedAgentId,
+          focusToken: _focusToken,
+          onOpenAgentSection: _openAgentSection,
+          onOpenAgents: () => _tabController.animateTo(3),
+          onOpenTime: () => _tabController.animateTo(8),
+          clockVersion: _clockVersion,
+        ),
+        8 => TimeTab(
+          apiClient: widget.apiClient,
+          onClockChanged: () {
+            if (mounted) setState(() => _clockVersion++);
+          },
+          onOpenAlarms: () => _tabController.animateTo(7),
+        ),
+        9 => SecurityTab(
+          settingsService: _settingsService,
+          apiClient: widget.apiClient,
+          backendService: widget.backendService,
+          onSettingsChanged: () {
+            if (mounted) setState(() => _settingsVersion++);
+          },
+        ),
+        _ => const SizedBox.shrink(),
+      };
 
   Widget _buildSidebar() {
     const tabItems = <_TabItem>[
@@ -1854,6 +1848,30 @@ class _SettingsScreenState extends State<SettingsScreen>
         ),
       ),
     );
+  }
+}
+
+/// Retains a Settings destination after its first visit. `TabBarView` otherwise
+/// disposes off-screen pages, throwing away dropdown selections, scroll
+/// positions and in-flight tab state as soon as the user moves to another tab.
+class _KeepAliveTab extends StatefulWidget {
+  final Widget child;
+
+  const _KeepAliveTab({super.key, required this.child});
+
+  @override
+  State<_KeepAliveTab> createState() => _KeepAliveTabState();
+}
+
+class _KeepAliveTabState extends State<_KeepAliveTab>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(context) {
+    super.build(context);
+    return widget.child;
   }
 }
 

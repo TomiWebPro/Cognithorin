@@ -26,6 +26,12 @@ class MutableBackend extends BackendConnectionService {
   @override
   BackendInfo? get backendInfo => null;
 
+  @override
+  void startMonitoring() {}
+
+  @override
+  void stopMonitoring() {}
+
   void emitConnected(bool value) {
     _connected = value;
     notifyListeners();
