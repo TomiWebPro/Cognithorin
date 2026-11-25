@@ -4429,3 +4429,7 @@ a snackbar (no framework error, no result dialog). These are tripwires, not an
 endorsement; when a coercion/hardening fix lands, invert the latency cases to
 expect a rendered (coerced or zeroed) latency row and the available cases to
 expect a friendly message.
+
+## Agent World observer — read-only tabs/context visibility
+
+- [x] [medium] [fe-fix] No read-only surface showed an agent's open tabs and its persisted context together (#356) -> added `lib/dashboard/agent_world_screen.dart`, reachable from the dashboard's "Agent World" action. Both panes read through the typed service layer (`AppService.getAgentTabs()` / `RuntimeService.getAgentContextTyped()`, both backed by `ApiClient`) — no URI, token or encryption handling is duplicated (issue #359) — and neither pane exposes an open/execute/close-tab or command control (read-only scope guard). Verified in the run committed as `fe-fix: add read-only agent-world tabs/context observer`: verified missing beforehand (no observer screen in `lib/`, only the writable Apps-tab tab list and two disconnected context dialogs); `flutter analyze` clean; `flutter test test/widget/agent_world_screen_test.dart` 6/6 and `flutter test test/widget` 565/565 pass, including `dashboard_navigation_test.dart`'s Agent World entry-point test. Communication parity, live event replay, the writable tab-persistence PATCH and plaintext-HTTP credential guard remain separately tracked (#354/#356/#357/#359/#360) and are deliberately out of scope for this observation-only surface.

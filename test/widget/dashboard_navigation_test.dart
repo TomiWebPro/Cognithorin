@@ -1,3 +1,4 @@
+import 'package:cognithor_frontend/dashboard/agent_world_screen.dart';
 import 'package:cognithor_frontend/dashboard/dashboard_screen.dart';
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
 import 'package:cognithor_frontend/services/backend_service.dart';
@@ -107,6 +108,35 @@ void main() {
   }
 
   group('DashboardScreen navigation', () {
+    testWidgets('Agent World button pushes the read-only observer',
+        (tester) async {
+      fake.jsonGet('/agents/runtime', <dynamic>[
+        runtimeJson(id: 'a1', name: 'Alpha'),
+      ]);
+      // The observer reads these two endpoints for the loaded agents; harmless
+      // empty responses keep the navigation test independent of their content.
+      fake.jsonGet('/agents/a1/tabs', <dynamic>[]);
+      fake.jsonGet('/agents/a1/context', {
+        'context': '',
+        'last_updated': null,
+      });
+
+      await withFakeHttp(fake, () async {
+        await startDashboard(tester);
+        await pumpSettled(tester);
+
+        await tester.tap(find.byTooltip('Agent World'));
+        await pumpSettled(tester);
+
+        expect(find.byType(AgentWorldScreen), findsOneWidget);
+        expect(find.text('No open tabs'), findsOneWidget);
+        expect(find.text('No persisted context'), findsOneWidget);
+        // No mutation affordance is exposed on the pushed route.
+        expect(find.byTooltip('Close tab'), findsNothing);
+        expect(find.byTooltip('Execute tab'), findsNothing);
+      });
+    });
+
     testWidgets('Token Stats button pushes the stats screen', (tester) async {
       fake.jsonGet('/agents/runtime', <dynamic>[
         runtimeJson(id: 'a1', name: 'Alpha'),

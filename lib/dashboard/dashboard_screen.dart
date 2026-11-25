@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'agent_world_screen.dart';
 import '../services/api_service/api_client.dart';
 import '../services/api_service/agent_service.dart';
 import '../services/api_service/runtime_service.dart';
@@ -138,6 +139,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // State.
   bool _isNavigatingStats = false;
   bool _isNavigatingSettings = false;
+  // The read-only Agent World observer is a third independent full route. Its
+  // own guard keeps a same-frame second tap from stacking two observers while
+  // leaving Stats/Settings taps untouched (see the two guards above).
+  bool _isNavigatingAgentWorld = false;
 
   // The agent-card tap (detail) and app-bar Disconnect button also push modal
   // routes, but unlike Stats/Settings they had no re-entry guard at all. Their
@@ -1261,6 +1266,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  /// Opens the read-only Agent World observer for the currently loaded agents.
+  /// It only *reads* the two endpoint panes (tabs + persisted context); there
+  /// are no open/execute/close-tab or command actions on that route.
+  Future<void> _openAgentWorld() async {
+    if (_isNavigatingAgentWorld) return;
+    _isNavigatingAgentWorld = true;
+    try {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => AgentWorldScreen(
+            apiClient: widget.apiClient,
+            agents: _runtimes.map((runtime) => runtime.agent).toList(),
+          ),
+        ),
+      );
+    } finally {
+      _isNavigatingAgentWorld = false;
+    }
+  }
+
   Future<void> _confirmDisconnect() async {
     // Ignore a same-frame second tap (see [_isDialogOpen]). Without this guard
     // two confirmation dialogs stack, so one Disconnect tap asks twice and a
@@ -2018,6 +2044,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
             tooltip: 'Refresh',
             // Greyed out while a refresh is in flight (see [_isRefreshing]).
             onPressed: _isRefreshing ? null : _refresh,
+          ),
+          IconButton(
+            icon: const Icon(Icons.visibility),
+            tooltip: 'Agent World',
+            onPressed: _openAgentWorld,
           ),
           IconButton(
             icon: const Icon(Icons.bar_chart),
