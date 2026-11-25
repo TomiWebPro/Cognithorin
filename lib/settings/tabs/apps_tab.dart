@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../../capabilities/browser/capability_lifecycle.dart';
+import '../../capabilities/browser/capability_state_badge.dart';
 import '../../services/api_service/api_client.dart';
 import '../../services/cancel_token.dart';
 import '../../services/api_service/app_service.dart';
@@ -915,6 +917,11 @@ class _AppsTabState extends State<AppsTab> {
                                 ? installedList.first
                                 : null;
                             final isEnabled = installed?.isEnabled ?? false;
+                            // One truthful lifecycle per (app, agent) drives both
+                            // what the user sees and which actions are offered,
+                            // so no app-specific branch can creep into this view.
+                            final lifecycle =
+                                resolveCapabilityLifecycle(app, installed);
                             final toggleKey = '${agent.agentId}:${app.appId}';
                             final isToggling = _togglingApps.contains(toggleKey);
                             return Padding(
@@ -951,36 +958,50 @@ class _AppsTabState extends State<AppsTab> {
                                                 fontSize: 10, color: Colors.grey),
                                             overflow: TextOverflow.ellipsis,
                                           ),
+                                        CapabilityStateBadge(lifecycle: lifecycle),
                                       ],
                                     ),
                                   ),
                                   if (installed != null) ...[
-                                    SizedBox(
-                                      height: 32,
-                                      child: isToggling
-                                          ? const SizedBox(
-                                              width: 20, height: 20,
-                                              child: CircularProgressIndicator(strokeWidth: 2))
-                                          : Switch(
-                                              value: isEnabled,
-                                              onChanged: (_) => _toggleApp(agent.agentId, app.appId, isEnabled),
-                                              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                            ),
+                                    // The backend's /enable route ignores
+                                    // availability; offering enable here would
+                                    // put a dead capability into the live world.
+                                    // The tooltip explains the disabled switch.
+                                    Tooltip(
+                                      message: lifecycle.canToggle
+                                          ? 'Enable or disable ${app.name} for ${agent.name}'
+                                          : lifecycle.reason,
+                                      child: SizedBox(
+                                        height: 32,
+                                        child: isToggling
+                                            ? const SizedBox(
+                                                width: 20, height: 20,
+                                                child: CircularProgressIndicator(strokeWidth: 2))
+                                            : Switch(
+                                                value: isEnabled,
+                                                onChanged: lifecycle.canToggle
+                                                    ? (_) => _toggleApp(agent.agentId, app.appId, isEnabled)
+                                                    : null,
+                                                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                              ),
+                                      ),
                                     ),
-                                    IconButton(
-                                      icon: const Icon(Icons.settings, size: 18),
-                                      onPressed: () {
-                                        _configureApp(agent, installed, app);
-                                      },
-                                      visualDensity: VisualDensity.compact,
-                                      tooltip: 'Configure',
-                                    ),
-                                    IconButton(
-                                      icon: const Icon(Icons.delete_outline, size: 18),
-                                      onPressed: () => _uninstallApp(agent.agentId, app.appId),
-                                      visualDensity: VisualDensity.compact,
-                                      color: Colors.red,
-                                    ),
+                                    if (lifecycle.canConfigure)
+                                      IconButton(
+                                        icon: const Icon(Icons.settings, size: 18),
+                                        onPressed: () {
+                                          _configureApp(agent, installed, app);
+                                        },
+                                        visualDensity: VisualDensity.compact,
+                                        tooltip: 'Configure',
+                                      ),
+                                    if (lifecycle.canUninstall)
+                                      IconButton(
+                                        icon: const Icon(Icons.delete_outline, size: 18),
+                                        onPressed: () => _uninstallApp(agent.agentId, app.appId),
+                                        visualDensity: VisualDensity.compact,
+                                        color: Colors.red,
+                                      ),
                                   ] else ...[
                                     // POST /agents/{id}/apps rejects an app whose
                                     // registry record has is_available=false with
@@ -992,16 +1013,16 @@ class _AppsTabState extends State<AppsTab> {
                                     // the Edit form's Available switch (the existing
                                     // PUT /apps/{id} control for that flag).
                                     Tooltip(
-                                      message: app.isAvailable
+                                      message: lifecycle.canInstall
                                           ? 'Install for ${agent.name}'
-                                          : 'Unavailable — enable this app in the Edit form first',
+                                          : lifecycle.reason,
                                       child: IconButton(
                                         icon: Icon(
                                           Icons.download,
                                           size: 18,
-                                          color: app.isAvailable ? null : Colors.grey,
+                                          color: lifecycle.canInstall ? null : Colors.grey,
                                         ),
-                                        onPressed: app.isAvailable
+                                        onPressed: lifecycle.canInstall
                                             ? () => _prepareInstall(agent, app)
                                             : null,
                                         visualDensity: VisualDensity.compact,
