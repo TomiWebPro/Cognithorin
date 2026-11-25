@@ -1,0 +1,157 @@
+/// Composes the declared agent-settings schema into a renderable surface.
+///
+/// Core sections (identity, model, context window, memory visibility, status)
+/// keep their declared order and are always present. App-contributed sections
+/// are split into active and inactive groups: disabling an app hides its
+/// section from the active group but keeps its values inspectable, so nothing
+/// is deleted and re-enabling can restore them after backend revalidation.
+library;
+
+import 'agent_settings_schema.dart';
+
+/// The only keys `PUT /agents/{agent_id}` actually forwards to the agent
+/// service layer. `show_context_window`, `show_notes`, `show_diary`,
+/// timestamps, `agent_id` and every `app.*` key are accepted-without-effect or
+/// read-only; wiring them to an editor would flip a switch that snaps back on
+/// reload. Keep this set as the single source of truth for editability.
+const Set<String> backendWritableAgentFields = <String>{
+  'name',
+  'context_window',
+  'max_past_actions',
+  'agent_can_change_max_past_actions',
+  'show_time',
+  'model_ref',
+  'backup_model_ref',
+  'status',
+};
+
+/// Why a field cannot be edited. Drives the read-only badge in the view.
+enum ReadOnlyReason {
+  derived,
+  locked,
+  inactiveApp,
+  appScoped,
+  backendIgnored,
+}
+
+extension ReadOnlyReasonLabel on ReadOnlyReason {
+  String get label => switch (this) {
+        ReadOnlyReason.derived => 'Derived — cannot be edited',
+        ReadOnlyReason.locked => 'Locked by policy',
+        ReadOnlyReason.inactiveApp => 'Inactive app — does not apply',
+        ReadOnlyReason.appScoped => 'App setting — no write route yet',
+        ReadOnlyReason.backendIgnored => 'Read-only — backend ignores this field',
+      };
+}
+
+/// A field paired with the editability decision the composer made for it.
+class ComposedField {
+  final ResolvedSettingsField field;
+  final bool canEdit;
+  final ReadOnlyReason? readOnlyReason;
+
+  const ComposedField({
+    required this.field,
+    required this.canEdit,
+    this.readOnlyReason,
+  });
+}
+
+/// A section whose fields have resolved editability.
+class ComposedSection {
+  final SettingsSection section;
+  final List<ComposedField> fields;
+
+  const ComposedSection({required this.section, required this.fields});
+
+  bool get hasEditableFields => fields.any((field) => field.canEdit);
+}
+
+/// The composed surface: core sections, active app sections, and the
+/// preserved-but-inactive app sections.
+class ComposedAgentSettings {
+  final int revision;
+  final List<ComposedSection> coreSections;
+  final List<ComposedSection> activeAppSections;
+  final List<ComposedSection> inactiveAppSections;
+
+  const ComposedAgentSettings({
+    required this.revision,
+    required this.coreSections,
+    required this.activeAppSections,
+    required this.inactiveAppSections,
+  });
+
+  /// Declaration order: core first, then enabled app sections, then inactive
+  /// ones. Navigation stays stable when an app is enabled or disabled.
+  Iterable<ComposedSection> get allSections =>
+      <ComposedSection>[...coreSections, ...activeAppSections, ...inactiveAppSections];
+}
+
+/// Turns a declared schema into [ComposedAgentSettings].
+///
+/// A future backend adapter can inject a different writable-field set; by
+/// default editability is governed by [backendWritableAgentFields], the exact
+/// keys the current `PUT /agents/{id}` route honours.
+class AgentSettingsComposer {
+  final Set<String> writableFields;
+
+  const AgentSettingsComposer({this.writableFields = backendWritableAgentFields});
+
+  ComposedAgentSettings compose(AgentSettingsSchema schema) {
+    final core = <ComposedSection>[];
+    final activeApps = <ComposedSection>[];
+    final inactiveApps = <ComposedSection>[];
+
+    for (final section in schema.sections) {
+      final composed = _composeSection(section);
+      if (section.scope == SettingsScope.core) {
+        core.add(composed);
+      } else if (section.isActive) {
+        activeApps.add(composed);
+      } else {
+        inactiveApps.add(composed);
+      }
+    }
+
+    return ComposedAgentSettings(
+      revision: schema.revision,
+      coreSections: core,
+      activeAppSections: activeApps,
+      inactiveAppSections: inactiveApps,
+    );
+  }
+
+  ComposedSection _composeSection(SettingsSection section) => ComposedSection(
+        section: section,
+        fields: [
+          for (final field in section.fields)
+            ComposedField(
+              field: field,
+              canEdit: _canEdit(section, field),
+              readOnlyReason: _readOnlyReason(section, field),
+            ),
+        ],
+      );
+
+  /// A field is editable only when it is a core field of a type the backend
+  /// writes, is neither locked nor derived, and lives in the writable set.
+  bool _canEdit(SettingsSection section, ResolvedSettingsField field) =>
+      section.isActive &&
+      section.scope == SettingsScope.core &&
+      !field.derived &&
+      !field.locked &&
+      writableFields.contains(field.key);
+
+  ReadOnlyReason? _readOnlyReason(
+    SettingsSection section,
+    ResolvedSettingsField field,
+  ) {
+    if (!section.isActive) return ReadOnlyReason.inactiveApp;
+    if (field.derived) return ReadOnlyReason.derived;
+    if (field.locked) return ReadOnlyReason.locked;
+    if (section.scope == SettingsScope.app) return ReadOnlyReason.appScoped;
+    if (!writableFields.contains(field.key)) return ReadOnlyReason.backendIgnored;
+    return null;
+  }
+}

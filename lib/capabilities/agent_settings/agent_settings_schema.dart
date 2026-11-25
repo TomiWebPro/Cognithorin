@@ -1,0 +1,176 @@
+/// Declared agent-settings schema models.
+///
+/// There is no backend agent-settings-schema endpoint yet, so this module is fed
+/// by a declared schema map (see `test/capabilities/agent_settings/fixtures`).
+/// The backend is authoritative: every value, source, lock and derived flag is
+/// read from that map. The client invents no defaults and no app identity —
+/// app sections are recognised only by their declared `scope: app` / `app_id`.
+library;
+
+/// Where a settings field is declared. Core keys are reserved by the backend;
+/// app keys are namespaced as `app.<plugin_id>.<key>`.
+enum SettingsScope { core, app }
+
+bool _asBool(Object? value, {required bool fallback}) =>
+    value is bool ? value : fallback;
+
+int _asInt(Object? value, {required int fallback}) =>
+    value is int ? value : fallback;
+
+String _asString(Object? value, {required String fallback}) =>
+    value is String ? value : fallback;
+
+/// A single resolved field as declared by the backend schema.
+///
+/// `source`, `locked`, `derived` and `apply` are carried verbatim from the
+/// schema so the UI can explain why a value is in effect. `derived` is true
+/// when the field declares it or when its source is `derived`.
+class ResolvedSettingsField {
+  final String key;
+  final String type;
+  final String label;
+  final Object? value;
+  final String source;
+  final bool locked;
+  final String? lockedReason;
+  final bool derived;
+  final String? apply;
+  final String? description;
+
+  const ResolvedSettingsField({
+    required this.key,
+    required this.type,
+    required this.label,
+    this.value,
+    required this.source,
+    this.locked = false,
+    this.lockedReason,
+    this.derived = false,
+    this.apply,
+    this.description,
+  });
+
+  factory ResolvedSettingsField.fromMap(
+    Map<String, dynamic> map, {
+    Map<String, dynamic>? values,
+    Map<String, dynamic>? sources,
+  }) {
+    final key = _asString(map['key'], fallback: '');
+    final source = _asString(
+      map['source'] ?? sources?[key],
+      fallback: 'unknown',
+    );
+    return ResolvedSettingsField(
+      key: key,
+      type: _asString(map['type'], fallback: 'string'),
+      label: _asString(map['label'], fallback: key),
+      value: map.containsKey('value') ? map['value'] : values?[key],
+      source: source,
+      locked: _asBool(map['locked'], fallback: false),
+      lockedReason: map['locked_reason'] is String
+          ? map['locked_reason'] as String
+          : null,
+      derived: _asBool(map['derived'], fallback: false) || source == 'derived',
+      apply: map['apply'] is String ? map['apply'] as String : null,
+      description:
+          map['description'] is String ? map['description'] as String : null,
+    );
+  }
+
+  /// Honest, display-only rendering: no value is fabricated. Booleans become
+  /// On/Off and a missing value becomes a dash; secrets are never returned by
+  /// the backend, so a null secret reads as "not set" rather than a blank.
+  String get displayValue {
+    final current = value;
+    if (current == null) return type == 'secret' ? 'Not set' : '-';
+    if (current is bool) return current ? 'On' : 'Off';
+    if (current is List) return current.join(', ');
+    return current.toString();
+  }
+}
+
+/// A declared section of the composed agent-settings surface.
+class SettingsSection {
+  final String id;
+  final SettingsScope scope;
+  final String label;
+  final String? appId;
+  final String state;
+  final List<ResolvedSettingsField> fields;
+
+  const SettingsSection({
+    required this.id,
+    required this.scope,
+    required this.label,
+    this.appId,
+    required this.state,
+    required this.fields,
+  });
+
+  bool get isAppSection => scope == SettingsScope.app;
+
+  /// Core sections always apply. An app section applies only while its app is
+  /// enabled; every other state keeps the values visible but inactive.
+  bool get isActive => !isAppSection || state == 'enabled';
+
+  factory SettingsSection.fromMap(
+    Map<String, dynamic> map, {
+    Map<String, dynamic>? values,
+    Map<String, dynamic>? sources,
+  }) {
+    final scope = map['scope'] == 'app' ? SettingsScope.app : SettingsScope.core;
+    final rawFields = map['fields'];
+    final fields = <ResolvedSettingsField>[];
+    if (rawFields is List) {
+      for (final entry in rawFields) {
+        if (entry is Map<String, dynamic>) {
+          fields.add(ResolvedSettingsField.fromMap(
+            entry,
+            values: values,
+            sources: sources,
+          ));
+        }
+      }
+    }
+    return SettingsSection(
+      id: _asString(map['id'], fallback: ''),
+      scope: scope,
+      label: _asString(map['label'], fallback: _asString(map['id'], fallback: '')),
+      appId: map['app_id'] is String ? map['app_id'] as String : null,
+      state: _asString(map['state'], fallback: 'enabled'),
+      fields: fields,
+    );
+  }
+}
+
+/// Root of the declared agent-settings schema map.
+class AgentSettingsSchema {
+  final int revision;
+  final List<SettingsSection> sections;
+
+  const AgentSettingsSchema({required this.revision, required this.sections});
+
+  factory AgentSettingsSchema.fromMap(
+    Map<String, dynamic> map, {
+    Map<String, dynamic>? values,
+    Map<String, dynamic>? sources,
+  }) {
+    final rawSections = map['sections'];
+    final sections = <SettingsSection>[];
+    if (rawSections is List) {
+      for (final entry in rawSections) {
+        if (entry is Map<String, dynamic>) {
+          sections.add(SettingsSection.fromMap(
+            entry,
+            values: values,
+            sources: sources,
+          ));
+        }
+      }
+    }
+    return AgentSettingsSchema(
+      revision: _asInt(map['agent_revision'] ?? map['revision'], fallback: 0),
+      sections: sections,
+    );
+  }
+}

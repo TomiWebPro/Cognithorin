@@ -1,0 +1,183 @@
+import 'package:cognithor_frontend/capabilities/agent_settings/agent_settings_composer.dart';
+import 'package:cognithor_frontend/capabilities/agent_settings/agent_settings_schema.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'fixtures/agent_schema_fixture.dart';
+
+ComposedAgentSettings compose([Map<String, dynamic>? map]) =>
+    const AgentSettingsComposer().compose(
+      AgentSettingsSchema.fromMap(map ?? composedAgentSchemaMap),
+    );
+
+ComposedField fieldWith(ComposedAgentSettings composed, String key) => composed
+    .allSections
+    .expand((section) => section.fields)
+    .firstWhere((field) => field.field.key == key);
+
+void main() {
+  group('AgentSettingsComposer composition', () {
+    test('core sections are always present in declared order', () {
+      final composed = compose();
+
+      expect(composed.revision, 12);
+      expect(
+        composed.coreSections.map((section) => section.section.id),
+        [
+          'core.identity',
+          'core.model',
+          'core.context_window',
+          'core.memory_visibility',
+          'core.status',
+        ],
+      );
+      for (final section in composed.coreSections) {
+        expect(section.section.isActive, isTrue);
+      }
+    });
+
+    test('enabled and disabled app sections are split into groups', () {
+      final composed = compose();
+
+      expect(
+        composed.activeAppSections.map((section) => section.section.id),
+        ['app.example_mail'],
+      );
+      expect(
+        composed.inactiveAppSections.map((section) => section.section.id),
+        ['app.legacy_notes'],
+      );
+      // Stable order: core first, then active apps, then inactive apps.
+      expect(
+        composed.allSections.map((section) => section.section.id).toList(),
+        [
+          ...composed.coreSections.map((section) => section.section.id),
+          'app.example_mail',
+          'app.legacy_notes',
+        ],
+      );
+    });
+
+    test('disabled app values are preserved, not deleted', () {
+      final composed = compose();
+
+      final digest = fieldWith(composed, 'app.legacy_notes.digest');
+      expect(digest.field.value, isFalse);
+      expect(digest.field.source, 'agent_override');
+      expect(digest.canEdit, isFalse);
+      expect(digest.readOnlyReason, ReadOnlyReason.inactiveApp);
+    });
+
+    test('no app sections still yields the full core surface', () {
+      final coreOnly = compose({
+        'sections': (composedAgentSchemaMap['sections'] as List)
+            .where((section) => (section as Map)['scope'] == 'core')
+            .toList(),
+      });
+      expect(coreOnly.coreSections, hasLength(5));
+      expect(coreOnly.activeAppSections, isEmpty);
+      expect(coreOnly.inactiveAppSections, isEmpty);
+    });
+  });
+
+  group('AgentSettingsComposer editability', () {
+    test('only core keys the PUT route honours are editable', () {
+      final composed = compose();
+
+      for (final key in const [
+        'name',
+        'context_window',
+        'show_time',
+        'agent_can_change_max_past_actions',
+        'status',
+        'model_ref',
+      ]) {
+        expect(fieldWith(composed, key).canEdit, isTrue, reason: key);
+      }
+      // `show_*` visibility flags are echoed by the backend but never written.
+      for (final key in const [
+        'show_notes',
+        'show_diary',
+        'show_context_window',
+        'agent_id',
+        'effective_model',
+        'max_past_actions',
+        'api_token',
+        'app.example_mail.notify_on_message',
+      ]) {
+        expect(fieldWith(composed, key).canEdit, isFalse, reason: key);
+      }
+    });
+
+    test('each read-only field states why', () {
+      final composed = compose();
+
+      expect(
+        fieldWith(composed, 'show_notes').readOnlyReason,
+        ReadOnlyReason.backendIgnored,
+      );
+      expect(
+        fieldWith(composed, 'agent_id').readOnlyReason,
+        ReadOnlyReason.derived,
+      );
+      expect(
+        fieldWith(composed, 'max_past_actions').readOnlyReason,
+        ReadOnlyReason.locked,
+      );
+      expect(
+        fieldWith(composed, 'app.example_mail.notify_on_message').readOnlyReason,
+        ReadOnlyReason.appScoped,
+      );
+      expect(
+        fieldWith(composed, 'app.legacy_notes.digest').readOnlyReason,
+        ReadOnlyReason.inactiveApp,
+      );
+      expect(fieldWith(composed, 'name').readOnlyReason, isNull);
+    });
+
+    test('a re-enabled app moves its section back to active with values kept',
+        () {
+      final disabled = compose(schemaMapWithAppState('app.legacy_notes', 'disabled'));
+      expect(disabled.inactiveAppSections, hasLength(1));
+
+      final enabled = compose(schemaMapWithAppState('app.legacy_notes', 'enabled'));
+      expect(enabled.activeAppSections, hasLength(2));
+      expect(enabled.inactiveAppSections, isEmpty);
+      final digest = fieldWith(enabled, 'app.legacy_notes.digest');
+      expect(digest.field.value, isFalse);
+      expect(digest.readOnlyReason, ReadOnlyReason.appScoped);
+    });
+  });
+
+  group('AgentSettingsSchema parsing', () {
+    test('values and sources can be supplied as separate maps', () {
+      final schema = AgentSettingsSchema.fromMap(
+        const {
+          'revision': 3,
+          'sections': [
+            {
+              'id': 'core.identity',
+              'scope': 'core',
+              'label': 'Identity',
+              'fields': [
+                {'key': 'name', 'type': 'string', 'label': 'Name'},
+              ],
+            },
+          ],
+        },
+        values: const {'name': 'Bravo'},
+        sources: const {'name': 'agent_override'},
+      );
+
+      final field = schema.sections.single.fields.single;
+      expect(schema.revision, 3);
+      expect(field.value, 'Bravo');
+      expect(field.source, 'agent_override');
+    });
+
+    test('secret with no value is displayed as not set, never fabricated', () {
+      final composed = compose();
+      expect(fieldWith(composed, 'api_token').field.displayValue, 'Not set');
+      expect(fieldWith(composed, 'context_window').field.displayValue, '4096');
+    });
+  });
+}
