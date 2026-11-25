@@ -8,6 +8,7 @@ import 'reuseable_widgets/setup_dialog.dart';
 import 'reuseable_widgets/error_with_retry.dart';
 import 'dashboard/dashboard_screen.dart';
 import 'dashboard/friendly_error.dart';
+import 'theme/theme.dart';
 
 void main() {
   runApp(const MyApp());
@@ -593,82 +594,8 @@ class _MyAppState extends State<MyApp> {
       title: 'Cognithor',
       navigatorKey: _navigatorKey,
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.deepPurple,
-          brightness: Brightness.light,
-        ),
-        useMaterial3: true,
-        cardTheme: CardThemeData(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(
-              color: Colors.deepPurple.withValues(alpha: 0.08),
-            ),
-          ),
-          clipBehavior: Clip.antiAlias,
-        ),
-        appBarTheme: const AppBarTheme(
-          centerTitle: false,
-          elevation: 0,
-          scrolledUnderElevation: 1,
-        ),
-        // These six roles override only weight/letter-spacing. A TextStyle
-        // with a null `fontSize` contributes no size when it is merged with
-        // the inherited DefaultTextStyle, so every title/body/label in the
-        // app resolved to the ~14px fallback and the type hierarchy collapsed
-        // to one flat size (UX-REVIEW #500). Give each overridden role its
-        // Material 3 default size while keeping the existing custom weight and
-        // tracking; roles not listed here already come from Flutter's typed
-        // TextTheme with correct sizes. No new widget or style is introduced.
-        textTheme: const TextTheme(
-          titleLarge: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: -0.3),
-          titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: -0.2),
-          titleSmall: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, letterSpacing: -0.1),
-          bodyLarge: TextStyle(fontSize: 16, letterSpacing: 0),
-          bodyMedium: TextStyle(fontSize: 14, letterSpacing: 0),
-          labelSmall: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, letterSpacing: 0.3),
-        ),
-      ),
-      darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.deepPurple,
-          brightness: Brightness.dark,
-        ),
-        useMaterial3: true,
-        cardTheme: CardThemeData(
-          elevation: 0,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-            side: BorderSide(
-              color: Colors.deepPurple.withValues(alpha: 0.15),
-            ),
-          ),
-          clipBehavior: Clip.antiAlias,
-        ),
-        appBarTheme: const AppBarTheme(
-          centerTitle: false,
-          elevation: 0,
-          scrolledUnderElevation: 1,
-        ),
-        // These six roles override only weight/letter-spacing. A TextStyle
-        // with a null `fontSize` contributes no size when it is merged with
-        // the inherited DefaultTextStyle, so every title/body/label in the
-        // app resolved to the ~14px fallback and the type hierarchy collapsed
-        // to one flat size (UX-REVIEW #500). Give each overridden role its
-        // Material 3 default size while keeping the existing custom weight and
-        // tracking; roles not listed here already come from Flutter's typed
-        // TextTheme with correct sizes. No new widget or style is introduced.
-        textTheme: const TextTheme(
-          titleLarge: TextStyle(fontSize: 22, fontWeight: FontWeight.w600, letterSpacing: -0.3),
-          titleMedium: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, letterSpacing: -0.2),
-          titleSmall: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, letterSpacing: -0.1),
-          bodyLarge: TextStyle(fontSize: 16, letterSpacing: 0),
-          bodyMedium: TextStyle(fontSize: 14, letterSpacing: 0),
-          labelSmall: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, letterSpacing: 0.3),
-        ),
-      ),
+      theme: AppTheme.light,
+      darkTheme: AppTheme.dark,
       themeMode: ThemeMode.system,
       home: !_ready
           ? const Scaffold(

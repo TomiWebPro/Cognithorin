@@ -7,6 +7,7 @@
 library;
 
 import 'package:cognithor_frontend/main.dart';
+import 'package:cognithor_frontend/theme/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -29,17 +30,15 @@ void main() {
     return tester.widget<MaterialApp>(find.byType(MaterialApp));
   }
 
-  void expectCardTheme(ThemeData theme, double sideAlpha) {
+  void expectCardTheme(ThemeData theme) {
     final card = theme.cardTheme;
     expect(card.elevation, 0);
     expect(card.clipBehavior, Clip.antiAlias);
+    expect(card.color, theme.colorScheme.surfaceContainerLow);
     final shape = card.shape! as RoundedRectangleBorder;
     expect(shape.borderRadius, isA<BorderRadius>());
-    expect((shape.borderRadius as BorderRadius).topLeft.x, 16);
-    expect(
-      shape.side.color,
-      Colors.deepPurple.withValues(alpha: sideAlpha),
-    );
+    expect((shape.borderRadius as BorderRadius).topLeft.x, AppSpacing.radiusLg);
+    expect(shape.side.color, theme.colorScheme.outlineVariant);
   }
 
   void expectSharedTextAndAppBar(ThemeData theme) {
@@ -58,6 +57,18 @@ void main() {
     expect(text.bodyMedium!.letterSpacing, 0);
     expect(text.labelSmall!.fontWeight, FontWeight.w500);
     expect(text.labelSmall!.letterSpacing, 0.3);
+
+    // The live shell must carry the complete shared scale, including the roles
+    // that were missing from the former inline theme.
+    expect(text.titleLarge!.fontSize, 22);
+    expect(text.titleMedium!.fontSize, 16);
+    expect(text.titleSmall!.fontSize, 14);
+    expect(text.bodyLarge!.fontSize, 16);
+    expect(text.bodyMedium!.fontSize, 14);
+    expect(text.bodySmall!.fontSize, 12);
+    expect(text.labelLarge!.fontSize, 14);
+    expect(text.labelMedium!.fontSize, 12);
+    expect(text.labelSmall!.fontSize, 11);
   }
 
   testWidgets('MaterialApp sets the title, hides the banner and follows '
@@ -69,6 +80,27 @@ void main() {
     expect(app.themeMode, ThemeMode.system);
     expect(app.theme, isNotNull);
     expect(app.darkTheme, isNotNull);
+  });
+
+  testWidgets('shared button and icon themes enforce the 48dp minimum', (
+    tester,
+  ) async {
+    final app = await pumpApp(tester);
+
+    for (final theme in [app.theme!, app.darkTheme!]) {
+      expect(
+        theme.filledButtonTheme.style!.minimumSize!.resolve({}),
+        AppTheme.buttonMinimumSize,
+      );
+      expect(
+        theme.outlinedButtonTheme.style!.minimumSize!.resolve({}),
+        AppTheme.buttonMinimumSize,
+      );
+      expect(
+        theme.iconButtonTheme.style!.minimumSize!.resolve({}),
+        AppTheme.iconButtonMinimumSize,
+      );
+    }
   });
 
   testWidgets('light and dark themes are seeded from deepPurple with the '
@@ -95,16 +127,18 @@ void main() {
     );
   });
 
-  testWidgets('card theme uses a 16px radius and a brightness-scaled border '
-      'in both modes', (tester) async {
+  testWidgets('card themes use semantic surfaces and outlines in both modes', (
+    tester,
+  ) async {
     final app = await pumpApp(tester);
 
-    expectCardTheme(app.theme!, 0.08);
-    expectCardTheme(app.darkTheme!, 0.15);
+    expectCardTheme(app.theme!);
+    expectCardTheme(app.darkTheme!);
   });
 
-  testWidgets('app-bar and text theme metrics are identical in both modes',
-      (tester) async {
+  testWidgets('app-bar and text theme metrics are identical in both modes', (
+    tester,
+  ) async {
     final app = await pumpApp(tester);
 
     expectSharedTextAndAppBar(app.theme!);
@@ -116,21 +150,25 @@ void main() {
     Brightness brightness,
   ) async {
     addTearDown(
-        () => tester.platformDispatcher.clearPlatformBrightnessTestValue());
+      () => tester.platformDispatcher.clearPlatformBrightnessTestValue(),
+    );
     tester.platformDispatcher.platformBrightnessTestValue = brightness;
     await pumpApp(tester);
     return Theme.of(
       tester.element(
-        find.descendant(
-          of: find.byType(MaterialApp),
-          matching: find.byType(Navigator),
-        ).first,
+        find
+            .descendant(
+              of: find.byType(MaterialApp),
+              matching: find.byType(Navigator),
+            )
+            .first,
       ),
     );
   }
 
-  testWidgets('system dark brightness selects the dark seeded theme',
-      (tester) async {
+  testWidgets('system dark brightness selects the dark seeded theme', (
+    tester,
+  ) async {
     final resolved = await resolvedTheme(tester, Brightness.dark);
 
     expect(resolved.brightness, Brightness.dark);
@@ -143,8 +181,9 @@ void main() {
     );
   });
 
-  testWidgets('system light brightness selects the light seeded theme',
-      (tester) async {
+  testWidgets('system light brightness selects the light seeded theme', (
+    tester,
+  ) async {
     final resolved = await resolvedTheme(tester, Brightness.light);
 
     expect(resolved.brightness, Brightness.light);
