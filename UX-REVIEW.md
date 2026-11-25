@@ -4281,7 +4281,9 @@ no spinner, Refresh/FAB re-issue `getApps`, cached rows survive a failed
 reload, and a later successful retry renders the list. Once fixed, drop the
 captured-error assertion and assert the visible error/retry affordance instead.
 
-## 2026-11-20 — A rejected reconnect leaves `currentUrl` at the refused candidate
+## 2026-11-20 — A rejected reconnect leaves `currentUrl` at the refused candidate — FIXED
+
+**Status:** Fixed in `fe-fix: make backend connection attempts transactional`. `tryConnect` now snapshots and restores the committed URL/backend info/token on every failure, stages candidate JWTs until `/users/me` succeeds, and leaves the shared `ApiClient` untouched until the caller performs the URL/token hand-off. `autoDetect` now probes into local results and commits only the winning URL/info pair, while health monitoring skips `connecting` candidates and URL/client mismatches. Evidence: `flutter analyze` clean; full `flutter test` suite passes (1100 tests), including new rollback, staged-token, auto-detect identity and in-flight health-probe regressions in `test/unit/backend_service_rejected_reconnect_url_test.dart`.
 
 **Severity:** medium  
 **Location:** `lib/services/backend_service.dart` — `tryConnect` (lines
@@ -4303,19 +4305,17 @@ single deliberate reconnect rather than a concurrent probe race.
 
 **Expected:** Keep the candidate local to the attempt and assign `_currentUrl`
 (and `_backendInfo`) only on success, or restore the committed values on every
-failure branch. A fix already exists on the sibling `build/fe-flow` branch
-(commit `db9c582`, "recover status hand-off after a rejected reconnect") and is
-awaiting merge into this branch.
+failure branch. Implemented by the transactional connection attempt described
+above.
 
 **Test impact:** `test/unit/backend_service_rejected_reconnect_url_test.dart`
-locks the current state: a refused root probe and a refused authenticated
-channel both leave `currentUrl` at the rejected candidate with `status ==
-failed`, `isConnected == false` and the stale `BackendInfo` retained. Once the
-fix is merged, invert those to expect the previously committed URL and a
-cleared `backendInfo`. `test/widget/connection_tab_live_test.dart` separately
-locks the ConnectionTab contract that a rejected reconnect fires no
-`onConnected` (so no ApiClient reconfiguration, persistence or monitoring
-restart) and can be retried from the same screen.
+now asserts that refused root and authenticated-channel attempts restore the
+previously committed URL and `BackendInfo`, preserve both service and
+`ApiClient` tokens, keep a candidate JWT staged until identity verification
+succeeds, and issue no health/auth probe while a candidate is `connecting`.
+`test/unit/backend_service_test.dart` also verifies that auto-detection commits
+the first winner's matching URL/info pair rather than the last-completing
+probe's state.
 
 ## 2026-11-20 — `login()` has no timeout; a stalled `POST /token` hangs onboarding
 

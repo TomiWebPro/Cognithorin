@@ -333,12 +333,93 @@ class BackendConnectionService extends ChangeNotifier {
     _savedUrl = prefs.getString(_keySavedUrl);
   }
 
-  Future<bool> tryConnect(String url, {String? username, String? password}) async {
+  /// Probe a backend root without mutating the live session.
+  ///
+  /// Auto-detection runs several of these concurrently, and an explicit
+  /// connection attempt must be able to inspect a candidate before committing
+  /// it. Keeping the result local prevents a losing probe from replacing the
+  /// current URL, backend info or error.
+  Future<({BackendInfo? info, String? error})> _probeRoot(String base) async {
+    try {
+      final response = await http
+          .get(Uri.parse(base))
+          .timeout(const Duration(seconds: 5));
+      if (response.statusCode != 200) {
+        return (
+          info: null,
+          error: 'Server returned status ${response.statusCode}',
+        );
+      }
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      return (info: BackendInfo.fromJson(data), error: null);
+    } catch (e) {
+      return (info: null, error: e.toString());
+    }
+  }
+
+  /// Request a JWT for [base] without installing it on the shared client.
+  ///
+  /// [tryConnect] stages this token until `/users/me` accepts it. A standalone
+  /// [login] installs the returned token itself, preserving its existing
+  /// contract.
+  Future<String?> _requestToken(
+    String base,
+    String username,
+    String password,
+    int generation,
+  ) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$base/token'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'username': username, 'password': password}),
+          )
+          .timeout(const Duration(seconds: 5));
+
+      // A newer explicit session transition owns the shared state now. Never
+      // hand this stale token back to its caller for installation.
+      if (generation != _sessionGeneration || _superseded) return null;
+      if (response.statusCode != 200) return null;
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      return data['access_token'] as String?;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _failConnectionAttempt({
+    required String? previousUrl,
+    required BackendInfo? previousInfo,
+    required String? previousToken,
+    required String error,
+  }) {
+    _currentUrl = previousUrl;
+    _backendInfo = previousInfo;
+    _token = previousToken;
+    _status = ConnectionStatus.failed;
+    _error = error;
+    notifyListeners();
+  }
+
+  Future<bool> tryConnect(
+    String url, {
+    String? username,
+    String? password,
+  }) async {
+    // Snapshot the committed session before exposing a candidate. A rejected
+    // reconnect must leave the live URL/info/token untouched: the ApiClient can
+    // still be serving that session from the dashboard underneath Settings.
+    final previousUrl = _currentUrl;
+    final previousInfo = _backendInfo;
+    final previousToken = _token;
+
     // An explicit (re)connect is the only thing that clears a supersession
     // latch: a fresh login legitimately becomes the newest session. Advancing
     // the generation also invalidates any silent recovery still in flight, so
     // this new connection cannot be clobbered by that recovery's stale result.
     _sessionGeneration++;
+    final generation = _sessionGeneration;
     _superseded = false;
     final base = _normalizeBaseUrl(url);
     _status = ConnectionStatus.connecting;
@@ -347,81 +428,113 @@ class BackendConnectionService extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final uri = Uri.parse(base);
-      final response = await http.get(uri).timeout(
-        const Duration(seconds: 5),
-      );
-
-      if (response.statusCode != 200) {
-        _status = ConnectionStatus.failed;
-        _error = 'Server returned status ${response.statusCode}';
-        notifyListeners();
+      final probe = await _probeRoot(base);
+      if (generation != _sessionGeneration) return false;
+      if (probe.info == null) {
+        _failConnectionAttempt(
+          previousUrl: previousUrl,
+          previousInfo: previousInfo,
+          previousToken: previousToken,
+          error: probe.error ?? 'Could not reach backend',
+        );
         return false;
       }
 
-      final data = jsonDecode(response.body) as Map<String, dynamic>;
-      _backendInfo = BackendInfo.fromJson(data);
-
+      String? candidateToken;
       if (username != null && password != null) {
-        final token = await login(username, password);
-        if (token == null) {
-          _status = ConnectionStatus.failed;
-          _error = 'Authentication failed';
-          notifyListeners();
+        candidateToken = await _requestToken(
+          base,
+          username,
+          password,
+          generation,
+        );
+        if (generation != _sessionGeneration) return false;
+        if (candidateToken == null) {
+          _failConnectionAttempt(
+            previousUrl: previousUrl,
+            previousInfo: previousInfo,
+            previousToken: previousToken,
+            error: 'Authentication failed',
+          );
           return false;
         }
-        _token = token;
 
-        final authUri = Uri.parse('$base/users/me');
-        final authResponse = await http.get(
-          authUri,
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-        ).timeout(const Duration(seconds: 5));
+        final authResponse = await http
+            .get(
+              Uri.parse('$base/users/me'),
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer $candidateToken',
+              },
+            )
+            .timeout(const Duration(seconds: 5));
+        if (generation != _sessionGeneration) return false;
 
         if (authResponse.statusCode != 200) {
-          _status = ConnectionStatus.failed;
-          _error = 'Authenticated channel not available';
-          notifyListeners();
+          _failConnectionAttempt(
+            previousUrl: previousUrl,
+            previousInfo: previousInfo,
+            previousToken: previousToken,
+            error: 'Authenticated channel not available',
+          );
           return false;
         }
       }
 
+      if (generation != _sessionGeneration) return false;
+
+      // Commit only after every required check succeeds. The candidate JWT is
+      // deliberately not installed on the ApiClient here: its base URL still
+      // belongs to the previous session until the caller performs the explicit
+      // hand-off. Installing it early could send backend B's token to backend A.
+      _backendInfo = probe.info;
+      if (candidateToken != null) _token = candidateToken;
       _status = ConnectionStatus.connected;
       notifyListeners();
       return true;
     } catch (e) {
-      _status = ConnectionStatus.failed;
-      _error = e.toString();
-      notifyListeners();
+      if (generation != _sessionGeneration) return false;
+      _failConnectionAttempt(
+        previousUrl: previousUrl,
+        previousInfo: previousInfo,
+        previousToken: previousToken,
+        error: e.toString(),
+      );
       return false;
     }
   }
 
   Future<String?> autoDetect() async {
+    _sessionGeneration++;
+    final generation = _sessionGeneration;
+    _superseded = false;
+    _status = ConnectionStatus.connecting;
+    _error = null;
+    notifyListeners();
+
+    // Probe into local results. Calling tryConnect concurrently would make six
+    // attempts fight over one live session and could leave the URL/info pair
+    // belonging to different backends.
     final results = await Future.wait(
-      _defaultUrls.map((url) => tryConnect(url)),
+      _defaultUrls.map((url) => _probeRoot(_normalizeBaseUrl(url))),
     );
+    if (generation != _sessionGeneration) return null;
+
     for (int i = 0; i < _defaultUrls.length; i++) {
-      if (results[i]) {
-        // tryConnect() writes _currentUrl/_status both at its start and again
-        // when its probe finishes. With six probes in flight those writes race,
-        // so once Future.wait completes the shared state describes whichever
-        // probe finished last — not the backend we actually detected. The
-        // caller logs in right after this returns, and login()/the /health and
-        // /users/me probes all read _currentUrl. Re-apply the winning URL's
-        // state here so POST /token is sent to the reachable backend instead of
-        // an arbitrary last-probed address (which would 404/refuse the login).
-        final detected = _normalizeBaseUrl(_defaultUrls[i]);
-        _currentUrl = detected;
+      final info = results[i].info;
+      if (info != null) {
+        _currentUrl = _normalizeBaseUrl(_defaultUrls[i]);
+        _backendInfo = info;
         _status = ConnectionStatus.connected;
         _error = null;
         notifyListeners();
-        return detected;
+        return _currentUrl;
       }
     }
+
+    _status = ConnectionStatus.failed;
+    _error = results.last.error ?? 'No backend found';
+    notifyListeners();
     return null;
   }
 
@@ -488,13 +601,22 @@ class BackendConnectionService extends ChangeNotifier {
   }
 
   Future<void> _checkHealth() async {
-    if (_currentUrl == null) return;
+    // A connection attempt exposes its candidate URL while status is
+    // `connecting`. The committed ApiClient may still point at the previous
+    // backend, so probing here could send backend A's JWT to backend B. The
+    // attempt owner verifies its own candidate and commits atomically.
+    if (_status == ConnectionStatus.connecting || _currentUrl == null) return;
+    final clientUrl = _apiClient?.baseUrl;
+    if (clientUrl != null && clientUrl != _currentUrl) return;
+    final probeUrl = _currentUrl!;
+    final generation = _sessionGeneration;
 
     try {
       final healthUri = Uri.parse('$_currentUrl/health');
       final healthResponse = await http.get(healthUri).timeout(
         const Duration(seconds: 3),
       );
+      if (generation != _sessionGeneration || probeUrl != _currentUrl) return;
 
       if (healthResponse.statusCode != 200) {
         if (_status == ConnectionStatus.connected) {
@@ -549,6 +671,7 @@ class BackendConnectionService extends ChangeNotifier {
         // Token refresh has the same shape: a 401 on the old token is expected
         // once a fresh one has been installed, and needs no recovery at all.
         if (_token != probeToken) return;
+        if (generation != _sessionGeneration || probeUrl != _currentUrl) return;
 
         // A recovery that is still in flight owns connection state until it
         // finishes, and a latched supersession has already disconnected with a
@@ -643,12 +766,16 @@ class BackendConnectionService extends ChangeNotifier {
     if (generation != _sessionGeneration) return false;
     final username = creds.$1;
     final password = creds.$2;
-    if (username == null || password == null || _currentUrl == null) {
+    // A failed initial probe leaves no committed currentUrl, but the saved URL
+    // is still a known recovery target. This preserves silent recovery after a
+    // transient startup failure without committing an arbitrary candidate.
+    final base = _currentUrl ?? _savedUrl;
+    if (username == null || password == null || base == null) {
       return false;
     }
 
     try {
-      final uri = Uri.parse('$_currentUrl/token');
+      final uri = Uri.parse('$base/token');
       final response = await http.post(
         uri,
         headers: {'Content-Type': 'application/json'},
@@ -703,6 +830,7 @@ class BackendConnectionService extends ChangeNotifier {
       // was in flight must not be undone by flipping back to connected.
       if (generation != _sessionGeneration) return false;
 
+      _currentUrl = base;
       _status = ConnectionStatus.connected;
       _error = null;
       notifyListeners();
@@ -719,70 +847,24 @@ class BackendConnectionService extends ChangeNotifier {
   /// key and is deliberately not written to secure storage. On restart the app
   /// re-logins with the stored credentials, which yields a fresh JWT (and key).
   Future<String?> login(String username, String password) async {
-    if (_currentUrl == null) return null;
+    final base = _currentUrl;
+    if (base == null) return null;
     // Explicit user login clears a prior supersession latch. Silent recovery
     // (which POSTs /token directly in _recoverSession) never reaches here.
     // Advancing the generation also aborts any recovery still in flight, so its
     // stale result cannot overwrite this newly established session.
     _sessionGeneration++;
     _superseded = false;
-    // Capture the generation this login owns. _recoverSession re-checks it after
-    // every await so an explicit session transition mid-flight cannot be undone
-    // by stale work; login() must do the same. Without this, a disconnect() (or
-    // a second tryConnect()/login()) during the in-flight POST /token advances
-    // the generation, but the old POST still returns 200 and reinstalls its JWT
-    // via setToken — re-deriving the AES key, overwriting the cached _token, and
-    // handing that stale token back to the caller, which then restarts monitoring
-    // and re-saves credentials. That undoes the explicit disconnect and bumps the
-    // backend's token_version, superseding any newer session's JWT.
     final generation = _sessionGeneration;
-    try {
-      final body = <String, dynamic>{'username': username, 'password': password};
-      final headers = <String, String>{'Content-Type': 'application/json'};
+    final token = await _requestToken(base, username, password, generation);
+    if (token == null) return null;
 
-      final uri = Uri.parse('$_currentUrl/token');
-      // Bound the login-tier POST like every other probe in this service (root,
-      // /users/me, heartbeat and recovery login all use a 5s timeout). Without
-      // it a backend that accepts the connection but never answers /token
-      // leaves tryConnect()/autoDetect() hanging forever in "connecting", with
-      // no onUnauthorized or status change to break the UI out of that state.
-      final response = await http.post(
-        uri,
-        headers: headers,
-        body: jsonEncode(body),
-      ).timeout(const Duration(seconds: 5));
-
-      // An explicit disconnect/reconnect (or another login) while the POST was
-      // in flight advanced the generation and already cleared the JWT. Discard
-      // this response: never reinstall its token, and return null so neither
-      // caller (tryConnect/_login) writes it back, re-saves credentials or
-      // restarts monitoring on top of the newer session state. A supersession
-      // latched during the POST (e.g. another session logged in) likewise bars
-      // installing a token: that POST already bumped the backend's token_version,
-      // and installing this JWT would evict the legitimate session and leave a
-      // latched-but-connected client that can never recover. _recoverSession
-      // performs the same latch re-check after its POST /token.
-      if (generation != _sessionGeneration || _superseded) return null;
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body) as Map<String, dynamic>;
-        final token = data['access_token'] as String?;
-        if (token != null) {
-          // Installing the JWT here is what derives the AES-256-GCM key on the
-          // shared ApiClient, so the authenticated tier is ready immediately
-          // after the login-tier POST /token. Every other auth path does this
-          // (AuthService.authenticate, token refresh, session recovery); doing
-          // it here too keeps the three-tier model consistent instead of relying
-          // on each caller to remember a separate setToken() call. The notify is
-          // idempotent, so callers that also call setToken() remain correct.
-          _apiClient?.setToken(token);
-        }
-        return token;
-      }
-      return null;
-    } catch (_) {
-      return null;
-    }
+    // Installing the JWT here is what derives the AES-256-GCM key on the shared
+    // ApiClient, so the authenticated tier is ready immediately after a
+    // standalone login. tryConnect does not use this path: it verifies the
+    // candidate first and lets its caller perform the URL/token hand-off.
+    _apiClient?.setToken(token);
+    return token;
   }
 
   void disconnect() {
