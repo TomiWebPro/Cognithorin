@@ -1,0 +1,331 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:cognithor_frontend/capabilities/settings/settings_schema.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+Map<String, dynamic> _fixture(String name) =>
+    jsonDecode(File('test/capabilities/settings/fixtures/$name').readAsStringSync())
+        as Map<String, dynamic>;
+
+List<dynamic> get _v2Fields => (_fixture('plugin_v2_dynamic.json')
+        ['installation_settings'] as Map<String, dynamic>)['fields'] as List<dynamic>;
+
+SettingsFieldSpec _spec(String key) => SettingsFieldSpec.fromJson(
+      _v2Fields.firstWhere((f) => (f as Map)['key'] == key),
+    );
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('field spec parsing (defensive, descriptor-driven)', () {
+    test('parses v2 types, constraints, timing, conditions and options', () {
+      final fields = _v2Fields.map(SettingsFieldSpec.fromJson).toList();
+      expect(fields, hasLength(12));
+
+      final maxRows = fields.firstWhere((f) => f.key == 'max_rows');
+      expect(maxRows.type, SettingsFieldType.integer);
+      expect(maxRows.min, 1);
+      expect(maxRows.max, 50);
+      expect(maxRows.apply, SettingsApplyTiming.immediate);
+
+      final mode = fields.firstWhere((f) => f.key == 'mode');
+      expect(mode.type, SettingsFieldType.enumType);
+      expect(mode.options.map((o) => o.value),
+          ['basic', 'extended', 'unrestricted']);
+      expect(mode.apply, SettingsApplyTiming.nextTurn);
+
+      final password = fields.firstWhere((f) => f.key == 'smtp_password');
+      expect(password.isSecret, isTrue);
+      expect(password.visibleWhen, isNotNull);
+      final batch = fields.firstWhere((f) => f.key == 'batch_size');
+      expect(batch.requiredWhen, isNotNull);
+
+      final hosts = fields.firstWhere((f) => f.key == 'hosts');
+      expect(hosts.type, SettingsFieldType.hostList);
+      expect(hosts.apply, SettingsApplyTiming.restart);
+    });
+
+    test('adapts v1 config_schema names/enum and tolerates malformed entries', () {
+      final schema = _fixture('plugin_v1_config_schema.json');
+      final manifest = schema['manifest'] as Map<String, dynamic>;
+      final raw = manifest['config_schema'] as List<dynamic>;
+      final fields = raw.map(SettingsFieldSpec.fromJson).toList();
+
+      expect(fields.first.key, 'op');
+      expect(fields.first.options.map((o) => o.value), ['send', 'inbox']);
+      expect(fields.first.defaultValue, 'inbox');
+      expect(fields[1].type, SettingsFieldType.integer);
+      expect(fields[2].type, SettingsFieldType.boolean);
+
+      // A numeric key/label and a non-list `enum` must not throw.
+      expect(fields[3].key, '42');
+      expect(fields[3].label, '99');
+      expect(fields[3].options, isEmpty);
+      // A non-map entry degrades to an empty spec.
+      expect(fields[4].key, '');
+      expect(fields[4].type, SettingsFieldType.string);
+    });
+
+    test('unknown field types and apply timings stay explicit', () {
+      final spec = SettingsFieldSpec.fromJson({
+        'key': 'future',
+        'type': 'vector',
+        'apply': 'after_reboot',
+      });
+      expect(spec.type, SettingsFieldType.unknown);
+      expect(spec.apply, SettingsApplyTiming.unknown);
+      expect(applyTimingLabel(spec.apply), 'Timing unknown');
+      expect(applyTimingLabel(SettingsApplyTiming.nextTurn), 'Applies next turn');
+      expect(applyTimingLabel(SettingsApplyTiming.restart), 'Restart required');
+    });
+  });
+
+  group('small condition evaluator', () {
+    SettingsEvalContext ctx(Map<String, dynamic> values,
+            {Set<String> states = const {}, Set<String> permissions = const {}}) =>
+        SettingsEvalContext(values: values, states: states, permissions: permissions);
+
+    SettingsCondition cond(Map<String, dynamic> raw) => SettingsCondition(raw);
+
+    test('comparison ops work on booleans, numbers and strings', () {
+      final values = {'flag': true, 'count': 2, 'mode': 'extended'};
+      expect(cond({'field': 'flag', 'op': 'eq', 'value': true}).evaluate(ctx(values)),
+          isTrue);
+      expect(cond({'field': 'count', 'op': 'gt', 'value': 1}).evaluate(ctx(values)),
+          isTrue);
+      expect(cond({'field': 'count', 'op': 'lt', 'value': 1}).evaluate(ctx(values)),
+          isFalse);
+      expect(cond({'field': 'count', 'op': 'eq', 'value': 2.0})
+          .evaluate(ctx(values)), isTrue);
+      expect(cond({'field': 'mode', 'op': 'neq', 'value': 'basic'})
+          .evaluate(ctx(values)), isTrue);
+      expect(cond({'field': 'mode', 'op': 'in', 'value': ['basic', 'extended']})
+          .evaluate(ctx(values)), isTrue);
+      expect(cond({'field': 'mode', 'op': 'not_in', 'value': ['basic']})
+          .evaluate(ctx(values)), isTrue);
+      expect(cond({'field': 'mode', 'op': 'matches', 'value': '^ext'})
+          .evaluate(ctx(values)), isTrue);
+      expect(cond({'field': 'mode', 'op': 'matches', 'value': '[unclosed'})
+          .evaluate(ctx(values)), isFalse);
+      expect(cond({'field': 'count', 'op': 'exists'}).evaluate(ctx(values)), isTrue);
+    });
+
+    test('all/any/not, state and permission compose', () {
+      final c = ctx({'a': 1, 'b': 2},
+          states: {'enabled'}, permissions: {'net.smtp'});
+      expect(
+          cond({
+            'all': [
+              {'field': 'a', 'op': 'eq', 'value': 1},
+              {'state': 'enabled'},
+            ]
+          }).evaluate(c),
+          isTrue);
+      expect(
+          cond({
+            'any': [
+              {'permission': 'net.smtp'},
+              {'field': 'missing', 'op': 'exists'},
+            ]
+          }).evaluate(c),
+          isTrue);
+      expect(cond({'not': {'state': 'disabled'}}).evaluate(c), isTrue);
+      expect(cond({'state': ['disabled', 'enabled']}).evaluate(c), isTrue);
+    });
+
+    test('unknown fields, empty conditions and unknown ops never mean true', () {
+      expect(cond({}).evaluate(ctx({})), isFalse);
+      expect(cond({'field': 'missing', 'op': 'eq', 'value': 1})
+          .evaluate(ctx({'other': 1})), isFalse);
+      expect(cond({'field': 'a', 'op': 'bogus', 'value': 1})
+          .evaluate(ctx({'a': 1})), isFalse);
+      expect(cond({'all': const []}).evaluate(ctx({})), isFalse);
+    });
+
+    test('recursion is capped so a hostile descriptor cannot blow the stack', () {
+      Map<String, dynamic> nested(Map<String, dynamic> leaf, int depth) {
+        var node = leaf;
+        for (var i = 0; i < depth; i++) {
+          node = {'all': [node]};
+        }
+        return node;
+      }
+
+      final leaf = {'state': 'enabled'};
+      final c = ctx({}, states: {'enabled'});
+      expect(cond(nested(leaf, 3)).evaluate(c), isTrue);
+      expect(cond(nested(leaf, 12)).evaluate(c), isFalse);
+    });
+  });
+
+  group('validation and text codec', () {
+    test('required, min/max, pattern and JSON constraints are enforced', () {
+      expect(SettingsValidator.validate(_spec('endpoint'), '   '), 'Required');
+      expect(SettingsValidator.validate(_spec('max_rows'), 0),
+          'Must be at least 1');
+      expect(SettingsValidator.validate(_spec('max_rows'), 51),
+          'Must be at most 50');
+      expect(SettingsValidator.validate(_spec('endpoint'), 'http://bad'),
+          'Invalid format');
+      expect(SettingsValidator.validate(_spec('endpoint'), 'https://ok'), isNull);
+
+      expect(SettingsValidator.validate(_spec('exclude_dirs'), <dynamic>[]),
+          'Select at least 1 items');
+      expect(SettingsValidator.validate(
+          _spec('exclude_dirs'), <dynamic>['a']), isNull);
+      expect(SettingsValidator.validate(_spec('headers'), <dynamic>[]),
+          'Enter a JSON object');
+      expect(SettingsValidator.validate(_spec('extra'), '{bad json'),
+          'Invalid JSON');
+      expect(SettingsValidator.validate(_spec('extra'), '{"a":1}'), isNull);
+      expect(SettingsValidator.validate(_spec('mode'), 'bogus'),
+          'Choose a valid option');
+      expect(SettingsValidator.validate(_spec('timeout'), -1),
+          'Duration cannot be negative');
+    });
+
+    test('decode returns typed values or an inline error', () {
+      expect(SettingsValueCodec.decode(_spec('max_rows'), '12').value, 12);
+      expect(SettingsValueCodec.decode(_spec('max_rows'), 'abc').error,
+          'Enter a whole number');
+      expect(SettingsValueCodec.decode(_spec('timeout'), '1.5').value, 1.5);
+
+      final list = SettingsValueCodec.decode(_spec('exclude_dirs'), '["a"]').value;
+      expect(list, isA<List>());
+      expect(SettingsValueCodec.decode(_spec('exclude_dirs'), '{}').error,
+          contains('JSON list'));
+      expect(SettingsValueCodec.decode(_spec('headers'), '{"a":1}').value,
+          isA<Map>());
+      expect(SettingsValueCodec.decode(_spec('extra'), '{"a":1}').value,
+          '{"a":1}');
+      expect(SettingsValueCodec.decode(_spec('extra'), 'oops').error,
+          'Invalid JSON');
+      expect(SettingsValueCodec.decode(_spec('hosts'), 'a, b').value,
+          ['a', 'b']);
+    });
+
+    test('encode round-trips structured defaults as JSON, not Dart toString', () {
+      expect(
+          SettingsValueCodec.encode(
+              _spec('exclude_dirs'), const ['.git', '__pycache__']),
+          '[".git","__pycache__"]');
+      expect(SettingsValueCodec.encode(_spec('headers'), {'Accept': 'x'}),
+          '{"Accept":"x"}');
+      expect(SettingsValueCodec.encode(_spec('hosts'), ['a', 'b']), 'a, b');
+      expect(SettingsValueCodec.encode(_spec('max_rows'), null), '');
+    });
+  });
+
+  group('SettingsFormController (dirty + secret semantics)', () {
+    test('applies defaults, tracks dirty state and returns to clean', () {
+      final c = SettingsFormController.fromDescriptor(fieldJson: _v2Fields);
+      expect(c.value('max_rows'), 20);
+      expect(c.value('mode'), 'extended');
+      expect(c.hasChanges, isFalse);
+
+      c.setValue('max_rows', 30);
+      expect(c.isDirty('max_rows'), isTrue);
+      expect(c.snapshot.dirtyValues, {'max_rows': 30});
+
+      c.setValue('max_rows', 20);
+      expect(c.isDirty('max_rows'), isFalse);
+      expect(c.hasChanges, isFalse);
+    });
+
+    test('never seeds a secret value from the backend; only set/unset crosses', () {
+      final resolved = _fixture('settings_secret.json');
+      final c = SettingsFormController.fromDescriptor(
+        fieldJson: _v2Fields,
+        resolvedFields: resolved['fields'] as List<dynamic>,
+        values: {'max_rows': 20},
+      );
+
+      expect(c.isSecretSet('smtp_password'), isTrue);
+      expect(c.isSecretSet('api_key'), isFalse);
+      // Neither the controller nor a submission exposes the leaked values.
+      expect(c.value('smtp_password'), isNull);
+      expect(c.secretDraft('smtp_password'), isNull);
+      final payload = jsonEncode(c.snapshot.toPayload());
+      expect(payload, isNot(contains('MUST-NEVER-BE-SHOWN')));
+      expect(payload, isNot(contains('LEAK-THIS-MUST-NOT')));
+      expect(c.snapshot.secretWrites, isEmpty);
+    });
+
+    test('secret set/clear produce explicit write-only payload and fold on save',
+        () {
+      final c = SettingsFormController.fromDescriptor(fieldJson: _v2Fields);
+
+      c.setSecretValue('api_key', 'new-key');
+      expect(c.snapshot.secretWrites, {'api_key': 'new-key'});
+      c.markSaved();
+      expect(c.isSecretSet('api_key'), isTrue);
+      expect(c.snapshot.secretWrites, isEmpty);
+      expect(c.hasChanges, isFalse);
+
+      c.clearSecret('api_key');
+      expect(c.hasSecretClear('api_key'), isTrue);
+      expect(c.snapshot.secretWrites, {'api_key': null});
+      c.markSaved();
+      expect(c.isSecretSet('api_key'), isFalse);
+
+      c.setSecretValue('api_key', 'temp');
+      c.resetSecret('api_key');
+      expect(c.snapshot.secretWrites, isEmpty);
+      expect(c.hasChanges, isFalse);
+    });
+
+    test('visible_when and required_when are evaluated against current values',
+        () {
+      final c = SettingsFormController.fromDescriptor(fieldJson: _v2Fields);
+      expect(c.isVisible('smtp_password'), isFalse);
+      expect(c.isRequired('batch_size'), isFalse);
+
+      c.setValue('allow_external', true);
+      expect(c.isVisible('smtp_password'), isTrue);
+      expect(c.isRequired('batch_size'), isTrue);
+      expect(c.validateSecret('smtp_password', ''), isNull);
+      expect(c.validateText('batch_size', ''), 'Required');
+
+      c.setValue('allow_external', false);
+      expect(c.isVisible('smtp_password'), isFalse);
+      expect(c.validateText('smtp_password', ''), isNull);
+    });
+
+    test('server errors surface inline and clear on markSaved', () {
+      final c = SettingsFormController.fromDescriptor(fieldJson: _v2Fields);
+      c.applyServerErrors({'max_rows': 'Not allowed by policy'});
+      expect(c.validateText('max_rows', '20'), 'Not allowed by policy');
+      c.markSaved();
+      expect(c.serverError('max_rows'), isNull);
+    });
+
+    test('locked/read-only fields reject local edits', () {
+      final c = SettingsFormController.fromDescriptor(fieldJson: [
+        {
+          'key': 'locked',
+          'type': 'string',
+          'default': 'policy',
+          'locked': true,
+          'locked_reason': 'global_policy',
+          'apply': 'never',
+        },
+      ]);
+      expect(c.value('locked'), 'policy');
+      c.setValue('locked', 'changed');
+      expect(c.value('locked'), 'policy');
+      expect(c.hasChanges, isFalse);
+    });
+
+    test('snapshot returns all typed values plus dirty state', () {
+      final c = SettingsFormController.fromDescriptor(fieldJson: _v2Fields);
+      c.setValue('max_rows', 30);
+      c.setText('hosts', 'host1, host2');
+      final snapshot = c.snapshot;
+      expect(snapshot.values['max_rows'], 30);
+      expect(snapshot.values['hosts'], ['host1', 'host2']);
+      expect(snapshot.dirtyKeys, {'max_rows', 'hosts'});
+      expect(snapshot.isDirty, isTrue);
+    });
+  });
+}

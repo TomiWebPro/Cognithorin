@@ -1,0 +1,106 @@
+{
+  "schema_version": 2,
+  "plugin": {"id": "example_mail", "name": "Example Mail"},
+  "installation_settings": {
+    "fields": [
+      {
+        "key": "max_rows",
+        "type": "integer",
+        "label": "Max rows",
+        "default": 20,
+        "min": 1,
+        "max": 50,
+        "apply": "immediate"
+      },
+      {
+        "key": "mode",
+        "type": "enum",
+        "label": "Mode",
+        "default": "extended",
+        "options": [
+          {"value": "basic", "label": "Basic"},
+          {"value": "extended", "label": "Extended"},
+          {"value": "unrestricted", "label": "Unrestricted"}
+        ],
+        "apply": "next_turn"
+      },
+      {
+        "key": "allow_external",
+        "type": "boolean",
+        "label": "Allow external",
+        "default": false,
+        "apply": "next_turn"
+      },
+      {
+        "key": "smtp_password",
+        "type": "secret",
+        "label": "SMTP password",
+        "required": false,
+        "visible_when": {"field": "allow_external", "op": "eq", "value": true},
+        "apply": "next_turn"
+      },
+      {
+        "key": "batch_size",
+        "type": "integer",
+        "label": "Batch size",
+        "required_when": {"field": "allow_external", "op": "eq", "value": true},
+        "min": 1,
+        "max": 100,
+        "apply": "next_turn"
+      },
+      {
+        "key": "endpoint",
+        "type": "string",
+        "label": "Endpoint",
+        "required": true,
+        "pattern": "^https://",
+        "min_length": 8,
+        "apply": "immediate"
+      },
+      {
+        "key": "timeout",
+        "type": "duration",
+        "label": "Timeout",
+        "default": 30,
+        "min": 1,
+        "max": 3600,
+        "apply": "immediate"
+      },
+      {
+        "key": "exclude_dirs",
+        "type": "list",
+        "label": "Excluded directories",
+        "default": [".git", "__pycache__"],
+        "min_items": 1,
+        "apply": "next_turn"
+      },
+      {
+        "key": "headers",
+        "type": "object",
+        "label": "Headers",
+        "default": {"Accept": "application/json"},
+        "apply": "next_turn"
+      },
+      {
+        "key": "hosts",
+        "type": "host_list",
+        "label": "Allowed hosts",
+        "default": ["localhost"],
+        "apply": "restart"
+      },
+      {
+        "key": "extra",
+        "type": "json",
+        "label": "Extra JSON",
+        "default": "{}",
+        "apply": "immediate"
+      },
+      {
+        "key": "api_key",
+        "type": "password",
+        "label": "API key",
+        "apply": "immediate"
+      }
+    ]
+  }
+}

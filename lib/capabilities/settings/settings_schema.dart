@@ -1,0 +1,915 @@
+// The headless core of the dynamic capability settings form.
+//
+// Everything here is plain Dart (plus ChangeNotifier for cheap rebuilds) so it
+// can be unit-tested without pumping a widget. The renderer in
+// dynamic_settings_form.dart only reads these types; it never invents defaults,
+// validation rules or app-specific behaviour.
+
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+
+/// When a saved value takes effect. Mirrors the capability plugin contract:
+/// `immediate`, `next_turn`, `restart`, `enable`, `never`.
+enum SettingsApplyTiming { immediate, nextTurn, restart, enable, never, unknown }
+
+SettingsApplyTiming parseApplyTiming(dynamic raw) {
+  switch (_coerceString(raw, '').replaceAll('-', '_').toLowerCase()) {
+    case 'immediate':
+      return SettingsApplyTiming.immediate;
+    case 'next_turn':
+      return SettingsApplyTiming.nextTurn;
+    case 'restart':
+      return SettingsApplyTiming.restart;
+    case 'enable':
+      return SettingsApplyTiming.enable;
+    case 'never':
+      return SettingsApplyTiming.never;
+    default:
+      return SettingsApplyTiming.unknown;
+  }
+}
+
+/// Short user-facing label for the apply badge. Hidden fields with an unknown
+/// timing are still labelled honestly rather than silently treated as immediate.
+String applyTimingLabel(SettingsApplyTiming timing) {
+  switch (timing) {
+    case SettingsApplyTiming.immediate:
+      return 'Applies immediately';
+    case SettingsApplyTiming.nextTurn:
+      return 'Applies next turn';
+    case SettingsApplyTiming.restart:
+      return 'Restart required';
+    case SettingsApplyTiming.enable:
+      return 'Applied when enabled';
+    case SettingsApplyTiming.never:
+      return 'Read-only';
+    case SettingsApplyTiming.unknown:
+      return 'Timing unknown';
+  }
+}
+
+/// The field types the host can render. `unknown` is kept explicit so newer
+/// descriptors degrade to a read-only JSON view instead of crashing.
+enum SettingsFieldType {
+  string,
+  integer,
+  number,
+  boolean,
+  enumType,
+  password,
+  secret,
+  list,
+  array,
+  object,
+  path,
+  directory,
+  hostList,
+  stringList,
+  duration,
+  json,
+  unknown;
+
+  static SettingsFieldType parse(dynamic raw) {
+    final normalized =
+        _coerceString(raw, 'string').replaceAll('-', '_').toLowerCase();
+    switch (normalized) {
+      case 'string':
+        return SettingsFieldType.string;
+      case 'integer':
+      case 'int':
+        return SettingsFieldType.integer;
+      case 'number':
+      case 'float':
+        return SettingsFieldType.number;
+      case 'boolean':
+      case 'bool':
+        return SettingsFieldType.boolean;
+      case 'enum':
+        return SettingsFieldType.enumType;
+      case 'password':
+        return SettingsFieldType.password;
+      case 'secret':
+        return SettingsFieldType.secret;
+      case 'list':
+        return SettingsFieldType.list;
+      case 'array':
+        return SettingsFieldType.array;
+      case 'object':
+      case 'dict':
+        return SettingsFieldType.object;
+      case 'path':
+        return SettingsFieldType.path;
+      case 'directory':
+        return SettingsFieldType.directory;
+      case 'host_list':
+        return SettingsFieldType.hostList;
+      case 'string_list':
+        return SettingsFieldType.stringList;
+      case 'duration':
+        return SettingsFieldType.duration;
+      case 'json':
+        return SettingsFieldType.json;
+      default:
+        return SettingsFieldType.unknown;
+    }
+  }
+}
+
+/// One choice of an `enum` field. Descriptors may supply `options` as
+/// `[{value, label}]`; v1 manifests supply a plain `enum` list of strings.
+class SettingsEnumOption {
+  final Object? value;
+  final String label;
+
+  const SettingsEnumOption(this.value, this.label);
+}
+
+/// A resolved field spec, normalised from descriptor JSON. Every reader is
+/// defensive: GET /apps/{id}/config-schema and cached manifests echo unvalidated
+/// JSON, so a scalar where a list/string was expected must degrade, not throw.
+class SettingsFieldSpec {
+  final String key;
+  final SettingsFieldType type;
+  final String label;
+  final String description;
+  final bool required;
+  final Object? defaultValue;
+  final String? group;
+  final int? order;
+  final bool advanced;
+  final SettingsApplyTiming apply;
+  final bool secret;
+  final List<SettingsEnumOption> options;
+  final num? min;
+  final num? max;
+  final int? minLength;
+  final int? maxLength;
+  final int? minItems;
+  final int? maxItems;
+  final String? pattern;
+  final int? step;
+  final int? decimals;
+  final bool multiline;
+  final SettingsCondition? visibleWhen;
+  final SettingsCondition? requiredWhen;
+  final bool locked;
+  final String? lockedReason;
+  final bool deprecated;
+
+  const SettingsFieldSpec({
+    required this.key,
+    required this.type,
+    this.label = '',
+    this.description = '',
+    this.required = false,
+    this.defaultValue,
+    this.group,
+    this.order,
+    this.advanced = false,
+    this.apply = SettingsApplyTiming.unknown,
+    this.secret = false,
+    this.options = const [],
+    this.min,
+    this.max,
+    this.minLength,
+    this.maxLength,
+    this.minItems,
+    this.maxItems,
+    this.pattern,
+    this.step,
+    this.decimals,
+    this.multiline = false,
+    this.visibleWhen,
+    this.requiredWhen,
+    this.locked = false,
+    this.lockedReason,
+    this.deprecated = false,
+  });
+
+  factory SettingsFieldSpec.fromJson(dynamic raw) {
+    final map = _stringKeyedMap(raw);
+    // v2 descriptors use `key`; v1 config_schema uses `name`.
+    final key = _coerceString(map['key'], '');
+    final resolvedKey = key.isEmpty ? _coerceString(map['name'], '') : key;
+    return SettingsFieldSpec(
+      key: resolvedKey,
+      type: SettingsFieldType.parse(map['type']),
+      label: _coerceString(map['label'], resolvedKey),
+      description: _coerceString(map['description'], ''),
+      required: _coerceBool(map['required']),
+      defaultValue: map['default'],
+      group: map['group'] is String ? map['group'] as String : null,
+      order: _coerceInt(map['order']),
+      advanced: _coerceBool(map['advanced']),
+      apply: parseApplyTiming(map['apply']),
+      secret: _coerceBool(map['secret']),
+      options: _parseOptions(map),
+      min: _coerceDouble(map['min']),
+      max: _coerceDouble(map['max']),
+      minLength: _coerceInt(map['min_length']),
+      maxLength: _coerceInt(map['max_length']),
+      minItems: _coerceInt(map['min_items']),
+      maxItems: _coerceInt(map['max_items']),
+      pattern: map['pattern'] is String ? map['pattern'] as String : null,
+      step: _coerceInt(map['step']),
+      decimals: _coerceInt(map['decimals']),
+      multiline: _coerceBool(map['multiline']),
+      visibleWhen: SettingsCondition.fromField(map['visible_when']),
+      requiredWhen: SettingsCondition.fromField(map['required_when']),
+      locked: _coerceBool(map['locked']),
+      lockedReason: map['locked_reason'] is String
+          ? map['locked_reason'] as String
+          : null,
+      deprecated: _coerceBool(map['deprecated']),
+    );
+  }
+
+  /// Password fields in today's manifests and `secret` fields in the v2
+  /// descriptor share the write-only, masked rendering path.
+  bool get isSecret =>
+      secret ||
+      type == SettingsFieldType.secret ||
+      type == SettingsFieldType.password;
+
+  /// Types whose value is a real JSON list/map rather than a scalar.
+  bool get isStructured =>
+      type == SettingsFieldType.list ||
+      type == SettingsFieldType.array ||
+      type == SettingsFieldType.object;
+
+  /// Comma-separated list-of-strings types.
+  bool get isStringList =>
+      type == SettingsFieldType.hostList ||
+      type == SettingsFieldType.stringList;
+
+  bool get isNumeric =>
+      type == SettingsFieldType.integer ||
+      type == SettingsFieldType.number ||
+      type == SettingsFieldType.duration;
+
+  bool get isReadOnly => apply == SettingsApplyTiming.never || locked;
+
+  static List<SettingsEnumOption> _parseOptions(Map<String, dynamic> map) {
+    final raw = map['options'];
+    if (raw is List && raw.isNotEmpty) {
+      final options = <SettingsEnumOption>[];
+      for (final entry in raw) {
+        final entryMap = _stringKeyedMap(entry);
+        if (entryMap.isEmpty) continue;
+        options.add(SettingsEnumOption(
+          entryMap['value'],
+          _coerceString(entryMap['label'], _coerceString(entryMap['value'], '')),
+        ));
+      }
+      if (options.isNotEmpty) return options;
+    }
+    // v1 manifests carry a plain `enum` list, which may itself be malformed.
+    return _stringList(map['enum'])
+        .map((value) => SettingsEnumOption(value, value))
+        .toList();
+  }
+}
+
+/// Inputs available to a [SettingsCondition]. Conditions about backend state or
+/// permissions are resolved by the backend; this evaluator only handles the
+/// client-side fields and the flags the caller passes in.
+class SettingsEvalContext {
+  final Map<String, dynamic> values;
+  final Set<String> states;
+  final Set<String> permissions;
+
+  const SettingsEvalContext({
+    this.values = const {},
+    this.states = const {},
+    this.permissions = const {},
+  });
+}
+
+/// A deliberately small condition evaluator for `visible_when` /
+/// `required_when`.
+///
+/// Shapes:
+///   {"field": "mode", "op": "in", "value": ["extended", "unrestricted"]}
+///   {"state": "enabled"} / {"state": ["enabled", "disabled"]}
+///   {"permission": "net.smtp"}
+///   {"all": [ ... ]} / {"any": [ ... ]} / {"not": { ... }}
+///
+/// Ops: eq, neq/ne, in, not_in, exists, matches, gt, lt.
+///
+/// Rules that matter for safety: an empty or unrecognised condition evaluates to
+/// **false** (never a silent `true`), a condition referencing a field not in the
+/// context is false, and recursion is capped so a hostile descriptor cannot
+/// blow the stack. The backend remains authoritative for policy; this evaluator
+/// only drives show/hide and required hints until resolved flags are returned.
+class SettingsCondition {
+  final Map<String, dynamic> raw;
+
+  const SettingsCondition(this.raw);
+
+  factory SettingsCondition.fromJson(dynamic json) {
+    final map = _stringKeyedMap(json);
+    return map.isEmpty ? const SettingsCondition({}) : SettingsCondition(map);
+  }
+
+  static const int _maxDepth = 8;
+
+  /// An absent/malformed condition means "no condition", not an empty one that
+  /// would evaluate to false and hide the field permanently.
+  static SettingsCondition? fromField(dynamic raw) =>
+      raw is Map ? SettingsCondition.fromJson(raw) : null;
+
+  bool evaluate(SettingsEvalContext context, [int depth = 0]) {
+    if (depth > _maxDepth || raw.isEmpty) return false;
+
+    final all = raw['all'];
+    if (all is List) {
+      if (all.isEmpty) return false;
+      return all.every(
+        (c) => SettingsCondition.fromJson(c).evaluate(context, depth + 1),
+      );
+    }
+    final any = raw['any'];
+    if (any is List) {
+      if (any.isEmpty) return false;
+      return any.any(
+        (c) => SettingsCondition.fromJson(c).evaluate(context, depth + 1),
+      );
+    }
+    if (raw.containsKey('not')) {
+      return !SettingsCondition.fromJson(raw['not']).evaluate(context, depth + 1);
+    }
+    if (raw.containsKey('state')) {
+      final value = raw['state'];
+      if (value is List) {
+        return value.any((s) => context.states.contains(s.toString()));
+      }
+      return context.states.contains(value.toString());
+    }
+    if (raw.containsKey('permission')) {
+      return context.permissions.contains(raw['permission'].toString());
+    }
+    if (raw.containsKey('field')) {
+      final key = raw['field'].toString();
+      // Unknown field references are descriptor errors, never silent true.
+      if (!context.values.containsKey(key)) return false;
+      return _applyOp(
+        _coerceString(raw['op'], '').toLowerCase(),
+        context.values[key],
+        raw['value'],
+      );
+    }
+    return false;
+  }
+
+  static bool _applyOp(String op, Object? actual, Object? expected) {
+    switch (op) {
+      case 'eq':
+        return _valuesEqual(actual, expected);
+      case 'neq':
+      case 'ne':
+        return !_valuesEqual(actual, expected);
+      case 'in':
+        return expected is List &&
+            expected.any((e) => _valuesEqual(actual, e));
+      case 'not_in':
+      case 'notin':
+        return expected is List &&
+            !expected.any((e) => _valuesEqual(actual, e));
+      case 'exists':
+        return actual != null;
+      case 'matches':
+        if (actual == null || expected == null) return false;
+        try {
+          return RegExp(expected.toString()).hasMatch(actual.toString());
+        } catch (_) {
+          return false; // malformed pattern never throws or matches
+        }
+      case 'gt':
+        final cmp = _compare(actual, expected);
+        return cmp != null && cmp > 0;
+      case 'lt':
+        final cmp = _compare(actual, expected);
+        return cmp != null && cmp < 0;
+      default:
+        return false;
+    }
+  }
+
+  static num? _compare(Object? a, Object? b) {
+    final left = a is num ? a : num.tryParse(a.toString());
+    final right = b is num ? b : num.tryParse(b.toString());
+    if (left == null || right == null) return null;
+    return left.toDouble() - right.toDouble();
+  }
+}
+
+/// Converts between the text a user types and the typed value the backend
+/// expects. Mirrors apps_tab.dart's `_initialConfigText` / `_parseConfigValue`
+/// defensiveness, extended for the descriptor field vocabulary.
+class SettingsValueCodec {
+  static String encode(SettingsFieldSpec spec, Object? value) {
+    if (value == null) return '';
+    if (spec.isStructured) {
+      return value is String ? value : jsonEncode(value);
+    }
+    if (spec.isStringList && value is Iterable) {
+      return value.map((e) => e.toString()).join(', ');
+    }
+    return value.toString();
+  }
+
+  static ({Object? value, String? error}) decode(
+      SettingsFieldSpec spec, String text) {
+    final trimmed = text.trim();
+    if (trimmed.isEmpty) return (value: null, error: null);
+    switch (spec.type) {
+      case SettingsFieldType.integer:
+        final value = int.tryParse(trimmed);
+        return value == null
+            ? (value: null, error: 'Enter a whole number')
+            : (value: value, error: null);
+      case SettingsFieldType.number:
+      case SettingsFieldType.duration:
+        final value = double.tryParse(trimmed);
+        return value == null
+            ? (value: null, error: 'Enter a number')
+            : (value: value, error: null);
+      case SettingsFieldType.list:
+      case SettingsFieldType.array:
+        try {
+          final decoded = jsonDecode(trimmed);
+          if (decoded is List) return (value: decoded, error: null);
+        } catch (_) {}
+        return (
+          value: null,
+          error: 'Enter a JSON list, e.g. ["a", "b"]'
+        );
+      case SettingsFieldType.object:
+        try {
+          final decoded = jsonDecode(trimmed);
+          if (decoded is Map) return (value: decoded, error: null);
+        } catch (_) {}
+        return (
+          value: null,
+          error: 'Enter a JSON object, e.g. {"key": "value"}'
+        );
+      case SettingsFieldType.json:
+        try {
+          jsonDecode(trimmed);
+          return (value: text, error: null); // keep the user's exact text
+        } catch (_) {
+          return (value: null, error: 'Invalid JSON');
+        }
+      case SettingsFieldType.hostList:
+      case SettingsFieldType.stringList:
+        final items = trimmed
+            .split(',')
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList();
+        return (value: items, error: null);
+      default:
+        // Strings keep the untrimmed text; only validation trims.
+        return (value: text, error: null);
+    }
+  }
+}
+
+/// Client-side validation. Server validation is authoritative, but these checks
+/// keep obviously bad input from being persisted (the same defensiveness the
+/// monolithic dialog had). Validation is all-or-nothing at the form level.
+class SettingsValidator {
+  /// [required] overrides [spec.required] so a `required_when` condition is
+  /// enforced at validation time, not just displayed as an asterisk.
+  static String? validate(SettingsFieldSpec spec, Object? value,
+      {bool? required}) {
+    final requiredFlag = required ?? spec.required;
+    // Empty collections are still checked against min_items; only null and
+    // blank strings short-circuit as "absent".
+    if (value == null || (value is String && value.trim().isEmpty)) {
+      return requiredFlag ? 'Required' : null;
+    }
+
+    switch (spec.type) {
+      case SettingsFieldType.integer:
+        if (value is! int) return 'Enter a whole number';
+        break;
+      case SettingsFieldType.number:
+      case SettingsFieldType.duration:
+        if (value is! num) return 'Enter a number';
+        break;
+      case SettingsFieldType.boolean:
+        if (value is! bool) return 'Expected a checkbox value';
+        break;
+      case SettingsFieldType.enumType:
+        if (spec.options.isNotEmpty &&
+            !spec.options.any((o) => _valuesEqual(o.value, value))) {
+          return 'Choose a valid option';
+        }
+        break;
+      case SettingsFieldType.list:
+      case SettingsFieldType.array:
+        if (value is! List) return 'Enter a JSON list';
+        break;
+      case SettingsFieldType.object:
+        if (value is! Map) return 'Enter a JSON object';
+        break;
+      case SettingsFieldType.json:
+        if (value is! String) return 'Enter JSON';
+        try {
+          jsonDecode(value);
+        } catch (_) {
+          return 'Invalid JSON';
+        }
+        break;
+      default:
+        break;
+    }
+
+    if (value is num) {
+      if (spec.type == SettingsFieldType.duration && value < 0) {
+        return 'Duration cannot be negative';
+      }
+      if (spec.min != null && value < spec.min!) {
+        return 'Must be at least ${_formatNum(spec.min!)}';
+      }
+      if (spec.max != null && value > spec.max!) {
+        return 'Must be at most ${_formatNum(spec.max!)}';
+      }
+    }
+
+    if (value is String) {
+      if (spec.minLength != null && value.length < spec.minLength!) {
+        return 'Must be at least ${spec.minLength} characters';
+      }
+      if (spec.maxLength != null && value.length > spec.maxLength!) {
+        return 'Must be at most ${spec.maxLength} characters';
+      }
+      if (spec.pattern != null && spec.pattern!.isNotEmpty) {
+        try {
+          if (!RegExp(spec.pattern!).hasMatch(value)) return 'Invalid format';
+        } catch (_) {
+          // A malformed descriptor pattern is ignored, never crashes the form.
+        }
+      }
+    }
+
+    final length = value is List ? value.length : null;
+    if (length != null) {
+      if (spec.minItems != null && length < spec.minItems!) {
+        return 'Select at least ${spec.minItems} items';
+      }
+      if (spec.maxItems != null && length > spec.maxItems!) {
+        return 'Select at most ${spec.maxItems} items';
+      }
+    }
+
+    return null;
+  }
+}
+
+enum _SecretEditKind { setValue, clear }
+
+class _SecretEdit {
+  final _SecretEditKind kind;
+  final String? value;
+  const _SecretEdit._(this.kind, this.value);
+  factory _SecretEdit.setEdit(String value) =>
+      _SecretEdit._(_SecretEditKind.setValue, value);
+  static const clearEdit = _SecretEdit._(_SecretEditKind.clear, null);
+}
+
+/// The typed result of a form submission.
+///
+/// `values` holds all non-secret typed values; `dirtyValues` only the changed
+/// ones; `secretWrites` holds write-only secrets where a `null` value means
+/// "clear" (matches the capability settings PUT contract). Consumers should
+/// send `toPayload()` to a typed service — never an app-specific path.
+class SettingsSnapshot {
+  final Map<String, Object?> values;
+  final Map<String, Object?> dirtyValues;
+  final Map<String, Object?> secretWrites;
+  final Set<String> dirtyKeys;
+
+  const SettingsSnapshot({
+    required this.values,
+    required this.dirtyValues,
+    required this.secretWrites,
+    required this.dirtyKeys,
+  });
+
+  bool get isDirty => dirtyKeys.isNotEmpty;
+
+  Map<String, dynamic> toPayload() => {
+        'values': values,
+        if (secretWrites.isNotEmpty) 'secrets': secretWrites,
+      };
+}
+
+/// Owns the form's typed values, secret set/clear state, conditional evaluation
+/// and dirty tracking. Reusable by any screen that renders a descriptor; no app
+/// identifiers or service calls live here.
+class SettingsFormController extends ChangeNotifier {
+  final List<SettingsFieldSpec> fields;
+  final Map<String, SettingsFieldSpec> _byKey;
+  final Set<String> states;
+  final Set<String> permissions;
+
+  final Map<String, Object?> _values = {};
+  final Map<String, Object?> _initial = {};
+  final Map<String, bool> _secretSet = {};
+  final Map<String, _SecretEdit> _secretEdits = {};
+  final Map<String, String?> _serverErrors = {};
+  final Set<String> _dirty = {};
+
+  SettingsFormController({
+    required this.fields,
+    Map<String, dynamic> values = const {},
+    Map<String, bool> secretStates = const {},
+    this.states = const {},
+    this.permissions = const {},
+  }) : _byKey = {for (final f in fields) f.key: f} {
+    for (final field in fields) {
+      if (field.isSecret) {
+        // Never seed a secret value from the backend. Only its set/unset state
+        // crosses the wire; the editor always starts empty.
+        _secretSet[field.key] = secretStates[field.key] ?? false;
+        _initial[field.key] = null;
+        continue;
+      }
+      final initial = values[field.key] ?? field.defaultValue;
+      _values[field.key] = initial;
+      _initial[field.key] = initial;
+    }
+  }
+
+  /// Build a controller from raw descriptor/resolved-settings JSON.
+  /// [resolvedFields] may include a backend `value` for a secret — it is
+  /// deliberately ignored.
+  factory SettingsFormController.fromDescriptor({
+    required List<dynamic> fieldJson,
+    Map<String, dynamic> values = const {},
+    List<dynamic> resolvedFields = const [],
+    Set<String> states = const {},
+    Set<String> permissions = const {},
+  }) {
+    final specs = fieldJson.map(SettingsFieldSpec.fromJson).toList();
+    final secretStates = <String, bool>{};
+    for (final raw in resolvedFields) {
+      final map = _stringKeyedMap(raw);
+      final key = _coerceString(map['key'], _coerceString(map['name'], ''));
+      if (key.isEmpty) continue;
+      // Read only is_set for secrets; `value` is never read or stored.
+      if (map.containsKey('is_set')) secretStates[key] = _coerceBool(map['is_set']);
+    }
+    return SettingsFormController(
+      fields: specs,
+      values: values,
+      secretStates: secretStates,
+      states: states,
+      permissions: permissions,
+    );
+  }
+
+  SettingsFieldSpec? spec(String key) => _byKey[key];
+
+  Object? value(String key) => _values[key];
+
+  /// All typed non-secret values currently in the form.
+  Map<String, Object?> get currentValues => Map.unmodifiable(_values);
+
+  bool isSecretSet(String key) => _secretSet[key] ?? false;
+
+  /// The text currently typed into a secret field (never a backend value).
+  String? secretDraft(String key) => _secretEdits[key]?.value;
+
+  bool hasSecretClear(String key) =>
+      _secretEdits[key]?.kind == _SecretEditKind.clear;
+
+  bool isDirty(String key) => _dirty.contains(key);
+
+  Set<String> get dirtyKeys => Set.unmodifiable(_dirty);
+
+  bool get hasChanges => _dirty.isNotEmpty;
+
+  String? serverError(String key) => _serverErrors[key];
+
+  SettingsEvalContext get _evalContext => SettingsEvalContext(
+        values: _values,
+        states: states,
+        permissions: permissions,
+      );
+
+  bool isVisible(String key) {
+    final spec = _byKey[key];
+    if (spec == null) return false;
+    final condition = spec.visibleWhen;
+    return condition == null || condition.evaluate(_evalContext);
+  }
+
+  bool isRequired(String key) {
+    final spec = _byKey[key];
+    if (spec == null) return false;
+    if (spec.required) return true;
+    final condition = spec.requiredWhen;
+    return condition != null && condition.evaluate(_evalContext);
+  }
+
+  /// Effective required flag for a visible field, accounting for conditions.
+  bool isEffectivelyRequired(String key) => isRequired(key);
+
+  void setValue(String key, Object? value) {
+    final spec = _byKey[key];
+    if (spec == null || spec.isSecret || spec.isReadOnly) return;
+    _values[key] = value;
+    _syncDirty(key, value, _initial[key]);
+    notifyListeners();
+  }
+
+  /// Parse text and store the typed value for a field. Surfaces parse errors
+  /// through [validateText] rather than silently storing a string.
+  void setText(String key, String text) {
+    final spec = _byKey[key];
+    if (spec == null || spec.isSecret || spec.isReadOnly) return;
+    setValue(key, SettingsValueCodec.decode(spec, text).value);
+  }
+
+  void setSecretValue(String key, String text) {
+    final spec = _byKey[key];
+    if (spec == null || !spec.isSecret) return;
+    _secretEdits[key] = _SecretEdit.setEdit(text);
+    _dirty.add(key);
+    notifyListeners();
+  }
+
+  void clearSecret(String key) {
+    final spec = _byKey[key];
+    if (spec == null || !spec.isSecret) return;
+    _secretEdits[key] = _SecretEdit.clearEdit;
+    _dirty.add(key);
+    notifyListeners();
+  }
+
+  /// Discard a pending secret edit (e.g. the user cleared then undid).
+  void resetSecret(String key) {
+    if (_secretEdits.remove(key) != null) {
+      _dirty.remove(key);
+      notifyListeners();
+    }
+  }
+
+  void _syncDirty(String key, Object? current, Object? initial) {
+    if (_valuesEqual(current, initial)) {
+      _dirty.remove(key);
+    } else {
+      _dirty.add(key);
+    }
+  }
+
+  /// Validate typed text for a field: parse errors first, then constraints.
+  String? validateText(String key, String text) {
+    final spec = _byKey[key];
+    if (spec == null || !isVisible(key)) return null;
+    final server = _serverErrors[key];
+    if (server != null) return server;
+    final decoded = SettingsValueCodec.decode(spec, text);
+    if (decoded.error != null) return decoded.error;
+    return SettingsValidator.validate(
+      spec,
+      decoded.value,
+      required: isRequired(key),
+    );
+  }
+
+  /// Validate a secret's typed text. An already-set secret may be left blank to
+  /// mean "keep existing"; a required, unset secret may not.
+  String? validateSecret(String key, String text) {
+    final spec = _byKey[key];
+    if (spec == null || !isVisible(key)) return null;
+    final server = _serverErrors[key];
+    if (server != null) return server;
+    if (text.trim().isEmpty) {
+      if (isRequired(key) && !isSecretSet(key)) return 'Required';
+      return null;
+    }
+    return SettingsValidator.validate(spec, text, required: isRequired(key));
+  }
+
+  void applyServerErrors(Map<String, String> errors) {
+    _serverErrors
+      ..clear()
+      ..addAll(errors);
+    notifyListeners();
+  }
+
+  /// The current submission result, including dirty state and secret writes.
+  SettingsSnapshot get snapshot {
+    final secretWrites = <String, Object?>{};
+    for (final entry in _secretEdits.entries) {
+      final edit = entry.value;
+      secretWrites[entry.key] =
+          edit.kind == _SecretEditKind.clear ? null : edit.value;
+    }
+    final dirtyValues = <String, Object?>{
+      for (final key in _dirty)
+        if (_byKey[key]?.isSecret == false) key: _values[key],
+    };
+    return SettingsSnapshot(
+      values: Map.from(_values),
+      dirtyValues: dirtyValues,
+      secretWrites: secretWrites,
+      dirtyKeys: Set.from(_dirty),
+    );
+  }
+
+  /// Call after a successful save: clear dirty flags, fold secret writes into
+  /// set/unset state, and drop any server errors.
+  void markSaved() {
+    for (final key in _dirty) {
+      final edit = _secretEdits[key];
+      if (edit != null) {
+        _secretSet[key] = edit.kind == _SecretEditKind.setValue;
+      } else {
+        _initial[key] = _values[key];
+      }
+    }
+    _secretEdits.clear();
+    _dirty.clear();
+    _serverErrors.clear();
+    notifyListeners();
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Defensive wire helpers
+// ---------------------------------------------------------------------------
+
+Map<String, dynamic> _stringKeyedMap(dynamic raw) {
+  if (raw is! Map) return const {};
+  final result = <String, dynamic>{};
+  raw.forEach((key, value) {
+    result[key.toString()] = value;
+  });
+  return result;
+}
+
+String _coerceString(dynamic value, String fallback) {
+  if (value == null) return fallback;
+  return value.toString();
+}
+
+bool _coerceBool(dynamic value) {
+  if (value is bool) return value;
+  if (value is num) return value != 0;
+  if (value is String) {
+    switch (value.trim().toLowerCase()) {
+      case 'true':
+      case '1':
+      case 'yes':
+      case 'y':
+      case 'on':
+        return true;
+    }
+  }
+  return false;
+}
+
+int? _coerceInt(dynamic value) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value.trim());
+  return null;
+}
+
+num? _coerceDouble(dynamic value) {
+  if (value is num) return value;
+  if (value is String) return num.tryParse(value.trim());
+  return null;
+}
+
+List<String> _stringList(dynamic value) {
+  if (value is! List) return const [];
+  return value.map((e) => e.toString()).toList();
+}
+
+bool _valuesEqual(Object? a, Object? b) {
+  if (a == b) return true;
+  if (a is num && b is num) return a.toDouble() == b.toDouble();
+  if (a is bool || b is bool) return a is bool && b is bool && a == b;
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!_valuesEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (a is Map && b is Map) {
+    return jsonEncode(a) == jsonEncode(b);
+  }
+  if (a == null || b == null) return false;
+  return a.toString() == b.toString();
+}
+
+String _formatNum(num value) =>
+    value is int ? value.toString() : value.toStringAsFixed(0);
