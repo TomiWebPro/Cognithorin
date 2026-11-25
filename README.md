@@ -4,6 +4,9 @@ This is the official GUI for [Project Cognithor](https://github.com/TomiWebPro/C
 
 Built with Flutter.
 
+> **Frontend product vision:** [VISION.md](./VISION.md)
+> Cognithorin is the human-facing agent-world observer and participation surface: live inference, complete agent state, mailbox, delegation, approvals, and per-app settings—not merely an admin panel or chat client.
+
 ---
 
 # Cognithor
