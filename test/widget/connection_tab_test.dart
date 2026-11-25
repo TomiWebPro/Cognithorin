@@ -110,13 +110,16 @@ void main() {
       expect(backend.monitorStarts, 1);
     });
 
-    testWidgets('stops monitoring when disposed', (tester) async {
+    testWidgets('does not stop app-scoped monitoring when disposed', (tester) async {
       await pumpConnection(tester);
       expect(backend.monitorStarts, 1);
 
       await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
 
-      expect(backend.monitorStops, 1);
+      // MyApp/the backend service owns the health timer. Disposing a settings
+      // tab must only remove its listener, never cancel monitoring for the
+      // still-authenticated app.
+      expect(backend.monitorStops, 0);
     });
   });
 
