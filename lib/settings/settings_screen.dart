@@ -28,6 +28,27 @@ import 'tabs/alarms_tab.dart';
 import 'tabs/time_tab.dart';
 import 'tabs/security_tab.dart';
 
+/// Width below which the Settings shell stops reserving a fixed 200px sidebar
+/// and moves the same destinations into a modal drawer. 600dp is Material's
+/// compact breakpoint: on phones the active tab gets the whole viewport, while
+/// tablets/desktops keep the permanent, labelled sidebar.
+const double _compactNavBreakpoint = 600;
+
+/// The shell's destinations, shared by the wide sidebar and the compact drawer
+/// so adding or reordering a tab can never make the two navigations drift.
+const _settingsTabs = <_TabItem>[
+  _TabItem(icon: Icons.info_outline, label: 'Connection'),
+  _TabItem(icon: Icons.cloud, label: 'Providers'),
+  _TabItem(icon: Icons.smart_toy, label: 'Models'),
+  _TabItem(icon: Icons.person, label: 'Agents'),
+  _TabItem(icon: Icons.apps, label: 'Apps'),
+  _TabItem(icon: Icons.note, label: 'Notes'),
+  _TabItem(icon: Icons.book, label: 'Diary'),
+  _TabItem(icon: Icons.alarm, label: 'Alarms'),
+  _TabItem(icon: Icons.schedule, label: 'Time'),
+  _TabItem(icon: Icons.lock, label: 'Security'),
+];
+
 class SettingsScreen extends StatefulWidget {
   final ApiClient apiClient;
   final BackendConnectionService backendService;
@@ -1661,35 +1682,62 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Settings'),
-      ),
-      body: Row(
-        children: [
-          _buildSidebar(),
-          Expanded(
-            child: _loading
-                ? const SettingsShimmer()
-                : _error != null && _providers.isEmpty && _agents.isEmpty && _apps.isEmpty
-                    ? ErrorWithRetry(message: _error!, onRetry: _loadAll)
-                    : TabBarView(
-                        controller: _tabController,
-                        children: [
-                          for (int i = 0; i < 10; i++)
-                            if (_visitedTabs.contains(i))
-                              _KeepAliveTab(
-                                key: ValueKey(i),
-                                child: _buildTab(i),
-                              )
-                            else
-                              const SizedBox.shrink(),
-                        ],
-                      ),
-          ),
-        ],
-      ),
+    // The old shell was a Row with a fixed 200px sidebar at every width, so on
+    // a phone the active tab was squeezed into a sliver. Keep that layout where
+    // there is room, but below the compact breakpoint move the very same ten
+    // destinations into a drawer and give the tab body the full viewport. Both
+    // surfaces share [_settingsTabs] and drive the same TabController, so
+    // navigation behaviour is identical whichever one the width picks.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < _compactNavBreakpoint;
+        final content = _buildBody();
+        return Scaffold(
+          appBar: AppBar(title: const Text('Settings')),
+          // Scaffold supplies the labelled hamburger button when a drawer is
+          // present; the drawer's own destinations are full-width, 56dp tiles
+          // with text labels and spoken "Tab N of 10" semantics.
+          drawer: compact
+              ? _SettingsNavigationDrawer(
+                  selectedIndex: _tabController.index,
+                  onDestinationSelected: (index) =>
+                      _tabController.animateTo(index),
+                )
+              : null,
+          body: compact
+              ? content
+              : Row(
+                  children: [
+                    _buildSidebar(),
+                    Expanded(child: content),
+                  ],
+                ),
+        );
+      },
     );
+  }
+
+  /// The tab body is identical on both layouts; only its surrounding
+  /// navigation changes. Kept separate so the breakpoint cannot differentiate
+  /// loading/error/visited-tab behaviour between phone and desktop.
+  Widget _buildBody() {
+    return _loading
+        ? const SettingsShimmer()
+        : _error != null && _providers.isEmpty && _agents.isEmpty && _apps.isEmpty
+            ? ErrorWithRetry(message: _error!, onRetry: _loadAll)
+            : TabBarView(
+                controller: _tabController,
+                children: [
+                  for (int i = 0; i < 10; i++)
+                    if (_visitedTabs.contains(i))
+                      _KeepAliveTab(
+                        key: ValueKey(i),
+                        child: _buildTab(i),
+                      )
+                    else
+                      const SizedBox.shrink(),
+                ],
+              );
   }
 
   Widget _buildTab(int index) => switch (index) {
@@ -1788,18 +1836,6 @@ class _SettingsScreenState extends State<SettingsScreen>
       };
 
   Widget _buildSidebar() {
-    const tabItems = <_TabItem>[
-      _TabItem(icon: Icons.info_outline, label: 'Connection'),
-      _TabItem(icon: Icons.cloud, label: 'Providers'),
-      _TabItem(icon: Icons.smart_toy, label: 'Models'),
-      _TabItem(icon: Icons.person, label: 'Agents'),
-      _TabItem(icon: Icons.apps, label: 'Apps'),
-      _TabItem(icon: Icons.note, label: 'Notes'),
-      _TabItem(icon: Icons.book, label: 'Diary'),
-      _TabItem(icon: Icons.alarm, label: 'Alarms'),
-      _TabItem(icon: Icons.schedule, label: 'Time'),
-      _TabItem(icon: Icons.lock, label: 'Security'),
-    ];
     final theme = Theme.of(context);
     return Material(
       elevation: 1,
@@ -1833,10 +1869,10 @@ class _SettingsScreenState extends State<SettingsScreen>
               child: ListView(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 children: [
-                  for (int i = 0; i < tabItems.length; i++)
+                  for (int i = 0; i < _settingsTabs.length; i++)
                     _SidebarItem(
-                      icon: tabItems[i].icon,
-                      label: tabItems[i].label,
+                      icon: _settingsTabs[i].icon,
+                      label: _settingsTabs[i].label,
                       selected: _tabController.index == i,
                       expanded: _sidebarExpanded,
                       onTap: () => _tabController.animateTo(i),
@@ -1847,6 +1883,40 @@ class _SettingsScreenState extends State<SettingsScreen>
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Compact-width navigation for the Settings shell: the same ten destinations
+/// as the wide sidebar, in a modal drawer. Material 3 gives each destination a
+/// 56dp (>= 48dp) tile, a visible text label, and a spoken "Tab N of 10,
+/// selected" announcement, while [Scaffold] wires the AppBar hamburger button.
+class _SettingsNavigationDrawer extends StatelessWidget {
+  final int selectedIndex;
+  final ValueChanged<int> onDestinationSelected;
+
+  const _SettingsNavigationDrawer({
+    required this.selectedIndex,
+    required this.onDestinationSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return NavigationDrawer(
+      selectedIndex: selectedIndex,
+      onDestinationSelected: (index) {
+        // Close the modal route before animating the underlying TabBarView;
+        // using this widget's own context keeps the pop scoped to the drawer.
+        Navigator.of(context).pop();
+        onDestinationSelected(index);
+      },
+      children: [
+        for (final tab in _settingsTabs)
+          NavigationDrawerDestination(
+            icon: Icon(tab.icon),
+            label: Text(tab.label),
+          ),
+      ],
     );
   }
 }
