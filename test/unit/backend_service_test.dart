@@ -235,9 +235,9 @@ void main() {
       expect(result, isFalse);
       expect(service.status, ConnectionStatus.failed);
       expect(service.error, 'Authenticated channel not available');
-      // The token obtained from /token is retained even though the channel
-      // check failed — this is the service's current, observable behaviour.
-      expect(service.token, 'jwt');
+      // The candidate JWT is staged until the channel check succeeds. A
+      // rejected attempt must not leave an unverified token behind.
+      expect(service.token, isNull);
     });
   });
 
@@ -324,9 +324,8 @@ void main() {
 
       expect(detected, 'http://localhost:8000');
       expect(fake.callCount('GET', ''), 6);
-      // NOTE: the probes share mutable connection state, so `currentUrl`
-      // reflects the last probe to finish, not the returned URL. This race is
-      // tracked in UX-REVIEW.md; we lock the reliable return-value contract.
+      expect(service.currentUrl, detected);
+      expect(service.backendInfo!.message, 'Cognithor backend');
     });
 
     test('returns null when no default URL is reachable', () async {
@@ -393,8 +392,8 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 1));
       }
 
-      // The last URL is reachable too, but its info must be the one left in
-      // shared state even though autoDetect returns the first reachable URL.
+      // The last URL is reachable too, but its info must not replace the first
+      // winner's info merely because it completed last.
       final lastUri = Uri.parse(defaultUrls.last);
       completers['${lastUri.host}:${lastUri.port}']!.complete(
         FakeHttp.json(200, {
@@ -414,6 +413,8 @@ void main() {
       expect(service.currentUrl, defaultUrls.first);
       expect(service.status, ConnectionStatus.connected);
       expect(service.error, isNull);
+      expect(service.backendInfo!.message, 'First backend');
+      expect(service.backendInfo!.version, '1');
     });
 
     test('probes exactly the six documented default URLs once each', () async {
@@ -439,8 +440,7 @@ void main() {
       ]);
     });
 
-    test('no reachable backend leaves status and error from the last probe',
-        () async {
+    test('no reachable backend leaves the previous URL uncommitted', () async {
       fake.handle(
         'GET',
         '',
@@ -450,7 +450,7 @@ void main() {
       final detected = await withFakeHttp(fake, () => service.autoDetect());
 
       expect(detected, isNull);
-      expect(service.currentUrl, 'http://127.0.0.1:8080');
+      expect(service.currentUrl, isNull);
       expect(service.status, ConnectionStatus.failed);
       expect(service.error, 'Server returned status 500');
       expect(service.backendInfo, isNull);

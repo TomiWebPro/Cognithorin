@@ -99,7 +99,7 @@ void main() {
   });
 
   group('tryConnect authenticated-probe failures', () {
-    test('a thrown /users/me error surfaces the raw exception, keeps the token',
+    test('a thrown /users/me error surfaces the raw exception and drops the token',
         () async {
       fake.jsonGet('', rootBody);
       fake.jsonPost('/token', {'access_token': 'jwt-abc'});
@@ -124,9 +124,10 @@ void main() {
       // available': a thrown transport error bubbles through the outer catch.
       expect(service.error, contains('identity probe unreachable'));
       expect(service.error, isNot('Authenticated channel not available'));
-      // The token obtained from /token is retained in memory, matching the
-      // 403 path — but it is never persisted to storage.
-      expect(service.token, 'jwt-abc');
+      // The token obtained from /token is staged until the channel check
+      // succeeds. A transport failure must discard it rather than leave an
+      // unverified JWT available for a later anonymous probe to promote.
+      expect(service.token, isNull);
       expect(service.store.containsKey('token'), isFalse);
       expect(fake.wasCalled('GET', '/users/me'), isTrue);
     });
