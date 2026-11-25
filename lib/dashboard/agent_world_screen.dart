@@ -9,19 +9,26 @@ import '../services/api_service/app_service.dart';
 import '../services/api_service/models.dart';
 import '../services/api_service/runtime_service.dart';
 import '../theme/theme.dart';
+import '../world/world_status_pane.dart';
 import 'friendly_error.dart';
 
-/// A read-only window into one agent's world: the app tabs it currently has
-/// open and the context the backend has persisted for it.
+/// A read-only window into one agent's world.
 ///
-/// This is deliberately an *observer*, not a control plane. It renders the two
-/// backend capabilities from the vision's "open tabs and rebuilt context"
-/// pane (`GET /agents/{agent_id}/tabs` and `GET /agents/{agent_id}/context`)
-/// side by side, so the user can step into an agent's shoes without being
-/// handed open/execute/close-tab or command-sending controls. Those actions
-/// need a backend API and a security review first (see issue #356 / #354);
-/// adding them here would turn an observation surface into a second source of
-/// truth.
+/// This is an *observer*, not a control plane. It composes the panes the
+/// backend can actually back today:
+///
+/// * world status / run honesty from `GET /agents/{agent_id}/runtime`, which
+///   also carries memory counts, alarms, installed-app counts and past-action
+///   excerpts ([WorldStatusPane]); panes with no backend API — live inference,
+///   replayable history, approvals — are shown there as explicitly unavailable
+///   rather than silently omitted;
+/// * open tabs (`GET /agents/{agent_id}/tabs`) and persisted rebuilt context
+///   (`GET /agents/{agent_id}/context`), side by side.
+///
+/// No open/execute/close-tab, command-sending or settings control is offered:
+/// those need backend APIs and a security review first (issue #356 / #354),
+/// and adding them here would turn an observation surface into a second source
+/// of truth. Nothing fabricates a live run or an event stream.
 ///
 /// Every backend read goes through the typed service layer ([AppService] and
 /// [RuntimeService]), both of which are backed by [ApiClient]. No URI, token
@@ -49,15 +56,19 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
   String? _agentId;
   List<TabRecord> _tabs = <TabRecord>[];
   AgentContext? _context;
+  AgentRuntime? _runtime;
   bool _tabsLoading = false;
   bool _contextLoading = false;
+  bool _runtimeLoading = false;
   String? _tabsError;
   String? _contextError;
+  String? _runtimeError;
   // A slow response for a previously selected agent must not overwrite the
   // freshly loaded pane after the user switches agents (or taps Retry). Each
   // pane owns a generation so one failing pane cannot reset the other's guard.
   int _tabsGeneration = 0;
   int _contextGeneration = 0;
+  int _runtimeGeneration = 0;
 
   @override
   void initState() {
@@ -112,12 +123,16 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
   void _clearPanes() {
     _tabsGeneration++;
     _contextGeneration++;
+    _runtimeGeneration++;
     _tabs = <TabRecord>[];
     _context = null;
+    _runtime = null;
     _tabsError = null;
     _contextError = null;
+    _runtimeError = null;
     _tabsLoading = false;
     _contextLoading = false;
+    _runtimeLoading = false;
   }
 
   void _selectAgent(String id) {
@@ -133,6 +148,7 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
   void _loadAll() {
     _loadTabs();
     _loadContext();
+    _loadRuntime();
   }
 
   Future<void> _loadTabs() async {
@@ -187,6 +203,37 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     }
   }
 
+  /// Loads the backend's aggregate world snapshot (`GET /agents/{id}/runtime`)
+  /// through [RuntimeService]. The runtime summary also backfills alarms from
+  /// the owner-scoped alarms endpoint inside the service, so no alarm URI is
+  /// assembled here. This pane reports only what the backend actually returns;
+  /// it never synthesises a live run or an event stream.
+  Future<void> _loadRuntime() async {
+    final agentId = _agentId;
+    if (agentId == null) return;
+    final generation = ++_runtimeGeneration;
+    if (mounted) {
+      setState(() {
+        _runtimeLoading = true;
+        _runtimeError = null;
+      });
+    }
+    try {
+      final runtime = await _runtimeService.getAgentRuntime(agentId);
+      if (!mounted || generation != _runtimeGeneration) return;
+      setState(() {
+        _runtime = runtime;
+        _runtimeLoading = false;
+      });
+    } catch (e) {
+      if (!mounted || generation != _runtimeGeneration) return;
+      setState(() {
+        _runtimeError = friendlyFetchError(e);
+        _runtimeLoading = false;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -234,6 +281,13 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
                       if (value != null) _selectAgent(value);
                     },
                   ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                WorldStatusPane(
+                  runtime: _runtime,
+                  loading: _runtimeLoading,
+                  error: _runtimeError,
+                  onRetry: _loadRuntime,
                 ),
                 const SizedBox(height: AppSpacing.md),
                 LayoutBuilder(

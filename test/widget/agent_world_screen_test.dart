@@ -59,6 +59,64 @@ void main() {
       },
     ]);
     fake.jsonGet('/agents/b2/context', {'context': 'Bravo context', 'last_updated': null});
+
+    // The composed world also reads the backend's aggregate runtime snapshot.
+    // RuntimeService backfills alarms from the owner-scoped alarms route, so
+    // both endpoints are served here to keep the snapshot deterministic.
+    fake.jsonGet('/agents/a1/runtime', <String, dynamic>{
+      'agent': <String, dynamic>{
+        'agent_id': 'a1',
+        'name': 'Alpha',
+        'status': 'active',
+        'model_ref': 'gpt-4o',
+        'context_window': 4096,
+      },
+      'recent_actions': <dynamic>[
+        <String, dynamic>{
+          'role': 'assistant',
+          'summary': 'Reviewed the deploy checklist',
+          'content': 'truncated excerpt',
+          'created_at': '2026-11-25T09:00:00Z',
+        },
+      ],
+      'notes': <dynamic>[],
+      'notes_count': 2,
+      'diary_count': 3,
+      'latest_diary': 'Deployed to staging',
+      'alarms_count': 1,
+      'alarms': <dynamic>[],
+      'open_tabs': <dynamic>[],
+      'installed_apps_count': 4,
+      'enabled_apps_count': 3,
+      'context_window': 4096,
+    });
+    fake.jsonGet('/agents/a1/alarms', <String, dynamic>{
+      'agent_id': 'a1',
+      'alarms': <dynamic>[
+        <String, dynamic>{
+          'id': 'al1',
+          'alarm_time': '2026-11-26T09:00:00Z',
+          'message': 'Standup',
+          'time_type': 'agent',
+        },
+      ],
+    });
+    fake.jsonGet('/agents/b2/runtime', <String, dynamic>{
+      'agent': <String, dynamic>{
+        'agent_id': 'b2',
+        'name': 'Bravo',
+        'status': 'idle',
+      },
+      'notes_count': 0,
+      'diary_count': 0,
+      'installed_apps_count': 0,
+      'enabled_apps_count': 0,
+      'context_window': 4096,
+    });
+    fake.jsonGet('/agents/b2/alarms', <String, dynamic>{
+      'agent_id': 'b2',
+      'alarms': <dynamic>[],
+    });
   });
 
   Future<void> start(
@@ -96,12 +154,24 @@ void main() {
       expect(find.text('The agent remembers the deploy checklist.'), findsOneWidget);
       expect(find.textContaining('Last updated:'), findsOneWidget);
 
-      // Exactly the two documented endpoints for the selected agent were
-      // called; the other agent's panes were not fetched.
+      // The composed world snapshot is rendered from the real runtime endpoint.
+      expect(find.text('World Status'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Status: active')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Model: gpt-4o')), findsOneWidget);
+      expect(find.textContaining('Notes: 2'), findsOneWidget);
+      expect(find.textContaining('Apps: 3 of 4 enabled'), findsOneWidget);
+      expect(find.text('Reviewed the deploy checklist'), findsOneWidget);
+
+      // Only the selected agent's panes were fetched; the other agent's were
+      // not. The status pane reads the runtime + alarms endpoints via the
+      // typed RuntimeService, never a hand-rolled request.
       expect(fake.callCount('GET', '/agents/a1/tabs'), 1);
       expect(fake.callCount('GET', '/agents/a1/context'), 1);
+      expect(fake.callCount('GET', '/agents/a1/runtime'), 1);
+      expect(fake.wasCalled('GET', '/agents/a1/alarms'), isTrue);
       expect(fake.wasCalled('GET', '/agents/b2/tabs'), isFalse);
       expect(fake.wasCalled('GET', '/agents/b2/context'), isFalse);
+      expect(fake.wasCalled('GET', '/agents/b2/runtime'), isFalse);
 
       // Both reads went through ApiClient: bearer header present, no request
       // body, no mutating verb and no credential field on the wire.
@@ -187,12 +257,15 @@ void main() {
       contextShouldFail = false;
 
       // Retrying the tabs pane must not reset or duplicate the context guard.
+      // The composed world is taller, so scroll each retry into view first.
+      await tester.ensureVisible(find.text('Retry').first);
       await tester.tap(find.text('Retry').first);
       await pumpSettled(tester);
       expect(find.text('Shell'), findsOneWidget);
       expect(find.byType(ErrorWithRetry), findsOneWidget);
       expect(fake.callCount('GET', '/agents/a1/context'), 1);
 
+      await tester.ensureVisible(find.text('Retry'));
       await tester.tap(find.text('Retry'));
       await pumpSettled(tester);
       expect(find.text('Recovered context'), findsOneWidget);
@@ -246,6 +319,88 @@ void main() {
       expect(find.text('No agents configured'), findsOneWidget);
       expect(find.text('Open Tabs'), findsNothing);
       expect(fake.requests, isEmpty);
+    });
+  });
+
+  testWidgets('marks panes with no backend API as explicitly unavailable',
+      (tester) async {
+    await withFakeHttp(fake, () async {
+      await start(tester);
+
+      // The backend has no run/event stream, no approval API and no per-tab
+      // interface API. Those panes are named and explained, not fabricated and
+      // not silently omitted.
+      expect(
+        find.text('Live inference lane — unavailable: the backend has no event stream.'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Replayable event history — unavailable: the backend has no event stream.'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Approvals / confirmations — unavailable: no backend approval API.'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('None reported — no live run stream available'),
+        findsOneWidget,
+      );
+
+      // Past actions are shown honestly as backend-truncated excerpts, never
+      // as a complete replayable history.
+      expect(find.textContaining('truncated by backend'), findsWidgets);
+    });
+  });
+
+  testWidgets('status pane retries independently and drops a stale snapshot',
+      (tester) async {
+    final runtimeGate = Completer<http.StreamedResponse>();
+    var shouldFail = true;
+    fake.handle('GET', '/agents/a1/runtime', (_) {
+      if (shouldFail) {
+        return Future.value(FakeHttp.json(500, {'detail': 'runtime down'}));
+      }
+      return runtimeGate.future;
+    });
+
+    await withFakeHttp(fake, () async {
+      await start(tester);
+
+      // Only the status pane failed; tabs and context are unaffected.
+      expect(find.byType(ErrorWithRetry), findsOneWidget);
+      expect(find.textContaining('runtime down'), findsOneWidget);
+      expect(find.text('Shell'), findsOneWidget);
+
+      shouldFail = false;
+      await tester.tap(find.text('Retry'));
+      await pumpSettled(tester);
+      expect(find.byType(ErrorWithRetry), findsNothing);
+      expect(
+        find.bySemanticsLabel(RegExp('Loading world status')),
+        findsOneWidget,
+      );
+
+      // Switch agents while the retried a1 snapshot is still in flight.
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Bravo (b2)').last);
+      await pumpSettled(tester);
+      expect(find.bySemanticsLabel(RegExp('Status: idle')), findsOneWidget);
+
+      // The late a1 response must not overwrite b2's freshly loaded status.
+      runtimeGate.complete(FakeHttp.json(200, <String, dynamic>{
+        'agent': <String, dynamic>{
+          'agent_id': 'a1',
+          'name': 'Alpha',
+          'status': 'active',
+        },
+        'notes_count': 99,
+      }));
+      await pumpSettled(tester);
+      expect(find.bySemanticsLabel(RegExp('Status: idle')), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('Status: active')), findsNothing);
+      expect(find.textContaining('Notes: 99'), findsNothing);
     });
   });
 }
