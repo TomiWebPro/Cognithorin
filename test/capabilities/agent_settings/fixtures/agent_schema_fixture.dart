@@ -33,6 +33,16 @@ const Map<String, dynamic> composedAgentSchemaMap = {
           'value': null,
           'source': 'agent_override',
         },
+        // A set secret also has a null value: only `is_set` can tell the two
+        // states apart (CAPABILITY_PLUGIN_API.md §7.1).
+        {
+          'key': 'notify_token',
+          'type': 'secret',
+          'label': 'Notify token',
+          'value': null,
+          'is_set': true,
+          'source': 'agent_override',
+        },
       ],
     },
     {

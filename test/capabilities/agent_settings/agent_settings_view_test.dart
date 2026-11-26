@@ -78,6 +78,15 @@ void main() {
       );
     });
 
+    testWidgets('a set secret shows its state, never a fabricated value',
+        (tester) async {
+      await pumpView(tester);
+
+      expect(valueOf(tester, 'notify_token'), 'Set');
+      expect(valueOf(tester, 'api_token'), 'Not set');
+      expect(switchOf('notify_token'), findsNothing);
+    });
+
     testWidgets('shows source, apply timing and derived/locked labels',
         (tester) async {
       await pumpView(tester);
@@ -111,7 +120,7 @@ void main() {
   group('AgentSettingsView editing', () {
     testWidgets('only writable boolean core fields render a switch',
         (tester) async {
-      await pumpView(tester, onChanged: (_, __) {});
+      await pumpView(tester, onChanged: (_, _) {});
 
       // show_time and agent_can_change_max_past_actions are honoured by PUT.
       expect(switchOf('show_time'), findsOneWidget);

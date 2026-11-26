@@ -37,6 +37,11 @@ class ResolvedSettingsField {
   final String? apply;
   final String? description;
 
+  /// Secrets are write-only: the backend never returns their value. `is_set`
+  /// is the only honest signal of whether one exists, so it must be carried
+  /// from the resolved schema rather than inferred from the null value.
+  final bool isSet;
+
   const ResolvedSettingsField({
     required this.key,
     required this.type,
@@ -48,6 +53,7 @@ class ResolvedSettingsField {
     this.derived = false,
     this.apply,
     this.description,
+    this.isSet = false,
   });
 
   factory ResolvedSettingsField.fromMap(
@@ -74,15 +80,19 @@ class ResolvedSettingsField {
       apply: map['apply'] is String ? map['apply'] as String : null,
       description:
           map['description'] is String ? map['description'] as String : null,
+      isSet: _asBool(map['is_set'], fallback: false),
     );
   }
 
   /// Honest, display-only rendering: no value is fabricated. Booleans become
-  /// On/Off and a missing value becomes a dash; secrets are never returned by
-  /// the backend, so a null secret reads as "not set" rather than a blank.
+  /// On/Off and a missing value becomes a dash. A secret's value is never
+  /// returned by the backend, so its set/unset state comes solely from
+  /// `is_set`: a set secret reads as "Set" instead of being mislabelled
+  /// "Not set" just because the value is null.
   String get displayValue {
     final current = value;
-    if (current == null) return type == 'secret' ? 'Not set' : '-';
+    if (type == 'secret') return isSet ? 'Set' : 'Not set';
+    if (current == null) return '-';
     if (current is bool) return current ? 'On' : 'Off';
     if (current is List) return current.join(', ');
     return current.toString();

@@ -179,5 +179,17 @@ void main() {
       expect(fieldWith(composed, 'api_token').field.displayValue, 'Not set');
       expect(fieldWith(composed, 'context_window').field.displayValue, '4096');
     });
+
+    test('a set secret reads as set even though its value is null', () {
+      final composed = compose();
+      final notify = fieldWith(composed, 'notify_token');
+
+      expect(notify.field.value, isNull, reason: 'secrets are never returned');
+      expect(notify.field.isSet, isTrue);
+      expect(notify.field.displayValue, 'Set');
+      // A set secret is still not an editable field: there is no write route
+      // that echoes it back.
+      expect(notify.canEdit, isFalse);
+    });
   });
 }
