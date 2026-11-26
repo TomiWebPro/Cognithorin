@@ -9,7 +9,9 @@ import '../services/api_service/models.dart';
 import '../services/backend_service.dart';
 import '../services/cache_service.dart';
 import '../services/data_preloader.dart';
+import '../reuseable_widgets/app_selectable_text.dart';
 import '../reuseable_widgets/app_snack_bar.dart';
+import '../reuseable_widgets/detail_row.dart';
 import '../reuseable_widgets/error_with_retry.dart';
 import '../reuseable_widgets/shimmer_widget.dart';
 import '../reuseable_widgets/state_announcer.dart';
@@ -1674,32 +1676,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
   }
 
   Widget _detailRow(String label, String value) {
-    // Values here come straight from the backend (agentId is an unbreakable
-    // UUID, modelRef/backupModelRef can be long paths). A bare `Text` as the
-    // second child of a `Row` has no width bound, so at narrow widths or large
-    // OS text-scaling it overflows the detail dialog with a RenderFlex error —
-    // the same crash the connect card's `_infoRow` already guards against.
-    // Let the value flex, right-align it and ellipsise a single unbreakable
-    // token so it soft-wraps/truncates instead of overflowing the dialog.
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label,
-              style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13)),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              value,
-              textAlign: TextAlign.end,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 13),
-            ),
-          ),
-        ],
-      ),
-    );
+    // This used to hand-roll a `Row` of two raw `TextStyle(fontSize: 13)` texts
+    // (UX-REVIEW #30, part of global #74). The shared [DetailRow] is the
+    // dept's single source of truth for this exact shape: both texts come from
+    // `textTheme.bodyMedium` (so they follow the app theme and OS text-size
+    // setting), the value flexes/soft-wraps so an unbreakable backend UUID or
+    // model path cannot throw a RenderFlex overflow at narrow widths, and one
+    // `Semantics` node announces a coherent "$label: $value" phrase instead of
+    // two disconnected Text nodes. Visible labels/values are unchanged.
+    return DetailRow(label: label, value: value);
   }
 
   IconData _activityIcon(String role) {
@@ -2538,16 +2523,28 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                                     padding: const EdgeInsets.only(bottom: 8),
                                     child: Text(
                                       'Last updated: ${_AgentContextDialogState.formatContextTime(_lastUpdated)}',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                      ),
+                                      // UX-REVIEW #213/#74: derive the metadata
+                                      // size from the text theme (bodySmall)
+                                      // instead of a raw fontSize: 11 literal.
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(
+                                            color: Theme.of(context)
+                                                .colorScheme
+                                                .onSurfaceVariant,
+                                          ),
                                     ),
                                   ),
-                                SelectableText(
-                                  _content!,
-                                  style: const TextStyle(fontSize: 13, height: 1.5),
-                                ),
+                                // UX-REVIEW #80/#74: the context body used a
+                                // bare SelectableText with a hardcoded
+                                // `TextStyle(fontSize: 13, height: 1.5)`. The
+                                // shared [AppSelectableText] keeps it
+                                // selectable/copyable but takes its typography
+                                // from the `bodyMedium` text theme token and
+                                // its colour from the ambient ColorScheme, so
+                                // it follows the app theme and OS text scaling.
+                                AppSelectableText(_content!),
                               ],
                             ),
                           ),
