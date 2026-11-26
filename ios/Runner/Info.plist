@@ -26,6 +26,17 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Camera is used to scan QR codes for connecting to the Cognithor backend</string>
+	<!-- App Transport Security stays enforced (TLS required for internet hosts):
+	     NSAllowsArbitraryLoads is deliberately NOT set. Only cleartext to the
+	     local network / loopback is permitted so a developer can point the app
+	     at a local or LAN Cognithor backend. This mirrors the Dart transport
+	     guard in api_client.dart, which still requires HTTPS on the public
+	     internet and governs credentials with an explicit in-app opt-in. -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

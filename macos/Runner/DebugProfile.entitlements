@@ -8,5 +8,11 @@
 	<true/>
 	<key>com.apple.security.network.server</key>
 	<true/>
+	<!-- Outbound connections to the configured Cognithor backend, including a
+	     local/LAN development backend (the macOS counterpart of Android
+	     INTERNET). Debug cleartext is still governed by the Dart transport
+	     guard; this entitlement only grants the OS-level ability to connect. -->
+	<key>com.apple.security.network.client</key>
+	<true/>
 </dict>
 </plist>
