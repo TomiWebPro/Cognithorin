@@ -1,0 +1,484 @@
+// Descriptor-driven settings renderer. It only reads a SettingsFormController;
+// it contains no app identifiers, no HTTP calls and no business rules.
+
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+
+import 'settings_schema.dart';
+
+/// A reusable form for capability installation settings.
+///
+/// The caller owns the [SettingsFormController] (build one from descriptor JSON
+/// with [SettingsFormController.fromDescriptor]) so it can read the typed
+/// [SettingsSnapshot] and dirty state before/after submission. The widget owns
+/// only transient UI state (text controllers, reveal state, busy/error).
+class DynamicSettingsForm extends StatefulWidget {
+  final SettingsFormController controller;
+  final Future<void> Function(SettingsSnapshot snapshot)? onSubmit;
+  final String submitLabel;
+  final bool showSubmitButton;
+
+  const DynamicSettingsForm({
+    super.key,
+    required this.controller,
+    this.onSubmit,
+    this.submitLabel = 'Apply settings',
+    this.showSubmitButton = true,
+  });
+
+  @override
+  State<DynamicSettingsForm> createState() => _DynamicSettingsFormState();
+}
+
+/// A run of consecutive fields that share a descriptor `group`. A null group
+/// holds the ungrouped fields, which render before any named section.
+class _FieldSection {
+  final String? group;
+  final List<SettingsFieldSpec> fields;
+
+  const _FieldSection(this.group, this.fields);
+}
+
+class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
+  final _formKey = GlobalKey<FormState>();
+  final _textControllers = <String, TextEditingController>{};
+  final _obscured = <String, bool>{};
+  bool _busy = false;
+  String? _submitError;
+
+  SettingsFormController get _c => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _c.addListener(_onControllerChanged);
+    for (final spec in _orderedFields) {
+      if (_isTextual(spec)) {
+        _textControllers[spec.key] = TextEditingController(
+          text: SettingsValueCodec.encode(spec, _c.value(spec.key)),
+        );
+      }
+      if (spec.isSecret) _obscured[spec.key] = true;
+    }
+  }
+
+  @override
+  void dispose() {
+    _c.removeListener(_onControllerChanged);
+    for (final controller in _textControllers.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  void _onControllerChanged() {
+    if (mounted) setState(() {});
+  }
+
+  List<SettingsFieldSpec> get _orderedFields {
+    final indexed = _c.fields.asMap().entries.toList();
+    indexed.sort((a, b) {
+      final ao = a.value.order ?? 1 << 30;
+      final bo = b.value.order ?? 1 << 30;
+      final cmp = ao.compareTo(bo);
+      return cmp != 0 ? cmp : a.key.compareTo(b.key);
+    });
+    return indexed.map((e) => e.value).toList();
+  }
+
+  /// Descriptor `group` drives section headers; no client-side field list is
+  /// involved. Order follows the already-sorted fields (first appearance of a
+  /// group wins), ungrouped fields come first, and empty sections are omitted
+  /// so a group whose fields are all hidden never leaves a stray header.
+  List<_FieldSection> get _sections {
+    final ungrouped = <SettingsFieldSpec>[];
+    final grouped = <String, List<SettingsFieldSpec>>{};
+    for (final spec in _orderedFields) {
+      if (!_c.isVisible(spec.key)) continue;
+      final group = spec.group;
+      if (group == null || group.trim().isEmpty) {
+        ungrouped.add(spec);
+      } else {
+        grouped.putIfAbsent(group, () => []).add(spec);
+      }
+    }
+    final sections = <_FieldSection>[];
+    if (ungrouped.isNotEmpty) sections.add(_FieldSection(null, ungrouped));
+    for (final entry in grouped.entries) {
+      sections.add(_FieldSection(entry.key, entry.value));
+    }
+    return sections;
+  }
+
+  /// Descriptor group keys are machine identifiers; turn them into a readable
+  /// header without losing information when they are already human text.
+  String _groupLabel(String group) {
+    final words = group.replaceAll(RegExp(r'[_-]+'), ' ').trim();
+    if (words.isEmpty) return group;
+    return words[0].toUpperCase() + words.substring(1);
+  }
+
+  bool _isTextual(SettingsFieldSpec spec) {
+    if (spec.isSecret || spec.type == SettingsFieldType.boolean) return false;
+    if (spec.type == SettingsFieldType.enumType && spec.options.isNotEmpty) {
+      return false;
+    }
+    return true;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Form(
+      key: _formKey,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (_c.hasChanges)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                'Unsaved changes',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Theme.of(context).colorScheme.tertiary,
+                ),
+              ),
+            ),
+          for (final section in _sections) ...[
+            if (section.group != null)
+              Padding(
+                key: ValueKey('dynamic-group-${section.group}'),
+                padding: const EdgeInsets.only(top: 6, bottom: 2),
+                child: Text(
+                  _groupLabel(section.group!),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+              ),
+            for (final spec in section.fields) _buildField(context, spec),
+          ],
+          if (_c.preservedFieldNames.isNotEmpty)
+            Padding(
+              key: const ValueKey('dynamic-preserved-fields'),
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                'Preserved by backend (not editable): '
+                '${_c.preservedFieldNames.join(', ')}. '
+                'These fields are no longer in the descriptor but are kept '
+                'on the server and are never written back by this form.',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Theme.of(context).colorScheme.outline,
+                ),
+              ),
+            ),
+          if (_submitError != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Text(
+                'Failed to save: $_submitError',
+                style: TextStyle(
+                  fontSize: 12,
+                  color: Theme.of(context).colorScheme.error,
+                ),
+              ),
+            ),
+          if (widget.showSubmitButton && widget.onSubmit != null) ...[
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: _busy ? null : _submit,
+              child: _busy
+                  ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Text(widget.submitLabel),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildField(BuildContext context, SettingsFieldSpec spec) {
+    final required = _c.isEffectivelyRequired(spec.key);
+    final label = '${spec.label}${required ? ' *' : ''}';
+    final dirty = _c.isDirty(spec.key);
+    final source = settingsSourceLabel(_c.source(spec.key));
+    final needsAttention = _c.isValid(spec.key) == false;
+    final locked = _c.isLocked(spec.key);
+    final lockedReason =
+        _c.resolvedField(spec.key)?.lockedReason ?? spec.lockedReason;
+
+    return Padding(
+      key: ValueKey('dynamic-field-${spec.key}'),
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  style: const TextStyle(
+                      fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+              ),
+              if (dirty)
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 4),
+                  child: Icon(Icons.edit, size: 12),
+                ),
+              Text(
+                applyTimingLabel(_c.applyTiming(spec.key)),
+                style: TextStyle(
+                  fontSize: 10,
+                  color: Theme.of(context).colorScheme.outline,
+                ),
+              ),
+            ],
+          ),
+          if (spec.description.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 2, bottom: 4),
+              child: Text(spec.description,
+                  style: const TextStyle(fontSize: 11)),
+            ),
+          if (source.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'Source: $source',
+                style: TextStyle(
+                    fontSize: 11, color: Theme.of(context).colorScheme.outline),
+              ),
+            ),
+          if (needsAttention)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'Saved value needs attention',
+                style: TextStyle(
+                    fontSize: 11, color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          if (locked && lockedReason != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'Locked: $lockedReason',
+                style: TextStyle(
+                    fontSize: 11, color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          if (_c.isDisabledByCondition(spec.key))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'Disabled by current settings',
+                style: TextStyle(
+                    fontSize: 11, color: Theme.of(context).colorScheme.outline),
+              ),
+            ),
+          const SizedBox(height: 4),
+          _buildInput(context, spec),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInput(BuildContext context, SettingsFieldSpec spec) {
+    return KeyedSubtree(
+      key: ValueKey('dynamic-setting-${spec.key}'),
+      child: _buildInputBody(context, spec),
+    );
+  }
+
+  Widget _buildInputBody(BuildContext context, SettingsFieldSpec spec) {
+    if (spec.type == SettingsFieldType.unknown) {
+      return _unsupportedField(spec);
+    }
+    if (spec.isSecret) return _secretField(context, spec);
+    if (spec.type == SettingsFieldType.boolean) return _booleanField(spec);
+    if (spec.type == SettingsFieldType.enumType && spec.options.isNotEmpty) {
+      return _enumField(context, spec);
+    }
+    return _textField(context, spec);
+  }
+
+  Widget _booleanField(SettingsFieldSpec spec) {
+    return CheckboxListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      controlAffinity: ListTileControlAffinity.leading,
+      title: Text(spec.label, style: const TextStyle(fontSize: 12)),
+      value: _c.value(spec.key) == true,
+      onChanged: _c.isReadOnly(spec.key)
+          ? null
+          : (value) => _c.setValue(spec.key, value ?? false),
+    );
+  }
+
+  Widget _enumField(BuildContext context, SettingsFieldSpec spec) {
+    // DropdownButtonFormField asserts when its value is not among its items; a
+    // stored value from an older manifest must be normalised like apps_tab did.
+    Object? current = _c.value(spec.key);
+    if (!spec.options.any((o) => _sameValue(o.value, current))) {
+      current = spec.options.first.value;
+    }
+    return DropdownButtonFormField<Object?>(
+      initialValue: current,
+      decoration: _decoration(spec),
+      isDense: true,
+      items: [
+        for (final option in spec.options)
+          DropdownMenuItem<Object?>(
+            value: option.value,
+            child: Text(option.label, style: const TextStyle(fontSize: 13)),
+          ),
+      ],
+      // Validate the controller value, not just the displayed selection: a
+      // stale/out-of-schema value must surface inline and block the save rather
+      // than being silently written back after the dropdown normalised itself.
+      validator: (_) => SettingsValidator.validate(
+        spec,
+        _c.value(spec.key),
+        required: _c.isRequired(spec.key),
+      ),
+      onChanged: _c.isReadOnly(spec.key)
+          ? null
+          : (value) => _c.setValue(spec.key, value),
+    );
+  }
+
+  Widget _secretField(BuildContext context, SettingsFieldSpec spec) {
+    final hidden = _obscured[spec.key] ?? true;
+    final isSet = _c.isSecretSet(spec.key);
+    final controller = _textControllers.putIfAbsent(
+      spec.key,
+      () => TextEditingController(), // always empty — never prefilled
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Chip(
+              label: Text(isSet ? 'Set' : 'Not set'),
+              visualDensity: VisualDensity.compact,
+              labelStyle: const TextStyle(fontSize: 11),
+            ),
+            if (isSet)
+              TextButton(
+                onPressed: _c.isReadOnly(spec.key)
+                    ? null
+                    : () {
+                        controller.clear();
+                        _c.clearSecret(spec.key);
+                      },
+                child: const Text('Clear'),
+              ),
+          ],
+        ),
+        TextFormField(
+          controller: controller,
+          obscureText: hidden,
+          readOnly: _c.isReadOnly(spec.key),
+          validator: (value) => _c.validateSecret(spec.key, value ?? ''),
+          onChanged: (value) => _c.setSecretValue(spec.key, value),
+          decoration: _decoration(spec).copyWith(
+            suffixIcon: IconButton(
+              icon: Icon(hidden ? Icons.visibility : Icons.visibility_off,
+                  size: 18),
+              tooltip: hidden ? 'Show value' : 'Hide value',
+              onPressed: () =>
+                  setState(() => _obscured[spec.key] = !hidden),
+            ),
+          ),
+          keyboardType: TextInputType.visiblePassword,
+          style: const TextStyle(fontSize: 13),
+        ),
+      ],
+    );
+  }
+
+  Widget _textField(BuildContext context, SettingsFieldSpec spec) {
+    final controller = _textControllers[spec.key]!;
+    final structured = spec.isStructured;
+    return TextFormField(
+      controller: controller,
+      readOnly: _c.isReadOnly(spec.key),
+      maxLines: structured || spec.type == SettingsFieldType.json
+          ? 3
+          : (spec.multiline ? 3 : 1),
+      keyboardType: _keyboardType(spec),
+      validator: (value) => _c.validateText(spec.key, value ?? ''),
+      onChanged: (value) => _c.setText(spec.key, value),
+      decoration: _decoration(spec).copyWith(
+        helperText: structured
+            ? (spec.type == SettingsFieldType.object
+                ? 'JSON object, e.g. {"key": "value"}'
+                : 'JSON list, e.g. ["a", "b"]')
+            : (spec.isStringList ? 'Comma-separated values' : null),
+        helperMaxLines: 2,
+      ),
+      style: const TextStyle(fontSize: 13),
+    );
+  }
+
+  InputDecoration _decoration(SettingsFieldSpec spec) {
+    return InputDecoration(
+      labelText: spec.label,
+      hintText: spec.description.isEmpty ? null : spec.description,
+      border: const OutlineInputBorder(),
+      isDense: true,
+    );
+  }
+
+  TextInputType? _keyboardType(SettingsFieldSpec spec) {
+    if (spec.type == SettingsFieldType.integer) return TextInputType.number;
+    if (spec.type == SettingsFieldType.number ||
+        spec.type == SettingsFieldType.duration) {
+      return const TextInputType.numberWithOptions(decimal: true);
+    }
+    return null;
+  }
+
+  Widget _unsupportedField(SettingsFieldSpec spec) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(8),
+        child: Text(
+          'Unsupported field type (${spec.type.name}). Value preserved: '
+          '${jsonEncode(_c.value(spec.key))}',
+          style: const TextStyle(fontSize: 11),
+        ),
+      ),
+    );
+  }
+
+  bool _sameValue(Object? a, Object? b) =>
+      a == b || (a != null && b != null && a.toString() == b.toString());
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() {
+      _busy = true;
+      _submitError = null;
+    });
+    try {
+      await widget.onSubmit!(_c.snapshot);
+      if (mounted) _c.markSaved();
+    } catch (e) {
+      if (mounted) setState(() => _submitError = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+}
