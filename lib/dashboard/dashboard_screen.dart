@@ -1070,38 +1070,50 @@ class _DashboardScreenState extends State<DashboardScreen> {
       try {
         showDialog(
           context: context,
-          builder: (ctx) => AlertDialog(
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-            icon: const Icon(Icons.warning_amber_rounded, color: Colors.amber, size: 36),
-            title: const Text('Operation Failed'),
-            // `friendlyFetchError` passes an ApiException's backend `detail`
-            // through verbatim, so a verbose validation message can be longer
-            // than the dialog's height budget. A bare `Text` here overflowed
-            // the AlertDialog at narrow widths / large OS text-scaling and
-            // pushed the OK action out of reach — a dead-end with no way to
-            // dismiss the failure. Bound it to the dialog width and let it
-            // scroll, mirroring the SingleChildScrollView-wrapped error states
-            // on this screen. Uses only existing widgets — no new widget.
-            content: SizedBox(
-              width: double.maxFinite,
-              child: SingleChildScrollView(
-                child: Text(friendlyFetchError(e)),
+          builder: (ctx) {
+            final colors = Theme.of(ctx).colorScheme;
+            return AlertDialog(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              // UX-REVIEW #29: name the dialog's outcome for assistive tech so a
+              // failure is never conveyed by the icon's colour alone. "Error:"
+              // also tells a screen-reader user this is a failure, not a benign
+              // notice. The title and icon are excluded below so this one name
+              // is not read out twice (the same pattern as `ResultDialog`).
+              semanticLabel: 'Error: Operation Failed',
+              icon: ExcludeSemantics(
+                child: Icon(Icons.warning_amber_rounded,
+                    color: colors.error, size: 36),
               ),
-            ),
-            actions: [
-              FilledButton(
-                onPressed: () {
-                  // Ignore a same-frame second tap on OK (see
-                  // [_isErrorDialogClosing]). The first pop is still settling,
-                  // so a second one targets the dashboard below this dialog.
-                  if (_isErrorDialogClosing) return;
-                  _isErrorDialogClosing = true;
-                  Navigator.pop(ctx);
-                },
-                child: const Text('OK'),
+              title: const ExcludeSemantics(child: Text('Operation Failed')),
+              // `friendlyFetchError` passes an ApiException's backend `detail`
+              // through verbatim, so a verbose validation message can be longer
+              // than the dialog's height budget. A bare `Text` here overflowed
+              // the AlertDialog at narrow widths / large OS text-scaling and
+              // pushed the OK action out of reach — a dead-end with no way to
+              // dismiss the failure. Bound it to the dialog width and let it
+              // scroll, mirroring the SingleChildScrollView-wrapped error states
+              // on this screen. Uses only existing widgets — no new widget.
+              content: SizedBox(
+                width: double.maxFinite,
+                child: SingleChildScrollView(
+                  child: Text(friendlyFetchError(e)),
+                ),
               ),
-            ],
-          ),
+              actions: [
+                FilledButton(
+                  onPressed: () {
+                    // Ignore a same-frame second tap on OK (see
+                    // [_isErrorDialogClosing]). The first pop is still settling,
+                    // so a second one targets the dashboard below this dialog.
+                    if (_isErrorDialogClosing) return;
+                    _isErrorDialogClosing = true;
+                    Navigator.pop(ctx);
+                  },
+                  child: const Text('OK'),
+                ),
+              ],
+            );
+          },
         ).whenComplete(() {
           // Clear on every outcome — OK tap, or a connection change that disposed
           // this screen and popped the dialog route. Unconditional on purpose:
