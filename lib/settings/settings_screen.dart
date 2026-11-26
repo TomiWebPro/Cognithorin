@@ -1060,12 +1060,20 @@ class _SettingsScreenState extends State<SettingsScreen>
                   if (lastUpdated != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
-                      child: Text('Last updated: $lastUpdated',
-                          style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                      child: Text(
+                        'Last updated: $lastUpdated',
+                        // Theme tokens, not raw literals: muted metadata must
+                        // resolve from the ambient ColorScheme so it keeps
+                        // contrast in dark mode and scales with the OS text
+                        // setting (UX-REVIEW theme-token adoption / #24/#74).
+                        style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
                     ),
                   Text(
                     contextText.isEmpty ? 'No context available' : contextText,
-                    style: const TextStyle(fontSize: 13),
+                    style: Theme.of(ctx).textTheme.bodyMedium,
                   ),
                   // The Context dialog is an agent-data view just like the
                   // Runtime dialog and the Apps/Notes/Diary/Alarms tabs, all of
@@ -1076,8 +1084,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                   const SizedBox(height: 12),
                   const Divider(height: 1),
                   const SizedBox(height: 4),
-                  const Text('Go to agent data',
-                      style: TextStyle(fontSize: 12, color: Colors.grey)),
+                  Text('Go to agent data',
+                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                      )),
                   AgentSectionNav(
                     agentId: agent.agentId,
                     current: 'context',
@@ -1150,7 +1160,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     const SizedBox(height: 12),
                     _runtimeSection('Latest Diary', [
                       Text(runtime.latestDiary!,
-                          style: const TextStyle(fontSize: 12)),
+                          style: Theme.of(ctx).textTheme.bodySmall),
                     ]),
                   ],
                   // GET /agents/{id}/runtime returns the agent's notes as full
@@ -1164,8 +1174,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                   const SizedBox(height: 12),
                   _runtimeSection('Notes (${runtime.notes.length})', [
                     if (runtime.notes.isEmpty)
-                      const Text('None',
-                          style: TextStyle(fontSize: 12, color: Colors.grey))
+                      Text('None',
+                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                          ))
                     else
                       ...runtime.notes.map((note) => Padding(
                             padding: const EdgeInsets.only(bottom: 6),
@@ -1176,16 +1188,20 @@ class _SettingsScreenState extends State<SettingsScreen>
                                   note.title.isEmpty
                                       ? '(untitled)'
                                       : note.title,
-                                  style: const TextStyle(
-                                      fontSize: 12, fontWeight: FontWeight.w600),
+                                  style: Theme.of(ctx).textTheme.bodySmall
+                                      ?.copyWith(fontWeight: FontWeight.w600),
                                 ),
                                 if (note.content.isNotEmpty)
                                   Text(note.content,
-                                      style: const TextStyle(fontSize: 11)),
+                                      style: Theme.of(ctx).textTheme.bodySmall),
                                 if ((note.createdAt ?? '').isNotEmpty)
                                   Text(note.createdAt!,
-                                      style: const TextStyle(
-                                          fontSize: 10, color: Colors.grey)),
+                                      style: Theme.of(ctx).textTheme.bodySmall
+                                          ?.copyWith(
+                                    color: Theme.of(ctx)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                  )),
                               ],
                             ),
                           )),
@@ -1193,8 +1209,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                   const SizedBox(height: 12),
                   _runtimeSection('Alarms (${alarms.length})', [
                     if (alarms.isEmpty)
-                      const Text('None',
-                          style: TextStyle(fontSize: 12, color: Colors.grey))
+                      Text('None',
+                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                          ))
                     else
                       ...alarms.map((alarm) => Padding(
                             padding: const EdgeInsets.only(bottom: 6),
@@ -1205,15 +1223,19 @@ class _SettingsScreenState extends State<SettingsScreen>
                                   alarm.message.isEmpty
                                       ? '(no message)'
                                       : alarm.message,
-                                  style: const TextStyle(
-                                      fontSize: 12, fontWeight: FontWeight.w600),
+                                  style: Theme.of(ctx).textTheme.bodySmall
+                                      ?.copyWith(fontWeight: FontWeight.w600),
                                 ),
                                 Text(
                                   '${alarm.alarmTime}'
                                   '  ·  ${alarm.timeType}'
                                   '${alarm.triggered ? '  · triggered' : ''}',
-                                  style: const TextStyle(
-                                      fontSize: 11, color: Colors.grey),
+                                  style: Theme.of(ctx).textTheme.bodySmall
+                                      ?.copyWith(
+                                    color: Theme.of(ctx)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                  ),
                                 ),
                               ],
                             ),
@@ -1223,8 +1245,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                   _runtimeSection(
                       'Recent Actions (${runtime.recentActions.length})', [
                     if (runtime.recentActions.isEmpty)
-                      const Text('None',
-                          style: TextStyle(fontSize: 12, color: Colors.grey))
+                      Text('None',
+                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                          ))
                     else
                       ...runtime.recentActions.map((a) => Padding(
                             padding: const EdgeInsets.only(bottom: 6),
@@ -1241,8 +1265,12 @@ class _SettingsScreenState extends State<SettingsScreen>
                                 Text(
                                   '${a.role.isEmpty ? '?' : a.role}'
                                   '  ${a.createdAt ?? ''}',
-                                  style: const TextStyle(
-                                      fontSize: 11, color: Colors.grey),
+                                  style: Theme.of(ctx).textTheme.bodySmall
+                                      ?.copyWith(
+                                    color: Theme.of(ctx)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                  ),
                                 ),
                                 const SizedBox(height: 2),
                                 // Read the backend's text defensively, just like
@@ -1257,7 +1285,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                   a.summary.isNotEmpty
                                       ? a.summary
                                       : a.content,
-                                  style: const TextStyle(fontSize: 12),
+                                  style: Theme.of(ctx).textTheme.bodySmall,
                                 ),
                               ],
                             ),
@@ -1266,14 +1294,16 @@ class _SettingsScreenState extends State<SettingsScreen>
                   const SizedBox(height: 12),
                   _runtimeSection('Open Tabs (${runtime.openTabs.length})', [
                     if (runtime.openTabs.isEmpty)
-                      const Text('None',
-                          style: TextStyle(fontSize: 12, color: Colors.grey))
+                      Text('None',
+                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                          ))
                     else
                       ...runtime.openTabs.map((t) => Padding(
                             padding: const EdgeInsets.only(bottom: 4),
                             child: Text(
                               _runtimeOpenTabLabel(t),
-                              style: const TextStyle(fontSize: 12),
+                              style: Theme.of(ctx).textTheme.bodySmall,
                             ),
                           )),
                   ]),
@@ -1285,8 +1315,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                   const SizedBox(height: 12),
                   const Divider(height: 1),
                   const SizedBox(height: 4),
-                  const Text('Go to agent data',
-                      style: TextStyle(fontSize: 12, color: Colors.grey)),
+                  Text('Go to agent data',
+                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                      )),
                   AgentSectionNav(
                     agentId: agent.agentId,
                     current: 'runtime',
