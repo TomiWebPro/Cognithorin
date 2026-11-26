@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import '../reuseable_widgets/status_banner.dart';
 import '../reuseable_widgets/status_indicator.dart';
 import '../services/api_service/models.dart';
+import '../theme/theme.dart';
 
 class AgentCard extends StatelessWidget {
   /// The backend's status is three-valued (`active`/`paused`/`idle`). Pass the
@@ -226,29 +228,25 @@ class AgentCard extends StatelessWidget {
               // "enabled/installed", but a `0/N` pair is easy to skim past —
               // the old warning only covered the `0/0` case, so an agent with
               // apps installed but all of them disabled (`0/N`, N > 0) gave
-              // no explanation for why it never executed commands. Reuse the
-              // same existing amber warning container for both states so
-              // neither dead-end is silent.
+              // no explanation for why it never executed commands.
+              //
+              // Both dead-ends used to render a hand-rolled amber container:
+              // `Colors.amber.shade800` text on a 0.15-alpha amber tint ignored
+              // dark mode and failed contrast, the raw `fontSize: 12` ignored
+              // the text theme and OS text-scaling, the warning glyph leaked
+              // into the semantics tree, and — because it was not a live
+              // region — a warning that appeared after a background refresh
+              // was never announced (UX-REVIEW #31/#310). The shared
+              // [StatusBanner] resolves guaranteed-contrast `on*Container` /
+              // `*Container` roles from the ambient scheme, speaks the message
+              // once with a "Warning:" tone prefix, and uses `textTheme` /
+              // [AppSpacing] tokens, so the state is never colour-only.
               if (appsWarning != null)
-                Container(
-                  margin: const EdgeInsets.only(top: 8),
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-                  decoration: BoxDecoration(
-                    color: Colors.amber.withValues(alpha: 0.15),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: Colors.amber.withValues(alpha: 0.4)),
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(Icons.warning_amber_rounded, size: 16, color: Colors.amber.shade700),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          appsWarning,
-                          style: TextStyle(fontSize: 12, color: Colors.amber.shade800),
-                        ),
-                      ),
-                    ],
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpacing.xs),
+                  child: StatusBanner(
+                    message: appsWarning,
+                    tone: StatusTone.warning,
                   ),
                 ),
               const SizedBox(height: 8),
