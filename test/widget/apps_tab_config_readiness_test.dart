@@ -1,0 +1,154 @@
+/// The Apps tab must make the needs-configuration condition readable without
+/// pretending the backend validates settings: an installed app whose manifest
+/// declares a required field with no stored value shows a truthful note, while
+/// Configure stays a real, working control. These tests drive the real AppsTab
+/// with an in-memory service; no socket or platform channel is touched.
+library;
+
+import 'dart:convert';
+
+import 'package:cognithor_frontend/capabilities/browser/config_readiness.dart';
+import 'package:cognithor_frontend/services/api_service/api_client.dart';
+import 'package:cognithor_frontend/services/api_service/app_service.dart';
+import 'package:cognithor_frontend/services/api_service/models.dart';
+import 'package:cognithor_frontend/services/cache_service.dart';
+import 'package:cognithor_frontend/settings/tabs/apps_tab.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../helpers/fake_http.dart';
+
+class _ReadinessAppService extends AppService {
+  _ReadinessAppService({required this.apps, required this.installed})
+      : super(ApiClient());
+
+  List<AppRecord> apps;
+  List<AgentAppRecord> installed;
+  final List<String> enabledCalls = <String>[];
+
+  @override
+  Future<List<AppRecord>> getApps({bool all = false}) async =>
+      List<AppRecord>.unmodifiable(apps);
+
+  @override
+  Future<List<AgentAppRecord>> getAgentApps(
+    String agentId, {
+    bool enabledOnly = false,
+  }) async =>
+      List<AgentAppRecord>.of(installed);
+
+  @override
+  Future<AgentAppRecord> getAgentApp(String agentId, String appId) async =>
+      installed.firstWhere(
+        (record) => record.appId == appId,
+        orElse: () => AgentAppRecord(agentId: agentId, appId: appId),
+      );
+
+  @override
+  Future<AgentAppRecord> enableApp(String agentId, String appId) async {
+    enabledCalls.add('$agentId:$appId');
+    return AgentAppRecord(agentId: agentId, appId: appId, isEnabled: true);
+  }
+}
+
+void main() {
+  late _ReadinessAppService service;
+  final cache = DataCache.instance;
+  final agents = <AgentRecord>[AgentRecord(agentId: 'a1', name: 'Alpha')];
+
+  setUp(() {
+    cache.invalidateAll();
+    service = _ReadinessAppService(
+      apps: [
+        AppRecord(
+          appId: 'weather',
+          name: 'Weather',
+          manifest: jsonEncode({
+            'config_schema': [
+              {'name': 'api_key', 'type': 'string', 'required': true},
+              {'name': 'max_rows', 'type': 'integer', 'required': false},
+            ],
+          }),
+        ),
+      ],
+      installed: [
+        AgentAppRecord(agentId: 'a1', appId: 'weather', isEnabled: false),
+      ],
+    );
+  });
+
+  tearDown(() => cache.invalidateAll());
+
+  Future<void> pumpAndExpand(WidgetTester tester) async {
+    await tester.binding.setSurfaceSize(const Size(800, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: AppsTab(
+            apiClient: ApiClient(),
+            appService: service,
+            agents: agents,
+            onRefresh: () {},
+          ),
+        ),
+      ),
+    );
+    await pumpSettled(tester);
+    await tester.ensureVisible(find.byType(ExpansionTile).first);
+    await pumpSettled(tester);
+    await tester.tap(find.byType(ExpansionTile).first);
+    await pumpSettled(tester);
+  }
+
+  testWidgets('a missing required setting is readable and explains the '
+      'backend gap without disabling actions', (tester) async {
+    await pumpAndExpand(tester);
+
+    expect(find.text('Needs configuration: api_key'), findsOneWidget);
+    final note = tester.widget<Text>(find.text('Needs configuration: api_key'));
+    final tooltip = tester.widget<Tooltip>(
+      find.ancestor(of: find.text('Needs configuration: api_key'),
+          matching: find.byType(Tooltip)),
+    );
+    expect(tooltip.message, contains(ConfigReadiness.missingConfigNotice));
+    expect(note.style?.color, isNotNull);
+
+    // Nothing is disabled on this basis: Configure is real and the switch can
+    // still enable, because this backend does not validate or block enablement.
+    expect(find.byIcon(Icons.settings), findsOneWidget);
+    final sw = tester.widget<Switch>(find.byType(Switch));
+    expect(sw.onChanged, isNotNull);
+    await tester.tap(find.byType(Switch));
+    await pumpSettled(tester);
+    expect(service.enabledCalls, ['a1:weather']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a stored value clears the note without echoing it',
+      (tester) async {
+    service.installed = [
+      AgentAppRecord(
+        agentId: 'a1',
+        appId: 'weather',
+        isEnabled: false,
+        config: jsonEncode({'api_key': 'super-secret'}),
+      ),
+    ];
+
+    await pumpAndExpand(tester);
+
+    expect(find.textContaining('Needs configuration'), findsNothing);
+    expect(find.textContaining('super-secret'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an app with no such declaration shows no note', (tester) async {
+    service.apps = [AppRecord(appId: 'weather', name: 'Weather')];
+
+    await pumpAndExpand(tester);
+
+    expect(find.textContaining('Needs configuration'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+}

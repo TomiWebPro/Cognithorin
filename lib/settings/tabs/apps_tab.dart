@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import '../../capabilities/browser/capability_lifecycle.dart';
 import '../../capabilities/browser/capability_state_badge.dart';
 import '../../capabilities/browser/capability_state_chip.dart';
+import '../../capabilities/browser/config_readiness.dart';
 import '../../capabilities/browser/no_settings_dialog.dart';
 import '../../capabilities/browser/uninstall_impact.dart';
 import '../../capabilities/browser/missing_sources.dart';
@@ -1002,6 +1003,15 @@ class _AppsTabState extends State<AppsTab> {
                             // so no app-specific branch can creep into this view.
                             final lifecycle =
                                 resolveCapabilityLifecycle(app, installed);
+                            // A truthful, read-only readiness observation — not
+                            // a backend-validated state. The manifest declares
+                            // required fields; the stored config has no value
+                            // for them. Say so without disabling Configure or
+                            // claiming the backend validated anything (it does
+                            // not — see ConfigReadiness.missingConfigNotice).
+                            final readiness = installed == null
+                                ? null
+                                : inspectConfigReadiness(app, installed);
                             final toggleKey = '${agent.agentId}:${app.appId}';
                             final isToggling = _togglingApps.contains(toggleKey);
                             return Padding(
@@ -1039,6 +1049,19 @@ class _AppsTabState extends State<AppsTab> {
                                             overflow: TextOverflow.ellipsis,
                                           ),
                                         CapabilityStateBadge(lifecycle: lifecycle),
+                                        if (readiness?.needsAttention ?? false)
+                                          Padding(
+                                            padding: const EdgeInsets.only(top: 2),
+                                            child: Tooltip(
+                                              message: readiness!.explanation,
+                                              child: Text(
+                                                readiness.label,
+                                                style: TextStyle(
+                                                    fontSize: 10,
+                                                    color: Colors.orange.shade800),
+                                              ),
+                                            ),
+                                          ),
                                       ],
                                     ),
                                   ),
