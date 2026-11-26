@@ -2490,14 +2490,19 @@ class _SidebarItem extends StatefulWidget {
 }
 
 class _SidebarItemState extends State<_SidebarItem> {
-  /// Owns a stable focus node so a keyboard user can Tab to this destination
-  /// and activate it (UX-REVIEW #303). The compact drawer's
-  /// `NavigationDrawerDestination`s are focusable; the wide sidebar's bare
-  /// `InkWell` was not, so on desktop/web the ten primary Settings destinations
-  /// were reachable only by pointer. One node per mounted item, disposed with
-  /// the item; the stable GlobalKeys in [_sidebarItemKeys] keep it alive across
-  /// ordinary tab-change rebuilds.
-  final FocusNode _focusNode = FocusNode();
+  /// The single focusable node for this destination (UX-REVIEW #303). It is
+  /// owned by the [InkWell] so Flutter paints the focus highlight on it (see
+  /// `InkResponse.handleFocusUpdate`) and keyboard traversal sees exactly one
+  /// stop per destination. Created here so it is stable across rebuilds and
+  /// disposed with the item; the stable GlobalKeys in [_sidebarItemKeys] keep
+  /// the item mounted across ordinary tab-change rebuilds.
+  late final FocusNode _focusNode;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode = FocusNode();
+  }
 
   @override
   void dispose() {
@@ -2514,11 +2519,14 @@ class _SidebarItemState extends State<_SidebarItem> {
     widget.onTap();
   }
 
+  /// Flutter binds Enter/Space to `ActivateIntent`, which the [InkWell] already
+  /// routes to [onTap]. Only the TV / switch-access "select" key needs forwarding
+  /// here. The wrapper is intentionally not focusable, so this handler never
+  /// creates a second Tab stop beside the InkWell's visible focus node, and
+  /// Enter/Space are not counted twice.
   KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
     if (event is KeyDownEvent &&
-        (event.logicalKey == LogicalKeyboardKey.enter ||
-            event.logicalKey == LogicalKeyboardKey.space ||
-            event.logicalKey == LogicalKeyboardKey.select)) {
+        event.logicalKey == LogicalKeyboardKey.select) {
       _activate();
       return KeyEventResult.handled;
     }
@@ -2539,14 +2547,15 @@ class _SidebarItemState extends State<_SidebarItem> {
     // labelled, tappable Semantics node carrying `selected`, with the visual
     // icon/label and Tooltip excluded so nothing is announced twice. The
     // Container's min-height guarantees a 48dp target in both expanded and
-    // icon-only (collapsed) states. Wrapping it in a Focus (UX-REVIEW #303)
-    // adds keyboard traversal/Enter-Space activation without changing any of
-    // that semantics or layout.
+    // icon-only (collapsed) states. The InkWell owns the one focus node
+    // (UX-REVIEW #303) so a keyboard user can Tab to the destination and see
+    // the focus ring; the non-focusable outer Focus only forwards the
+    // "select" key and does not add a second, ring-less Tab stop.
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
       child: Focus(
         debugLabel: 'Settings tab ${widget.label}',
-        focusNode: _focusNode,
+        canRequestFocus: false,
         onKeyEvent: _onKeyEvent,
         child: Semantics(
           container: true,
@@ -2563,6 +2572,7 @@ class _SidebarItemState extends State<_SidebarItem> {
                     : Colors.transparent,
                 borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
                 child: InkWell(
+                  focusNode: _focusNode,
                   borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
                   onTap: _activate,
                   child: Container(
