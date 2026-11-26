@@ -935,6 +935,60 @@ const Map<String, dynamic> enumLabelSchemaMap = {
   ],
 };
 
+/// A resolved schema where the backend supplies effective values from a
+/// temporary runtime layer (`source: runtime_override`, one of the sources in
+/// CAPABILITY_PLUGIN_API.md §7.1). ACHIEVING_VISION.md §5.2 places the runtime
+/// layer *after* the agent override and marks it read-only: a PUT writes the
+/// agent record, which cannot change a value the runtime keeps overriding. The
+/// writable `context_window` is a control — the rule is about the resolved
+/// source, not about disabling editing wholesale. An app-contributed runtime
+/// value proves the same rule reaches contributed sections.
+const Map<String, dynamic> runtimeOverrideSchemaMap = {
+  'agent_revision': 19,
+  'sections': [
+    {
+      'id': 'core.identity',
+      'scope': 'core',
+      'label': 'Identity',
+      'fields': [
+        {
+          'key': 'name',
+          'type': 'string',
+          'label': 'Name',
+          'value': 'Alpha (runtime)',
+          'source': 'runtime_override',
+          'apply': 'immediate',
+        },
+        {
+          'key': 'context_window',
+          'type': 'integer',
+          'label': 'Window size',
+          'value': 4096,
+          'source': 'agent_override',
+          'apply': 'immediate',
+        },
+      ],
+    },
+    {
+      'id': 'app.example_mail',
+      'scope': 'app',
+      'app_id': 'example_mail',
+      'state': 'enabled',
+      'label': 'Mail notifications',
+      'fields': [
+        {
+          'key': 'app.example_mail.notify_on_message',
+          'type': 'boolean',
+          'label': 'Notify on new mail',
+          'value': true,
+          'source': 'runtime_override',
+          'apply': 'next_turn',
+        },
+      ],
+    },
+  ],
+};
+
 /// Test helper: the fixture with one section's `state` overridden.
 Map<String, dynamic> schemaMapWithAppState(String sectionId, String state) {
   final sections = (composedAgentSchemaMap['sections'] as List)

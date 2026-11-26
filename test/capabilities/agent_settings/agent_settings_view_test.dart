@@ -1184,4 +1184,67 @@ void main() {
       expect(calls, isEmpty);
     });
   });
+
+  group('AgentSettingsView runtime overrides', () {
+    ComposedAgentSettings runtime() =>
+        const AgentSettingsComposer().compose(
+          AgentSettingsSchema.fromMap(runtimeOverrideSchemaMap),
+        );
+
+    testWidgets('a runtime-sourced writable key keeps its value but no editor',
+        (tester) async {
+      final calls = <String>[];
+      await pumpView(
+        tester,
+        settings: runtime(),
+        onChanged: (key, value) => calls.add('$key:$value'),
+      );
+
+      // The effective value stays visible and its source explains it, but no
+      // control may suggest a save the backend will not persist.
+      expect(valueOf(tester, 'name'), 'Alpha (runtime)');
+      expect(
+        find.descendant(
+          of: fieldByKey('name'),
+          matching: find.text('source: runtime_override'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: fieldByKey('name'),
+          matching: find.text('Runtime override — read-only (not persisted)'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+          find.descendant(
+            of: fieldByKey('name'),
+            matching: find.byType(TextField),
+          ),
+          findsNothing);
+      expect(calls, isEmpty);
+    });
+
+    testWidgets('a writable agent override in the same schema still sends its key',
+        (tester) async {
+      final calls = <String>[];
+      await pumpView(
+        tester,
+        settings: runtime(),
+        onChanged: (key, value) => calls.add('$key:$value'),
+      );
+
+      final editor = find.descendant(
+        of: fieldByKey('context_window'),
+        matching: find.byType(TextField),
+      );
+      await tester.ensureVisible(editor);
+      await tester.enterText(editor, '2048');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(calls, ['context_window:2048']);
+    });
+  });
 }

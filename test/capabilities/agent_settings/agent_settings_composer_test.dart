@@ -867,4 +867,58 @@ void main() {
       expect(status.readOnlyReason, isNull);
     });
   });
+
+  group('backend runtime overrides are read-only', () {
+    final composed = const AgentSettingsComposer().compose(
+      AgentSettingsSchema.fromMap(runtimeOverrideSchemaMap),
+    );
+
+    test('a runtime-sourced core key is read-only though PUT honours its key', () {
+      final name = fieldWith(composed, 'name');
+
+      expect(name.field.source, 'runtime_override');
+      expect(name.field.value, 'Alpha (runtime)',
+          reason: 'the effective value is preserved verbatim');
+      expect(name.field.runtimeOverride, isTrue);
+      expect(name.canEdit, isFalse,
+          reason: 'a PUT cannot change a value a runtime layer keeps overriding');
+      expect(name.readOnlyReason, ReadOnlyReason.runtimeOverride);
+    });
+
+    test('an agent override of a writable key still gets an editor', () {
+      final window = fieldWith(composed, 'context_window');
+
+      expect(window.field.runtimeOverride, isFalse);
+      expect(window.canEdit, isTrue);
+      expect(window.readOnlyReason, isNull);
+    });
+
+    test('a runtime-overridden app field is read-only too', () {
+      final notify =
+          fieldWith(composed, 'app.example_mail.notify_on_message');
+
+      expect(notify.field.runtimeOverride, isTrue);
+      expect(notify.canEdit, isFalse);
+      expect(notify.readOnlyReason, ReadOnlyReason.runtimeOverride);
+    });
+
+    test('the signal comes only from the declared source', () {
+      final runtime = ResolvedSettingsField.fromMap({
+        'key': 'name',
+        'type': 'string',
+        'source': 'runtime_override',
+      });
+      final agent = ResolvedSettingsField.fromMap({
+        'key': 'name',
+        'type': 'string',
+        'source': 'agent_override',
+      });
+
+      expect(runtime.runtimeOverride, isTrue);
+      expect(agent.runtimeOverride, isFalse);
+      for (final field in compose().allSections.expand((s) => s.fields)) {
+        expect(field.field.runtimeOverride, isFalse, reason: field.field.key);
+      }
+    });
+  });
 }

@@ -28,6 +28,7 @@ const Set<String> backendWritableAgentFields = <String>{
 /// Why a field cannot be edited. Drives the read-only badge in the view.
 enum ReadOnlyReason {
   derived,
+  runtimeOverride,
   locked,
   inactiveApp,
   appScoped,
@@ -41,6 +42,8 @@ enum ReadOnlyReason {
 extension ReadOnlyReasonLabel on ReadOnlyReason {
   String get label => switch (this) {
         ReadOnlyReason.derived => 'Derived — cannot be edited',
+        ReadOnlyReason.runtimeOverride =>
+          'Runtime override — read-only (not persisted)',
         ReadOnlyReason.locked => 'Locked by policy',
         ReadOnlyReason.inactiveApp => 'Inactive app — does not apply',
         ReadOnlyReason.appScoped => 'App setting — no write route yet',
@@ -196,10 +199,12 @@ class AgentSettingsComposer {
   }
 
   /// A field is editable only when it is a core field of a type the backend
-  /// writes, is neither locked nor derived, lives in the writable set, and is
-  /// a type this client can render. An unknown type must never be offered an
-  /// editor — that would be the "text box that corrupts data" the plugin
-  /// contract forbids (CAPABILITY_PLUGIN_API.md §11).
+  /// writes, is neither locked, derived nor a runtime override, lives in the
+  /// writable set, and is a type this client can render. A temporary runtime
+  /// override is never persisted (ACHIEVING_VISION.md §5.2), so writing the
+  /// agent record cannot change the value actually in effect. An unknown type
+  /// must never be offered an editor — that would be the "text box that
+  /// corrupts data" the plugin contract forbids (CAPABILITY_PLUGIN_API.md §11).
   ///
   /// `apply: never` is the backend's explicit read-only/derived timing
   /// (ACHIEVING_VISION.md §5.5): the declared value is never put into effect,
@@ -212,6 +217,7 @@ class AgentSettingsComposer {
       section.scope == SettingsScope.core &&
       field.isSupportedType &&
       !field.derived &&
+      !field.runtimeOverride &&
       !field.locked &&
       !field.legacy &&
       field.apply != 'never' &&
@@ -231,6 +237,11 @@ class AgentSettingsComposer {
     if (field.legacy) return ReadOnlyReason.legacyValue;
     if (field.derived) return ReadOnlyReason.derived;
     if (field.locked) return ReadOnlyReason.locked;
+    // A runtime override is read-only for a different reason than a lock: the
+    // backend resolves the effective value from a temporary layer that a PUT
+    // cannot touch (ACHIEVING_VISION.md §5.2). It outranks the generic app/ignored
+    // reasons below, but a more specific derived or lock reason above still wins.
+    if (field.runtimeOverride) return ReadOnlyReason.runtimeOverride;
     if (!field.isSupportedType) return ReadOnlyReason.unsupportedType;
     if (section.scope == SettingsScope.app) return ReadOnlyReason.appScoped;
     if (!writableFields.contains(field.key)) return ReadOnlyReason.backendIgnored;

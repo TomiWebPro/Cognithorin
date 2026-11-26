@@ -181,6 +181,16 @@ class ResolvedSettingsField {
   /// invents a reason (ACHIEVING_VISION.md §5.3).
   final List<String> problems;
 
+  /// True when the backend resolved this value from a temporary runtime layer
+  /// (`source: runtime_override`, CAPABILITY_PLUGIN_API.md §7.1). The runtime
+  /// layer is never persisted: for agent settings ACHIEVING_VISION.md §5.2 puts
+  /// it *after* the agent override and marks it read-only. A PUT writes the
+  /// agent record, which cannot change the runtime value still in effect, so
+  /// offering an editor here would pretend to save a change that never applies.
+  /// Driven only by the declared source — the host never infers a runtime layer
+  /// from an absent or unrelated one.
+  bool get runtimeOverride => source == 'runtime_override';
+
   /// True for a value the backend preserved after a plugin update removed its
   /// field (`unknown_fields`). A key the current schema no longer declares has
   /// no write route, so it must stay read-only; the host never offers a control
