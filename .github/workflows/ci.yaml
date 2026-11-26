@@ -46,9 +46,23 @@ jobs:
       # one. Ids live in test/fixtures/app_ids.json and backend manifests.
       - name: No-app-ID guard
         run: dart run tool/check_no_app_ids.dart
-      - name: Contract tests
-        run: flutter test test/contracts
-      # NOTE: the live-backend OpenAPI/route-coverage job is intentionally not
-      # wired here yet. It must start Cognithor with a temporary DB (or use a
-      # versioned OpenAPI baseline) before it can run hermetically in CI;
-      # fabricating a live backend would defeat the purpose of this guard.
+      - name: OpenAPI route coverage
+        # Compares the routes the typed services call against the versioned
+        # FastAPI route baseline at test/fixtures/openapi_baseline.json. The
+        # baseline was generated from the real backend with all DB paths
+        # redirected to a throwaway directory; no live server or credentials
+        # are needed in CI.
+        run: flutter test test/contracts/openapi_route_coverage_test.dart --reporter expanded
+      - name: No-app-ID guard unit tests
+        run: flutter test test/contracts/no_app_id_guard_test.dart --reporter expanded
+      - name: Descriptor fixture contract
+        # Validates the synthetic v1/v2/v3 descriptor fixtures against the
+        # advertised host contract: v1->v2 adaptation, new field, write-only
+        # secret, conditional field, and an explicit unsupported state for a
+        # future descriptor. Mutating a fixture fails loudly.
+        run: flutter test test/contracts/descriptor_fixtures_test.dart --reporter expanded
+      # Refresh the baseline locally after bumping the backend checkout:
+      #   python3 tool/contract_baseline.py generate --backend /path/to/Cognithor
+      #   python3 tool/contract_baseline.py check --backend /path/to/Cognithor
+      # `check` fails when the committed snapshot no longer matches the live
+      # backend route table, so drift is caught before the baseline is bumped.
