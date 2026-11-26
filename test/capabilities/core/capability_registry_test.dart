@@ -205,6 +205,29 @@ void main() {
           isNot(before.revision.descriptorFingerprint));
     });
 
+    test('an authoritative top-level change is reflected even when the manifest '
+        'column is unchanged', () async {
+      // The adapter fills identity/availability from AppRecord when the v1
+      // manifest omits them. The revision must therefore hash those fields too:
+      // a global disable (is_available) is backend state, not a local detail.
+      final source = FakeSource(
+        catalog: [catalogApp('toggle_app')],
+        installs: const [],
+      );
+      final registry = CapabilityRegistry(source);
+
+      final before = await registry.load('agent-1');
+      expect(before.find('toggle_app')?.state, CapabilityState.available);
+
+      source.catalog = [catalogApp('toggle_app', isAvailable: false)];
+      final after = await registry.load('agent-1');
+
+      expect(after.find('toggle_app')?.state, CapabilityState.unavailable,
+          reason: 'the cached snapshot must not hide a global disable');
+      expect(after.revision.descriptorFingerprint,
+          isNot(before.revision.descriptorFingerprint));
+    });
+
     test('no revision integers are fabricated for a v1 backend', () async {
       final source = FakeSource(
         catalog: [catalogApp('only_app')],

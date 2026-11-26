@@ -330,6 +330,13 @@ class CapabilityDescriptor {
   /// supplied no manifest at all.
   final String? rawManifestSource;
   final String rawManifestFingerprint;
+
+  /// Local digest of the *effective* descriptor source: the decoded manifest
+  /// merged with the authoritative AppRecord fields the adapter filled in
+  /// (identity, availability, execution hints). Unlike [rawManifestFingerprint]
+  /// this changes when a top-level record field changes while the v1 manifest
+  /// column is untouched, so a cached snapshot cannot hide a backend change.
+  final String effectiveFingerprint;
   final Map<String, dynamic> unknownFields;
 
   const CapabilityDescriptor({
@@ -347,6 +354,7 @@ class CapabilityDescriptor {
     this.rawManifest = const {},
     this.rawManifestSource,
     this.rawManifestFingerprint = '',
+    this.effectiveFingerprint = '',
     this.unknownFields = const {},
   });
 

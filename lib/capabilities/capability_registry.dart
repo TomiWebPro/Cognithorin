@@ -185,7 +185,12 @@ class CapabilityRegistry {
       final installation = installations[id];
       parts.add([
         id,
-        descriptor.rawManifestFingerprint,
+        // Prefer the effective fingerprint so authoritative top-level record
+        // changes (e.g. a global disable) invalidate the cache too. Descriptors
+        // built directly without one fall back to the raw manifest digest.
+        descriptor.effectiveFingerprint.isNotEmpty
+            ? descriptor.effectiveFingerprint
+            : descriptor.rawManifestFingerprint,
         installation?.isEnabled.toString() ?? 'uninstalled',
         installation?.rawConfigString ?? '',
         installation?.configRevision?.toString() ?? '',

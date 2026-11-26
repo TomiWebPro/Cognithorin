@@ -141,6 +141,10 @@ class CapabilityAdapter {
       rawManifest: source,
       rawManifestSource: raw,
       rawManifestFingerprint: fingerprint(raw ?? jsonEncode(source)),
+      // Fingerprint the merged source, not just the raw string: v1 keeps
+      // availability/identity/execution hints on AppRecord columns, so a change
+      // there must invalidate a cached snapshot even if the manifest is intact.
+      effectiveFingerprint: fingerprint(jsonEncode(identity)),
       unknownFields: unknown,
     );
   }

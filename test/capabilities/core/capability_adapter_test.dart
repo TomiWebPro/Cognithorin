@@ -72,6 +72,30 @@ void main() {
       expect(rows.defaultValue, 20);
     });
 
+    test('effective fingerprint tracks authoritative record fields while the '
+        'raw manifest fingerprint does not', () {
+      const manifest =
+          '{"app_id":"same_app","name":"Same App","config_schema":[]}';
+      final original = CapabilityAdapter.adaptAppRecord(AppRecord(
+        appId: 'same_app',
+        name: 'Same App',
+        isAvailable: true,
+        manifest: manifest,
+      ));
+      final disabled = CapabilityAdapter.adaptAppRecord(AppRecord(
+        appId: 'same_app',
+        name: 'Same App',
+        isAvailable: false,
+        manifest: manifest,
+      ));
+
+      expect(disabled.rawManifestFingerprint, original.rawManifestFingerprint,
+          reason: 'the manifest column itself did not change');
+      expect(disabled.effectiveFingerprint,
+          isNot(original.effectiveFingerprint),
+          reason: 'is_available is authoritative record state');
+    });
+
     test('keeps unknown top-level fields and the raw manifest', () {
       final manifest = <String, dynamic>{
         'app_id': 'future_app',
