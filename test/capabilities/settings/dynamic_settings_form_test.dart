@@ -399,6 +399,30 @@ void main() {
     expect(hostY, lessThan(portY));
   });
 
+  testWidgets('backend-preserved fields are reported read-only', (tester) async {
+    configureView(tester);
+    // Without unknown_fields there is nothing to explain.
+    await tester.pumpWidget(
+        _form(SettingsFormController.fromDescriptor(fieldJson: _fields())));
+    expect(find.byKey(const ValueKey('dynamic-preserved-fields')), findsNothing);
+
+    final read = jsonDecode(File(
+            'test/capabilities/settings/fixtures/settings_resolved.json')
+        .readAsStringSync()) as Map<String, dynamic>;
+    final controller = SettingsFormController.fromDescriptor(
+      fieldJson: _fields(),
+      unknownFields: SettingsFormController.unknownFieldsFromRead(read),
+    );
+    await tester.pumpWidget(_form(controller));
+
+    expect(find.byKey(const ValueKey('dynamic-preserved-fields')), findsOneWidget);
+    expect(find.textContaining('legacy_flag'), findsOneWidget);
+    expect(find.textContaining('not editable'), findsOneWidget);
+    // Preserved keys are not rendered as editable fields and never enter state.
+    expect(_field('legacy_flag'), findsNothing);
+    expect(controller.value('legacy_flag'), isNull);
+  });
+
   testWidgets('submission carries expected_revision from the resolved read',
       (tester) async {
     configureView(tester);

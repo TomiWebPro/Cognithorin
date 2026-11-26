@@ -728,11 +728,22 @@ class SettingsFormController extends ChangeNotifier {
   /// write as `expected_revision`; never fabricated when the read omits it.
   final int? configRevision;
 
+  /// Keys the backend still stores but the current descriptor no longer
+  /// declares. The read carries names only — never values — so these can be
+  /// reported as preserved-but-uneditable without inventing backend state.
+  final List<String> unknownFields;
+
   /// Reads `config_revision` from a resolved settings read defensively. A
   /// scalar/string/malformed revision degrades to null rather than a made-up
   /// number that could turn a conflict into a silent overwrite.
   static int? configRevisionFromRead(dynamic resolvedRead) =>
       _coerceInt(_stringKeyedMap(resolvedRead)['config_revision']);
+
+  /// Reads `unknown_fields` from a resolved settings read defensively. Names
+  /// are reported, not values: the backend owns the preserved data and this
+  /// client never reconstructs or writes it back.
+  static List<String> unknownFieldsFromRead(dynamic resolvedRead) =>
+      _stringList(_stringKeyedMap(resolvedRead)['unknown_fields']);
 
   /// Keep enum state inside the descriptor's current option set. A value saved
   /// under an older manifest may no longer be offered by the resolved schema;
@@ -763,7 +774,9 @@ class SettingsFormController extends ChangeNotifier {
     this.permissions = const {},
     Map<String, SettingsResolvedField> resolvedFields = const {},
     dynamic configRevision,
+    List<String> unknownFields = const [],
   })  : configRevision = _coerceInt(configRevision),
+        unknownFields = List.unmodifiable(unknownFields),
         _byKey = {for (final f in fields) f.key: f},
        resolved = Map.unmodifiable(resolvedFields) {
     for (final field in fields) {
@@ -791,6 +804,7 @@ class SettingsFormController extends ChangeNotifier {
     Set<String> states = const {},
     Set<String> permissions = const {},
     dynamic configRevision,
+    List<String> unknownFields = const [],
   }) {
     final specs = fieldJson.map(SettingsFieldSpec.fromJson).toList();
     final resolved = <String, SettingsResolvedField>{};
@@ -811,8 +825,13 @@ class SettingsFormController extends ChangeNotifier {
       permissions: permissions,
       resolvedFields: resolved,
       configRevision: configRevision,
+      unknownFields: unknownFields,
     );
   }
+
+  /// Backend-preserved keys no longer in the descriptor, reported only. They
+  /// are never editable or written back by this client.
+  List<String> get preservedFieldNames => unknownFields;
 
   SettingsFieldSpec? spec(String key) => _byKey[key];
 

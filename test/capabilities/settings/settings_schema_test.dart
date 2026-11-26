@@ -562,6 +562,34 @@ void main() {
     });
   });
 
+  group('preserved unknown fields', () {
+    test('unknown_fields are reported by name, never as invented values', () {
+      final read = _fixture('settings_resolved.json');
+      expect(SettingsFormController.unknownFieldsFromRead(read),
+          ['legacy_flag']);
+      expect(SettingsFormController.unknownFieldsFromRead('not-a-map'), isEmpty);
+      expect(SettingsFormController.unknownFieldsFromRead({}), isEmpty);
+      expect(
+          SettingsFormController.unknownFieldsFromRead(
+              {'unknown_fields': 7}), isEmpty);
+      expect(
+          SettingsFormController.unknownFieldsFromRead(
+              {'unknown_fields': ['a', 2, 'b']}), ['a', '2', 'b']);
+
+      final c = SettingsFormController.fromDescriptor(
+        fieldJson: _v2Fields,
+        unknownFields: SettingsFormController.unknownFieldsFromRead(read),
+      );
+      expect(c.preservedFieldNames, ['legacy_flag']);
+      // A preserved key is not a descriptor field: no value, no dirty flag and
+      // nothing written back on save. The backend keeps the value; the client
+      // only reports that it exists.
+      expect(c.value('legacy_flag'), isNull);
+      expect(c.spec('legacy_flag'), isNull);
+      expect(c.snapshot.toPayload()['values'], isNot(contains('legacy_flag')));
+    });
+  });
+
   group('revision-safe writes', () {
     test('config_revision from a resolved read becomes expected_revision', () {
       final read = _fixture('settings_resolved.json');

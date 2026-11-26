@@ -161,6 +161,21 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
               ),
             for (final spec in section.fields) _buildField(context, spec),
           ],
+          if (_c.preservedFieldNames.isNotEmpty)
+            Padding(
+              key: const ValueKey('dynamic-preserved-fields'),
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                'Preserved by backend (not editable): '
+                '${_c.preservedFieldNames.join(', ')}. '
+                'These fields are no longer in the descriptor but are kept '
+                'on the server and are never written back by this form.',
+                style: TextStyle(
+                  fontSize: 11,
+                  color: Theme.of(context).colorScheme.outline,
+                ),
+              ),
+            ),
           if (_submitError != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
