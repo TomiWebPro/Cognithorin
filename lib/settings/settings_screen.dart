@@ -14,6 +14,7 @@ import '../services/cache_service.dart';
 import '../reuseable_widgets/app_icon.dart';
 import '../reuseable_widgets/app_snack_bar.dart';
 import '../reuseable_widgets/error_with_retry.dart';
+import '../reuseable_widgets/settings_checkbox.dart';
 import '../reuseable_widgets/shimmer_widget.dart';
 import '../reuseable_widgets/state_announcer.dart';
 import '../reuseable_widgets/status_indicator.dart';
@@ -2458,21 +2459,18 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
             // return every window in one response. This toggle exposes that
             // capability instead of forcing one dialog per window (the global
             // stats dialog already offers the same comparison).
-            Row(
-              children: [
-                SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: Checkbox(
-                    value: _compare,
-                    onChanged: _toggleCompare,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Text('Compare all periods',
-                    style: Theme.of(context).textTheme.bodySmall),
-              ],
+            // This used to be an 18x18 `Checkbox` with
+            // `materialTapTargetSize: shrinkWrap` and a disconnected sibling
+            // `Text`: an 18dp hit area (far below the 48dp minimum) whose
+            // semantics node was an unnamed "checkbox". The shared
+            // [SettingsCheckbox] keeps the default padded >=48dp target and
+            // `MergeSemantics` folds the visible label into the checkbox's own
+            // actionable node, so it is spoken as "Compare all periods,
+            // checkbox" and tapping the label toggles it too.
+            SettingsCheckbox(
+              label: 'Compare all periods',
+              value: _compare,
+              onChanged: _toggleCompare,
             ),
             if (_customOpen)
               Padding(

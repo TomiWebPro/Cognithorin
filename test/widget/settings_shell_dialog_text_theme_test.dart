@@ -157,16 +157,21 @@ void main() {
         await settle(tester);
       });
 
-      // Both captions used to pin a raw `fontSize: 12/11` literal.
-      for (final label in <String>[
-        'Stats window',
-        'Compare all periods',
-      ]) {
-        final style = tester.widget<Text>(find.text(label)).style!;
-        expect(style.fontSize, AppTypography.textTheme.bodySmall!.fontSize);
-        expect(style.fontSize, isNot(11),
-            reason: 'must come from the token scale, not the old literal');
-      }
+      // The "Stats window" caption used to pin a raw `fontSize: 11` literal.
+      final caption = tester.widget<Text>(find.text('Stats window')).style!;
+      expect(caption.fontSize, AppTypography.textTheme.bodySmall!.fontSize);
+      expect(caption.fontSize, isNot(11),
+          reason: 'must come from the token scale, not the old literal');
+
+      // "Compare all periods" is now the label of a shared SettingsCheckbox
+      // (48dp target + merged semantics, see
+      // settings_shell_compare_checkbox_a11y_test.dart). Its label comes from
+      // the same token scale at the larger bodyLarge role, never a raw size.
+      final checkboxLabel =
+          tester.widget<Text>(find.text('Compare all periods')).style!;
+      expect(checkboxLabel.fontSize, AppTypography.textTheme.bodyLarge!.fontSize);
+      expect(checkboxLabel.fontSize, isNot(12),
+          reason: 'must come from the token scale, not the old literal');
     });
   }
 }
