@@ -741,4 +741,59 @@ void main() {
     expect(find.textContaining('Failed to save:'), findsNothing);
     expect(controller.hasChanges, isFalse);
   });
+
+  testWidgets('a revision conflict is visible and an explicit retry carries the fresh revision',
+      (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    var attempts = 0;
+    final controller = SettingsFormController.fromDescriptor(
+      fieldJson: _fields(),
+      values: {
+        'max_rows': 20,
+        'mode': 'extended',
+        'endpoint': 'https://example.com',
+      },
+      configRevision: 7,
+    );
+    controller.setValue('max_rows', 30); // unsaved edit must survive the conflict
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      attempts++;
+      if (attempts == 1) {
+        throw SettingsRevisionConflict(
+          'Settings were rejected (revision_conflict)',
+          currentRevision: 8,
+          changedFields: ['max_rows', 'allow_external'],
+        );
+      }
+      received = snapshot;
+    }));
+
+    Future<void> submit() async {
+      await tester.ensureVisible(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+    }
+
+    await submit();
+    // The conflict is explained with the fields that changed meanwhile — not
+    // silently swallowed as a generic failure, and not auto-retried.
+    expect(
+        find.textContaining('Changed on server: max_rows, allow_external'),
+        findsOneWidget);
+    expect(received, isNull);
+    expect(attempts, 1);
+    expect(controller.hasChanges, isTrue);
+
+    // The caller rebases only after showing the conflict; the retry keeps the
+    // draft and succeeds against the server's current revision.
+    controller.rebaseExpectedRevision(8);
+    await submit();
+    expect(received, isNotNull);
+    expect(received!.expectedRevision, 8);
+    expect(received!.toPayload()['values']['max_rows'], 30);
+    expect(controller.hasChanges, isFalse);
+    expect(find.textContaining('Changed on server:'), findsNothing);
+  });
 }

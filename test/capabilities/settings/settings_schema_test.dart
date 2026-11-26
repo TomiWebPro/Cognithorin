@@ -888,4 +888,83 @@ void main() {
       expect(c.serverError('endpoint'), isNull);
     });
   });
+
+  group('revision conflicts (concurrent edit, no silent overwrite)', () {
+    test('409 carries the fresh revision and changed field names, never values',
+        () {
+      final error =
+          SettingsSaveException.fromResponse(_fixture('settings_conflict.json'));
+      expect(error, isA<SettingsRevisionConflict>());
+      final conflict = error as SettingsRevisionConflict;
+      expect(conflict.currentRevision, 8);
+      expect(conflict.hasCurrentRevision, isTrue);
+      expect(conflict.changedFields, ['max_rows', 'allow_external']);
+      // A conflict carries no field reasons and never a value — a rejected
+      // secret stays write-only on this path too.
+      expect(conflict.fieldErrors, isEmpty);
+      expect(conflict.toString(), contains('revision_conflict'));
+
+      // Even a body that smuggles a value alongside the names carries only the
+      // names forward: a secret can never round-trip through a conflict.
+      final withValue = SettingsSaveException.fromResponse({
+        'detail': {
+          'code': 'revision_conflict',
+          'current_revision': 8,
+          'changed_fields': ['smtp_password'],
+          'values': {'smtp_password': 'MUST-NEVER-BE-SHOWN'},
+        },
+      }) as SettingsRevisionConflict;
+      expect(jsonEncode(withValue.changedFields),
+          isNot(contains('MUST-NEVER-BE-SHOWN')));
+    });
+
+    test('malformed conflicts degrade honestly, never fabricate a revision',
+        () {
+      final missing = SettingsSaveException.fromResponse({
+        'detail': {
+          'code': 'revision_conflict',
+          'current_revision': 'not-a-number',
+          'changed_fields': 'max_rows',
+        },
+      }) as SettingsRevisionConflict;
+      expect(missing.currentRevision, isNull);
+      expect(missing.hasCurrentRevision, isFalse);
+      expect(missing.changedFields, isEmpty);
+
+      final absent = SettingsSaveException.fromResponse({
+        'detail': {'code': 'revision_conflict'},
+      }) as SettingsRevisionConflict;
+      expect(absent.currentRevision, isNull);
+      expect(absent.changedFields, isEmpty);
+
+      // A different failure code must not be mistaken for a conflict.
+      final invalid = SettingsSaveException.fromResponse({
+        'detail': {'code': 'settings_invalid', 'current_revision': 8},
+      });
+      expect(invalid, isNot(isA<SettingsRevisionConflict>()));
+    });
+
+    test('explicit rebase changes only the write guard, keeping unsaved edits',
+        () {
+      final c = SettingsFormController.fromDescriptor(
+        fieldJson: _v2Fields,
+        values: {'max_rows': 20},
+        configRevision: 7,
+      );
+      c.setValue('max_rows', 30);
+      c.setSecretValue('api_key', 'fresh');
+      expect(c.snapshot.expectedRevision, 7);
+
+      c.rebaseExpectedRevision(8);
+      expect(c.expectedRevision, 8);
+      final payload = c.snapshot.toPayload();
+      expect(payload['expected_revision'], 8);
+      // The retry keeps the user's edits against the server's current revision.
+      expect(payload['values']['max_rows'], 30);
+      expect(payload['secrets'], {'api_key': 'fresh'});
+      expect(c.dirtyKeys, containsAll(['max_rows', 'api_key']));
+      // The original read revision stays honest for inspection.
+      expect(c.configRevision, 7);
+    });
+  });
 }

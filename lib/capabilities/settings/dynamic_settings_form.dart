@@ -488,7 +488,16 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
       // errorText until validate() runs. Surface the backend's reasons on the
       // exact fields now instead of leaving only a generic banner.
       _formKey.currentState?.validate();
-      setState(() => _submitError = e.message);
+      // A conflict is a form-level failure with no bad field of its own. Show
+      // which fields changed meanwhile rather than a generic rejection: the
+      // caller keeps the draft and can let the user merge/reload, then rebase
+      // the revision explicitly before retrying.
+      final conflict = e is SettingsRevisionConflict ? e : null;
+      final changed = conflict?.changedFields ?? const <String>[];
+      setState(() => _submitError = changed.isEmpty
+          ? e.message
+          : '${e.message}. Changed on server: ${changed.join(', ')}. '
+              'Review before retrying.');
     } catch (e) {
       if (mounted) setState(() => _submitError = e.toString());
     } finally {

@@ -705,12 +705,50 @@ class SettingsSaveException implements Exception {
     }
     final code = _coerceString(detailMap['code'], '');
     final message = code.isEmpty ? fallbackMessage : '$fallbackMessage ($code)';
-    return SettingsSaveException(message,
-        fieldErrors: Map.unmodifiable(errors));
+    final Map<String, String> fieldErrors = Map.unmodifiable(errors);
+    if (code == 'revision_conflict') {
+      // A 409 carries no per-field reasons, but it does carry the revision the
+      // write must be retried against and the names of the fields that changed.
+      // Dropping them leaves the form stuck re-sending a stale expected_revision
+      // forever. Only names cross this boundary — never values, even for secrets.
+      return SettingsRevisionConflict(
+        message,
+        fieldErrors: fieldErrors,
+        currentRevision: _coerceInt(detailMap['current_revision']),
+        changedFields: _stringList(detailMap['changed_fields']),
+      );
+    }
+    return SettingsSaveException(message, fieldErrors: fieldErrors);
   }
 
   @override
   String toString() => 'SettingsSaveException: $message';
+}
+
+/// A rejected write caused by a concurrent settings edit (HTTP 409).
+///
+/// The backend reports the revision the write should be retried against and the
+/// names of the fields that changed meanwhile. Both are surfaced so the caller
+/// can show a real conflict instead of silently retrying with a stale guard —
+/// and so a retry can succeed without rebuilding the form and losing edits.
+/// Field *names* only: a conflict never carries values, including secrets.
+class SettingsRevisionConflict extends SettingsSaveException {
+  /// The backend's `current_revision`, or null when the body omitted or mangled
+  /// it. Never invented: a missing revision must not become a fabricated `0`
+  /// that turns a conflict into an overwrite.
+  final int? currentRevision;
+
+  /// Names of fields changed by the concurrent edit. No values are present.
+  final List<String> changedFields;
+
+  const SettingsRevisionConflict(
+    super.message, {
+    super.fieldErrors,
+    this.currentRevision,
+    this.changedFields = const [],
+  });
+
+  bool get hasCurrentRevision => currentRevision != null;
 }
 
 enum _SecretEditKind { setValue, clear }
@@ -795,9 +833,13 @@ class SettingsFormController extends ChangeNotifier {
   /// descriptor and the small local evaluator.
   final Map<String, SettingsResolvedField> resolved;
 
-  /// `config_revision` of the resolved read this form was built from. Echoed on
-  /// write as `expected_revision`; never fabricated when the read omits it.
+  /// `config_revision` of the resolved read this form was built from. Kept as
+  /// the original read revision for honesty; never fabricated when omitted.
   final int? configRevision;
+
+  /// The revision a write will carry. Equal to [configRevision] until the caller
+  /// explicitly rebases after a conflict.
+  int? _expectedRevision;
 
   /// Keys the backend still stores but the current descriptor no longer
   /// declares. The read carries names only — never values — so these can be
@@ -871,6 +913,7 @@ class SettingsFormController extends ChangeNotifier {
     dynamic configRevision,
     List<String> unknownFields = const [],
   })  : configRevision = _coerceInt(configRevision),
+        _expectedRevision = _coerceInt(configRevision),
         unknownFields = List.unmodifiable(unknownFields),
         _byKey = {for (final f in fields) f.key: f},
        resolved = Map.unmodifiable(resolvedFields) {
@@ -958,6 +1001,22 @@ class SettingsFormController extends ChangeNotifier {
       );
 
   SettingsResolvedField? resolvedField(String key) => resolved[key];
+
+  /// The revision the next write will carry. Equal to [configRevision] until
+  /// the caller explicitly rebases after a conflict.
+  int? get expectedRevision => _expectedRevision;
+
+  /// Rebase the write guard to a revision the backend reported in a 409.
+  ///
+  /// Deliberately explicit: the caller must first show the conflict and its
+  /// changed field names and let the user decide to merge, reload or retry.
+  /// Only `expected_revision` changes — never values, dirty flags or secret
+  /// state — so a retry keeps the user's unsaved edits. Pass only a revision
+  /// reported by the backend; inventing one would defeat the conflict guard.
+  void rebaseExpectedRevision(int revision) {
+    _expectedRevision = revision;
+    notifyListeners();
+  }
 
   /// Which scope supplied the effective value, when the backend reported it.
   String? source(String key) => resolved[key]?.source;
@@ -1164,7 +1223,7 @@ class SettingsFormController extends ChangeNotifier {
         for (final key in _values.keys)
           if (!isBackendOwned(key)) key,
       },
-      expectedRevision: configRevision,
+      expectedRevision: _expectedRevision,
     );
   }
 
