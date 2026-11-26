@@ -655,27 +655,39 @@ class _SecretEdit {
 
 /// The typed result of a form submission.
 ///
-/// `values` holds all non-secret typed values; `dirtyValues` only the changed
-/// ones; `secretWrites` holds write-only secrets where a `null` value means
-/// "clear" (matches the capability settings PUT contract). Consumers should
-/// send `toPayload()` to a typed service — never an app-specific path.
+/// `values` holds all non-secret typed values (for inspection); `dirtyValues`
+/// only the changed ones; `secretWrites` holds write-only secrets where a
+/// `null` value means "clear" (matches the capability settings PUT contract).
+/// [writableKeys] lists the keys the client is allowed to write — locked,
+/// derived and never-apply fields are owned by the backend and must never be
+/// echoed back. Consumers should send `toPayload()` to a typed service — never
+/// an app-specific path.
 class SettingsSnapshot {
   final Map<String, Object?> values;
   final Map<String, Object?> dirtyValues;
   final Map<String, Object?> secretWrites;
   final Set<String> dirtyKeys;
+  final Set<String> writableKeys;
 
   const SettingsSnapshot({
     required this.values,
     required this.dirtyValues,
     required this.secretWrites,
     required this.dirtyKeys,
+    required this.writableKeys,
   });
 
   bool get isDirty => dirtyKeys.isNotEmpty;
 
+  /// A settings PUT reads an omitted key as "unchanged" and an explicit `null`
+  /// as "clear". A backend-owned field is not in [writableKeys] (and a derived
+  /// field has no local value at all), so echoing it back could clear a value
+  /// the client does not own and make the whole atomic save fail.
   Map<String, dynamic> toPayload() => {
-        'values': values,
+        'values': {
+          for (final entry in values.entries)
+            if (writableKeys.contains(entry.key)) entry.key: entry.value,
+        },
         if (secretWrites.isNotEmpty) 'secrets': secretWrites,
       };
 }
@@ -818,10 +830,16 @@ class SettingsFormController extends ChangeNotifier {
       !isLocked(key) &&
       applyTiming(key) != SettingsApplyTiming.never;
 
-  bool isReadOnly(String key) =>
+  /// Whether the value belongs to the backend rather than the client: a
+  /// policy lock, a derived value, or one that never applies locally. The
+  /// client renders these but must not edit or write them back — the backend
+  /// is the single source of truth for scope, policy and derived values.
+  bool isBackendOwned(String key) =>
       isLocked(key) ||
-      applyTiming(key) == SettingsApplyTiming.never ||
-      !isEnabled(key);
+      resolved[key]?.source == 'derived' ||
+      applyTiming(key) == SettingsApplyTiming.never;
+
+  bool isReadOnly(String key) => isBackendOwned(key) || !isEnabled(key);
 
   bool isVisible(String key) {
     final spec = _byKey[key];
@@ -957,6 +975,10 @@ class SettingsFormController extends ChangeNotifier {
       dirtyValues: dirtyValues,
       secretWrites: secretWrites,
       dirtyKeys: Set.from(_dirty),
+      writableKeys: {
+        for (final key in _values.keys)
+          if (!isBackendOwned(key)) key,
+      },
     );
   }
 

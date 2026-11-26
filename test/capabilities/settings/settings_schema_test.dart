@@ -467,4 +467,51 @@ void main() {
       expect(c.hasChanges, isFalse);
     });
   });
+
+  group('backend-owned values are never written back', () {
+    test('toPayload omits locked, derived and never-apply fields', () {
+      final c = SettingsFormController.fromDescriptor(
+        fieldJson: [
+          {'key': 'normal', 'type': 'string', 'default': 'ok'},
+          {'key': 'locked', 'type': 'string', 'default': 'policy', 'locked': true},
+          {'key': 'derived', 'type': 'string'}, // no value: backend owns it
+          {'key': 'readonly', 'type': 'string', 'apply': 'never'},
+        ],
+        resolvedFields: [
+          {'key': 'derived', 'source': 'derived'},
+          {'key': 'readonly', 'source': 'manifest_default', 'apply': 'never'},
+        ],
+      );
+
+      // The client never holds a value for a derived field. Sending that null
+      // back would be read as "clear" by the settings PUT, erasing a value the
+      // backend owns — so it must not be in the payload at all.
+      expect(c.value('derived'), isNull);
+      c.setValue('normal', 'changed');
+
+      final payload = c.snapshot.toPayload();
+      expect(payload['values'], {'normal': 'changed'});
+      expect(payload['values'], isNot(containsPair('derived', null)));
+      expect(payload['values'], isNot(contains('locked')));
+      expect(payload['values'], isNot(contains('readonly')));
+    });
+
+    test('a derived field is read-only even without an explicit lock', () {
+      final c = SettingsFormController.fromDescriptor(
+        fieldJson: [
+          {'key': 'derived', 'type': 'string', 'default': 'backend-only'},
+        ],
+        resolvedFields: [
+          {'key': 'derived', 'source': 'derived', 'apply': 'immediate'},
+        ],
+      );
+
+      expect(c.isReadOnly('derived'), isTrue);
+      c.setValue('derived', 'fabricated');
+      c.setText('derived', 'fabricated');
+      expect(c.value('derived'), 'backend-only');
+      expect(c.hasChanges, isFalse);
+      expect(c.snapshot.toPayload()['values'], isEmpty);
+    });
+  });
 }
