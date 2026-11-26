@@ -238,14 +238,30 @@ class ApiClient {
   }
 
   /// Fail closed before any bytes leave the device. See [TransportSecurity].
-  void _guardCredentialTransport() {
+  ///
+  /// [path] is the endpoint path appended to [_baseUrl] for a credential-bearing
+  /// request. The guard must judge the *exact* URI that carries the credentials,
+  /// not just the base: `Uri.parse('$_baseUrl$path')` lets a path beginning with
+  /// `@` rewrite the authority (userinfo before the real host). Checking only
+  /// the base would let a plaintext password be posted to an unapproved host.
+  /// Ordinary paths keep the base URL in the refusal details.
+  void _guardCredentialTransport(String path) {
+    final base = Uri.tryParse(_baseUrl);
+    final target = Uri.tryParse('$_baseUrl$path');
+    final authorityChanged = base == null ||
+        target == null ||
+        target.scheme != base.scheme ||
+        target.host != base.host ||
+        target.port != base.port ||
+        target.userInfo != base.userInfo;
+    final checked = authorityChanged ? (target?.toString() ?? _baseUrl) : _baseUrl;
     if (TransportSecurity.allowsCredentials(
-      _baseUrl,
+      checked,
       allowLocalNetworkCleartext: _allowLocalNetworkCleartextCredentials,
     )) {
       return;
     }
-    throw CleartextCredentialsBlocked(_baseUrl, TransportSecurity.hostZone(_baseUrl));
+    throw CleartextCredentialsBlocked(checked, TransportSecurity.hostZone(checked));
   }
 
   String get baseUrl => _baseUrl;
@@ -436,7 +452,7 @@ class ApiClient {
     // into a body, and AuthService sees an ApiException it already reduces to
     // a failed login. All other verbs carry a JWT, not a plaintext password,
     // and are governed by the AES/JWT layer rather than this guard.
-    _guardCredentialTransport();
+    _guardCredentialTransport(path);
     final uri = Uri.parse('$_baseUrl$path');
     final headers = <String, String>{
       'Content-Type': 'application/json',
@@ -574,7 +590,7 @@ class ApiClient {
     // with them. It must fail closed for the same targets as `postRaw` — guard
     // before constructing the URI so no form body is encoded and no socket is
     // opened for a public or (unopted-in) local-network cleartext target.
-    _guardCredentialTransport();
+    _guardCredentialTransport(path);
     final uri = Uri.parse('$_baseUrl$path');
     final headers = <String, String>{
       'Content-Type': 'application/x-www-form-urlencoded',
