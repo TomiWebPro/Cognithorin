@@ -120,6 +120,14 @@ void main() {
       'alarms': <dynamic>[],
     });
 
+    // The composed Time & Alarms pane reads the global clock mapping through
+    // TimeService; alarms are already served above for both agents.
+    fake.jsonGet('/time/config', <String, dynamic>{
+      'real_epoch': '2026-11-26T08:00:00Z',
+      'agent_epoch': '2026-11-26T10:00:00Z',
+      'ratio': 2.0,
+    });
+
     // The composed Memory pane reads both of the agent's memory tiers through
     // their own typed services. Serve them for both agents so a successful
     // memory load never masquerades as an unrelated pane's failure.
@@ -205,6 +213,20 @@ void main() {
       expect(find.text('Deploy checklist'), findsOneWidget);
       expect(find.text('Deployed to staging'), findsOneWidget);
 
+      // Time & Alarms renders the real clock config and the owner-scoped
+      // alarms list — no ticking clock, no countdown and no cancel control.
+      expect(find.text('Time & Alarms'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp('Real epoch: 26 Nov 2026, 08:00:00 UTC')),
+        findsOneWidget,
+      );
+      expect(find.text('2× real time'), findsOneWidget);
+      expect(find.text('Standup'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp('Alarm Standup.*read only')),
+        findsOneWidget,
+      );
+
       // Only the selected agent's panes were fetched; the other agent's were
       // not. Each pane reads its own endpoint via a typed service, never a
       // hand-rolled request.
@@ -214,6 +236,7 @@ void main() {
       expect(fake.wasCalled('GET', '/agents/a1/alarms'), isTrue);
       expect(fake.callCount('GET', '/agents/a1/notes'), 1);
       expect(fake.callCount('GET', '/agents/a1/diary'), 1);
+      expect(fake.callCount('GET', '/time/config'), 1);
       expect(fake.wasCalled('GET', '/agents/b2/tabs'), isFalse);
       expect(fake.wasCalled('GET', '/agents/b2/context'), isFalse);
       expect(fake.wasCalled('GET', '/agents/b2/runtime'), isFalse);
@@ -227,8 +250,9 @@ void main() {
             '/agents/a1/context',
             '/agents/a1/notes',
             '/agents/a1/diary',
+            '/time/config',
           ].contains(r.url.path));
-      expect(reads.length, 4);
+      expect(reads.length, 5);
       for (final request in reads) {
         expect(request.method, 'GET');
         expect(request.headers['Authorization'], 'Bearer test-jwt');
@@ -488,6 +512,95 @@ void main() {
       expect(find.byType(ErrorWithRetry), findsNothing);
       expect(fake.callCount('GET', '/agents/a1/notes'), 2);
       expect(fake.callCount('GET', '/agents/a1/diary'), 1);
+    });
+  });
+
+  testWidgets('time and alarms sections fail and retry independently',
+      (tester) async {
+    var timeShouldFail = true;
+    var alarmsShouldFail = true;
+    fake.handle('GET', '/time/config', (_) async => timeShouldFail
+        ? FakeHttp.json(500, {'detail': 'clock down'})
+        : FakeHttp.json(200, <String, dynamic>{
+            'real_epoch': '2026-11-26T08:00:00Z',
+            'agent_epoch': '2026-11-26T10:00:00Z',
+            'ratio': 2.0,
+          }));
+    // RuntimeService also reads this route for its own alarm backfill and
+    // swallows failures, so a broken alarm route must not blank World Status.
+    fake.handle('GET', '/agents/a1/alarms', (_) async => alarmsShouldFail
+        ? FakeHttp.json(500, {'detail': 'alarms down'})
+        : FakeHttp.json(200, <String, dynamic>{
+            'agent_id': 'a1',
+            'alarms': <dynamic>[
+              <String, dynamic>{
+                'id': 'al9',
+                'alarm_time': '2026-11-26T14:00:00Z',
+                'message': 'Recovered alarm',
+                'time_type': 'real',
+              },
+            ],
+          }));
+
+    await withFakeHttp(fake, () async {
+      await start(tester);
+
+      expect(find.byType(ErrorWithRetry), findsNWidgets(2));
+      expect(find.textContaining('clock down'), findsOneWidget);
+      expect(find.textContaining('alarms down'), findsOneWidget);
+      // Healthy panes are unaffected by either failure.
+      expect(find.text('Shell'), findsOneWidget);
+      expect(find.text('World Status'), findsOneWidget);
+
+      timeShouldFail = false;
+      alarmsShouldFail = false;
+
+      // The clock section is above the alarms section, so its Retry is first.
+      await tester.ensureVisible(find.text('Retry').first);
+      await tester.tap(find.text('Retry').first);
+      await pumpSettled(tester);
+      expect(find.text('2× real time'), findsOneWidget);
+      expect(find.byType(ErrorWithRetry), findsOneWidget);
+      expect(fake.callCount('GET', '/time/config'), 2);
+
+      await tester.ensureVisible(find.text('Retry'));
+      await tester.tap(find.text('Retry'));
+      await pumpSettled(tester);
+      expect(find.text('Recovered alarm'), findsOneWidget);
+      expect(find.byType(ErrorWithRetry), findsNothing);
+      // One initial pane read plus the runtime backfill, then one retry.
+      expect(fake.callCount('GET', '/agents/a1/alarms'), 3);
+    });
+  });
+
+  testWidgets('a late alarms response cannot overwrite the new agent',
+      (tester) async {
+    final alarmsGate = Completer<http.StreamedResponse>();
+    fake.handle('GET', '/agents/a1/alarms', (_) => alarmsGate.future);
+
+    await withFakeHttp(fake, () async {
+      await start(tester, initialAgentId: 'a1');
+
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Bravo (b2)').last);
+      await pumpSettled(tester);
+      expect(find.text('No alarms'), findsOneWidget);
+
+      alarmsGate.complete(FakeHttp.json(200, <String, dynamic>{
+        'agent_id': 'a1',
+        'alarms': <dynamic>[
+          <String, dynamic>{
+            'id': 'al1',
+            'alarm_time': '2026-11-26T09:00:00Z',
+            'message': 'Standup',
+          },
+        ],
+      }));
+      await pumpSettled(tester);
+
+      expect(find.text('No alarms'), findsOneWidget);
+      expect(find.text('Standup'), findsNothing);
     });
   });
 }

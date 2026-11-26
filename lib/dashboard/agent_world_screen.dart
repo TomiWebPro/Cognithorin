@@ -4,14 +4,17 @@ import '../reuseable_widgets/app_selectable_text.dart';
 import '../reuseable_widgets/empty_state.dart';
 import '../reuseable_widgets/error_with_retry.dart';
 import '../reuseable_widgets/loading_indicator.dart';
+import '../services/api_service/alarm_service.dart';
 import '../services/api_service/api_client.dart';
 import '../services/api_service/app_service.dart';
 import '../services/api_service/diary_service.dart';
 import '../services/api_service/models.dart';
 import '../services/api_service/note_service.dart';
 import '../services/api_service/runtime_service.dart';
+import '../services/api_service/time_service.dart';
 import '../theme/theme.dart';
 import '../world/memory_pane.dart';
+import '../world/time_alarms_pane.dart';
 import '../world/world_status_pane.dart';
 import 'friendly_error.dart';
 
@@ -29,6 +32,9 @@ import 'friendly_error.dart';
 ///   (`GET /agents/{agent_id}/diary`) from the agent's two memory tiers
 ///   ([MemoryPane]). Past actions stay in the status pane as the backend's
 ///   truncated excerpts instead of being shown twice as separate records;
+/// * simulated time and alarms: the clock mapping (`GET /time/config`) and the
+///   agent's owner-scoped alarms (`GET /agents/{agent_id}/alarms`), rendered as
+///   plain snapshots with no ticking, firing or cancellation ([TimeAlarmsPane]);
 /// * open tabs (`GET /agents/{agent_id}/tabs`) and persisted rebuilt context
 ///   (`GET /agents/{agent_id}/context`), side by side.
 ///
@@ -38,9 +44,9 @@ import 'friendly_error.dart';
 /// of truth. Nothing fabricates a live run or an event stream.
 ///
 /// Every backend read goes through the typed service layer ([AppService],
-/// [RuntimeService], [NotesService] and [DiaryService]), all backed by
-/// [ApiClient]. No URI, token or encryption handling is duplicated in this
-/// widget (issue #359).
+/// [RuntimeService], [NotesService], [DiaryService], [TimeService] and
+/// [AlarmService]), all backed by [ApiClient]. No URI, token or encryption
+/// handling is duplicated in this widget (issue #359).
 class AgentWorldScreen extends StatefulWidget {
   final ApiClient apiClient;
   final List<AgentRecord> agents;
@@ -62,6 +68,8 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
   late final RuntimeService _runtimeService = RuntimeService(widget.apiClient);
   late final NotesService _notesService = NotesService(widget.apiClient);
   late final DiaryService _diaryService = DiaryService(widget.apiClient);
+  late final TimeService _timeService = TimeService(widget.apiClient);
+  late final AlarmService _alarmService = AlarmService(widget.apiClient);
 
   String? _agentId;
   List<TabRecord> _tabs = <TabRecord>[];
@@ -69,16 +77,22 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
   AgentRuntime? _runtime;
   List<NoteRecord> _notes = <NoteRecord>[];
   List<DiaryEntry> _diary = <DiaryEntry>[];
+  TimeConfig? _timeConfig;
+  List<AlarmRecord> _alarms = <AlarmRecord>[];
   bool _tabsLoading = false;
   bool _contextLoading = false;
   bool _runtimeLoading = false;
   bool _notesLoading = false;
   bool _diaryLoading = false;
+  bool _timeLoading = false;
+  bool _alarmsLoading = false;
   String? _tabsError;
   String? _contextError;
   String? _runtimeError;
   String? _notesError;
   String? _diaryError;
+  String? _timeError;
+  String? _alarmsError;
   // A slow response for a previously selected agent must not overwrite the
   // freshly loaded pane after the user switches agents (or taps Retry). Each
   // pane owns a generation so one failing pane cannot reset the other's guard.
@@ -87,6 +101,8 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
   int _runtimeGeneration = 0;
   int _notesGeneration = 0;
   int _diaryGeneration = 0;
+  int _timeGeneration = 0;
+  int _alarmsGeneration = 0;
 
   @override
   void initState() {
@@ -144,21 +160,29 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     _runtimeGeneration++;
     _notesGeneration++;
     _diaryGeneration++;
+    _timeGeneration++;
+    _alarmsGeneration++;
     _tabs = <TabRecord>[];
     _context = null;
     _runtime = null;
     _notes = <NoteRecord>[];
     _diary = <DiaryEntry>[];
+    _timeConfig = null;
+    _alarms = <AlarmRecord>[];
     _tabsError = null;
     _contextError = null;
     _runtimeError = null;
     _notesError = null;
     _diaryError = null;
+    _timeError = null;
+    _alarmsError = null;
     _tabsLoading = false;
     _contextLoading = false;
     _runtimeLoading = false;
     _notesLoading = false;
     _diaryLoading = false;
+    _timeLoading = false;
+    _alarmsLoading = false;
   }
 
   void _selectAgent(String id) {
@@ -177,6 +201,8 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     _loadRuntime();
     _loadNotes();
     _loadDiary();
+    _loadTime();
+    _loadAlarms();
   }
 
   Future<void> _loadTabs() async {
@@ -320,6 +346,64 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     }
   }
 
+  /// Reads the simulated clock mapping through [TimeService]
+  /// (`GET /time/config`). The config is global rather than per-agent, but it
+  /// still gets its own generation guard so a slow read cannot overwrite a
+  /// retry or a later pane reset.
+  Future<void> _loadTime() async {
+    final generation = ++_timeGeneration;
+    if (mounted) {
+      setState(() {
+        _timeLoading = true;
+        _timeError = null;
+      });
+    }
+    try {
+      final config = await _timeService.getConfig();
+      if (!mounted || generation != _timeGeneration) return;
+      setState(() {
+        _timeConfig = config;
+        _timeLoading = false;
+      });
+    } catch (e) {
+      if (!mounted || generation != _timeGeneration) return;
+      setState(() {
+        _timeError = friendlyFetchError(e);
+        _timeLoading = false;
+      });
+    }
+  }
+
+  /// Reads the selected agent's alarms through [AlarmService]
+  /// (`GET /agents/{id}/alarms`). This is an independent snapshot for the
+  /// alarms pane; [RuntimeService] separately backfills its own count so the
+  /// status pane and this pane can each retry without disturbing the other.
+  Future<void> _loadAlarms() async {
+    final agentId = _agentId;
+    if (agentId == null) return;
+    final generation = ++_alarmsGeneration;
+    if (mounted) {
+      setState(() {
+        _alarmsLoading = true;
+        _alarmsError = null;
+      });
+    }
+    try {
+      final alarms = await _alarmService.getAlarms(agentId);
+      if (!mounted || generation != _alarmsGeneration) return;
+      setState(() {
+        _alarms = alarms;
+        _alarmsLoading = false;
+      });
+    } catch (e) {
+      if (!mounted || generation != _alarmsGeneration) return;
+      setState(() {
+        _alarmsError = friendlyFetchError(e);
+        _alarmsLoading = false;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -385,6 +469,17 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
                   diaryLoading: _diaryLoading,
                   diaryError: _diaryError,
                   onRetryDiary: _loadDiary,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                TimeAlarmsPane(
+                  timeConfig: _timeConfig,
+                  timeLoading: _timeLoading,
+                  timeError: _timeError,
+                  onRetryTime: _loadTime,
+                  alarms: _alarms,
+                  alarmsLoading: _alarmsLoading,
+                  alarmsError: _alarmsError,
+                  onRetryAlarms: _loadAlarms,
                 ),
                 const SizedBox(height: AppSpacing.md),
                 LayoutBuilder(
