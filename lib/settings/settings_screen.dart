@@ -2452,39 +2452,56 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Row(
-                children: [
-                  Text('Stats window',
-                      style: Theme.of(context).textTheme.bodySmall),
-                  const SizedBox(width: 12),
-                  DropdownButton<String>(
-                    value: _customOpen || !_fleetStatPeriods.contains(_period)
-                        ? customStatsPeriod
-                        : _period,
-                    items: [
-                      for (final period in _fleetStatPeriods)
-                        DropdownMenuItem(value: period, child: Text(period)),
-                      const DropdownMenuItem(
-                        value: customStatsPeriod,
-                        child: Text('Custom…'),
-                      ),
-                    ],
-                    onChanged: _changePeriod,
-                  ),
-                  if (_loadingStats) ...[
-                    const SizedBox(width: 12),
-                    SizedBox(
-                      width: 14,
-                      height: 14,
-                      // UX-REVIEW #473: honour OS reduce motion for inline
-                      // spinners (static in-progress mark instead of a loop).
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        value: AppMotion.resolvedProgress(context, null),
+              // UX-REVIEW (semantics labels / narrow screens): the caption was
+              // a standalone `Text` next to a bare dropdown whose only
+              // accessible name was the selected value ("24h") — a screen
+              // reader focusing the control heard "24h, button" with no
+              // indication of what it selects (WCAG 4.1.2), and the single
+              // non-wrapping Row overflowed at narrow widths / large text
+              // scaling. Merge the caption into the dropdown's own actionable
+              // semantics node so the control is announced as "Stats window,
+              // 24h, button", and let the caption shrink rather than overflow.
+              MergeSemantics(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        'Stats window',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall,
                       ),
                     ),
+                    const SizedBox(width: AppSpacing.sm),
+                    DropdownButton<String>(
+                      value: _customOpen || !_fleetStatPeriods.contains(_period)
+                          ? customStatsPeriod
+                          : _period,
+                      items: [
+                        for (final period in _fleetStatPeriods)
+                          DropdownMenuItem(value: period, child: Text(period)),
+                        const DropdownMenuItem(
+                          value: customStatsPeriod,
+                          child: Text('Custom…'),
+                        ),
+                      ],
+                      onChanged: _changePeriod,
+                    ),
+                    if (_loadingStats) ...[
+                      const SizedBox(width: AppSpacing.sm),
+                      SizedBox(
+                        width: 14,
+                        height: 14,
+                        // UX-REVIEW #473: honour OS reduce motion for inline
+                        // spinners (static in-progress mark instead of a loop).
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          value: AppMotion.resolvedProgress(context, null),
+                        ),
+                      ),
+                    ],
                   ],
-                ],
+                ),
               ),
               // The by-agent routers accept a comma-separated `periods` list and
               // return every window in one response. This toggle exposes that
