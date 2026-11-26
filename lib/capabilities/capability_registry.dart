@@ -80,7 +80,7 @@ class CapabilityRegistry {
     List<AgentAppRecord> installs,
   ) {
     final descriptors = _descriptors(catalog);
-    final installations = _installations(installs);
+    final installations = _installations(agentId, installs);
     final revision = _revision(descriptors, installations);
 
     final cached = _snapshots[agentId];
@@ -117,11 +117,25 @@ class CapabilityRegistry {
   }
 
   /// Installations keyed by app id, adapted defensively from `AgentAppRecord`.
+  ///
+  /// The route (`GET /agents/{agentId}/apps`) scopes the read to [agentId], but
+  /// the v1 backend does not validate its rows and echoes each row's own
+  /// `agent_id`. A row that names a *different, non-empty* agent is another
+  /// owner's installation: publishing it would leak that owner's config — and
+  /// any credential a descriptor cannot name — into this agent's world. Drop
+  /// it instead. A row with no `agent_id` is kept, because the route itself
+  /// already scoped the read and some hosts omit the column; dropping those
+  /// would silently hide legitimate installations.
   Map<String, CapabilityInstallation> _installations(
-      List<AgentAppRecord> installs) {
+    String agentId,
+    List<AgentAppRecord> installs,
+  ) {
     final out = <String, CapabilityInstallation>{};
     for (final record in installs) {
       final installation = CapabilityAdapter.adaptAgentAppRecord(record);
+      if (installation.agentId.isNotEmpty && installation.agentId != agentId) {
+        continue;
+      }
       out.putIfAbsent(installation.appId, () => installation);
     }
     return out;

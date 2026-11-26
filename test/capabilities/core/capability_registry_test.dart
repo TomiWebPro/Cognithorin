@@ -208,6 +208,64 @@ void main() {
           CapabilityState.needsConfiguration);
       expect(snapshot.find('bounded_app')?.reason, contains('max_rows'));
     });
+
+    test('a foreign agent_id row cannot leak another owner\'s installation',
+        () async {
+      // GET /agents/{id}/apps is scoped by the route, but the v1 backend does
+      // not validate rows and echoes each one's agent_id. A row naming another
+      // owner must not put that owner's config into this agent's world — owner
+      // isolation is VISION principle #5 / acceptance #10.
+      final source = FakeSource(
+        catalog: [catalogApp('shared')],
+        installs: [
+          installation('shared',
+              enabled: true,
+              agentId: 'agent-1',
+              config: const {'k': 'mine'}),
+          // Same app id, different owner: the authoritative first row wins.
+          installation('shared',
+              enabled: true,
+              agentId: 'agent-2',
+              config: const {'api_key': 'other-owner-secret'}),
+          // An install that exists only for another owner must not surface at
+          // all (not even as an "unavailable" orphan).
+          installation('foreign_only',
+              enabled: true,
+              agentId: 'agent-2',
+              config: const {'password': 'foreign-plaintext'}),
+        ],
+      );
+
+      final snapshot = await CapabilityRegistry(source).load('agent-1');
+
+      expect(snapshot.find('shared')!.installation!.config, {'k': 'mine'});
+      expect(snapshot.find('foreign_only'), isNull);
+      for (final entry in snapshot.entries) {
+        final install = entry.installation;
+        if (install == null) continue;
+        expect(install.config.values, isNot(contains('other-owner-secret')));
+        expect(install.config.values, isNot(contains('foreign-plaintext')));
+        final raw = install.rawConfigString ?? '';
+        expect(raw, isNot(contains('other-owner-secret')));
+        expect(raw, isNot(contains('foreign-plaintext')));
+      }
+    });
+
+    test('a row without agent_id is kept when the route already scoped it',
+        () async {
+      // Some hosts omit the agent_id column even though the route scopes the
+      // read. Treating an empty id as foreign would silently drop every
+      // legitimate installation on those hosts.
+      final source = FakeSource(
+        catalog: [catalogApp('local')],
+        installs: [installation('local', enabled: true, agentId: '')],
+      );
+
+      final snapshot = await CapabilityRegistry(source).load('agent-1');
+
+      expect(snapshot.find('local')?.state, CapabilityState.enabled);
+      expect(snapshot.find('local')?.installation?.agentId, '');
+    });
   });
 
   group('CapabilityRegistry cache and revisions', () {
