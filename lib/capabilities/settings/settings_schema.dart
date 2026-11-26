@@ -413,6 +413,13 @@ class SettingsCondition {
 class SettingsValueCodec {
   static String encode(SettingsFieldSpec spec, Object? value) {
     if (value == null) return '';
+    // JSON manifests commonly serialise an integer like `20.0`. Calling encode
+    // on it must not produce `20.0`: decode would reject its own output and the
+    // field could never be saved. Normalise whole numbers to integer text.
+    if (spec.type == SettingsFieldType.integer) {
+      final whole = _wholeInt(value);
+      if (whole != null) return whole.toString();
+    }
     if (spec.isStructured) {
       return value is String ? value : jsonEncode(value);
     }
@@ -428,7 +435,9 @@ class SettingsValueCodec {
     if (trimmed.isEmpty) return (value: null, error: null);
     switch (spec.type) {
       case SettingsFieldType.integer:
-        final value = int.tryParse(trimmed);
+        // Accept both `20` and JSON's `20.0` when it is a whole number; a
+        // fractional value is still an error, never silently truncated.
+        final value = int.tryParse(trimmed) ?? _wholeInt(double.tryParse(trimmed));
         return value == null
             ? (value: null, error: 'Enter a whole number')
             : (value: value, error: null);
@@ -496,7 +505,9 @@ class SettingsValidator {
 
     switch (spec.type) {
       case SettingsFieldType.integer:
-        if (value is! int) return 'Enter a whole number';
+        // A whole-number double is still an integer value; a fractional one is
+        // not. Keep the typed result an int (the codec normalises text input).
+        if (_wholeInt(value) == null) return 'Enter a whole number';
         break;
       case SettingsFieldType.number:
       case SettingsFieldType.duration:
@@ -766,6 +777,19 @@ class SettingsFormController extends ChangeNotifier {
     return spec.options.first.value;
   }
 
+  /// Normalise the value a form starts from. A JSON manifest may serialise an
+  /// integer default as `20.0`; leaving that double in typed state would show
+  /// `20.0` in the text box and then fail the field's own integer codec, so the
+  /// form could never be saved without the user retyping the field.
+  static Object? _normalizeInitial(SettingsFieldSpec spec, Object? value) {
+    final normalized = _normalizeEnum(spec, value);
+    if (spec.type == SettingsFieldType.integer) {
+      final whole = _wholeInt(normalized);
+      if (whole != null) return whole;
+    }
+    return normalized;
+  }
+
   SettingsFormController({
     required this.fields,
     Map<String, dynamic> values = const {},
@@ -788,7 +812,7 @@ class SettingsFormController extends ChangeNotifier {
         continue;
       }
       final initial = values[field.key] ?? field.defaultValue;
-      final normalized = _normalizeEnum(field, initial);
+      final normalized = _normalizeInitial(field, initial);
       _values[field.key] = normalized;
       _initial[field.key] = normalized;
     }
@@ -1100,6 +1124,17 @@ bool _coerceBool(dynamic value) {
     }
   }
   return false;
+}
+
+/// The one definition of "a whole integer" shared by the codec, validator and
+/// form state. `double.tryParse('Infinity')` is finite-checked so `toInt()` can
+/// never throw on a hostile descriptor value.
+int? _wholeInt(Object? value) {
+  if (value is int) return value;
+  if (value is double && value.isFinite && value == value.roundToDouble()) {
+    return value.toInt();
+  }
+  return null;
 }
 
 int? _coerceInt(dynamic value) {

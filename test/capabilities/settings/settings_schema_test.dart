@@ -218,6 +218,45 @@ void main() {
     });
   });
 
+  group('whole-number integers stay typed across the pipeline', () {
+    SettingsFieldSpec integerField() => SettingsFieldSpec.fromJson({
+          'key': 'retries',
+          'type': 'integer',
+          'default': 20.0, // JSON manifests serialise integers this way
+        });
+
+    test('encode/decode/validator agree on whole-number doubles', () {
+      final spec = integerField();
+      // encode must not produce text that decode rejects.
+      expect(SettingsValueCodec.encode(spec, 20.0), '20');
+      final roundTrip = SettingsValueCodec.decode(spec, '20.0');
+      expect(roundTrip.error, isNull);
+      expect(roundTrip.value, 20);
+      expect(roundTrip.value, isA<int>());
+      // Fractional and non-finite values are still errors, never truncated.
+      expect(SettingsValueCodec.decode(spec, '20.5').error,
+          'Enter a whole number');
+      expect(SettingsValueCodec.decode(spec, 'Infinity').error,
+          'Enter a whole number');
+      expect(SettingsValidator.validate(spec, 20.0), isNull);
+      expect(SettingsValidator.validate(spec, 20.5), 'Enter a whole number');
+    });
+
+    test('controller holds, validates and submits an int, not a double', () {
+      final c = SettingsFormController.fromDescriptor(fieldJson: [
+        {'key': 'retries', 'type': 'integer', 'default': 20.0},
+      ]);
+      expect(c.value('retries'), 20);
+      expect(c.value('retries'), isA<int>());
+      expect(c.validateText('retries', '20.0'), isNull);
+      expect(c.validateText('retries', '20.5'), 'Enter a whole number');
+
+      c.setValue('retries', 30);
+      expect(c.snapshot.values['retries'], isA<int>());
+      expect(c.snapshot.dirtyValues, {'retries': 30});
+    });
+  });
+
   group('SettingsFormController (dirty + secret semantics)', () {
     test('applies defaults, tracks dirty state and returns to clean', () {
       final c = SettingsFormController.fromDescriptor(fieldJson: _v2Fields);

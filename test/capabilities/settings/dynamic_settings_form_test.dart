@@ -95,6 +95,36 @@ void main() {
     expect(find.textContaining('LEAK-THIS-MUST-NOT'), findsNothing);
   });
 
+  testWidgets('whole-number integer default renders and saves as typed int',
+      (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final controller = SettingsFormController.fromDescriptor(fieldJson: [
+      {'key': 'retries', 'type': 'integer', 'default': 20.0},
+    ]);
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      received = snapshot;
+    }));
+
+    // A JSON `20.0` default must render as `20`: showing `20.0` in an integer
+    // box made the field fail its own validation and block every save.
+    final input = tester.widget<TextFormField>(
+      find.descendant(
+          of: _input('retries'), matching: find.byType(TextFormField)),
+    );
+    expect(input.controller!.text, '20');
+
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(received, isNotNull);
+    expect(received!.values['retries'], 20);
+    expect(received!.values['retries'], isA<int>());
+    expect(find.text('Enter a whole number'), findsNothing);
+  });
+
   testWidgets('visible_when and required_when react to field changes',
       (tester) async {
     configureView(tester);
