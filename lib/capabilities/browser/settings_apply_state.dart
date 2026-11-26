@@ -19,6 +19,7 @@ class SettingsApplyState {
     required this.inactive,
     required this.reason,
     this.canEnable = false,
+    this.unavailableWhileEnabled = false,
   });
 
   /// The default for a pre-install configuration dialog: nothing is stored for
@@ -39,6 +40,14 @@ class SettingsApplyState {
   /// action for.
   final bool canEnable;
 
+  /// True when the installation still carries `is_enabled = true` although the
+  /// lifecycle reports the capability as unavailable and it cannot run. Such a
+  /// row is returned by the backend's enabled list, so keying the notice only
+  /// off `is_enabled` would present its settings as active when they are not.
+  /// This is a truthful read of two backend facts (the registry flag and the
+  /// stored flag), not a new lifecycle state.
+  final bool unavailableWhileEnabled;
+
   /// Short label for a capability that can still be enabled.
   static const String inactiveNotice =
       'Installed but disabled — these settings are stored and editable, but '
@@ -52,6 +61,14 @@ class SettingsApplyState {
       'do not apply. This capability cannot be enabled in its current state, '
       'so they will not take effect.';
 
+  /// Short label for a capability the backend still flags as enabled although
+  /// it is unavailable. It appears in the enabled list but cannot execute, so
+  /// its settings must not be presented as active. No enable action is
+  /// suggested — the lifecycle withholds one in this state.
+  static const String unavailableNotice =
+      'Enabled but unavailable — these settings are stored and editable, but '
+      'do not apply: this capability cannot run in its current state.';
+
   /// The backend gap, kept out of the short label so a narrow dialog stays
   /// readable and carried in a tooltip instead.
   static const String applyTimingGap =
@@ -59,16 +76,30 @@ class SettingsApplyState {
       'turn, restart); it only reports whether the capability is enabled.';
 
   /// The label to render, matching what the lifecycle really allows.
-  String get notice => canEnable ? inactiveNotice : cannotEnableNotice;
+  String get notice => unavailableWhileEnabled
+      ? unavailableNotice
+      : canEnable
+          ? inactiveNotice
+          : cannotEnableNotice;
 }
 
 /// Derive [SettingsApplyState] from the lifecycle the browser already resolved
 /// for this (app, agent) pair. Pure and schema-driven: no stored value is read
 /// or echoed, and no capability is special-cased.
 SettingsApplyState inspectSettingsApplyState(CapabilityLifecycle lifecycle) {
-  final inactive = lifecycle.installed && !lifecycle.enabled;
+  // An unavailable capability can still carry a stale enabled flag. It shows up
+  // in the backend's enabled list and its Configure button is still offered, so
+  // say plainly that the settings are kept but do not apply. This reads only
+  // lifecycle facts already derived from the registry flag and stored flag; no
+  // app id or invented backend state is involved.
+  final unavailableWhileEnabled = lifecycle.installed &&
+      lifecycle.enabled &&
+      lifecycle.state == CapabilityLifecycleState.unavailable;
+  final inactive =
+      lifecycle.installed && (!lifecycle.enabled || unavailableWhileEnabled);
   return SettingsApplyState(
     inactive: inactive,
+    unavailableWhileEnabled: unavailableWhileEnabled,
     reason: inactive ? lifecycle.reason : '',
     canEnable: inactive ? lifecycle.canEnable : false,
   );

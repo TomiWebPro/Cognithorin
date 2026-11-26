@@ -198,6 +198,43 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    testWidgets('an unavailable capability flagged enabled marks its settings '
+        'inactive but keeps them editable', (tester) async {
+      // The backend's enabled list returns this row because is_enabled is still
+      // true, and Configure is still offered, so the form must not claim the
+      // settings apply. No dead action is added and no value is echoed.
+      service = _InactiveSettingsAppService(
+        apps: [
+          AppRecord(
+            appId: 'weather',
+            name: 'Weather',
+            isAvailable: false,
+            manifest: appWithSchema().manifest,
+          ),
+        ],
+        installed: [installation(enabled: true)],
+      );
+
+      await pumpAndConfigure(tester);
+
+      expect(find.text('Configure Weather for Alpha'), findsOneWidget);
+      final notice = find.byType(InactiveSettingsNotice);
+      expect(notice, findsOneWidget);
+      expect(
+        find.descendant(
+          of: notice,
+          matching: find.text(SettingsApplyState.unavailableNotice),
+        ),
+        findsOneWidget,
+      );
+      expect(find.text(SettingsApplyState.cannotEnableNotice), findsNothing);
+      // Settings stay inspectable and the write action stays real: the backend
+      // has no validation/revision gate to make Save dead here.
+      final save = find.widgetWithText(FilledButton, 'Save');
+      expect(tester.widget<FilledButton>(save).onPressed, isNotNull);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('a disabled capability with no schema still explains itself '
         'once', (tester) async {
       // The schema-less path renders NoSettingsDialog; it must not also render

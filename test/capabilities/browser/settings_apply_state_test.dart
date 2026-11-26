@@ -65,6 +65,27 @@ void main() {
       expect(state.notice, isNot(contains('Enable it')));
     });
 
+    test('an unavailable capability with a stale enabled flag is inactive and '
+        'never claims its settings apply', () {
+      // The backend's enabled list filters only on is_enabled, so an app whose
+      // registry flag was turned off can still be returned as enabled. Its
+      // Configure form must say the settings are kept but do not apply.
+      final life = resolveCapabilityLifecycle(
+        app(available: false),
+        installation(enabled: true),
+      );
+      final state = inspectSettingsApplyState(life);
+
+      expect(life.state, CapabilityLifecycleState.unavailable);
+      expect(life.enabled, isTrue);
+      expect(state.inactive, isTrue);
+      expect(state.unavailableWhileEnabled, isTrue);
+      expect(state.reason, life.reason);
+      expect(state.canEnable, isFalse);
+      expect(state.notice, SettingsApplyState.unavailableNotice);
+      expect(state.notice, isNot(contains('Enable it')));
+    });
+
     test('a source-missing installation carries its real cause, not an enable '
         'hint', () {
       // No source means no manifest and no live state to reason about; the
