@@ -18,6 +18,9 @@ class LifecycleAppService extends AppService {
   final Map<String, List<AgentAppRecord>> _installed = {};
   final List<String> enableCalls = <String>[];
   final List<String> disableCalls = <String>[];
+  final List<String> uninstallCalls = <String>[];
+  List<TabRecord> tabs = <TabRecord>[];
+  bool failTabs = false;
 
   void seed(String agentId, AgentAppRecord record) =>
       _installed.putIfAbsent(agentId, () => <AgentAppRecord>[]).add(record);
@@ -47,6 +50,18 @@ class LifecycleAppService extends AppService {
   Future<AgentAppRecord> disableApp(String agentId, String appId) async {
     disableCalls.add('$agentId:$appId');
     return AgentAppRecord(agentId: agentId, appId: appId, isEnabled: false);
+  }
+
+  @override
+  Future<List<TabRecord>> getAgentTabs(String agentId) async {
+    if (failTabs) throw StateError('tabs failed');
+    return List<TabRecord>.of(tabs);
+  }
+
+  @override
+  Future<DeleteResult> uninstallApp(String agentId, String appId) async {
+    uninstallCalls.add('$agentId:$appId');
+    return const DeleteResult(deleted: true);
   }
 }
 
@@ -90,6 +105,19 @@ void main() {
     await tester.ensureVisible(find.byType(ExpansionTile).first);
     await pumpSettled(tester);
     await tester.tap(find.byType(ExpansionTile).first);
+    await pumpSettled(tester);
+  }
+
+  /// Per-agent uninstall icon (size 18); the registry-level unregister icon is
+  /// size 16, so scope the finder to avoid tapping the wrong action.
+  Finder uninstallButton() => find.byWidgetPredicate(
+        (w) => w is Icon && w.icon == Icons.delete_outline && w.size == 18,
+      );
+
+  Future<void> tapUninstall(WidgetTester tester) async {
+    await tester.ensureVisible(uninstallButton());
+    await pumpSettled(tester);
+    await tester.tap(uninstallButton());
     await pumpSettled(tester);
   }
 
@@ -161,6 +189,65 @@ void main() {
       expect(find.text('Available'), findsOneWidget);
       expect(find.byIcon(Icons.download), findsOneWidget);
       expect(find.byType(Switch), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('uninstall explains its tab and config impact before acting',
+        (tester) async {
+      apps.apps = [app()];
+      apps.seed(
+        'a1',
+        AgentAppRecord(
+          agentId: 'a1',
+          appId: 'weather',
+          config: '{"api_key":"x"}',
+        ),
+      );
+      apps.tabs = [
+        TabRecord(tabId: 't1', appId: 'weather'),
+        TabRecord(tabId: 't2', appId: 'weather'),
+        TabRecord(tabId: 't3', appId: 'other'),
+      ];
+
+      await pumpApps(tester);
+      await expandFirstApp(tester);
+      await tapUninstall(tester);
+
+      expect(find.text('Uninstall app'), findsOneWidget);
+      expect(find.textContaining('2 open tabs for this app'), findsOneWidget);
+      expect(find.textContaining('configuration will be removed'), findsOneWidget);
+      expect(find.textContaining('no retention choice'), findsOneWidget);
+
+      // Cancel is a real no-op: no backend write is dispatched.
+      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+      await pumpSettled(tester);
+      expect(apps.uninstallCalls, isEmpty);
+
+      // Confirming performs the one destructive action.
+      await tapUninstall(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Uninstall'));
+      await pumpSettled(tester);
+      expect(apps.uninstallCalls, ['a1:weather']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('uninstall reports unknown tabs when the tab read fails but '
+        'still allows the action', (tester) async {
+      apps.apps = [app()];
+      apps.seed('a1', installed());
+      apps.failTabs = true;
+
+      await pumpApps(tester);
+      await expandFirstApp(tester);
+      await tapUninstall(tester);
+
+      expect(find.textContaining('Open tabs could not be checked'), findsOneWidget);
+      expect(find.textContaining('no retention choice'), findsOneWidget);
+      expect(apps.uninstallCalls, isEmpty);
+
+      await tester.tap(find.widgetWithText(FilledButton, 'Uninstall'));
+      await pumpSettled(tester);
+      expect(apps.uninstallCalls, ['a1:weather']);
       expect(tester.takeException(), isNull);
     });
   });

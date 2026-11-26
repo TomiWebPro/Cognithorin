@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../../capabilities/browser/capability_lifecycle.dart';
 import '../../capabilities/browser/capability_state_badge.dart';
+import '../../capabilities/browser/uninstall_impact.dart';
 import '../../services/api_service/api_client.dart';
 import '../../services/cancel_token.dart';
 import '../../services/api_service/app_service.dart';
@@ -1136,8 +1137,52 @@ class _AppsTabState extends State<AppsTab> {
     if (agentApps == null) return;
     final idx = agentApps.indexWhere((a) => a.appId == appId);
     if (idx < 0) return;
+
+    // Uninstall is the one irreversible lifecycle action, so explain its impact
+    // before doing it. Read the agent's open tabs through the existing typed
+    // endpoint (GET /agents/{id}/tabs) so the warning reflects current backend
+    // state; a failed read degrades to "unknown", never to a false zero.
+    Iterable<TabRecord>? tabs;
+    try {
+      tabs = await widget.appService.getAgentTabs(agentId);
+    } catch (_) {
+      tabs = null;
+    }
+    if (!mounted) return;
+    final impact = describeUninstallImpact(appId, agentApps[idx], tabs: tabs);
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Uninstall app'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(impact.summary, style: const TextStyle(fontSize: 13)),
+            const SizedBox(height: 8),
+            const Text(
+              UninstallImpact.retentionNotice,
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Uninstall'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
     final removed = agentApps.removeAt(idx);
-    if (mounted) setState(() {});
+    setState(() {});
     try {
       await widget.appService.uninstallApp(agentId, appId);
       _showSuccess('App uninstalled');
