@@ -148,18 +148,34 @@ class AgentSettingsComposer {
     );
   }
 
-  ComposedSection _composeSection(SettingsSection section) => ComposedSection(
-        section: section,
-        fields: [
-          for (final field in section.fields)
-            if (field.visible)
-              ComposedField(
-                field: field,
-                canEdit: _canEdit(section, field),
-                readOnlyReason: _readOnlyReason(section, field),
-              ),
-        ],
-      );
+  ComposedSection _composeSection(SettingsSection section) {
+    final fields = <ComposedField>[
+      for (final field in section.fields)
+        if (field.visible)
+          ComposedField(
+            field: field,
+            canEdit: _canEdit(section, field),
+            readOnlyReason: _readOnlyReason(section, field),
+          ),
+    ];
+    // Fields render in the backend-declared `order`, not raw map insertion
+    // order (CAPABILITY_PLUGIN_API.md §5 `order`, §7.3 stable order from the
+    // descriptor). A field with no order sorts after declared ones, and ties
+    // keep declaration order so the surface is stable when an app adds or
+    // reorders a contribution. Visibility is already resolved above, so a
+    // hidden field can never leave a stray gap in the sequence.
+    final indexed = fields.asMap().entries.toList();
+    indexed.sort((a, b) {
+      final ao = a.value.field.order ?? 1 << 30;
+      final bo = b.value.field.order ?? 1 << 30;
+      final cmp = ao.compareTo(bo);
+      return cmp != 0 ? cmp : a.key.compareTo(b.key);
+    });
+    return ComposedSection(
+      section: section,
+      fields: [for (final entry in indexed) entry.value],
+    );
+  }
 
   /// A field is editable only when it is a core field of a type the backend
   /// writes, is neither locked nor derived, lives in the writable set, and is

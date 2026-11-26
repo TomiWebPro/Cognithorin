@@ -971,4 +971,44 @@ void main() {
       );
     });
   });
+
+  group('AgentSettingsView declared field order', () {
+    testWidgets('renders core and app fields in backend-declared order',
+        (tester) async {
+      await pumpView(
+        tester,
+        settings: const AgentSettingsComposer().compose(
+          AgentSettingsSchema.fromMap(declaredOrderSchemaMap),
+        ),
+        onChanged: (_, _) {},
+      );
+
+      // KeyedSubtree wraps each rendered field in the composer's order, so the
+      // widget-tree order is the on-screen order. A client that fell back to
+      // map insertion order would fail this.
+      List<String> renderedFieldKeys() => tester
+          .widgetList<KeyedSubtree>(
+            find.descendant(
+              of: find.byType(AgentSettingsView),
+              matching: find.byType(KeyedSubtree),
+            ),
+          )
+          .map((widget) => widget.key)
+          .whereType<ValueKey<String>>()
+          .map((key) => key.value)
+          .where((key) => key.startsWith('agent-field-'))
+          .map((key) => key.substring('agent-field-'.length))
+          .toList();
+
+      expect(renderedFieldKeys(), [
+        'backup_model_ref',
+        'name',
+        'context_window',
+        'model_ref',
+        'status',
+        'app.example_mail.first',
+        'app.example_mail.second',
+      ]);
+    });
+  });
 }

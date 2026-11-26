@@ -666,6 +666,97 @@ const Map<String, dynamic> describedFieldSchemaMap = {
   ],
 };
 
+/// A resolved schema exercising the backend-declared field `order` host hint
+/// (CAPABILITY_PLUGIN_API.md §5 `order`, §7.3 "stable order from the
+/// descriptor"). Fields are deliberately declared out of order so the composer
+/// must use the declaration instead of map insertion order:
+///
+///  - `backup_model_ref` declares 10 but comes second → renders first;
+///  - `name` and `context_window` both declare 20 → declaration order breaks
+///    the tie (`name` first);
+///  - `model_ref` omits `order` and `status` declares a non-numeric one → both
+///    sort after declared fields, keeping declaration order between them;
+///  - the app-contributed section is scrambled too, proving contributions obey
+///    the same descriptor order as core fields.
+const Map<String, dynamic> declaredOrderSchemaMap = {
+  'agent_revision': 15,
+  'sections': [
+    {
+      'id': 'core.identity',
+      'scope': 'core',
+      'label': 'Identity',
+      'fields': [
+        {
+          'key': 'name',
+          'type': 'string',
+          'label': 'Name',
+          'value': 'Alpha',
+          'source': 'agent_override',
+          'order': 20,
+        },
+        {
+          'key': 'backup_model_ref',
+          'type': 'string',
+          'label': 'Backup model',
+          'value': 'gpt-4o-mini',
+          'source': 'agent_override',
+          'order': 10,
+        },
+        {
+          // No declared order: sorts after every field that has one.
+          'key': 'model_ref',
+          'type': 'string',
+          'label': 'Primary model',
+          'value': 'gpt-4o',
+          'source': 'agent_override',
+        },
+        {
+          // A non-numeric order is not an order; never fabricate one from it.
+          'key': 'status',
+          'type': 'string',
+          'label': 'Status',
+          'value': 'active',
+          'source': 'derived',
+          'order': 'first',
+        },
+        {
+          'key': 'context_window',
+          'type': 'integer',
+          'label': 'Window size',
+          'value': 4096,
+          'source': 'agent_override',
+          'order': 20,
+        },
+      ],
+    },
+    {
+      'id': 'app.example_mail',
+      'scope': 'app',
+      'app_id': 'example_mail',
+      'state': 'enabled',
+      'label': 'Mail notifications',
+      'fields': [
+        {
+          'key': 'app.example_mail.second',
+          'type': 'boolean',
+          'label': 'Second',
+          'value': false,
+          'source': 'agent_override',
+          'order': 20,
+        },
+        {
+          'key': 'app.example_mail.first',
+          'type': 'boolean',
+          'label': 'First',
+          'value': true,
+          'source': 'agent_override',
+          'order': 10,
+        },
+      ],
+    },
+  ],
+};
+
 /// Test helper: the fixture with one section's `state` overridden.
 Map<String, dynamic> schemaMapWithAppState(String sectionId, String state) {
   final sections = (composedAgentSchemaMap['sections'] as List)

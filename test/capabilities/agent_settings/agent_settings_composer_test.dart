@@ -645,4 +645,63 @@ void main() {
       expect(fieldWith(described, 'max_past_actions').canEdit, isFalse);
     });
   });
+
+  group('declared field order', () {
+    final schema = AgentSettingsSchema.fromMap(declaredOrderSchemaMap);
+    final composed = const AgentSettingsComposer().compose(schema);
+
+    test('order is parsed from the descriptor and never fabricated', () {
+      final byKey = {
+        for (final field in schema.sections.expand((section) => section.fields))
+          field.key: field,
+      };
+      expect(byKey['backup_model_ref']!.order, 10);
+      expect(byKey['name']!.order, 20);
+      expect(byKey['model_ref']!.order, isNull,
+          reason: 'an omitted order stays absent');
+      expect(byKey['status']!.order, isNull,
+          reason: 'a non-numeric order is ignored, not coerced');
+    });
+
+    test('core fields follow declared order, with a stable tie-break', () {
+      expect(
+        composed.coreSections.single.fields.map((field) => field.field.key),
+        [
+          'backup_model_ref', // order 10, declared second
+          'name', // order 20, declared first
+          'context_window', // order 20, declared last — tie keeps declaration order
+          'model_ref', // no order — sorts after declared fields
+          'status', // invalid order — same as no order, declaration order kept
+        ],
+      );
+    });
+
+    test('app-contributed fields obey the same declared order', () {
+      expect(
+        composed.activeAppSections.single.fields
+            .map((field) => field.field.key),
+        ['app.example_mail.first', 'app.example_mail.second'],
+      );
+    });
+
+    test('ordering does not change editability or any resolved metadata', () {
+      final byKey = {
+        for (final field
+            in composed.coreSections.single.fields) field.field.key: field,
+      };
+      expect(byKey['backup_model_ref']!.canEdit, isTrue);
+      expect(byKey['name']!.canEdit, isTrue);
+      // `status` is derived, so it stays read-only regardless of its order.
+      expect(byKey['status']!.canEdit, isFalse);
+      expect(byKey['status']!.readOnlyReason, ReadOnlyReason.derived);
+    });
+
+    test('schemas with no declared order keep declaration order', () {
+      // Existing fixtures have no `order`; the default surface must not change.
+      expect(
+        compose().coreSections.first.fields.map((field) => field.field.key),
+        ['name', 'agent_id', 'api_token', 'notify_token'],
+      );
+    });
+  });
 }

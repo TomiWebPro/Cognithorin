@@ -37,6 +37,17 @@ bool _asBool(Object? value, {required bool fallback}) =>
 int _asInt(Object? value, {required int fallback}) =>
     value is int ? value : fallback;
 
+/// Descriptor `order` is a backend-owned host hint (CAPABILITY_PLUGIN_API.md §5,
+/// `order: 10`; §7.3: a stable order comes from the descriptor). Accept the
+/// numeric forms JSON can carry, but never invent an order for a value that is
+/// not numeric — a missing/invalid order falls back to declaration order.
+int? _asOrder(Object? value) {
+  if (value is int) return value;
+  if (value is num) return value.toInt();
+  if (value is String) return int.tryParse(value.trim());
+  return null;
+}
+
 String _asString(Object? value, {required String fallback}) =>
     value is String ? value : fallback;
 
@@ -110,6 +121,15 @@ class ResolvedSettingsField {
   final bool derived;
   final String? apply;
   final String? description;
+
+  /// The backend-declared render order of this field within its section
+  /// (CAPABILITY_PLUGIN_API.md §5 `order`, §7.3 "stable order from the
+  /// descriptor"). It is a host hint, never a value the client invents: an
+  /// absent or non-numeric declaration leaves [order] null so the composer
+  /// falls back to the schema's declaration order. The composer uses it to
+  /// keep the surface predictable when a plugin reorders or adds fields,
+  /// instead of reshuffling around raw map insertion order.
+  final int? order;
 
   /// Secrets are write-only: the backend never returns their value. `is_set`
   /// is the only honest signal of whether one exists, so it must be carried
@@ -185,6 +205,7 @@ class ResolvedSettingsField {
     this.derived = false,
     this.apply,
     this.description,
+    this.order,
     this.isSet = false,
     this.valid = true,
     this.options = const <SettingsFieldOption>[],
@@ -222,6 +243,7 @@ class ResolvedSettingsField {
       apply: map['apply'] is String ? map['apply'] as String : null,
       description:
           map['description'] is String ? map['description'] as String : null,
+      order: _asOrder(map['order']),
       isSet: _asBool(map['is_set'], fallback: false),
       valid: _asBool(map['valid'], fallback: true),
       options: _parseOptions(map['options']),
