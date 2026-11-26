@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import '../services/api_service/api_client.dart';
 import '../services/api_service/provider_service.dart';
 import '../services/api_service/agent_service.dart';
@@ -2468,7 +2469,7 @@ class _TabItem {
   const _TabItem({required this.icon, required this.label});
 }
 
-class _SidebarItem extends StatelessWidget {
+class _SidebarItem extends StatefulWidget {
   final IconData icon;
   final String label;
   final bool selected;
@@ -2485,9 +2486,49 @@ class _SidebarItem extends StatelessWidget {
   });
 
   @override
+  State<_SidebarItem> createState() => _SidebarItemState();
+}
+
+class _SidebarItemState extends State<_SidebarItem> {
+  /// Owns a stable focus node so a keyboard user can Tab to this destination
+  /// and activate it (UX-REVIEW #303). The compact drawer's
+  /// `NavigationDrawerDestination`s are focusable; the wide sidebar's bare
+  /// `InkWell` was not, so on desktop/web the ten primary Settings destinations
+  /// were reachable only by pointer. One node per mounted item, disposed with
+  /// the item; the stable GlobalKeys in [_sidebarItemKeys] keep it alive across
+  /// ordinary tab-change rebuilds.
+  final FocusNode _focusNode = FocusNode();
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  /// Single activation path for pointer, touch and keyboard. Requesting focus
+  /// on pointer activation keeps the visual focus ring in sync with the
+  /// selected tab, so a mouse user who then switches to the keyboard continues
+  /// from the destination they were on.
+  void _activate() {
+    if (!_focusNode.hasFocus) _focusNode.requestFocus();
+    widget.onTap();
+  }
+
+  KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is KeyDownEvent &&
+        (event.logicalKey == LogicalKeyboardKey.enter ||
+            event.logicalKey == LogicalKeyboardKey.space ||
+            event.logicalKey == LogicalKeyboardKey.select)) {
+      _activate();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final foreground = selected
+    final foreground = widget.selected
         ? theme.colorScheme.onPrimaryContainer
         : theme.colorScheme.onSurfaceVariant;
     // A destination used to be ~40dp tall (10px padding + a 20px icon), with
@@ -2498,49 +2539,57 @@ class _SidebarItem extends StatelessWidget {
     // labelled, tappable Semantics node carrying `selected`, with the visual
     // icon/label and Tooltip excluded so nothing is announced twice. The
     // Container's min-height guarantees a 48dp target in both expanded and
-    // icon-only (collapsed) states.
+    // icon-only (collapsed) states. Wrapping it in a Focus (UX-REVIEW #303)
+    // adds keyboard traversal/Enter-Space activation without changing any of
+    // that semantics or layout.
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-      child: Semantics(
-        container: true,
-        button: true,
-        selected: selected,
-        label: label,
-        onTap: onTap,
-        child: ExcludeSemantics(
-          child: Tooltip(
-            message: label,
-            child: Material(
-              color: selected
-                  ? theme.colorScheme.primaryContainer
-                  : Colors.transparent,
-              borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
-              child: InkWell(
+      child: Focus(
+        debugLabel: 'Settings tab ${widget.label}',
+        focusNode: _focusNode,
+        onKeyEvent: _onKeyEvent,
+        child: Semantics(
+          container: true,
+          button: true,
+          selected: widget.selected,
+          label: widget.label,
+          onTap: _activate,
+          child: ExcludeSemantics(
+            child: Tooltip(
+              message: widget.label,
+              child: Material(
+                color: widget.selected
+                    ? theme.colorScheme.primaryContainer
+                    : Colors.transparent,
                 borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
-                onTap: onTap,
-                child: Container(
-                  constraints:
-                      const BoxConstraints(minHeight: AppSpacing.tapTarget),
-                  alignment: Alignment.center,
-                  padding:
-                      const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
-                  child: expanded
-                      ? Row(
-                          children: [
-                            const SizedBox(width: AppSpacing.sm),
-                            Icon(icon, size: 20, color: foreground),
-                            const SizedBox(width: AppSpacing.sm),
-                            // Deliberately left as a bare Text: the label
-                            // overflow at large text scaling / mid-animation
-                            // is tracked separately as UX-REVIEW #363, and its
-                            // tripwire lives in a test owned by another loop.
-                            Text(
-                              label,
-                              style: TextStyle(fontSize: 13, color: foreground),
-                            ),
-                          ],
-                        )
-                      : Icon(icon, size: 20, color: foreground),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                  onTap: _activate,
+                  child: Container(
+                    constraints:
+                        const BoxConstraints(minHeight: AppSpacing.tapTarget),
+                    alignment: Alignment.center,
+                    padding:
+                        const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
+                    child: widget.expanded
+                        ? Row(
+                            children: [
+                              const SizedBox(width: AppSpacing.sm),
+                              Icon(widget.icon, size: 20, color: foreground),
+                              const SizedBox(width: AppSpacing.sm),
+                              // Deliberately left as a bare Text: the label
+                              // overflow at large text scaling / mid-animation
+                              // is tracked separately as UX-REVIEW #363, and its
+                              // tripwire lives in a test owned by another loop.
+                              Text(
+                                widget.label,
+                                style:
+                                    TextStyle(fontSize: 13, color: foreground),
+                              ),
+                            ],
+                          )
+                        : Icon(widget.icon, size: 20, color: foreground),
+                  ),
                 ),
               ),
             ),

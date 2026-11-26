@@ -3,8 +3,10 @@ import 'package:cognithor_frontend/services/backend_service.dart';
 import 'package:cognithor_frontend/services/cache_service.dart';
 import 'package:cognithor_frontend/settings/settings_screen.dart';
 import 'package:cognithor_frontend/settings/tabs/connection_tab.dart';
+import 'package:cognithor_frontend/settings/tabs/models_tab.dart';
 import 'package:cognithor_frontend/settings/tabs/providers_tab.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/fake_http.dart';
@@ -112,6 +114,13 @@ void main() {
         ),
       );
 
+  /// Each destination's own Focus node (the sidebar is wrapped in several
+  /// framework Focus widgets for shortcuts/traversal, so match by the label
+  /// the destination gives its node rather than by type/ancestry).
+  Finder tabFocus(String label) => find.byWidgetPredicate(
+        (w) => w is Focus && w.debugLabel == 'Settings tab $label',
+      );
+
   testWidgets('sidebar destinations are labelled, announce selection and '
       'meet the 48dp minimum', (tester) async {
     emptyLists();
@@ -186,6 +195,59 @@ void main() {
         tester.widget<Semantics>(sidebarNode('Providers')).properties.selected,
         isTrue,
         reason: 'the newly active destination must be announced as selected',
+      );
+    });
+  });
+
+  /// Regression coverage for UX-REVIEW #303: the wide sidebar destinations
+  /// were `Semantics(button: true)` + `InkWell` nodes that a keyboard user
+  /// could neither Tab to nor activate, so on desktop/web the ten primary
+  /// Settings tabs were pointer-only. Every destination must now own a
+  /// focusable node, and Enter/Space on that focused node must switch tab just
+  /// like a pointer tap (the compact drawer's destinations are already
+  /// focusable, so this brings the two shells to parity).
+  testWidgets('sidebar destinations are keyboard focusable and activatable',
+      (tester) async {
+    emptyLists();
+
+    await withFakeHttp(fake, () async {
+      await pumpSettings(tester);
+      expect(find.byType(ConnectionTab), findsOneWidget);
+
+      for (final label in _labels) {
+        final focus = tabFocus(label);
+        expect(focus, findsOneWidget, reason: '$label must be focusable');
+        expect(
+          tester.widget<Focus>(focus).focusNode?.canRequestFocus,
+          isTrue,
+          reason: '$label must accept keyboard focus',
+        );
+      }
+
+      // Enter activates the focused destination.
+      final providersFocus = tabFocus('Providers');
+      tester.widget<Focus>(providersFocus).focusNode!.requestFocus();
+      await tester.pump();
+      expect(FocusManager.instance.primaryFocus,
+          tester.widget<Focus>(providersFocus).focusNode);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await settle(tester);
+      expect(find.byType(ProvidersTab), findsOneWidget,
+          reason: 'Enter on a focused destination must switch tab');
+
+      // Space activates the next destination too (switch away from Providers
+      // so the assertion proves the second activation, not the first).
+      final modelsFocus = tabFocus('Models');
+      tester.widget<Focus>(modelsFocus).focusNode!.requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await settle(tester);
+      expect(find.byType(ModelsTab), findsOneWidget,
+          reason: 'Space on a focused destination must switch tab');
+      expect(
+        tester.widget<Semantics>(sidebarNode('Models')).properties.selected,
+        isTrue,
+        reason: 'the keyboard-selected destination must be announced selected',
       );
     });
   });
