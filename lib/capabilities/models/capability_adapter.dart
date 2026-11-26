@@ -231,6 +231,34 @@ class CapabilityAdapter {
     );
   }
 
+  /// Return an installation safe to publish when no source descriptor exists
+  /// (the catalog row vanished while the installation remained).
+  ///
+  /// [redactSecrets] identifies secret keys from the descriptor. With no source
+  /// there is no schema to tell a credential from an ordinary setting, yet the
+  /// v1 backend echoes the whole config JSON — including any plaintext
+  /// `password` value. Publishing it would leak a secret the host cannot even
+  /// name, so the config, its raw JSON string and any derived set-state are
+  /// withheld from the published view. Identity, enablement, revision and
+  /// timestamps are preserved so the capability still exists in the world and
+  /// its history stays explainable. Callers that keep the raw installation for
+  /// change detection still see authoritative config changes; only the
+  /// published snapshot is restricted.
+  static CapabilityInstallation withholdConfig(
+    CapabilityInstallation installation,
+  ) =>
+      CapabilityInstallation(
+        appId: installation.appId,
+        agentId: installation.agentId,
+        isEnabled: installation.isEnabled,
+        config: const <String, dynamic>{},
+        rawConfigString: null,
+        configRevision: installation.configRevision,
+        installedAt: installation.installedAt,
+        updatedAt: installation.updatedAt,
+        setSecretKeys: const <String>{},
+      );
+
   /// Derive the effective state from a descriptor and its optional
   /// installation. Pure logic: the registry applies this without network I/O.
   ///

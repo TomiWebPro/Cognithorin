@@ -125,8 +125,11 @@ void main() {
       expect(entry, isNotNull);
       expect(entry!.state, CapabilityState.unavailable);
       expect(entry.installation, isNotNull);
-      expect(entry.installation!.config['k'], 'v');
+      expect(entry.installation!.appId, 'orphan');
+      expect(entry.installation!.agentId, 'agent-1');
+      expect(entry.installation!.isEnabled, isTrue);
       expect(entry.reason, contains('not present in the catalog'));
+      expect(entry.reason, contains('cannot be inspected without the source'));
     });
 
     test('a stale app_id in an unvalidated manifest does not fork an installed '
@@ -301,6 +304,41 @@ void main() {
       expect(after.find('notify')!.installation!.config.containsKey('api_key'),
           isFalse);
       expect(after.find('notify')!.installation!.setSecretKeys, {'api_key'});
+    });
+
+    test('a vanished source never publishes stored config or its raw JSON',
+        () async {
+      // The v1 backend echoes config verbatim. With no catalog row there is no
+      // descriptor to tell which keys are secrets, so the entire config is
+      // withheld from the published snapshot — not just a guessed key list.
+      final source = FakeSource(
+        catalog: const [],
+        installs: [
+          installation('vanished',
+              enabled: true, config: const {'password': 'plaintext'}),
+        ],
+      );
+      final registry = CapabilityRegistry(source);
+
+      final before = await registry.load('agent-1');
+      final entry = before.find('vanished')!;
+      expect(entry.state, CapabilityState.unavailable);
+      expect(entry.installation!.config, isEmpty);
+      expect(entry.installation!.rawConfigString, isNull);
+      expect(entry.installation!.setSecretKeys, isEmpty);
+      expect(entry.installation!.isEnabled, isTrue,
+          reason: 'the installation itself is still visible in the world');
+
+      // The withheld view must not hide an authoritative config change from
+      // change detection: only the published entry is restricted.
+      source.installs = [
+        installation('vanished',
+            enabled: true, config: const {'password': 'changed'}),
+      ];
+      final after = await registry.load('agent-1');
+      expect(after.revision.descriptorFingerprint,
+          isNot(before.revision.descriptorFingerprint));
+      expect(after.find('vanished')!.installation!.config, isEmpty);
     });
 
     test('an empty backend yields an empty snapshot', () async {

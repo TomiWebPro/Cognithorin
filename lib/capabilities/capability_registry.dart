@@ -166,11 +166,16 @@ class CapabilityRegistry {
       );
       out.add(CapabilityEntry(
         descriptor: descriptor,
-        installation: installation,
+        // No source means no descriptor to identify which stored keys are
+        // secrets. The v1 backend echoes the whole config JSON, so publish
+        // the installation without its config rather than leak a credential
+        // the host cannot name. The raw installation still feeds _revision.
+        installation: CapabilityAdapter.withholdConfig(installation),
         state: CapabilityState.unavailable,
         reason: 'Installed capability "$id" is not present in the catalog. '
             'Its installation and history are preserved, but it cannot be '
-            'enabled.',
+            'enabled and its stored settings cannot be inspected without the '
+            'source.',
       ));
     }
 

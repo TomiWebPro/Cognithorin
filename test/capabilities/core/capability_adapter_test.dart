@@ -389,6 +389,40 @@ void main() {
     });
   });
 
+  group('CapabilityAdapter.withholdConfig', () {
+    test('withholds config and raw JSON while keeping identity and history', () {
+      final rawConfig = jsonEncode(<String, dynamic>{
+        'password': 'plaintext',
+        'max_rows': 20,
+      });
+      final installation = CapabilityAdapter.adaptAgentAppRecord(AgentAppRecord(
+        agentId: 'agent-1',
+        appId: 'vanished',
+        isEnabled: true,
+        config: rawConfig,
+        installedAt: '2026-11-01T00:00:00Z',
+        updatedAt: '2026-11-26T00:00:00Z',
+      ));
+
+      final safe = CapabilityAdapter.withholdConfig(installation);
+
+      expect(safe.config, isEmpty,
+          reason: 'no descriptor exists to tell a secret from a setting');
+      expect(safe.rawConfigString, isNull);
+      expect(safe.setSecretKeys, isEmpty,
+          reason: 'no set/not-set signal is fabricated without a schema');
+      expect(safe.appId, 'vanished');
+      expect(safe.agentId, 'agent-1');
+      expect(safe.isEnabled, isTrue);
+      expect(safe.installedAt, '2026-11-01T00:00:00Z');
+      expect(safe.updatedAt, '2026-11-26T00:00:00Z');
+
+      expect(installation.config['password'], 'plaintext',
+          reason: 'the caller-owned installation is not mutated');
+      expect(installation.rawConfigString, rawConfig);
+    });
+  });
+
   group('CapabilityAdapter.deriveState', () {
     CapabilityDescriptor descriptorWithRequired() =>
         CapabilityAdapter.adaptAppRecord(AppRecord(
