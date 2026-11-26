@@ -41,6 +41,20 @@ void main() {
       },
     );
 
+    test('installed-disabled explains what this backend really does to tabs', () {
+      final life = resolveCapabilityLifecycle(app(), installation());
+
+      // The capability API wants tabs archived on disable, but this backend
+      // does not do that. The state must say so rather than claim the app is
+      // wholly absent from the agent's context.
+      expect(life.reason, contains(CapabilityLifecycle.disabledTabsNotice));
+      expect(life.reason, contains('does not archive'));
+      expect(life.reason, isNot(contains("absent from the agent's context")));
+      // Settings remain readable in this state.
+      expect(life.settingsInspectable, isTrue);
+      expect(life.reason, contains('Settings stay inspectable'));
+    });
+
     test('an enabled installation is enabled and can be disabled', () {
       final life = resolveCapabilityLifecycle(
         app(),
