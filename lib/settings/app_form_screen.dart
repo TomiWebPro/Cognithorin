@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../capabilities/browser/availability_impact.dart';
+import '../capabilities/browser/availability_notice.dart';
 import '../services/api_service/app_service.dart';
 import '../services/api_service/models.dart';
 
@@ -297,13 +299,22 @@ class _AppFormScreenState extends State<AppFormScreen> {
                 onChanged: (v) => setState(() => _requiresConfirmation = v),
                 contentPadding: EdgeInsets.zero,
               ),
-              if (!_isNew)
+              if (!_isNew) ...[
                 SwitchListTile(
                   title: const Text('Available'),
                   value: _isAvailable,
                   onChanged: (v) => setState(() => _isAvailable = v),
                   contentPadding: EdgeInsets.zero,
                 ),
+                // The registry flag is a lifecycle switch, not a cosmetic
+                // field: clearing it makes the capability unavailable for
+                // every agent. State the blast radius here so the change is
+                // never silent and the editor agrees with the browser's
+                // lifecycle badge. Reuses the shared backend-gap caveat.
+                AvailabilityNotice(
+                  impact: AvailabilityImpact(available: _isAvailable),
+                ),
+              ],
             ]),
             if (_isNew)
               _section('Manifest (optional)', [

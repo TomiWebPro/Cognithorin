@@ -67,6 +67,16 @@ class CapabilityLifecycle {
   /// The enable/disable switch is one control; either side may still be legal.
   bool get canToggle => canEnable || canDisable;
 
+  /// Truth about this backend's disable semantics. The capability API asks for
+  /// open tabs to be archived and excluded from the rebuilt context on disable,
+  /// but the current backend only removes the app's tool surface: existing tabs
+  /// stay in context. Saying the disabled app is simply "absent from the
+  /// context" would hide that gap, so the [CapabilityLifecycleState.installedDisabled]
+  /// explanation carries this honest caveat instead.
+  static const String disabledTabsNotice =
+      'This backend does not archive open tabs on disable, so existing tabs '
+      'can remain in the agent\'s rebuilt context.';
+
   /// A capability whose registry record has disappeared (for example after an
   /// app was unregistered while its installations remained). This is the same
   /// [CapabilityLifecycleState.unavailable] state as a registry row flagged
@@ -173,9 +183,8 @@ CapabilityLifecycle resolveCapabilityLifecycle(
   return const CapabilityLifecycle(
     state: CapabilityLifecycleState.installedDisabled,
     label: 'Installed, disabled',
-    reason:
-        "Installed but disabled — absent from the agent's context and "
-        "tool surface. Settings stay inspectable.",
+    reason: 'Installed but disabled — its tool surface is inactive. '
+        '${CapabilityLifecycle.disabledTabsNotice} Settings stay inspectable.',
     installed: true,
     enabled: false,
     available: true,
