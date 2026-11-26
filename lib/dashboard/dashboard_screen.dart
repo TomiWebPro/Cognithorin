@@ -1370,7 +1370,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
-  Future<void> _openSettings() async {
+  /// [tab] is the Settings destination to open on: the app-bar button keeps the
+  /// default Connection page, while the "No agents configured" call to action
+  /// deep-links to [SettingsScreen.agentsTabIndex] so its "create an agent"
+  /// instruction matches where the user actually lands (UX-REVIEW #519).
+  Future<void> _openSettings({int tab = 0}) async {
     // Ignore a same-frame second tap while a Settings route is already pending
     // (see [_isNavigatingSettings]). Beyond stacking duplicate Settings screens,
     // two returns would each run the cleanup below — double cache invalidation
@@ -1386,6 +1390,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
             apiClient: widget.apiClient,
             backendService: widget.backendService,
             onDisconnect: widget.onDisconnect,
+            initialTabIndex: tab,
           ),
         ),
       );
@@ -2139,19 +2144,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     Text('No agents configured',
                                         style: Theme.of(context).textTheme.titleMedium),
                                     const SizedBox(height: 8),
-                                    // `_openSettings` cannot deep-link to the
-                                    // Agents tab: SettingsScreen owns its own
-                                    // TabController and builds it at index 0
-                                    // (Connection). Telling the user only
-                                    // "Create agents in Settings" made the CTA
-                                    // a partial dead-end — it landed on
-                                    // Connection, where the way to Agents had to
-                                    // be discovered unaided. Name the tab in the
-                                    // guidance so the instruction matches where
-                                    // the button actually goes. The full fix
-                                    // (passing an initial tab into SettingsScreen)
-                                    // belongs to the settings owner.
-                                    Text('Open Settings, choose the Agents tab, then create an agent to get started',
+                                    // UX-REVIEW #519: this CTA used to open
+                                    // Settings at Connection (index 0) while the
+                                    // copy told the user to go to Agents — a
+                                    // partial dead-end where the destination had
+                                    // to be discovered unaided. `_openSettings`
+                                    // now deep-links to the Agents tab, so the
+                                    // instruction and the landing page agree.
+                                    Text('Create agents in Settings to get started',
                                         textAlign: TextAlign.center,
                                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                                               color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -2160,7 +2160,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                     FilledButton.icon(
                                       icon: const Icon(Icons.settings),
                                       label: const Text('Open Settings'),
-                                      onPressed: _openSettings,
+                                      onPressed: () => _openSettings(
+                                        tab: SettingsScreen.agentsTabIndex,
+                                      ),
                                     ),
                                     TextButton.icon(
                                       icon: const Icon(Icons.refresh, size: 18),

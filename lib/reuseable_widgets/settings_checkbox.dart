@@ -186,7 +186,19 @@ class SettingsCheckbox extends StatelessWidget {
       // tap on the box is claimed by the Checkbox's own recognizer (the real
       // handler above); a tap anywhere else is claimed by this InkWell.
       // Exactly one of them fires, so a tap never toggles twice.
+      //
+      // The row must NOT be a second keyboard Tab stop. `Checkbox` builds its
+      // own `FocusableActionDetector` focus node, so a focusable `InkWell`
+      // here gave one logical control two Tab stops: Enter on the row toggled
+      // it on, Tab then landed on the inner box (same control), and a second
+      // Enter silently toggled it back off (WCAG 2.4.3 focus order). Setting
+      // `canRequestFocus: false` leaves the box's focus node as the single
+      // keyboard stop — it already paints the focus ring and handles
+      // Enter/Space through `ActivateIntent` — while the whole row stays
+      // pointer-tappable. Mirrors the single-visible-focus-stop fix for the
+      // Settings sidebar (UX-REVIEW #303 regression).
       child: InkWell(
+        canRequestFocus: false,
         onTap: enabled ? () => onChanged!(!value) : null,
         child: Padding(
           padding: padding,
