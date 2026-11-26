@@ -1506,11 +1506,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 // Humanise the backend's internal `provider::model` keys here
                 // too, so the detail dialog matches the card's wording instead
                 // of printing the raw `openai::gpt-4o-mini` delimiter (UX-REVIEW
-                // #523). The raw values stay on the model; only labels change.
+                // #523). Both surfaces call the shared AppDisplayLabel formatter,
+                // so one concept has one wording app-wide; empty `::` components
+                // degrade to a meaningful label instead of a dangling dash. The
+                // raw values stay on the model; only labels change.
                 if (a.modelRef != null)
-                  _detailRow('Model', AgentCard.modelRefLabel(a.modelRef)),
+                  _detailRow('Model', AppDisplayLabel.modelRef(a.modelRef)),
                 if (a.backupModelRef != null)
-                  _detailRow('Backup', AgentCard.modelRefLabel(a.backupModelRef)),
+                  _detailRow(
+                      'Backup', AppDisplayLabel.modelRef(a.backupModelRef)),
                 _detailRow('Past Actions', '${a.maxPastActions}'),
                 // The backend includes `created_at` and `updated_at` on every
                 // agent record, and the runtime parser already reads them into

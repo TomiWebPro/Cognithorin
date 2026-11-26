@@ -72,30 +72,6 @@ class AgentCard extends StatelessWidget {
     }
   }
 
-  /// Friendly display form of a backend `provider::model` composite key.
-  ///
-  /// The backend stores a linked model as `<provider>::<model>` (e.g.
-  /// `openai::gpt-4o-mini`) — an internal key that reads as meaningless
-  /// punctuation on the primary connected screen and is announced as "openai
-  /// colon colon gpt-4o-mini" by screen readers. Render it as `openai —
-  /// gpt-4o-mini`, preserving the model id's exact case (model names such as
-  /// `gpt-4o` are case-sensitive). A value with no `::` delimiter is returned
-  /// trimmed as-is; null/empty yields a neutral placeholder. The raw string
-  /// stays the stored/callback value — only the label is humanised.
-  ///
-  /// This mirrors `AppDisplayLabel.modelRef` (UX dept, `lib/theme/`). That
-  /// shared helper is not part of this worktree yet; keeping the one wording in
-  /// a single static here means the card and the detail dialog agree today and
-  /// the call sites become a one-line swap to the canonical helper once the
-  /// theme lands. See UX-REVIEW.md #523.
-  static String modelRefLabel(String? ref) {
-    final value = ref?.trim() ?? '';
-    if (value.isEmpty) return '—';
-    final parts = value.split('::');
-    if (parts.length < 2) return value;
-    return parts.join(' — ');
-  }
-
   IconData _statusIcon(String status) {
     switch (status) {
       case 'active':
@@ -213,8 +189,12 @@ class AgentCard extends StatelessWidget {
                   Text(
                     // Humanise the backend's internal `provider::model` key so
                     // the primary connected card reads `openai — gpt-4o-mini`
-                    // instead of leaking the delimiter (UX-REVIEW #523).
-                    modelRefLabel(a.modelRef),
+                    // instead of leaking the delimiter (UX-REVIEW #523). Use the
+                    // shared AppDisplayLabel formatter so this card and the detail
+                    // dialog share one wording; unlike the old local helper it
+                    // also drops empty `::` components instead of rendering a
+                    // dangling trailing dash.
+                    AppDisplayLabel.modelRef(a.modelRef),
                     // The old raw `fontSize: 12` overrode the bodySmall token and
                     // had no line cap, so a long model key wrapped onto several
                     // lines and pushed the metrics row down (UX-REVIEW #81/#455).
