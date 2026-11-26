@@ -36,6 +36,14 @@ List<dynamic> _groupedFields() {
       as List<dynamic>;
 }
 
+List<dynamic> _typeFields() {
+  final fixture = jsonDecode(File(
+          'test/capabilities/settings/fixtures/plugin_v2_types.json')
+      .readAsStringSync()) as Map<String, dynamic>;
+  return (fixture['installation_settings'] as Map<String, dynamic>)['fields']
+      as List<dynamic>;
+}
+
 Widget _form(SettingsFormController controller,
         {Future<void> Function(SettingsSnapshot)? onSubmit}) =>
     MaterialApp(
@@ -531,5 +539,76 @@ void main() {
 
     expect(find.byKey(const ValueKey('dynamic-group-legacy')), findsOneWidget);
     expect(_field('legacy_flag'), findsOneWidget);
+  });
+
+  testWidgets('number/path/directory/string_list/array render and submit typed values',
+      (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final controller =
+        SettingsFormController.fromDescriptor(fieldJson: _typeFields());
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      received = snapshot;
+    }));
+
+    for (final key in ['ratio', 'working_dir', 'cache_dir', 'tags', 'weights']) {
+      expect(_field(key), findsOneWidget);
+    }
+    // cache_dir is required and starts empty: submit must be blocked inline.
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Required'), findsOneWidget);
+    expect(received, isNull);
+
+    await tester.enterText(
+      find.descendant(
+          of: _input('cache_dir'), matching: find.byType(EditableText)),
+      '/var/cache',
+    );
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(received, isNotNull);
+    expect(received!.values['ratio'], 0.5);
+    expect(received!.values['working_dir'], '/tmp');
+    expect(received!.values['cache_dir'], '/var/cache');
+    expect(received!.values['tags'], ['a']);
+    expect(received!.values['weights'], [1, 2]);
+  });
+
+  testWidgets('number and list constraints surface inline and block submit',
+      (tester) async {
+    configureView(tester);
+    var submitted = false;
+    final controller =
+        SettingsFormController.fromDescriptor(fieldJson: _typeFields());
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      submitted = true;
+    }));
+
+    await tester.enterText(
+      find.descendant(of: _input('cache_dir'), matching: find.byType(EditableText)),
+      '/var/cache',
+    );
+    await tester.enterText(
+      find.descendant(of: _input('ratio'), matching: find.byType(EditableText)),
+      '2',
+    );
+    await tester.enterText(
+      find.descendant(of: _input('tags'), matching: find.byType(EditableText)),
+      'a, b, c, d',
+    );
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Must be at most 1'), findsOneWidget);
+    expect(find.text('Select at most 3 items'), findsOneWidget);
+    expect(submitted, isFalse);
   });
 }

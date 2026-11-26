@@ -15,6 +15,13 @@ SettingsFieldSpec _spec(String key) => SettingsFieldSpec.fromJson(
       _v2Fields.firstWhere((f) => (f as Map)['key'] == key),
     );
 
+List<dynamic> get _typeFields => (_fixture('plugin_v2_types.json')
+        ['installation_settings'] as Map<String, dynamic>)['fields'] as List<dynamic>;
+
+SettingsFieldSpec _typeSpec(String key) => SettingsFieldSpec.fromJson(
+      _typeFields.firstWhere((f) => (f as Map)['key'] == key),
+    );
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -687,6 +694,85 @@ void main() {
       );
       expect(c.configRevision, isNull);
       expect(c.snapshot.toPayload().containsKey('expected_revision'), isFalse);
+    });
+  });
+
+  group('every declared field type parses, encodes and validates', () {
+    test('number/path/directory/string_list/array parse to their declared types',
+        () {
+      final fields = _typeFields.map(SettingsFieldSpec.fromJson).toList();
+      expect(fields.map((f) => f.type), [
+        SettingsFieldType.number,
+        SettingsFieldType.path,
+        SettingsFieldType.directory,
+        SettingsFieldType.stringList,
+        SettingsFieldType.array,
+      ]);
+      expect(_typeSpec('ratio').min, 0);
+      expect(_typeSpec('ratio').max, 1);
+      expect(_typeSpec('working_dir').pattern, '^/');
+      expect(_typeSpec('working_dir').minLength, 2);
+      expect(_typeSpec('cache_dir').required, isTrue);
+      expect(_typeSpec('cache_dir').maxLength, 120);
+      expect(_typeSpec('tags').minItems, 1);
+      expect(_typeSpec('tags').maxItems, 3);
+      expect(_typeSpec('weights').minItems, 1);
+    });
+
+    test('number min/max, path/directory pattern and length, and item counts',
+        () {
+      final ratio = _typeSpec('ratio');
+      expect(SettingsValidator.validate(ratio, 0.5), isNull);
+      expect(SettingsValidator.validate(ratio, -0.1), 'Must be at least 0');
+      expect(SettingsValidator.validate(ratio, 1.1), 'Must be at most 1');
+      expect(SettingsValidator.validate(ratio, 'abc'), 'Enter a number');
+
+      final workingDir = _typeSpec('working_dir');
+      expect(SettingsValidator.validate(workingDir, 'relative'), 'Invalid format');
+      expect(SettingsValidator.validate(workingDir, '/'),
+          'Must be at least 2 characters');
+      expect(SettingsValidator.validate(workingDir, '/tmp'), isNull);
+
+      final cacheDir = _typeSpec('cache_dir');
+      expect(SettingsValidator.validate(cacheDir, ''), 'Required');
+      expect(SettingsValidator.validate(cacheDir, 'x' * 121),
+          'Must be at most 120 characters');
+      expect(SettingsValidator.validate(cacheDir, '/var/cache'), isNull);
+
+      expect(SettingsValidator.validate(_typeSpec('tags'), <dynamic>[]),
+          'Select at least 1 items');
+      expect(
+          SettingsValidator.validate(
+              _typeSpec('tags'), <dynamic>['a', 'b', 'c', 'd']),
+          'Select at most 3 items');
+      expect(SettingsValidator.validate(_typeSpec('weights'), <dynamic>[]),
+          'Select at least 1 items');
+    });
+
+    test('codec round-trips number, string_list and array as typed values', () {
+      expect(SettingsValueCodec.decode(_typeSpec('ratio'), '0.75').value, 0.75);
+      expect(SettingsValueCodec.decode(_typeSpec('ratio'), 'nope').error,
+          'Enter a number');
+      expect(SettingsValueCodec.encode(_typeSpec('ratio'), 0.75), '0.75');
+
+      expect(SettingsValueCodec.decode(_typeSpec('tags'), 'a, b').value,
+          ['a', 'b']);
+      expect(SettingsValueCodec.encode(_typeSpec('tags'), const ['a', 'b']),
+          'a, b');
+
+      expect(SettingsValueCodec.decode(_typeSpec('weights'), '[1,2]').value,
+          [1, 2]);
+      expect(SettingsValueCodec.decode(_typeSpec('weights'), '{}').error,
+          contains('JSON list'));
+      expect(SettingsValueCodec.encode(_typeSpec('weights'), const [1, 2]),
+          '[1,2]');
+
+      // The controller starts from the declared defaults as typed values.
+      final c = SettingsFormController.fromDescriptor(fieldJson: _typeFields);
+      expect(c.value('ratio'), 0.5);
+      expect(c.value('tags'), ['a']);
+      expect(c.value('weights'), [1, 2]);
+      expect(c.hasChanges, isFalse);
     });
   });
 }
