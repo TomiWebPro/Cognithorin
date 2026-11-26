@@ -341,6 +341,30 @@ class BackendConnectionService extends ChangeNotifier {
     }
   }
 
+  /// Send a credential-bearing `POST /token` without following redirects.
+  ///
+  /// [_guardCredentialTransport] authorizes the *initial* URI, but `package:http`
+  /// follows 3xx redirects by default and re-sends the body on 307/308. A
+  /// compromised or on-path backend on a cleartext LAN link could answer the
+  /// login POST with a redirect to a public host the guard never inspected and
+  /// harvest the plaintext username/password. Building the request explicitly
+  /// pins `followRedirects = false`, matching `ApiClient`'s credential tier
+  /// (`postRaw`/`postForm`): a redirect becomes a failed login rather than an
+  /// exfiltration. The body encoding mirrors top-level `http.post`.
+  Future<http.Response> _sendCredentialPost(
+    Uri uri, {
+    required String username,
+    required String password,
+  }) async {
+    final request = http.Request('POST', uri)
+      ..followRedirects = false
+      ..maxRedirects = 0;
+    request.headers['Content-Type'] = 'application/json';
+    request.body = jsonEncode({'username': username, 'password': password});
+    final streamed = await request.send();
+    return http.Response.fromStream(streamed);
+  }
+
   void setApiClient(ApiClient client) {
     _apiClient = client;
     // A client attached after the user opted in inherits the decision; a
@@ -470,13 +494,11 @@ class BackendConnectionService extends ChangeNotifier {
     // No request body is built and no socket is opened on this path.
     _guardCredentialTransport(base);
     try {
-      final response = await http
-          .post(
-            Uri.parse('$base/token'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'username': username, 'password': password}),
-          )
-          .timeout(const Duration(seconds: 5));
+      final response = await _sendCredentialPost(
+        Uri.parse('$base/token'),
+        username: username,
+        password: password,
+      ).timeout(const Duration(seconds: 5));
 
       // A newer explicit session transition owns the shared state now. Never
       // hand this stale token back to its caller for installation.
@@ -886,10 +908,10 @@ class BackendConnectionService extends ChangeNotifier {
       // when onboarding configured a policy that forbids this target.
       _guardCredentialTransport(base);
       final uri = Uri.parse('$base/token');
-      final response = await http.post(
+      final response = await _sendCredentialPost(
         uri,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'username': username, 'password': password}),
+        username: username,
+        password: password,
       ).timeout(const Duration(seconds: 5));
 
       if (generation != _sessionGeneration) return false;
