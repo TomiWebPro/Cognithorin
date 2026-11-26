@@ -734,6 +734,27 @@ class SettingsFormController extends ChangeNotifier {
   static int? configRevisionFromRead(dynamic resolvedRead) =>
       _coerceInt(_stringKeyedMap(resolvedRead)['config_revision']);
 
+  /// Keep enum state inside the descriptor's current option set. A value saved
+  /// under an older manifest may no longer be offered by the resolved schema;
+  /// leaving it in form state means the dropdown shows a valid choice while a
+  /// save writes the stale one straight back (the old dialog normalised the
+  /// stored value, not just the display). Prefer the manifest default when it
+  /// is still valid, otherwise the first option. This is local drift repair for
+  /// the editable form; the backend stays authoritative on migration and flags
+  /// a stored value it cannot honour as `valid: false`.
+  static Object? _normalizeEnum(SettingsFieldSpec spec, Object? value) {
+    if (spec.type != SettingsFieldType.enumType || spec.options.isEmpty) {
+      return value;
+    }
+    if (spec.options.any((o) => _valuesEqual(o.value, value))) return value;
+    final fallback = spec.defaultValue;
+    if (fallback != null &&
+        spec.options.any((o) => _valuesEqual(o.value, fallback))) {
+      return fallback;
+    }
+    return spec.options.first.value;
+  }
+
   SettingsFormController({
     required this.fields,
     Map<String, dynamic> values = const {},
@@ -754,8 +775,9 @@ class SettingsFormController extends ChangeNotifier {
         continue;
       }
       final initial = values[field.key] ?? field.defaultValue;
-      _values[field.key] = initial;
-      _initial[field.key] = initial;
+      final normalized = _normalizeEnum(field, initial);
+      _values[field.key] = normalized;
+      _initial[field.key] = normalized;
     }
   }
 

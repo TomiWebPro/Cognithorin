@@ -234,6 +234,53 @@ void main() {
       expect(c.hasChanges, isFalse);
     });
 
+    test('stale enum values normalise to a valid choice before entering state',
+        () {
+      final c = SettingsFormController.fromDescriptor(
+        fieldJson: _v2Fields,
+        values: {'mode': 'removed_choice'},
+      );
+      // The descriptor default is still offered, so it wins over the first
+      // option — the same rule the monolithic config dialog used. A save would
+      // otherwise carry the legacy value straight back to the backend.
+      expect(c.value('mode'), 'extended');
+      expect(c.isDirty('mode'), isFalse);
+      expect(c.snapshot.values['mode'], 'extended');
+
+      final noDefault = SettingsFormController.fromDescriptor(
+        fieldJson: [
+          {
+            'key': 'm',
+            'type': 'enum',
+            'options': [
+              {'value': 'a', 'label': 'A'},
+              {'value': 'b', 'label': 'B'},
+            ],
+          },
+        ],
+        values: {'m': 'removed_choice'},
+      );
+      expect(noDefault.value('m'), 'a');
+      expect(noDefault.isDirty('m'), isFalse);
+
+      // Non-string enum values normalise too, and still-valid values are kept.
+      final numeric = SettingsFormController.fromDescriptor(
+        fieldJson: [
+          {
+            'key': 'n',
+            'type': 'enum',
+            'default': 2,
+            'options': [
+              {'value': 1, 'label': 'One'},
+              {'value': 2, 'label': 'Two'},
+            ],
+          },
+        ],
+        values: {'n': 3},
+      );
+      expect(numeric.value('n'), 2);
+    });
+
     test('never seeds a secret value from the backend; only set/unset crosses', () {
       final resolved = _fixture('settings_secret.json');
       final c = SettingsFormController.fromDescriptor(

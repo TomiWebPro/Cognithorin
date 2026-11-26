@@ -138,6 +138,66 @@ void main() {
     expect(controller.hasChanges, isTrue);
   });
 
+  testWidgets('stale enum value is normalised and never written back',
+      (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final controller = SettingsFormController.fromDescriptor(
+      fieldJson: _fields(),
+      values: {'mode': 'removed_choice'},
+    );
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      received = snapshot;
+    }));
+
+    final dropdown = tester.widget<DropdownButtonFormField<Object?>>(
+      find.descendant(
+          of: _input('mode'),
+          matching: find.byType(DropdownButtonFormField<Object?>)),
+    );
+    expect(dropdown.initialValue, 'extended');
+
+    // Satisfy the other required field so only enum validity can block submit.
+    await tester.enterText(
+      find.descendant(of: _input('endpoint'), matching: find.byType(EditableText)),
+      'https://example.com',
+    );
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(received, isNotNull);
+    expect(received!.values['mode'], 'extended');
+    expect(find.text('Choose a valid option'), findsNothing);
+  });
+
+  testWidgets('enum validator blocks submit for an out-of-schema value',
+      (tester) async {
+    configureView(tester);
+    var submitted = false;
+    final controller = SettingsFormController.fromDescriptor(fieldJson: _fields());
+    // A caller may still put a value outside the descriptor into state (e.g.
+    // an older cached config). The dropdown cannot display it, so the inline
+    // validator — not the normalised display — must guard the save.
+    controller.setValue('mode', 'removed_choice');
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      submitted = true;
+    }));
+
+    await tester.enterText(
+      find.descendant(of: _input('endpoint'), matching: find.byType(EditableText)),
+      'https://example.com',
+    );
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Choose a valid option'), findsOneWidget);
+    expect(submitted, isFalse);
+  });
+
   testWidgets('submission returns typed values, secret writes and clears dirty',
       (tester) async {
     configureView(tester);
