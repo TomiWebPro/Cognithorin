@@ -757,6 +757,62 @@ const Map<String, dynamic> declaredOrderSchemaMap = {
   ],
 };
 
+/// A resolved schema carrying the backend's `locked_by` layers beside the
+/// prose `locked_reason` (CAPABILITY_PLUGIN_API.md §5 field descriptor). A
+/// reason alone cannot tell the user *which* layer tightened the value; the
+/// layer names are backend-owned and must survive composition verbatim. Core
+/// and app-contributed fields both declare them; a writable, unlocked field
+/// declares none so the host cannot fabricate one.
+const Map<String, dynamic> lockedBySchemaMap = {
+  'agent_revision': 16,
+  'sections': [
+    {
+      'id': 'core.context_window',
+      'scope': 'core',
+      'label': 'Context window',
+      'fields': [
+        {
+          'key': 'max_past_actions',
+          'type': 'integer',
+          'label': 'Past actions',
+          'value': 15,
+          'source': 'global_policy',
+          'locked': true,
+          'locked_reason': 'pinned by global policy',
+          'locked_by': ['global_policy'],
+        },
+        {
+          // A writable, unlocked field must not be given a lock layer.
+          'key': 'context_window',
+          'type': 'integer',
+          'label': 'Window size',
+          'value': 4096,
+          'source': 'agent_override',
+        },
+      ],
+    },
+    {
+      'id': 'app.example_mail',
+      'scope': 'app',
+      'app_id': 'example_mail',
+      'state': 'enabled',
+      'label': 'Mail notifications',
+      'fields': [
+        {
+          'key': 'app.example_mail.address',
+          'type': 'string',
+          'label': 'Reply address',
+          'value': 'a@b.test',
+          'source': 'global_policy',
+          'locked': true,
+          'locked_reason': 'org policy',
+          'locked_by': ['global_policy', 'runtime_override'],
+        },
+      ],
+    },
+  ],
+};
+
 /// Test helper: the fixture with one section's `state` overridden.
 Map<String, dynamic> schemaMapWithAppState(String sectionId, String state) {
   final sections = (composedAgentSchemaMap['sections'] as List)

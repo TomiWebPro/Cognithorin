@@ -704,4 +704,56 @@ void main() {
       );
     });
   });
+
+  group('declared lock layers', () {
+    final composed = const AgentSettingsComposer().compose(
+      AgentSettingsSchema.fromMap(lockedBySchemaMap),
+    );
+
+    test('locked_by layers survive composition verbatim', () {
+      expect(fieldWith(composed, 'max_past_actions').field.lockedBy,
+          ['global_policy']);
+      expect(
+        fieldWith(composed, 'app.example_mail.address').field.lockedBy,
+        ['global_policy', 'runtime_override'],
+        reason: 'app contributions can declare lock layers too',
+      );
+      // The prose reason still travels alongside the structured layer.
+      expect(fieldWith(composed, 'max_past_actions').field.lockedReason,
+          'pinned by global policy');
+    });
+
+    test('a field with no declared lock layer gets none invented', () {
+      expect(fieldWith(composed, 'context_window').field.lockedBy, isEmpty);
+      for (final field in compose().allSections.expand((s) => s.fields)) {
+        expect(field.field.lockedBy, isEmpty, reason: field.field.key);
+      }
+    });
+
+    test('malformed lock layers are skipped, not coerced into layers', () {
+      final field = ResolvedSettingsField.fromMap({
+        'key': 'x',
+        'type': 'string',
+        'locked': true,
+        'locked_by': ['global_policy', 7, '', null, {'layer': 'x'}],
+      });
+      expect(field.lockedBy, ['global_policy']);
+
+      final scalar = ResolvedSettingsField.fromMap({
+        'key': 'y',
+        'type': 'string',
+        'locked': true,
+        'locked_by': 'global_policy',
+      });
+      expect(scalar.lockedBy, isEmpty,
+          reason: 'a scalar is not a declared list of layers');
+    });
+
+    test('lock layers do not change backend-driven editability', () {
+      final locked = fieldWith(composed, 'max_past_actions');
+      expect(locked.canEdit, isFalse);
+      expect(locked.readOnlyReason, ReadOnlyReason.locked);
+      expect(fieldWith(composed, 'context_window').canEdit, isTrue);
+    });
+  });
 }

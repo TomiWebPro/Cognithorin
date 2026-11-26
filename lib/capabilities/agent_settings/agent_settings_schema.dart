@@ -105,6 +105,20 @@ List<SettingsFieldOption> _parseOptions(Object? raw) {
   return List<SettingsFieldOption>.unmodifiable(options);
 }
 
+/// `locked_by` is declared as a list of layer names on a field descriptor
+/// (CAPABILITY_PLUGIN_API.md §5, e.g. `["global_policy"]`). Carry only the
+/// non-empty strings the backend declared: a malformed entry is skipped, never
+/// turned into a fabricated layer. A scalar is not a declared list of layers,
+/// so it is ignored rather than coerced.
+List<String> _parseLockLayers(Object? raw) {
+  if (raw is! List) return const <String>[];
+  final layers = <String>[];
+  for (final entry in raw) {
+    if (entry is String && entry.isNotEmpty) layers.add(entry);
+  }
+  return List<String>.unmodifiable(layers);
+}
+
 /// A single resolved field as declared by the backend schema.
 ///
 /// `source`, `locked`, `derived` and `apply` are carried verbatim from the
@@ -118,6 +132,13 @@ class ResolvedSettingsField {
   final String source;
   final bool locked;
   final String? lockedReason;
+
+  /// Which backend layer(s) locked this value (`locked_by` in the field
+  /// descriptor, CAPABILITY_PLUGIN_API.md §5). `locked_reason` is prose; this
+  /// names the layer that applied the lock. Both are backend-owned and echoed
+  /// verbatim so the user can answer "why is this locked / who locked it"
+  /// without the host inventing a layer for a field that declared none.
+  final List<String> lockedBy;
   final bool derived;
   final String? apply;
   final String? description;
@@ -202,6 +223,7 @@ class ResolvedSettingsField {
     required this.source,
     this.locked = false,
     this.lockedReason,
+    this.lockedBy = const <String>[],
     this.derived = false,
     this.apply,
     this.description,
@@ -239,6 +261,7 @@ class ResolvedSettingsField {
       lockedReason: map['locked_reason'] is String
           ? map['locked_reason'] as String
           : null,
+      lockedBy: _parseLockLayers(map['locked_by']),
       derived: _asBool(map['derived'], fallback: false) || source == 'derived',
       apply: map['apply'] is String ? map['apply'] as String : null,
       description:

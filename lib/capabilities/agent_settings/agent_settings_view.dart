@@ -370,6 +370,13 @@ class AgentSettingsView extends StatelessWidget {
                 if (field.locked && field.lockedReason != null)
                   Text('Reason: ${field.lockedReason}',
                       style: TextStyle(fontSize: 11, color: Colors.orange.shade800)),
+                // Prose alone does not say *which* layer tightened the value.
+                // `locked_by` (CAPABILITY_PLUGIN_API.md §5) is echoed verbatim
+                // so the user can explain the lock without guessing. Never
+                // invent a layer for an unlocked field or one that omitted it.
+                if (field.locked && field.lockedBy.isNotEmpty)
+                  Text('Locked by: ${field.lockedBy.join(', ')}',
+                      style: TextStyle(fontSize: 11, color: Colors.orange.shade800)),
                 // A stored value the backend flagged invalid must stay visible
                 // *with* its error, not be shown as if it were in effect. The
                 // messages are backend-owned and rendered verbatim — the host

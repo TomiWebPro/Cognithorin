@@ -1011,4 +1011,64 @@ void main() {
       ]);
     });
   });
+
+  group('AgentSettingsView lock layers', () {
+    ComposedAgentSettings lockedBy() =>
+        const AgentSettingsComposer().compose(
+          AgentSettingsSchema.fromMap(lockedBySchemaMap),
+        );
+
+    testWidgets('a locked field names the backend layer and keeps the reason',
+        (tester) async {
+      await pumpView(tester, settings: lockedBy(), onChanged: (_, _) {});
+
+      // The reason is prose; the declared layer is what actually tightened the
+      // value. Both are echoed verbatim so the lock is explainable (VISION
+      // principle 10, CAPABILITY_PLUGIN_API.md §5).
+      expect(
+        find.descendant(
+          of: fieldByKey('max_past_actions'),
+          matching: find.text('Locked by: global_policy'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: fieldByKey('max_past_actions'),
+          matching: find.text('Reason: pinned by global policy'),
+        ),
+        findsOneWidget,
+      );
+      // An unlocked field has no layer to report — none is fabricated.
+      expect(
+        find.descendant(
+          of: fieldByKey('context_window'),
+          matching: find.textContaining('Locked by:'),
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets('an app-contributed lock reports every declared layer',
+        (tester) async {
+      await pumpView(tester, settings: lockedBy(), onChanged: (_, _) {});
+
+      expect(
+        find.descendant(
+          of: fieldByKey('app.example_mail.address'),
+          matching: find.text('Locked by: global_policy, runtime_override'),
+        ),
+        findsOneWidget,
+      );
+      // Lock layers are informational: the app field still has no write route.
+      expect(
+        find.descendant(
+          of: fieldByKey('app.example_mail.address'),
+          matching: find.byType(TextField),
+        ),
+        findsNothing,
+      );
+      expect(find.textContaining('Locked by:'), findsNWidgets(2));
+    });
+  });
 }
