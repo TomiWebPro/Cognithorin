@@ -229,4 +229,34 @@ void main() {
       }
     });
   });
+
+  group('resolved validation state', () {
+    test('valid flag and field-level problems are carried through composition',
+        () {
+      final composed = const AgentSettingsComposer().compose(
+        AgentSettingsSchema.fromMap(invalidValueSchemaMap),
+      );
+
+      final window = fieldWith(composed, 'context_window');
+      expect(window.field.value, 1, reason: 'the invalid value is preserved');
+      expect(window.field.valid, isFalse);
+      expect(window.field.problems, ['Window size must be at least 256.']);
+      // An invalid but otherwise writable core field stays editable so the
+      // user can fix it; the backend revalidates on write.
+      expect(window.canEdit, isTrue);
+
+      final address = fieldWith(composed, 'app.example_mail.address');
+      expect(address.field.valid, isFalse);
+      expect(address.field.problems, ['Reply address must be a valid address.']);
+      expect(address.canEdit, isFalse, reason: 'app fields have no write route');
+    });
+
+    test('a field with no valid declared stays valid with no problems', () {
+      final composed = compose();
+
+      final name = fieldWith(composed, 'name');
+      expect(name.field.valid, isTrue);
+      expect(name.field.problems, isEmpty);
+    });
+  });
 }

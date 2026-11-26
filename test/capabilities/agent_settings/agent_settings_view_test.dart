@@ -271,4 +271,49 @@ void main() {
       );
     });
   });
+
+  group('AgentSettingsView validation state', () {
+    testWidgets('an invalid value keeps its value and shows the backend reason',
+        (tester) async {
+      await pumpView(
+        tester,
+        settings: const AgentSettingsComposer().compose(
+          AgentSettingsSchema.fromMap(invalidValueSchemaMap),
+        ),
+      );
+
+      // The stored value is preserved and shown verbatim, not hidden or
+      // replaced with a placeholder because it failed validation.
+      expect(valueOf(tester, 'context_window'), '1');
+      expect(valueOf(tester, 'app.example_mail.address'), 'not-an-address');
+      expect(
+        find.descendant(
+          of: fieldByKey('context_window'),
+          matching: find.text('Invalid value'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: fieldByKey('context_window'),
+          matching: find.text('Problem: Window size must be at least 256.'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: fieldByKey('app.example_mail.address'),
+          matching: find.text('Problem: Reply address must be a valid address.'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('valid fields do not claim to be invalid', (tester) async {
+      await pumpView(tester, onChanged: (_, _) {});
+
+      expect(find.text('Invalid value'), findsNothing);
+      expect(find.textContaining('Problem:'), findsNothing);
+    });
+  });
 }

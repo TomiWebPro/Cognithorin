@@ -40,6 +40,28 @@ int _asInt(Object? value, {required int fallback}) =>
 String _asString(Object? value, {required String fallback}) =>
     value is String ? value : fallback;
 
+/// Field-level validation messages as sent on a resolved field's `problems`
+/// (or `warnings`) list. Backend strings and `{code, message}` maps are
+/// carried verbatim; unknown shapes are skipped rather than turned into a
+/// fabricated reason.
+List<String> _parseProblems(Object? raw) {
+  if (raw is! List) return const <String>[];
+  final problems = <String>[];
+  for (final entry in raw) {
+    final text = switch (entry) {
+      final String s => s,
+      final Map<String, dynamic> m => m['message'] is String
+          ? m['message'] as String
+          : m['code'] is String
+              ? m['code'] as String
+              : null,
+      _ => null,
+    };
+    if (text != null && text.isNotEmpty) problems.add(text);
+  }
+  return List<String>.unmodifiable(problems);
+}
+
 /// A single resolved field as declared by the backend schema.
 ///
 /// `source`, `locked`, `derived` and `apply` are carried verbatim from the
@@ -62,6 +84,18 @@ class ResolvedSettingsField {
   /// from the resolved schema rather than inferred from the null value.
   final bool isSet;
 
+  /// Whether the backend considers the stored value valid for the current
+  /// descriptor/policy. Backend-authoritative: absent means valid; the client
+  /// never validates locally (CAPABILITY_PLUGIN_API.md §5.3). A preserved but
+  /// invalid app value must stay visible *with* its error instead of being
+  /// shown as if it were in effect (VISION principle 10).
+  final bool valid;
+
+  /// Human-readable, field-level reasons the value is invalid. Mirrored
+  /// verbatim from the backend's `problems`/`warnings` list; the client never
+  /// invents a reason (ACHIEVING_VISION.md §5.3).
+  final List<String> problems;
+
   const ResolvedSettingsField({
     required this.key,
     required this.type,
@@ -74,6 +108,8 @@ class ResolvedSettingsField {
     this.apply,
     this.description,
     this.isSet = false,
+    this.valid = true,
+    this.problems = const <String>[],
   });
 
   factory ResolvedSettingsField.fromMap(
@@ -101,6 +137,8 @@ class ResolvedSettingsField {
       description:
           map['description'] is String ? map['description'] as String : null,
       isSet: _asBool(map['is_set'], fallback: false),
+      valid: _asBool(map['valid'], fallback: true),
+      problems: _parseProblems(map['problems'] ?? map['warnings']),
     );
   }
 

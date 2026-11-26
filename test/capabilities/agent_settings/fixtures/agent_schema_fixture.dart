@@ -230,6 +230,57 @@ const Map<String, dynamic> unsupportedTypeSchemaMap = {
   ],
 };
 
+/// A resolved schema with values the backend flagged invalid. The values are
+/// preserved and shown with the backend's field-level reasons — never hidden,
+/// coerced, or presented as if they were in effect (VISION principle 10).
+/// Problems exercise both the `{code, message}` map shape and the plain string
+/// shape from CAPABILITY_PLUGIN_API.md §7.1/§7.2.
+const Map<String, dynamic> invalidValueSchemaMap = {
+  'agent_revision': 9,
+  'sections': [
+    {
+      'id': 'core.context_window',
+      'scope': 'core',
+      'label': 'Context window',
+      'fields': [
+        {
+          'key': 'context_window',
+          'type': 'integer',
+          'label': 'Window size',
+          'value': 1,
+          'source': 'agent_override',
+          'valid': false,
+          'problems': [
+            {
+              'code': 'out_of_range',
+              'message': 'Window size must be at least 256.',
+            },
+          ],
+        },
+      ],
+    },
+    {
+      'id': 'app.example_mail',
+      'scope': 'app',
+      'app_id': 'example_mail',
+      'state': 'enabled',
+      'label': 'Mail notifications',
+      'fields': [
+        {
+          'key': 'app.example_mail.address',
+          'type': 'string',
+          'label': 'Reply address',
+          'value': 'not-an-address',
+          'source': 'agent_override',
+          'valid': false,
+          'problems': ['Reply address must be a valid address.'],
+          'apply': 'next_turn',
+        },
+      ],
+    },
+  ],
+};
+
 /// Test helper: the fixture with one section's `state` overridden.
 Map<String, dynamic> schemaMapWithAppState(String sectionId, String state) {
   final sections = (composedAgentSchemaMap['sections'] as List)

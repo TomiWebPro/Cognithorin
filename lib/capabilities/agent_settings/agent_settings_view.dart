@@ -194,6 +194,23 @@ class AgentSettingsView extends StatelessWidget {
                 if (field.locked && field.lockedReason != null)
                   Text('Reason: ${field.lockedReason}',
                       style: TextStyle(fontSize: 11, color: Colors.orange.shade800)),
+                // A stored value the backend flagged invalid must stay visible
+                // *with* its error, not be shown as if it were in effect. The
+                // messages are backend-owned and rendered verbatim — the host
+                // never invents one (VISION principle 10, ACHIEVING_VISION
+                // §5.2/§5.3). Editability is unchanged: an otherwise writable
+                // invalid field stays editable so the user can fix it, and the
+                // backend revalidates on write.
+                if (!field.valid)
+                  Text('Invalid value',
+                      style: TextStyle(
+                          fontSize: 11, color: Theme.of(context).colorScheme.error)),
+                if (!field.valid)
+                  for (final problem in field.problems)
+                    Text('Problem: $problem',
+                        style: TextStyle(
+                            fontSize: 11,
+                            color: Theme.of(context).colorScheme.error)),
               ],
             ),
           ],
