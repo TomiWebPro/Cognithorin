@@ -201,6 +201,30 @@ void main() {
     });
   });
 
+  group('apply timing and editability', () {
+    final composed = const AgentSettingsComposer().compose(
+      AgentSettingsSchema.fromMap(neverApplySchemaMap),
+    );
+
+    test('a writable key the backend declares apply never is not editable', () {
+      final name = fieldWith(composed, 'name');
+
+      expect(name.field.apply, 'never');
+      expect(name.field.source, 'agent_override',
+          reason: 'it is not derived by source — the timing alone makes it read-only');
+      expect(name.canEdit, isFalse);
+      expect(name.readOnlyReason, ReadOnlyReason.neverApplies);
+    });
+
+    test('a writable key with a normal timing stays editable', () {
+      final showTime = fieldWith(composed, 'show_time');
+
+      expect(showTime.field.apply, 'immediate');
+      expect(showTime.canEdit, isTrue);
+      expect(showTime.readOnlyReason, isNull);
+    });
+  });
+
   group('AgentSettingsSchema parsing', () {
     test('values and sources can be supplied as separate maps', () {
       final schema = AgentSettingsSchema.fromMap(

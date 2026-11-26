@@ -362,6 +362,58 @@ void main() {
     });
   });
 
+  group('AgentSettingsView apply timing', () {
+    ComposedAgentSettings neverApply() =>
+        const AgentSettingsComposer().compose(
+          AgentSettingsSchema.fromMap(neverApplySchemaMap),
+        );
+
+    testWidgets('apply never shows the value and a read-only badge, no editor',
+        (tester) async {
+      final calls = <String>[];
+      await pumpView(
+        tester,
+        settings: neverApply(),
+        onChanged: (key, value) => calls.add('$key:$value'),
+      );
+
+      // The value stays visible with its declared timing, but the host does
+      // not offer a control that would save a change that never applies.
+      expect(valueOf(tester, 'name'), 'Alpha');
+      expect(find.text('applies: never'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: fieldByKey('name'),
+          matching: find.text('Read-only — never applies'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+          find.descendant(
+            of: fieldByKey('name'),
+            matching: find.byType(TextField),
+          ),
+          findsNothing);
+      expect(calls, isEmpty);
+    });
+
+    testWidgets('a normal apply timing keeps a writable field editable',
+        (tester) async {
+      final calls = <String>[];
+      await pumpView(
+        tester,
+        settings: neverApply(),
+        onChanged: (key, value) => calls.add('$key:$value'),
+      );
+
+      expect(switchOf('show_time'), findsOneWidget);
+      await tester.ensureVisible(switchOf('show_time'));
+      await tester.tap(switchOf('show_time'));
+      await tester.pumpAndSettle();
+      expect(calls, ['show_time:false']);
+    });
+  });
+
   group('AgentSettingsView unknown field types', () {
     final calls = <String>[];
 

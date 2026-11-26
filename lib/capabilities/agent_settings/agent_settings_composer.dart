@@ -34,6 +34,7 @@ enum ReadOnlyReason {
   backendIgnored,
   unsupportedType,
   legacyValue,
+  neverApplies,
 }
 
 extension ReadOnlyReasonLabel on ReadOnlyReason {
@@ -45,6 +46,7 @@ extension ReadOnlyReasonLabel on ReadOnlyReason {
         ReadOnlyReason.backendIgnored => 'Read-only — backend ignores this field',
         ReadOnlyReason.unsupportedType => 'Read-only — unsupported field type',
         ReadOnlyReason.legacyValue => 'Preserved legacy value — no longer in schema',
+        ReadOnlyReason.neverApplies => 'Read-only — never applies',
       };
 }
 
@@ -164,6 +166,10 @@ class AgentSettingsComposer {
   /// a type this client can render. An unknown type must never be offered an
   /// editor — that would be the "text box that corrupts data" the plugin
   /// contract forbids (CAPABILITY_PLUGIN_API.md §11).
+  ///
+  /// `apply: never` is the backend's explicit read-only/derived timing
+  /// (ACHIEVING_VISION.md §5.5): the declared value is never put into effect,
+  /// so an editor here would let the user "save" a change that can never apply.
   bool _canEdit(SettingsSection section, ResolvedSettingsField field) =>
       section.isActive &&
       section.scope == SettingsScope.core &&
@@ -171,6 +177,7 @@ class AgentSettingsComposer {
       !field.derived &&
       !field.locked &&
       !field.legacy &&
+      field.apply != 'never' &&
       writableFields.contains(field.key);
 
   ReadOnlyReason? _readOnlyReason(
@@ -184,6 +191,11 @@ class AgentSettingsComposer {
     if (!field.isSupportedType) return ReadOnlyReason.unsupportedType;
     if (section.scope == SettingsScope.app) return ReadOnlyReason.appScoped;
     if (!writableFields.contains(field.key)) return ReadOnlyReason.backendIgnored;
+    // Only a field that would otherwise be editable reaches this point. The
+    // backend declared its value never takes effect, so a control here would
+    // pretend to save something the runtime will not use. More specific
+    // reasons (derived, locked, inactive, backend-ignored) above still win.
+    if (field.apply == 'never') return ReadOnlyReason.neverApplies;
     return null;
   }
 }

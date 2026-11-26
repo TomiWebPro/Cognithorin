@@ -423,6 +423,48 @@ const Map<String, dynamic> requiredFieldSchemaMap = {
   ],
 };
 
+/// A resolved schema where a normally-writable core key is declared `apply:
+/// "never"` — the backend's explicit read-only/derived timing
+/// (ACHIEVING_VISION.md §5.5). A "save" here would be a lie: the backend says
+/// the value never applies, so the host must not offer an editor. A second
+/// writable key carries a normal timing and must stay editable, proving the
+/// rule is about the declared timing, not about disabling editing wholesale.
+const Map<String, dynamic> neverApplySchemaMap = {
+  'agent_revision': 5,
+  'sections': [
+    {
+      'id': 'core.identity',
+      'scope': 'core',
+      'label': 'Identity',
+      'fields': [
+        {
+          'key': 'name',
+          'type': 'string',
+          'label': 'Name',
+          'value': 'Alpha',
+          'source': 'agent_override',
+          'apply': 'never',
+        },
+      ],
+    },
+    {
+      'id': 'core.status',
+      'scope': 'core',
+      'label': 'Status',
+      'fields': [
+        {
+          'key': 'show_time',
+          'type': 'boolean',
+          'label': 'Time tab',
+          'value': true,
+          'source': 'agent_override',
+          'apply': 'immediate',
+        },
+      ],
+    },
+  ],
+};
+
 /// Test helper: the fixture with one section's `state` overridden.
 Map<String, dynamic> schemaMapWithAppState(String sectionId, String state) {
   final sections = (composedAgentSchemaMap['sections'] as List)
