@@ -200,6 +200,19 @@ void main() {
         'requires_confirmation': false,
         'timeout_seconds': 10,
       },
+      // Catalog-only capabilities: the shelf must surface them even though
+      // this agent has not installed them, so nothing silently disappears.
+      <String, dynamic>{
+        'app_id': 'calendar_cap',
+        'name': 'Calendar Capability',
+        'version': '0.9.0',
+        'is_available': true,
+      },
+      <String, dynamic>{
+        'app_id': 'legacy_cap',
+        'name': 'Legacy Capability',
+        'is_available': false,
+      },
     ]);
   });
 
@@ -270,12 +283,34 @@ void main() {
       // with the global catalog, showing enablement and the only permission
       // hints the backend exposes. Effective scopes are named as unavailable.
       expect(find.text('Installed Capabilities'), findsOneWidget);
-      expect(find.text('Notes Capability'), findsOneWidget);
-      expect(find.text('Shell Capability'), findsOneWidget);
+      // Installed names also appear once in the capability shelf below.
+      expect(find.text('Notes Capability'), findsNWidgets(2));
+      expect(find.text('Shell Capability'), findsNWidgets(2));
       expect(find.text('1 of 2 installed apps enabled'), findsOneWidget);
       expect(find.textContaining('Confirmation: required'), findsOneWidget);
       expect(find.textContaining('Timeout: 30s'), findsOneWidget);
       expect(find.textContaining('no backend permission API'), findsOneWidget);
+
+      // The stable capability shelf adds catalog-only capabilities with the
+      // reason each is present or absent for this agent, read only.
+      expect(find.text('Capability Shelf'), findsOneWidget);
+      expect(find.text('Calendar Capability'), findsOneWidget);
+      expect(find.text('Legacy Capability'), findsOneWidget);
+      expect(find.text('Enabled apps: 1'), findsOneWidget);
+      expect(find.text('Disabled apps: 1'), findsOneWidget);
+      expect(find.text('Available apps: 1'), findsOneWidget);
+      expect(find.text('Unavailable apps: 1'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(
+            RegExp('Capability Calendar Capability.*Available.*read only')),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel(
+            RegExp('Capability Legacy Capability.*Unavailable.*read only')),
+        findsOneWidget,
+      );
+      expect(find.textContaining('no backend capability API'), findsOneWidget);
 
       // Only the selected agent's panes were fetched; the other agent's were
       // not. Each pane reads its own endpoint via a typed service, never a
@@ -678,7 +713,9 @@ void main() {
       await tester.tap(find.text('Retry'));
       await pumpSettled(tester);
 
-      expect(find.text('Recovered Capability'), findsOneWidget);
+      // The recovered catalog name now appears in both the installed rows and
+      // the shelf; neither pane invents a second app record.
+      expect(find.text('Recovered Capability'), findsNWidgets(2));
       expect(find.byType(ErrorWithRetry), findsNothing);
       expect(fake.callCount('GET', '/agents/a1/apps'), 2);
       expect(fake.callCount('GET', '/apps/all'), 2);
@@ -710,6 +747,44 @@ void main() {
 
       expect(find.text('No installed apps'), findsOneWidget);
       expect(find.text('notes'), findsNothing);
+    });
+  });
+
+  testWidgets('the capability shelf reflects the selected agent, read only',
+      (tester) async {
+    await withFakeHttp(fake, () async {
+      await start(tester, initialAgentId: 'a1');
+
+      // a1 has two installations; the shelf annotates them and adds the two
+      // catalog-only capabilities from the same real catalog snapshot.
+      expect(
+        find.bySemanticsLabel(
+            RegExp('Capability Notes Capability.*Enabled.*read only')),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel(
+            RegExp('Capability Legacy Capability.*Unavailable.*read only')),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Bravo (b2)').last);
+      await pumpSettled(tester);
+
+      // b2 has no installations, so the same catalog capabilities are now
+      // available/unavailable: the shelf is agent-scoped, never a static list.
+      expect(find.text('No installed apps'), findsOneWidget);
+      expect(find.text('Enabled apps: 0'), findsOneWidget);
+      expect(find.text('Disabled apps: 0'), findsOneWidget);
+      expect(find.text('Available apps: 3'), findsOneWidget);
+      expect(find.text('Unavailable apps: 1'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(
+            RegExp('Capability Notes Capability.*Available.*read only')),
+        findsOneWidget,
+      );
     });
   });
 

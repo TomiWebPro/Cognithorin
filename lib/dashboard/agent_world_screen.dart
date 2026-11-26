@@ -14,6 +14,7 @@ import '../services/api_service/runtime_service.dart';
 import '../services/api_service/time_service.dart';
 import '../theme/theme.dart';
 import '../world/capabilities_pane.dart';
+import '../world/capability_shelf_pane.dart';
 import '../world/memory_pane.dart';
 import '../world/time_alarms_pane.dart';
 import '../world/world_status_pane.dart';
@@ -41,6 +42,11 @@ import 'friendly_error.dart';
 ///   (`GET /apps/all`) for the only permission-shaped facts the backend exposes
 ///   — a manifest confirmation requirement and timeout ([CapabilitiesPane]).
 ///   Effective permission scopes are marked unavailable, not invented;
+/// * capability shelf: the same installation rows joined with the full catalog
+///   (`GET /apps/all`) so every available, unavailable and source-missing
+///   capability is shown with the reason it is present or absent
+///   ([CapabilityShelfPane]). The richer descriptor lifecycle and revisions are
+///   marked unavailable, never fabricated;
 /// * open tabs (`GET /agents/{agent_id}/tabs`) and persisted rebuilt context
 ///   (`GET /agents/{agent_id}/context`), side by side.
 ///
@@ -575,6 +581,15 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
                   catalogLoading: _catalogLoading,
                   catalogError: _catalogError,
                   onRetryCatalog: _loadCatalog,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                CapabilityShelfPane(
+                  catalogApps: _catalogApps,
+                  catalogLoading: _catalogLoading,
+                  catalogError: _catalogError,
+                  installedApps: _installedApps,
+                  installedLoading: _installedLoading,
+                  installedError: _installedError,
                 ),
                 const SizedBox(height: AppSpacing.md),
                 LayoutBuilder(
