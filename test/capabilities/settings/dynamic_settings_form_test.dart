@@ -28,6 +28,14 @@ List<dynamic> _resolvedSettingFields() {
   return fixture['fields'] as List<dynamic>;
 }
 
+List<dynamic> _groupedFields() {
+  final fixture = jsonDecode(File(
+          'test/capabilities/settings/fixtures/plugin_v2_grouped.json')
+      .readAsStringSync()) as Map<String, dynamic>;
+  return (fixture['installation_settings'] as Map<String, dynamic>)['fields']
+      as List<dynamic>;
+}
+
 Widget _form(SettingsFormController controller,
         {Future<void> Function(SettingsSnapshot)? onSubmit}) =>
     MaterialApp(
@@ -302,5 +310,52 @@ void main() {
     expect(controller.isDirty('mode'), isFalse);
     expect(controller.isDirty('endpoint'), isFalse);
     expect(controller.isDirty('allow_external'), isTrue);
+  });
+
+  testWidgets('groups descriptor fields under sections, ungrouped first',
+      (tester) async {
+    configureView(tester);
+    final controller =
+        SettingsFormController.fromDescriptor(fieldJson: _groupedFields());
+    await tester.pumpWidget(_form(controller));
+
+    expect(_field('label'), findsOneWidget);
+    final networkHeader =
+        find.byKey(const ValueKey('dynamic-group-network_access'));
+    final credentialsHeader =
+        find.byKey(const ValueKey('dynamic-group-credentials'));
+    expect(networkHeader, findsOneWidget);
+    expect(credentialsHeader, findsOneWidget);
+    expect(find.text('Network access'), findsOneWidget);
+    expect(find.text('Credentials'), findsOneWidget);
+
+    // Ungrouped fields precede named sections; each header precedes its fields.
+    final labelY = tester.getCenter(_field('label')).dy;
+    final networkY = tester.getCenter(networkHeader).dy;
+    final hostY = tester.getCenter(_field('host')).dy;
+    final portY = tester.getCenter(_field('port')).dy;
+    expect(labelY, lessThan(networkY));
+    expect(networkY, lessThan(hostY));
+    expect(hostY, lessThan(portY));
+  });
+
+  testWidgets('a group with no visible fields renders no empty header',
+      (tester) async {
+    configureView(tester);
+    final controller =
+        SettingsFormController.fromDescriptor(fieldJson: _groupedFields());
+    await tester.pumpWidget(_form(controller));
+
+    // legacy_flag is hidden by its visible_when, so its whole section is absent.
+    expect(find.byKey(const ValueKey('dynamic-group-legacy')), findsNothing);
+
+    await tester.enterText(
+      find.descendant(of: _field('label'), matching: find.byType(EditableText)),
+      'show',
+    );
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('dynamic-group-legacy')), findsOneWidget);
+    expect(_field('legacy_flag'), findsOneWidget);
   });
 }

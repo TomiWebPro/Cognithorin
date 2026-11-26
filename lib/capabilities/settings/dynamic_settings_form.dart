@@ -31,6 +31,15 @@ class DynamicSettingsForm extends StatefulWidget {
   State<DynamicSettingsForm> createState() => _DynamicSettingsFormState();
 }
 
+/// A run of consecutive fields that share a descriptor `group`. A null group
+/// holds the ungrouped fields, which render before any named section.
+class _FieldSection {
+  final String? group;
+  final List<SettingsFieldSpec> fields;
+
+  const _FieldSection(this.group, this.fields);
+}
+
 class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
   final _formKey = GlobalKey<FormState>();
   final _textControllers = <String, TextEditingController>{};
@@ -78,6 +87,38 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
     return indexed.map((e) => e.value).toList();
   }
 
+  /// Descriptor `group` drives section headers; no client-side field list is
+  /// involved. Order follows the already-sorted fields (first appearance of a
+  /// group wins), ungrouped fields come first, and empty sections are omitted
+  /// so a group whose fields are all hidden never leaves a stray header.
+  List<_FieldSection> get _sections {
+    final ungrouped = <SettingsFieldSpec>[];
+    final grouped = <String, List<SettingsFieldSpec>>{};
+    for (final spec in _orderedFields) {
+      if (!_c.isVisible(spec.key)) continue;
+      final group = spec.group;
+      if (group == null || group.trim().isEmpty) {
+        ungrouped.add(spec);
+      } else {
+        grouped.putIfAbsent(group, () => []).add(spec);
+      }
+    }
+    final sections = <_FieldSection>[];
+    if (ungrouped.isNotEmpty) sections.add(_FieldSection(null, ungrouped));
+    for (final entry in grouped.entries) {
+      sections.add(_FieldSection(entry.key, entry.value));
+    }
+    return sections;
+  }
+
+  /// Descriptor group keys are machine identifiers; turn them into a readable
+  /// header without losing information when they are already human text.
+  String _groupLabel(String group) {
+    final words = group.replaceAll(RegExp(r'[_-]+'), ' ').trim();
+    if (words.isEmpty) return group;
+    return words[0].toUpperCase() + words.substring(1);
+  }
+
   bool _isTextual(SettingsFieldSpec spec) {
     if (spec.isSecret || spec.type == SettingsFieldType.boolean) return false;
     if (spec.type == SettingsFieldType.enumType && spec.options.isNotEmpty) {
@@ -104,8 +145,22 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
                 ),
               ),
             ),
-          for (final spec in _orderedFields)
-            if (_c.isVisible(spec.key)) _buildField(context, spec),
+          for (final section in _sections) ...[
+            if (section.group != null)
+              Padding(
+                key: ValueKey('dynamic-group-${section.group}'),
+                padding: const EdgeInsets.only(top: 6, bottom: 2),
+                child: Text(
+                  _groupLabel(section.group!),
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                ),
+              ),
+            for (final spec in section.fields) _buildField(context, spec),
+          ],
           if (_submitError != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
