@@ -94,7 +94,18 @@ class AgentCard extends StatelessWidget {
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      // UX-REVIEW #466: this card used to supply a local
+      // `RoundedRectangleBorder(borderRadius: 16)` with no `side`. Because
+      // `Card.build` resolves `shape ?? cardTheme.shape ?? defaults.shape`,
+      // that local shape completely shadowed the theme's `CardTheme.shape`,
+      // so the dashboard's primary cards never received the themed
+      // `outlineVariant` outline (or the elevation-free `surfaceContainerLow`
+      // fill's grouping cue that pass 46 / #422 added) — worst in dark mode,
+      // where the cards visually melted into the page. The theme's shape uses
+      // `AppSpacing.radiusLg`, which is exactly 16 — the same corner radius as
+      // before — so dropping the override is value-for-value on geometry and
+      // simply lets the themed outline through. No local colour literal: the
+      // outline/fill stay scheme-derived in both light and dark.
       clipBehavior: Clip.antiAlias,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
