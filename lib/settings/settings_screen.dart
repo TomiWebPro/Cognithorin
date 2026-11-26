@@ -2416,181 +2416,190 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
     final stats = _stats;
     return AlertDialog(
       title: const Text('Fleet Runtime Overview'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                Text('Stats window',
-                    style: Theme.of(context).textTheme.bodySmall),
-                const SizedBox(width: 12),
-                DropdownButton<String>(
-                  value: _customOpen || !_fleetStatPeriods.contains(_period)
-                      ? customStatsPeriod
-                      : _period,
-                  items: [
-                    for (final period in _fleetStatPeriods)
-                      DropdownMenuItem(value: period, child: Text(period)),
-                    const DropdownMenuItem(
-                      value: customStatsPeriod,
-                      child: Text('Custom…'),
-                    ),
-                  ],
-                  onChanged: _changePeriod,
-                ),
-                if (_loadingStats) ...[
+      // UX-REVIEW: the stats reload was silent to assistive technology —
+      // a window/compare change left the previous window's numbers on screen
+      // behind a bare spinner, and nothing announced when fresh data arrived
+      // (the same live-region class as #446/#403/#469/#478).
+      content: StateAnnouncer(
+        message: _loadingStats
+            ? 'Loading statistics…'
+            : 'Statistics for $_period loaded',
+        child: SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Text('Stats window',
+                      style: Theme.of(context).textTheme.bodySmall),
                   const SizedBox(width: 12),
-                  SizedBox(
-                    width: 14,
-                    height: 14,
-                    // UX-REVIEW #473: honour OS reduce motion for inline
-                    // spinners (static in-progress mark instead of a loop).
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      value: AppMotion.resolvedProgress(context, null),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-            // The by-agent routers accept a comma-separated `periods` list and
-            // return every window in one response. This toggle exposes that
-            // capability instead of forcing one dialog per window (the global
-            // stats dialog already offers the same comparison).
-            // This used to be an 18x18 `Checkbox` with
-            // `materialTapTargetSize: shrinkWrap` and a disconnected sibling
-            // `Text`: an 18dp hit area (far below the 48dp minimum) whose
-            // semantics node was an unnamed "checkbox". The shared
-            // [SettingsCheckbox] keeps the default padded >=48dp target and
-            // `MergeSemantics` folds the visible label into the checkbox's own
-            // actionable node, so it is spoken as "Compare all periods,
-            // checkbox" and tapping the label toggles it too.
-            SettingsCheckbox(
-              label: 'Compare all periods',
-              value: _compare,
-              onChanged: _toggleCompare,
-            ),
-            if (_customOpen)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _customPeriodCtrl,
-                        decoration: InputDecoration(
-                          labelText: 'Window (e.g. 6h, 30d, 0.5h, all)',
-                          errorText: _customError,
-                          isDense: true,
-                        ),
-                        onSubmitted: (_) => _applyCustomPeriod(),
+                  DropdownButton<String>(
+                    value: _customOpen || !_fleetStatPeriods.contains(_period)
+                        ? customStatsPeriod
+                        : _period,
+                    items: [
+                      for (final period in _fleetStatPeriods)
+                        DropdownMenuItem(value: period, child: Text(period)),
+                      const DropdownMenuItem(
+                        value: customStatsPeriod,
+                        child: Text('Custom…'),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      onPressed: _applyCustomPeriod,
-                      child: const Text('Apply'),
+                    ],
+                    onChanged: _changePeriod,
+                  ),
+                  if (_loadingStats) ...[
+                    const SizedBox(width: 12),
+                    SizedBox(
+                      width: 14,
+                      height: 14,
+                      // UX-REVIEW #473: honour OS reduce motion for inline
+                      // spinners (static in-progress mark instead of a loop).
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        value: AppMotion.resolvedProgress(context, null),
+                      ),
                     ),
                   ],
-                ),
+                ],
               ),
-            const SizedBox(height: 8),
-            if (widget.runtimes.isEmpty)
-              const Text('No agents configured')
-            else
-              Flexible(
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: widget.runtimes.length,
-                  itemBuilder: (ctx, i) {
-                    final r = widget.runtimes[i];
-                    final agentId = r.agent.agentId;
-                    // Compare mode reads every window from the single per-agent
-                    // response; normal mode reads only the selected window.
-                    // Agents with no recorded runs in a window are absent from
-                    // it, so each row shows an explicit "no data" rather than a
-                    // misleading 0.
-                    final statLines = <String>[
-                      if (_compare)
-                        for (final p in _fleetStatPeriods) ...[
-                          _timingLine(p, stats?.timingByPeriod[agentId]?[p]),
-                          _tokenLine(p, stats?.tokensByPeriod[agentId]?[p]),
-                        ]
-                      else ...[
-                        _timingLine(_period, stats?.timing[agentId]),
-                        _tokenLine(_period, stats?.tokens[agentId]),
-                      ],
-                    ];
-                    // GET /agents/runtime returns `latest_diary` (the most
-                    // recent entry's content, truncated to 200 chars by the
-                    // router) alongside each agent's diary count. The per-agent
-                    // Runtime dialog already renders it as "Latest Diary", but
-                    // this fleet-wide view dropped it and showed only the count
-                    // — leaving a real backend field with no surface here. Show
-                    // a compact snippet on the row; the full text (and the
-                    // dedicated Diary tab) stays one tap away via onSelectAgent.
-                    final latestDiary = r.latestDiary;
-                    final diaryLine = latestDiary != null &&
-                            latestDiary.trim().isNotEmpty
-                        ? 'Diary: ${latestDiary.length > 120 ? '${latestDiary.substring(0, 120)}…' : latestDiary}'
-                        : null;
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 6),
-                      child: ListTile(
-                        dense: true,
-                        // Match the Agents tab's three-state status display:
-                        // idle is sleeping (woken by an alarm), not running.
-                        //
-                        // This glyph used to carry the agent's status by colour
-                        // alone (`Colors.red`/`orange`/`green`), which ignored
-                        // dark mode, failed contrast on some schemes and was
-                        // invisible to assistive technology (UX-REVIEW #26 /
-                        // the colour-only-status family). The shared [AppIcon]
-                        // resolves the colour from the ambient [ColorScheme]
-                        // through a semantic [StatusTone] (guaranteed contrast
-                        // in light and dark), excludes the decorative glyph
-                        // from the semantics tree and speaks one labelled
-                        // "Status: <label>" node so state is never colour-only.
-                        leading: AppIcon(
-                          switch (r.agent.status) {
-                            'paused' => Icons.pause_circle,
-                            'idle' => Icons.nightlight_round,
-                            _ => Icons.play_circle,
-                          },
-                          tone: switch (r.agent.status) {
-                            'paused' => StatusTone.danger,
-                            'idle' => StatusTone.warning,
-                            _ => StatusTone.success,
-                          },
-                          semanticLabel:
-                              'Status: ${AppDisplayLabel.status(r.agent.status)}',
+              // The by-agent routers accept a comma-separated `periods` list and
+              // return every window in one response. This toggle exposes that
+              // capability instead of forcing one dialog per window (the global
+              // stats dialog already offers the same comparison).
+              // This used to be an 18x18 `Checkbox` with
+              // `materialTapTargetSize: shrinkWrap` and a disconnected sibling
+              // `Text`: an 18dp hit area (far below the 48dp minimum) whose
+              // semantics node was an unnamed "checkbox". The shared
+              // [SettingsCheckbox] keeps the default padded >=48dp target and
+              // `MergeSemantics` folds the visible label into the checkbox's own
+              // actionable node, so it is spoken as "Compare all periods,
+              // checkbox" and tapping the label toggles it too.
+              SettingsCheckbox(
+                label: 'Compare all periods',
+                value: _compare,
+                onChanged: _toggleCompare,
+              ),
+              if (_customOpen)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _customPeriodCtrl,
+                          decoration: InputDecoration(
+                            labelText: 'Window (e.g. 6h, 30d, 0.5h, all)',
+                            errorText: _customError,
+                            isDense: true,
+                          ),
+                          onSubmitted: (_) => _applyCustomPeriod(),
                         ),
-                        title: Text(
-                          r.agent.name,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        subtitle: Text(
-                          [
-                            'CW ${r.contextWindow}  ·  Notes ${r.notesCount}  ·  '
-                            'Diary ${r.diaryCount}  ·  Alarms '
-                            '${widget.alarmCounts[r.agent.agentId] ?? r.alarmsCount}',
-                            'Apps ${r.enabledAppsCount}/${r.installedAppsCount} enabled  ·  '
-                            'Tabs ${r.openTabs.length}  ·  Actions ${r.recentActions.length}',
-                            ?diaryLine,
-                            ...statLines,
-                          ].join('\n'),
-                          style: Theme.of(ctx).textTheme.bodySmall,
-                        ),
-                        isThreeLine: true,
-                        onTap: () => widget.onSelectAgent(r.agent),
                       ),
-                    );
-                  },
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        onPressed: _applyCustomPeriod,
+                        child: const Text('Apply'),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-          ],
+              const SizedBox(height: 8),
+              if (widget.runtimes.isEmpty)
+                const Text('No agents configured')
+              else
+                Flexible(
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: widget.runtimes.length,
+                    itemBuilder: (ctx, i) {
+                      final r = widget.runtimes[i];
+                      final agentId = r.agent.agentId;
+                      // Compare mode reads every window from the single per-agent
+                      // response; normal mode reads only the selected window.
+                      // Agents with no recorded runs in a window are absent from
+                      // it, so each row shows an explicit "no data" rather than a
+                      // misleading 0.
+                      final statLines = <String>[
+                        if (_compare)
+                          for (final p in _fleetStatPeriods) ...[
+                            _timingLine(p, stats?.timingByPeriod[agentId]?[p]),
+                            _tokenLine(p, stats?.tokensByPeriod[agentId]?[p]),
+                          ]
+                        else ...[
+                          _timingLine(_period, stats?.timing[agentId]),
+                          _tokenLine(_period, stats?.tokens[agentId]),
+                        ],
+                      ];
+                      // GET /agents/runtime returns `latest_diary` (the most
+                      // recent entry's content, truncated to 200 chars by the
+                      // router) alongside each agent's diary count. The per-agent
+                      // Runtime dialog already renders it as "Latest Diary", but
+                      // this fleet-wide view dropped it and showed only the count
+                      // — leaving a real backend field with no surface here. Show
+                      // a compact snippet on the row; the full text (and the
+                      // dedicated Diary tab) stays one tap away via onSelectAgent.
+                      final latestDiary = r.latestDiary;
+                      final diaryLine = latestDiary != null &&
+                              latestDiary.trim().isNotEmpty
+                          ? 'Diary: ${latestDiary.length > 120 ? '${latestDiary.substring(0, 120)}…' : latestDiary}'
+                          : null;
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 6),
+                        child: ListTile(
+                          dense: true,
+                          // Match the Agents tab's three-state status display:
+                          // idle is sleeping (woken by an alarm), not running.
+                          //
+                          // This glyph used to carry the agent's status by colour
+                          // alone (`Colors.red`/`orange`/`green`), which ignored
+                          // dark mode, failed contrast on some schemes and was
+                          // invisible to assistive technology (UX-REVIEW #26 /
+                          // the colour-only-status family). The shared [AppIcon]
+                          // resolves the colour from the ambient [ColorScheme]
+                          // through a semantic [StatusTone] (guaranteed contrast
+                          // in light and dark), excludes the decorative glyph
+                          // from the semantics tree and speaks one labelled
+                          // "Status: <label>" node so state is never colour-only.
+                          leading: AppIcon(
+                            switch (r.agent.status) {
+                              'paused' => Icons.pause_circle,
+                              'idle' => Icons.nightlight_round,
+                              _ => Icons.play_circle,
+                            },
+                            tone: switch (r.agent.status) {
+                              'paused' => StatusTone.danger,
+                              'idle' => StatusTone.warning,
+                              _ => StatusTone.success,
+                            },
+                            semanticLabel:
+                                'Status: ${AppDisplayLabel.status(r.agent.status)}',
+                          ),
+                          title: Text(
+                            r.agent.name,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: Text(
+                            [
+                              'CW ${r.contextWindow}  ·  Notes ${r.notesCount}  ·  '
+                              'Diary ${r.diaryCount}  ·  Alarms '
+                              '${widget.alarmCounts[r.agent.agentId] ?? r.alarmsCount}',
+                              'Apps ${r.enabledAppsCount}/${r.installedAppsCount} enabled  ·  '
+                              'Tabs ${r.openTabs.length}  ·  Actions ${r.recentActions.length}',
+                              ?diaryLine,
+                              ...statLines,
+                            ].join('\n'),
+                            style: Theme.of(ctx).textTheme.bodySmall,
+                          ),
+                          isThreeLine: true,
+                          onTap: () => widget.onSelectAgent(r.agent),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
       actions: [
