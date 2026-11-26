@@ -126,7 +126,13 @@ void main() {
     await settle(tester);
     await settle(tester);
     if (section == 'Context') {
-      await tester.tap(find.widgetWithText(FilterChip, 'Context'));
+      // The Runtime dialog's detail rows can push this chip off the visible
+      // portion of the dialog at some text scales; a bare tap then hits the
+      // sticky section-nav bar instead. Scroll it into view first so the test
+      // is robust to row-height changes rather than pinned to a coordinate.
+      final chip = find.widgetWithText(FilterChip, 'Context');
+      await tester.ensureVisible(chip);
+      await tester.tap(chip);
       await settle(tester);
       await settle(tester);
     }
@@ -183,6 +189,21 @@ void main() {
         expect(none.style!.fontSize, AppTypography.textTheme.bodySmall!.fontSize);
       }
       expectThemedCaption(tester, 'Go to agent data', theme);
+
+      // The six runtime detail rows were the last raw `fontSize: 12` literals
+      // anywhere in the shell. They now inherit the bodySmall token (the same
+      // 12sp, so layout is unchanged) and speak one coherent "$label: $value"
+      // phrase instead of two disconnected Text nodes. The combined semantics
+      // label is the regression guard: pre-fix there was no such node. The size
+      // assertions lock both rows to the bodySmall token under either theme.
+      final rowLabel = tester.widget<Text>(find.text('Context Window'));
+      expect(rowLabel.style!.fontSize,
+          AppTypography.textTheme.bodySmall!.fontSize);
+      expect(rowLabel.style!.fontWeight, FontWeight.w600);
+      final rowValue = tester.widget<Text>(find.text('4096'));
+      expect(rowValue.style!.fontSize,
+          AppTypography.textTheme.bodySmall!.fontSize);
+      expect(find.bySemanticsLabel('Context Window: 4096'), findsOneWidget);
     });
   }
 

@@ -1564,16 +1564,39 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   Widget _runtimeRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label,
-              style: const TextStyle(
-                  fontWeight: FontWeight.w600, fontSize: 12)),
-          Text(value, style: const TextStyle(fontSize: 12)),
-        ],
+    // These were the last two raw `fontSize: 12` literals left in the Settings
+    // shell — sibling detail rows and the dialogs around them already inherit
+    // the app's single AppTypography scale, so a pinned 12px ignores the OS
+    // text-size setting and drifts from every other row (UX-REVIEW #74/#322).
+    // `bodySmall` is the same 12sp token, so the change is value-for-value and
+    // cannot shift the dialog layout. Keep the label's emphasis via a token
+    // copyWith, as the surrounding themed rows do.
+    //
+    // The two sibling `Text`s were also announced as disconnected nodes ("Notes",
+    // then "3"). Fold them into one coherent "$label: $value" phrase — the same
+    // contract the shared `DetailRow` (pass 15) gives every other detail row —
+    // with the visuals excluded so the phrase is not spoken twice. This is a
+    // semantics-only wrapper: the widget tree and layout are unchanged.
+    final textTheme = Theme.of(context).textTheme;
+    return Semantics(
+      container: true,
+      label: '$label: $value',
+      child: ExcludeSemantics(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                label,
+                style: textTheme.bodySmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Text(value, style: textTheme.bodySmall),
+            ],
+          ),
+        ),
       ),
     );
   }
