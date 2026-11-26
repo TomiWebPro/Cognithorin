@@ -77,6 +77,14 @@ class _SettingsScreenState extends State<SettingsScreen>
   late final SettingsService _settingsService;
   late final AppService _appService;
   late final TabController _tabController;
+  /// Drives the permanently-mounted wide sidebar. On a short viewport the ten
+  /// destinations can exceed the available height, so it needs its own scroll
+  /// controller (and a discoverable scrollbar) to reach the lower items (UX-REVIEW #524).
+  final ScrollController _sidebarScrollController = ScrollController();
+  /// Stable identities for the sidebar destinations, so a tab change driven by
+  /// a TabBarView swipe can scroll the newly selected item back into view.
+  final List<GlobalKey> _sidebarItemKeys =
+      List<GlobalKey>.generate(_settingsTabs.length, (_) => GlobalKey());
   final DataCache _cache = DataCache.instance;
   /// Tab bodies are expensive: several start authenticated loads in initState.
   /// Keep a placeholder until the user first selects a destination, then retain
@@ -151,6 +159,31 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (!mounted || index == _lastTabIndex) return;
     _lastTabIndex = index;
     setState(() => _visitedTabs.add(index));
+    _revealSidebarSelection(index);
+  }
+
+  /// Bring the selected sidebar destination into view when the tab changes.
+  ///
+  /// The TabBarView is swipeable, so selection is not only driven by tapping a
+  /// sidebar item: on a short viewport (a landscape phone, split screen, a small
+  /// desktop window) swiping to Time/Security changed `_tabController.index` and
+  /// recoloured a row that sat below the fold, leaving no visible indication of
+  /// which tab was active and nothing hinting the sidebar scrolled. This is the
+  /// single tab-change hook, so it covers both swipe- and tap-driven changes.
+  /// The compact shell has no sidebar, so the key has no context and we bail out.
+  void _revealSidebarSelection(int index) {
+    if (!mounted || index < 0 || index >= _sidebarItemKeys.length) return;
+    final itemContext = _sidebarItemKeys[index].currentContext;
+    if (itemContext == null) return;
+    final duration = AppMotion.reduceMotion(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 200);
+    Scrollable.ensureVisible(
+      itemContext,
+      duration: duration,
+      curve: Curves.easeOut,
+      alignment: 0.5,
+    );
   }
 
   /// The single tab-switch path for every Settings destination — the wide
@@ -175,6 +208,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   void dispose() {
     widget.backendService.removeListener(_onBackendChanged);
     _tabController.dispose();
+    _sidebarScrollController.dispose();
     super.dispose();
   }
 
@@ -1934,18 +1968,33 @@ class _SettingsScreenState extends State<SettingsScreen>
             ),
             const Divider(height: 1),
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                children: [
-                  for (int i = 0; i < _settingsTabs.length; i++)
-                    _SidebarItem(
-                      icon: _settingsTabs[i].icon,
-                      label: _settingsTabs[i].label,
-                      selected: _tabController.index == i,
-                      expanded: _sidebarExpanded,
-                      onTap: () => _goToTab(i),
-                    ),
-                ],
+              // A scrollbar makes the overflow discoverable on a short viewport;
+              // the controller is shared so [Scrollable.ensureVisible] can act on
+              // it when a swipe-driven tab change selects a below-the-fold item
+              // (UX-REVIEW #524).
+              child: Scrollbar(
+                controller: _sidebarScrollController,
+                child: SingleChildScrollView(
+                  controller: _sidebarScrollController,
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  // A Column (rather than a lazy ListView) keeps all ten items
+                  // mounted, so _revealSidebarSelection can always find the
+                  // selected item's context with its GlobalKey even when it is
+                  // far below the fold (#524).
+                  child: Column(
+                    children: [
+                      for (int i = 0; i < _settingsTabs.length; i++)
+                        _SidebarItem(
+                          key: _sidebarItemKeys[i],
+                          icon: _settingsTabs[i].icon,
+                          label: _settingsTabs[i].label,
+                          selected: _tabController.index == i,
+                          expanded: _sidebarExpanded,
+                          onTap: () => _goToTab(i),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ],
@@ -2344,6 +2393,7 @@ class _SidebarItem extends StatelessWidget {
   final VoidCallback onTap;
 
   const _SidebarItem({
+    super.key,
     required this.icon,
     required this.label,
     required this.selected,
