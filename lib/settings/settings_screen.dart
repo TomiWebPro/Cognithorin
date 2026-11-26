@@ -487,14 +487,40 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   Future<void> _deleteAgent(String agentId) async {
-    setState(() => _agents.removeWhere((a) => a.agentId == agentId));
+    final idx = _agents.indexWhere((a) => a.agentId == agentId);
+    if (idx < 0) return;
+    final old = _agents[idx];
+    setState(() => _agents.removeAt(idx));
     _ensureFocusedAgentValid(_agents);
     try {
       await _agentService.deleteAgent(agentId);
       _cache.invalidateGroup('agents');
+      // A disconnect can dispose this shell while the DELETE is in flight;
+      // never show feedback through a dead context (UX-REVIEW #360).
+      if (!mounted) return;
       _showSuccess('Agent deleted');
     } catch (e) {
-      _loadAgents();
+      // UX-REVIEW #281: the old failure path called `_loadAgents()` (which
+      // swallows a fetch error when the list is non-empty). When the backend
+      // had committed the delete before the response was lost, that reload
+      // simply confirmed the agent was gone — leaving it permanently missing
+      // with no way to recover it from this screen. Mirror the safe provider-
+      // delete rollback (#407): keep the removed record, re-resolve by id after
+      // the await (a background reload or another delete can replace/shorten
+      // `_agents` in the gap), skip the rollback if a reload already restored
+      // it, and clamp the insertion point so a shorter list cannot throw a
+      // RangeError. Guard `mounted` first.
+      if (!mounted) return;
+      setState(() {
+        final currentIdx = _agents.indexWhere((a) => a.agentId == agentId);
+        if (currentIdx < 0) {
+          _agents.insert(idx.clamp(0, _agents.length), old);
+        }
+      });
+      _ensureFocusedAgentValid(_agents);
+      // Error wording is intentionally left unchanged (the shared friendly-
+      // error migration is the separate, app-wide #210 finding); this fix is
+      // scoped to keeping the deleted record recoverable after a failed write.
       _showError(e.toString());
     }
   }
