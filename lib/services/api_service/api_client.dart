@@ -557,6 +557,13 @@ class ApiClient {
     required Map<String, String> fields,
     CancelToken? cancelToken,
   }) async {
+    // `postForm` is a credential-bearing tier too: form fields are the classic
+    // OAuth2 password-grant shape (`username`/`password` in an
+    // x-www-form-urlencoded body), and this client already sends a Bearer JWT
+    // with them. It must fail closed for the same targets as `postRaw` — guard
+    // before constructing the URI so no form body is encoded and no socket is
+    // opened for a public or (unopted-in) local-network cleartext target.
+    _guardCredentialTransport();
     final uri = Uri.parse('$_baseUrl$path');
     final headers = <String, String>{
       'Content-Type': 'application/x-www-form-urlencoded',
