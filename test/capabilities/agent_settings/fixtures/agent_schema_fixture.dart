@@ -181,6 +181,55 @@ const Map<String, dynamic> composedAgentSchemaMap = {
   ],
 };
 
+/// A schema carrying field types this client does not understand. It models a
+/// newer backend sending a contribution the host cannot render yet: the fields
+/// must stay read-only, show an explicit unsupported badge, and keep their raw
+/// values instead of being coerced into editors or On/Off strings.
+const Map<String, dynamic> unsupportedTypeSchemaMap = {
+  'agent_revision': 4,
+  'sections': [
+    {
+      'id': 'core.identity',
+      'scope': 'core',
+      'label': 'Identity',
+      'fields': [
+        {
+          // `name` is normally writable, but this type is unknown.
+          'key': 'name',
+          'type': 'vector',
+          'label': 'Name',
+          'value': {'dim': 3},
+          'source': 'agent_override',
+        },
+        {
+          // Not writable *and* unknown; still reports the type honestly.
+          'key': 'future_flag',
+          'type': 'tricolor',
+          'label': 'Future flag',
+          'value': true,
+          'source': 'agent_override',
+        },
+      ],
+    },
+    {
+      'id': 'app.future_app',
+      'scope': 'app',
+      'app_id': 'future_app',
+      'state': 'enabled',
+      'label': 'Future app',
+      'fields': [
+        {
+          'key': 'app.future_app.payload',
+          'type': 'vector',
+          'label': 'Payload',
+          'value': [1, 2],
+          'source': 'agent_override',
+        },
+      ],
+    },
+  ],
+};
+
 /// Test helper: the fixture with one section's `state` overridden.
 Map<String, dynamic> schemaMapWithAppState(String sectionId, String state) {
   final sections = (composedAgentSchemaMap['sections'] as List)

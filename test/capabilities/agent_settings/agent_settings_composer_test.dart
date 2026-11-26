@@ -192,4 +192,41 @@ void main() {
       expect(notify.canEdit, isFalse);
     });
   });
+
+  group('unknown field types', () {
+    final composed = const AgentSettingsComposer().compose(
+      AgentSettingsSchema.fromMap(unsupportedTypeSchemaMap),
+    );
+
+    test('a normally writable key is not editable when its type is unknown', () {
+      final field = fieldWith(composed, 'name');
+
+      expect(field.field.isSupportedType, isFalse);
+      expect(field.canEdit, isFalse,
+          reason: 'an unknown type must never get a text box that corrupts data');
+      expect(field.readOnlyReason, ReadOnlyReason.unsupportedType);
+    });
+
+    test('unknown types report themselves even outside the writable set', () {
+      expect(fieldWith(composed, 'future_flag').readOnlyReason,
+          ReadOnlyReason.unsupportedType);
+      expect(
+        fieldWith(composed, 'app.future_app.payload').readOnlyReason,
+        ReadOnlyReason.unsupportedType,
+        reason: 'app contributions can carry newer field types too',
+      );
+    });
+
+    test('all declared types the host supports stay recognised', () {
+      for (final type in hostSupportedFieldTypes) {
+        final field = ResolvedSettingsField(
+          key: 'k_$type',
+          type: type,
+          label: type,
+          source: 'manifest_default',
+        );
+        expect(field.isSupportedType, isTrue, reason: type);
+      }
+    });
+  });
 }

@@ -32,6 +32,7 @@ enum ReadOnlyReason {
   inactiveApp,
   appScoped,
   backendIgnored,
+  unsupportedType,
 }
 
 extension ReadOnlyReasonLabel on ReadOnlyReason {
@@ -41,6 +42,7 @@ extension ReadOnlyReasonLabel on ReadOnlyReason {
         ReadOnlyReason.inactiveApp => 'Inactive app — does not apply',
         ReadOnlyReason.appScoped => 'App setting — no write route yet',
         ReadOnlyReason.backendIgnored => 'Read-only — backend ignores this field',
+        ReadOnlyReason.unsupportedType => 'Read-only — unsupported field type',
       };
 }
 
@@ -135,10 +137,14 @@ class AgentSettingsComposer {
       );
 
   /// A field is editable only when it is a core field of a type the backend
-  /// writes, is neither locked nor derived, and lives in the writable set.
+  /// writes, is neither locked nor derived, lives in the writable set, and is
+  /// a type this client can render. An unknown type must never be offered an
+  /// editor — that would be the "text box that corrupts data" the plugin
+  /// contract forbids (CAPABILITY_PLUGIN_API.md §11).
   bool _canEdit(SettingsSection section, ResolvedSettingsField field) =>
       section.isActive &&
       section.scope == SettingsScope.core &&
+      field.isSupportedType &&
       !field.derived &&
       !field.locked &&
       writableFields.contains(field.key);
@@ -150,6 +156,7 @@ class AgentSettingsComposer {
     if (!section.isActive) return ReadOnlyReason.inactiveApp;
     if (field.derived) return ReadOnlyReason.derived;
     if (field.locked) return ReadOnlyReason.locked;
+    if (!field.isSupportedType) return ReadOnlyReason.unsupportedType;
     if (section.scope == SettingsScope.app) return ReadOnlyReason.appScoped;
     if (!writableFields.contains(field.key)) return ReadOnlyReason.backendIgnored;
     return null;

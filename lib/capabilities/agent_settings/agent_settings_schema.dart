@@ -11,6 +11,26 @@ library;
 /// app keys are namespaced as `app.<plugin_id>.<key>`.
 enum SettingsScope { core, app }
 
+/// Field types this client can render honestly (CAPABILITY_PLUGIN_API.md §5.1,
+/// `host_contract.field_types`). A backend schema may declare a newer type;
+/// until `GET /capabilities` exists this is the declared host capability set.
+/// Unknown types are never coerced into a text box: they degrade to a
+/// read-only raw value with an explicit unsupported badge.
+const Set<String> hostSupportedFieldTypes = <String>{
+  'string',
+  'secret',
+  'integer',
+  'number',
+  'boolean',
+  'enum',
+  'path',
+  'directory',
+  'host_list',
+  'string_list',
+  'duration',
+  'json',
+};
+
 bool _asBool(Object? value, {required bool fallback}) =>
     value is bool ? value : fallback;
 
@@ -97,6 +117,11 @@ class ResolvedSettingsField {
     if (current is List) return current.join(', ');
     return current.toString();
   }
+
+  /// Whether the host understands this field's declared type. An unknown type
+  /// must be rendered read-only with an unsupported badge, never silently
+  /// coerced to a string (CAPABILITY_PLUGIN_API.md §2 rule 3 and §5.1).
+  bool get isSupportedType => hostSupportedFieldTypes.contains(type);
 }
 
 /// A declared section of the composed agent-settings surface.

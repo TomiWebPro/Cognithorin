@@ -13,12 +13,16 @@ ComposedAgentSettings get composed => const AgentSettingsComposer().compose(
 Future<void> pumpView(
   WidgetTester tester, {
   void Function(String key, Object? value)? onChanged,
+  ComposedAgentSettings? settings,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
       home: Scaffold(
         body: SingleChildScrollView(
-          child: AgentSettingsView(composed: composed, onFieldChanged: onChanged),
+          child: AgentSettingsView(
+            composed: settings ?? composed,
+            onFieldChanged: onChanged,
+          ),
         ),
       ),
     ),
@@ -185,6 +189,86 @@ void main() {
 
       expect(find.byType(Switch), findsNothing);
       expect(valueOf(tester, 'show_time'), 'On');
+    });
+  });
+
+  group('AgentSettingsView unknown field types', () {
+    final calls = <String>[];
+
+    ComposedAgentSettings composeUnknown() =>
+        const AgentSettingsComposer().compose(
+          AgentSettingsSchema.fromMap(unsupportedTypeSchemaMap),
+        );
+
+    testWidgets('shows an explicit unsupported badge instead of coercing',
+        (tester) async {
+      await pumpView(tester, settings: composeUnknown());
+
+      // The exact type is named, so a newer backend contribution is visible
+      // as unsupported rather than silently rendered as a normal value.
+      expect(find.text('Unsupported type: vector — read-only'), findsWidgets);
+      expect(find.text('Unsupported type: tricolor — read-only'), findsOneWidget);
+    });
+
+    testWidgets('renders the raw JSON value read-only with no editor',
+        (tester) async {
+      calls.clear();
+      await pumpView(
+        tester,
+        settings: composeUnknown(),
+        onChanged: (key, value) => calls.add('$key:$value'),
+      );
+
+      // A structured value is shown verbatim, not joined/coerced into a string
+      // this client pretends to understand.
+      expect(valueOf(tester, 'name'), '{"dim":3}');
+      expect(valueOf(tester, 'app.future_app.payload'), '[1,2]');
+      expect(find.byType(Switch), findsNothing);
+      expect(calls, isEmpty);
+    });
+
+    testWidgets('a derived unknown field keeps both its reason and its badge',
+        (tester) async {
+      final derivedUnknown = {
+        'agent_revision': 1,
+        'sections': [
+          {
+            'id': 'core.model',
+            'scope': 'core',
+            'label': 'Model',
+            'fields': [
+              {
+                'key': 'effective_embedding',
+                'type': 'vector',
+                'label': 'Embedding',
+                'value': [0.1],
+                'source': 'derived',
+              },
+            ],
+          },
+        ],
+      };
+      await pumpView(
+        tester,
+        settings: const AgentSettingsComposer().compose(
+          AgentSettingsSchema.fromMap(derivedUnknown),
+        ),
+      );
+
+      expect(
+        find.descendant(
+          of: fieldByKey('effective_embedding'),
+          matching: find.text('Derived — cannot be edited'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: fieldByKey('effective_embedding'),
+          matching: find.text('Unsupported type: vector'),
+        ),
+        findsOneWidget,
+      );
     });
   });
 }

@@ -6,6 +6,8 @@
 /// control that pretends to save.
 library;
 
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import 'agent_settings_composer.dart';
@@ -111,8 +113,24 @@ class AgentSettingsView extends StatelessWidget {
     );
   }
 
+  /// An unknown type is shown as its raw value (JSON for structured data), not
+  /// run through [ResolvedSettingsField.displayValue]'s On/Off/list coercion —
+  /// that would present a value this client cannot interpret as a valid one.
+  String _rawValue(Object? value) {
+    if (value == null) return '-';
+    if (value is Map || value is List) {
+      try {
+        return jsonEncode(value);
+      } catch (_) {
+        return value.toString();
+      }
+    }
+    return value.toString();
+  }
+
   Widget _field(BuildContext context, ComposedField composed) {
     final field = composed.field;
+    final unsupported = !field.isSupportedType;
     final editableBoolean =
         composed.canEdit && field.type == 'boolean' && onFieldChanged != null;
     return KeyedSubtree(
@@ -137,7 +155,7 @@ class AgentSettingsView extends StatelessWidget {
                     onChanged: (value) => onFieldChanged!(field.key, value),
                   )
                 else
-                  Text(field.displayValue,
+                  Text(unsupported ? _rawValue(field.value) : field.displayValue,
                       style: const TextStyle(fontSize: 13)),
               ],
             ),
@@ -151,13 +169,23 @@ class AgentSettingsView extends StatelessWidget {
                       style: const TextStyle(fontSize: 11, color: Colors.grey)),
                 if (composed.readOnlyReason != null)
                   Text(
-                    composed.readOnlyReason!.label,
+                    composed.readOnlyReason == ReadOnlyReason.unsupportedType
+                        ? 'Unsupported type: ${field.type} — read-only'
+                        : composed.readOnlyReason!.label,
                     style: TextStyle(
                         fontSize: 11,
                         color: composed.readOnlyReason == ReadOnlyReason.inactiveApp
                             ? Colors.grey
                             : Colors.orange.shade800),
                   ),
+                // A derived/locked/inactive field reports that more specific
+                // reason above, but an unknown type still needs its own honest
+                // badge so the value is never mistaken for a supported one.
+                if (unsupported &&
+                    composed.readOnlyReason != ReadOnlyReason.unsupportedType)
+                  Text('Unsupported type: ${field.type}',
+                      style: const TextStyle(
+                          fontSize: 11, color: Colors.deepOrange)),
                 // "Locked by policy" alone does not answer *why*. The backend's
                 // locked_reason is parsed by the schema model but was dropped
                 // here, leaving the user unable to explain the effective value.
