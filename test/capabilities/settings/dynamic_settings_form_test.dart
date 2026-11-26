@@ -44,6 +44,14 @@ List<dynamic> _typeFields() {
       as List<dynamic>;
 }
 
+List<dynamic> _stringyFields() {
+  final fixture = jsonDecode(File(
+          'test/capabilities/settings/fixtures/plugin_v2_stringy_flags.json')
+      .readAsStringSync()) as Map<String, dynamic>;
+  return (fixture['installation_settings'] as Map<String, dynamic>)['fields']
+      as List<dynamic>;
+}
+
 Widget _form(SettingsFormController controller,
         {Future<void> Function(SettingsSnapshot)? onSubmit}) =>
     MaterialApp(
@@ -131,6 +139,33 @@ void main() {
     expect(received!.values['retries'], 20);
     expect(received!.values['retries'], isA<int>());
     expect(find.text('Enter a whole number'), findsNothing);
+  });
+
+  testWidgets('stringified boolean default renders checked and submits typed bool',
+      (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final controller =
+        SettingsFormController.fromDescriptor(fieldJson: _stringyFields());
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      received = snapshot;
+    }));
+
+    // The manifest carries `"true"`; the box must reflect a real bool, not an
+    // unchecked box backed by a String that would be written back untyped.
+    final checkbox = tester.widget<Checkbox>(find.descendant(
+        of: _input('enabled'), matching: find.byType(Checkbox)));
+    expect(checkbox.value, isTrue);
+
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(received, isNotNull);
+    expect(received!.values['enabled'], isTrue);
+    expect(received!.values['enabled'], isA<bool>());
+    expect(received!.toPayload()['values']['enabled'], isTrue);
   });
 
   testWidgets('visible_when and required_when react to field changes',

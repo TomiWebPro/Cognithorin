@@ -1,0 +1,32 @@
+{
+  "schema_version": 2,
+  "plugin": {
+    "id": "example_stringy_flags",
+    "name": "Manifest with stringified flags"
+  },
+  "installation_settings": {
+    "fields": [
+      {
+        "key": "enabled",
+        "type": "boolean",
+        "label": "Enabled",
+        "default": "true",
+        "apply": "immediate"
+      },
+      {
+        "key": "verbose",
+        "type": "boolean",
+        "label": "Verbose",
+        "default": "1",
+        "apply": "next_turn"
+      },
+      {
+        "key": "endpoint",
+        "type": "string",
+        "label": "Endpoint",
+        "default": "https://example.com",
+        "required": "yes"
+      }
+    ]
+  }
+}

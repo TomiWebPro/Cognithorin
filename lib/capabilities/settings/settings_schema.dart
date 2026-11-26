@@ -447,6 +447,11 @@ class SettingsValueCodec {
         return value == null
             ? (value: null, error: 'Enter a number')
             : (value: value, error: null);
+      case SettingsFieldType.boolean:
+        // A checkbox is not text-edited by the renderer, but callers may feed
+        // text in. Normalise here too so decode/validate/setText agree with
+        // the typed state the controller holds.
+        return (value: _coerceBool(trimmed), error: null);
       case SettingsFieldType.list:
       case SettingsFieldType.array:
         try {
@@ -777,12 +782,23 @@ class SettingsFormController extends ChangeNotifier {
     return spec.options.first.value;
   }
 
+  /// A boolean flag from an unvalidated manifest or resolved read can arrive as
+  /// `"true"`, `"1"` or `"yes"` instead of a JSON boolean. Keeping it a String
+  /// renders an unchecked box and writes an untyped value back to the backend —
+  /// the same defensiveness the old config dialog applied to its `required`
+  /// flag, extended to the value itself. Absent values stay null so an unset
+  /// boolean is still left to the backend default.
+  static Object? _normalizeBoolean(SettingsFieldSpec spec, Object? value) =>
+      spec.type == SettingsFieldType.boolean && value != null
+          ? _coerceBool(value)
+          : value;
+
   /// Normalise the value a form starts from. A JSON manifest may serialise an
   /// integer default as `20.0`; leaving that double in typed state would show
   /// `20.0` in the text box and then fail the field's own integer codec, so the
   /// form could never be saved without the user retyping the field.
   static Object? _normalizeInitial(SettingsFieldSpec spec, Object? value) {
-    final normalized = _normalizeEnum(spec, value);
+    final normalized = _normalizeBoolean(spec, _normalizeEnum(spec, value));
     if (spec.type == SettingsFieldType.integer) {
       final whole = _wholeInt(normalized);
       if (whole != null) return whole;
@@ -959,8 +975,12 @@ class SettingsFormController extends ChangeNotifier {
   void setValue(String key, Object? value) {
     final spec = _byKey[key];
     if (spec == null || spec.isSecret || isReadOnly(key)) return;
-    _values[key] = value;
-    _syncDirty(key, value, _initial[key]);
+    // Normalise at every entry point, not just at construction: a caller may
+    // seed a boolean from a cached config or a resolved read after the form was
+    // built. Typed state must never hold a stringified flag.
+    final typed = _normalizeBoolean(spec, value);
+    _values[key] = typed;
+    _syncDirty(key, typed, _initial[key]);
     notifyListeners();
   }
 

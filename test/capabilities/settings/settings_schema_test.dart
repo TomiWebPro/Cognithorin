@@ -18,6 +18,9 @@ SettingsFieldSpec _spec(String key) => SettingsFieldSpec.fromJson(
 List<dynamic> get _typeFields => (_fixture('plugin_v2_types.json')
         ['installation_settings'] as Map<String, dynamic>)['fields'] as List<dynamic>;
 
+List<dynamic> get _stringyFields => (_fixture('plugin_v2_stringy_flags.json')
+        ['installation_settings'] as Map<String, dynamic>)['fields'] as List<dynamic>;
+
 SettingsFieldSpec _typeSpec(String key) => SettingsFieldSpec.fromJson(
       _typeFields.firstWhere((f) => (f as Map)['key'] == key),
     );
@@ -261,6 +264,51 @@ void main() {
       c.setValue('retries', 30);
       expect(c.snapshot.values['retries'], isA<int>());
       expect(c.snapshot.dirtyValues, {'retries': 30});
+    });
+  });
+
+  group('stringified boolean flags stay typed across the pipeline', () {
+    test('manifest string defaults normalise to bool, not a String', () {
+      final c = SettingsFormController.fromDescriptor(fieldJson: _stringyFields);
+      expect(c.value('enabled'), isTrue);
+      expect(c.value('enabled'), isA<bool>());
+      expect(c.value('verbose'), isTrue);
+      // Stringified required flags are still parsed defensively.
+      expect(c.isRequired('endpoint'), isTrue);
+      expect(c.hasChanges, isFalse);
+
+      expect(c.snapshot.values['enabled'], isTrue);
+      expect(c.snapshot.values['enabled'], isA<bool>());
+    });
+
+    test('setValue/setText/decode agree on a typed boolean', () {
+      final c = SettingsFormController.fromDescriptor(fieldJson: _stringyFields);
+      // A caller may seed a flag after the form was built (cached config,
+      // resolved read). That value must be typed too, not just the default.
+      c.setValue('enabled', 'false');
+      expect(c.value('enabled'), isFalse);
+      expect(c.value('enabled'), isA<bool>());
+      expect(c.isDirty('enabled'), isTrue);
+
+      c.setText('verbose', 'no');
+      expect(c.value('verbose'), isFalse);
+      expect(c.snapshot.dirtyValues['verbose'], isFalse);
+
+      final spec = SettingsFieldSpec.fromJson(_stringyFields.firstWhere(
+          (f) => (f as Map)['key'] == 'enabled'));
+      expect(SettingsValueCodec.decode(spec, '1').value, isTrue);
+      expect(SettingsValueCodec.decode(spec, 'false').value, isFalse);
+      expect(SettingsValidator.validate(spec, true), isNull);
+    });
+
+    test('a resolved stringified boolean never writes a string back', () {
+      final c = SettingsFormController.fromDescriptor(
+        fieldJson: _stringyFields,
+        values: {'enabled': 'false'},
+      );
+      final payload = jsonEncode(c.snapshot.toPayload());
+      expect(payload, contains('"enabled":false'));
+      expect(payload, isNot(contains('"enabled":"false"')));
     });
   });
 
