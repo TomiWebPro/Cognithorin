@@ -230,11 +230,63 @@ class ApiClient {
   /// client's permission.
   bool _allowLocalNetworkCleartextCredentials = false;
 
+  /// Whether a real caller (onboarding, or the connection service restoring a
+  /// persisted decision) has actually configured the cleartext policy.
+  ///
+  /// Mirrors `BackendConnectionService`'s nullable policy: until it is set,
+  /// programmatic callers keep their historical behaviour and the authenticated
+  /// verbs below do not refuse a JWT to a cleartext host. Once onboarding has
+  /// made the visible decision, it governs *every* credential-bearing request,
+  /// not only the username/password login tier — the Bearer JWT is itself a
+  /// credential (and the source of the AES key), so letting it travel to a
+  /// public cleartext host would defeat the login guard.
+  bool _transportPolicyConfigured = false;
+
   bool get allowLocalNetworkCleartextCredentials =>
       _allowLocalNetworkCleartextCredentials;
 
   void setAllowLocalNetworkCleartextCredentials(bool enabled) {
     _allowLocalNetworkCleartextCredentials = enabled;
+    _transportPolicyConfigured = true;
+  }
+
+  /// Fail closed for the JWT-bearing tier once the transport decision is set.
+  ///
+  /// [path] is judged exactly like the login tier's [_guardCredentialTransport]:
+  /// a path that rewrites the authority cannot hide the real destination. An
+  /// unconfigured client is left alone so direct programmatic callers (unit
+  /// tests, non-UI callers) keep their contract.
+  ///
+  /// The visible opt-in itself is enforced where the *password* is sent (the
+  /// login tier and `BackendConnectionService`): a JWT can only exist after
+  /// that tier approved the target, so a local-network session is already
+  /// consented to here. This tier adds the absolute rule that never relaxes:
+  /// a Bearer JWT — the source of the AES key and the credential on every
+  /// authenticated endpoint — must never reach a public cleartext host, even
+  /// if a token was restored onto one out of band. Loopback and HTTPS are
+  /// always eligible; a cleartext LAN target is eligible because its opt-in
+  /// was already checked when the password was posted.
+  void _guardAuthenticatedTransport(String path) {
+    if (!_transportPolicyConfigured || _token == null) return;
+    final target = Uri.tryParse('$_baseUrl$path');
+    final base = Uri.tryParse(_baseUrl);
+    final authorityChanged = base == null ||
+        target == null ||
+        target.scheme != base.scheme ||
+        target.host != base.host ||
+        target.port != base.port ||
+        target.userInfo != base.userInfo;
+    final checked =
+        authorityChanged ? (target?.toString() ?? _baseUrl) : _baseUrl;
+    if (TransportSecurity.allowsCredentials(
+      checked,
+      // The LAN decision was made at the password tier; only the public
+      // "never" rule is enforced again here.
+      allowLocalNetworkCleartext: true,
+    )) {
+      return;
+    }
+    throw CleartextCredentialsBlocked(checked, TransportSecurity.hostZone(checked));
   }
 
   /// Fail closed before any bytes leave the device. See [TransportSecurity].
@@ -508,6 +560,9 @@ class ApiClient {
     Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
+    // The Bearer JWT travels in the request headers; judge the same target the
+    // login tier guards once onboarding has configured the cleartext policy.
+    _guardAuthenticatedTransport(path);
     final headers = <String, String>{
       'Content-Type': 'application/json',
     };
@@ -543,6 +598,7 @@ class ApiClient {
     Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
+    _guardAuthenticatedTransport(path);
     final uri =
         Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
     final response = await _httpWithCancel(
@@ -564,6 +620,7 @@ class ApiClient {
     Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
+    _guardAuthenticatedTransport(path);
     final uri =
         Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
     final response = await _httpWithCancel(
@@ -605,6 +662,9 @@ class ApiClient {
     final credentialPost = path == '/token' || uri.path == '/token';
     if (credentialPost) {
       _guardCredentialTransport(path);
+    } else {
+      // Every other POST carries the Bearer JWT (and an AES body keyed to it).
+      _guardAuthenticatedTransport(path);
     }
     // The backend skips the AES middleware for the excluded paths (see
     // [_isEncryptionExcluded]). Send those bodies plain and read their response
@@ -680,6 +740,7 @@ class ApiClient {
     Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
+    _guardAuthenticatedTransport(path);
     final uri =
         Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
     final excluded = _isEncryptionExcluded(path);
@@ -708,6 +769,7 @@ class ApiClient {
     Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
+    _guardAuthenticatedTransport(path);
     final uri =
         Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
     final excluded = _isEncryptionExcluded(path);
@@ -732,6 +794,7 @@ class ApiClient {
     Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
+    _guardAuthenticatedTransport(path);
     final uri =
         Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
     final headers = <String, String>{
@@ -852,6 +915,7 @@ class ApiClient {
     Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
+    _guardAuthenticatedTransport(path);
     final headers = <String, String>{
       'Content-Type': 'application/json',
     };
