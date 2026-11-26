@@ -71,4 +71,41 @@ void main() {
     expect(rows, hasLength(1));
     expect(rows.single.appId, 'ok');
   });
+
+  test('a malformed row cannot take down the whole catalog load', () async {
+    // The v1 backend does not validate list rows. A row with a non-string
+    // `app_id` (or any other field the strict record factory casts) must be
+    // skipped like a non-object row instead of throwing and hiding the valid
+    // capabilities behind it.
+    fake.jsonGet('/apps/all', [
+      <String, dynamic>{'app_id': 123, 'name': 'Bad'},
+      <String, dynamic>{'app_id': 'ok', 'name': 'OK'},
+    ]);
+
+    final rows = await withFakeHttp(fake, () => service.loadCatalog());
+
+    expect(rows, hasLength(1));
+    expect(rows.single.appId, 'ok');
+  });
+
+  test('a malformed installation row cannot hide valid installations', () async {
+    fake.jsonGet('/agents/agent-1/apps', [
+      <String, dynamic>{
+        'agent_id': 'agent-1',
+        'app_id': 'bad',
+        'is_enabled': 'not-a-bool',
+      },
+      <String, dynamic>{
+        'agent_id': 'agent-1',
+        'app_id': 'ok',
+        'is_enabled': true,
+      },
+    ]);
+
+    final rows =
+        await withFakeHttp(fake, () => service.loadInstallations('agent-1'));
+
+    expect(rows, hasLength(1));
+    expect(rows.single.appId, 'ok');
+  });
 }

@@ -7,9 +7,11 @@
 ///   * `GET /agents/{id}/apps`   — one agent's installations.
 ///
 /// There is no agent-settings endpoint yet, so this service deliberately does
-/// not offer one: nothing is fabricated to fill the gap. Non-object rows are
-/// skipped defensively because the backend does not validate its manifest
-/// column; the raw manifest string is left intact for the adapter to preserve.
+/// not offer one: nothing is fabricated to fill the gap. Rows the backend
+/// returned with an unreadable shape are skipped defensively because it does
+/// not validate its list rows or manifest column; the raw manifest string is
+/// left intact for the adapter to preserve. One bad row can never hide the
+/// valid capabilities behind it.
 library;
 
 import 'api_client.dart';
@@ -36,22 +38,40 @@ class CapabilityService implements CapabilitySource {
   /// `{agent_id}` route parameter receives the exact id.
   static String _segment(String value) => Uri.encodeComponent(value);
 
+  /// Parse one list row into a typed record, skipping rows the unvalidated
+  /// backend cannot express. The v1 routes return raw JSON with no schema
+  /// validation: a row can be a scalar, or a map whose identity/flags are the
+  /// wrong type. The record factories use strict casts, so one such row would
+  /// throw out of the whole load and hide every valid capability behind it.
+  /// Skipping an unreadable row matches the existing non-object handling and
+  /// invents no backend state — a value that cannot be read as a typed record
+  /// is not silently coerced into one either.
+  static List<T> _parseRows<T>(
+    List<dynamic> rows,
+    T Function(Map<String, dynamic> json) parse,
+  ) {
+    final out = <T>[];
+    for (final row in rows) {
+      if (row is! Map) continue;
+      try {
+        out.add(parse(Map<String, dynamic>.from(row)));
+      } catch (_) {
+        // Unreadable row: not a capability this host can safely render.
+      }
+    }
+    return out;
+  }
+
   @override
   Future<List<AppRecord>> loadCatalog() async {
     final list = await _client.getList('/apps/all');
-    return list
-        .whereType<Map>()
-        .map((e) => AppRecord.fromJson(Map<String, dynamic>.from(e)))
-        .toList();
+    return _parseRows<AppRecord>(list, AppRecord.fromJson);
   }
 
   @override
   Future<List<AgentAppRecord>> loadInstallations(String agentId) async {
     final list =
         await _client.getList('/agents/${_segment(agentId)}/apps');
-    return list
-        .whereType<Map>()
-        .map((e) => AgentAppRecord.fromJson(Map<String, dynamic>.from(e)))
-        .toList();
+    return _parseRows<AgentAppRecord>(list, AgentAppRecord.fromJson);
   }
 }
