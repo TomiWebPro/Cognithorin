@@ -8,6 +8,8 @@ import '../../capabilities/browser/config_readiness.dart';
 import '../../capabilities/browser/no_settings_dialog.dart';
 import '../../capabilities/browser/uninstall_impact.dart';
 import '../../capabilities/browser/missing_sources.dart';
+import '../../capabilities/browser/update_gap.dart';
+import '../../capabilities/browser/update_gap_notice.dart';
 import '../../services/api_service/api_client.dart';
 import '../../services/cancel_token.dart';
 import '../../services/api_service/app_service.dart';
@@ -900,6 +902,16 @@ class _AppsTabState extends State<AppsTab> {
                     entries: missingSources,
                     agents: widget.agents,
                     onUninstall: _uninstallApp,
+                  ),
+                  // The capability API's `updating` state cannot be derived from
+                  // this backend: registry metadata is overwritten on manifest
+                  // change with no migration, revision or revalidation. Make that
+                  // gap readable once for the whole browser instead of faking a
+                  // state or offering a reconcile control that cannot succeed.
+                  UpdateGapNotice(
+                    gap: inspectUpdateGap(
+                      _agentApps.values.expand((rows) => rows),
+                    ),
                   ),
                 ],
               );
