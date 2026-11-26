@@ -84,6 +84,51 @@ void main() {
     });
   });
 
+  group('the LAN cleartext opt-in is per-client', () {
+    // ApiClient deliberately keeps the opt-in as an instance field, not a global
+    // static, so one client's development consent can never authorize a
+    // plaintext password on a *different* client. If that invariant ever
+    // regresses (e.g. someone hoists the flag to a `static`), a second client —
+    // including one pointed at a different backend — would silently inherit
+    // permission to send credentials over cleartext. Pin it with two independent
+    // clients sharing nothing but the test zone.
+    test('opting one client in never opts another client in', () async {
+      final fakeA = FakeHttp();
+      final fakeB = FakeHttp();
+      fakeA.jsonPost('/token', {'access_token': 'a-jwt'});
+      fakeB.jsonPost('/token', {'access_token': 'b-jwt'});
+      final clientA = ApiClient()..setBaseUrl('http://192.168.1.10:4464');
+      final clientB = ApiClient()..setBaseUrl('http://192.168.1.11:4464');
+
+      clientA.setAllowLocalNetworkCleartextCredentials(true);
+
+      expect(clientA.allowLocalNetworkCleartextCredentials, isTrue);
+      expect(
+        clientB.allowLocalNetworkCleartextCredentials,
+        isFalse,
+        reason: 'A second client must not inherit another client’s '
+            'development opt-in',
+      );
+
+      // The opted-in client is allowed to post credentials to its LAN host.
+      final resultA = await withFakeHttp(
+        fakeA,
+        () => clientA.postRaw('/token', body: {'username': 'admin'}),
+      );
+      expect(resultA, {'access_token': 'a-jwt'});
+      // A separate client at a different LAN host is still refused, before any
+      // bytes are encoded or a socket is opened on its behalf.
+      await withFakeHttp(fakeB, () async {
+        await expectLater(
+          () => clientB.postRaw('/token', body: {'username': 'admin'}),
+          throwsA(isA<CleartextCredentialsBlocked>()),
+        );
+      });
+      expect(fakeA.requests, hasLength(1));
+      expect(fakeB.requests, isEmpty);
+    });
+  });
+
   group('JWT placement on authenticated verbs', () {
     late FakeHttp fake;
     late ApiClient client;
