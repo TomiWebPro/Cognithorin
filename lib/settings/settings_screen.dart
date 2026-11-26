@@ -10,10 +10,12 @@ import '../services/api_service/app_service.dart';
 import '../services/api_service/models.dart';
 import '../services/backend_service.dart';
 import '../services/cache_service.dart';
+import '../reuseable_widgets/app_icon.dart';
 import '../reuseable_widgets/app_snack_bar.dart';
 import '../reuseable_widgets/error_with_retry.dart';
 import '../reuseable_widgets/shimmer_widget.dart';
 import '../reuseable_widgets/state_announcer.dart';
+import '../reuseable_widgets/status_indicator.dart';
 import '../theme/theme.dart';
 import 'provider_form_screen.dart';
 import 'model_management_screen.dart';
@@ -2381,18 +2383,30 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
                         dense: true,
                         // Match the Agents tab's three-state status display:
                         // idle is sleeping (woken by an alarm), not running.
-                        leading: Icon(
+                        //
+                        // This glyph used to carry the agent's status by colour
+                        // alone (`Colors.red`/`orange`/`green`), which ignored
+                        // dark mode, failed contrast on some schemes and was
+                        // invisible to assistive technology (UX-REVIEW #26 /
+                        // the colour-only-status family). The shared [AppIcon]
+                        // resolves the colour from the ambient [ColorScheme]
+                        // through a semantic [StatusTone] (guaranteed contrast
+                        // in light and dark), excludes the decorative glyph
+                        // from the semantics tree and speaks one labelled
+                        // "Status: <label>" node so state is never colour-only.
+                        leading: AppIcon(
                           switch (r.agent.status) {
                             'paused' => Icons.pause_circle,
                             'idle' => Icons.nightlight_round,
                             _ => Icons.play_circle,
                           },
-                          size: 20,
-                          color: switch (r.agent.status) {
-                            'paused' => Colors.red,
-                            'idle' => Colors.orange,
-                            _ => Colors.green,
+                          tone: switch (r.agent.status) {
+                            'paused' => StatusTone.danger,
+                            'idle' => StatusTone.warning,
+                            _ => StatusTone.success,
                           },
+                          semanticLabel:
+                              'Status: ${AppDisplayLabel.status(r.agent.status)}',
                         ),
                         title: Text(
                           r.agent.name,
