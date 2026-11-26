@@ -514,4 +514,51 @@ void main() {
       expect(c.snapshot.toPayload()['values'], isEmpty);
     });
   });
+
+  group('revision-safe writes', () {
+    test('config_revision from a resolved read becomes expected_revision', () {
+      final read = _fixture('settings_resolved.json');
+      final revision = SettingsFormController.configRevisionFromRead(read);
+      expect(revision, 9);
+
+      final c = SettingsFormController.fromDescriptor(
+        fieldJson: _v2Fields,
+        values: {'max_rows': 20},
+        configRevision: revision,
+      );
+      c.setValue('max_rows', 30);
+
+      expect(c.configRevision, 9);
+      expect(c.snapshot.expectedRevision, 9);
+      final payload = c.snapshot.toPayload();
+      expect(payload['expected_revision'], 9);
+      expect(payload['values']['max_rows'], 30);
+      // The revision is a write guard, never a settings field that could be
+      // validated, dirtied or echoed back as a value.
+      expect(payload['values'].keys, isNot(contains('expected_revision')));
+      expect(c.isDirty('expected_revision'), isFalse);
+    });
+
+    test('absent or malformed revisions are omitted, never fabricated', () {
+      expect(SettingsFormController.configRevisionFromRead('not-a-map'), isNull);
+      expect(SettingsFormController.configRevisionFromRead(const {}), isNull);
+      expect(
+          SettingsFormController.configRevisionFromRead(
+              {'config_revision': 'not-a-number'}),
+          isNull);
+      expect(
+          SettingsFormController.configRevisionFromRead({'config_revision': 7}),
+          7);
+      expect(
+          SettingsFormController.configRevisionFromRead({'config_revision': '7'}),
+          7);
+
+      final c = SettingsFormController.fromDescriptor(
+        fieldJson: _v2Fields,
+        configRevision: 'not-a-number',
+      );
+      expect(c.configRevision, isNull);
+      expect(c.snapshot.toPayload().containsKey('expected_revision'), isFalse);
+    });
+  });
 }

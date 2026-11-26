@@ -339,6 +339,37 @@ void main() {
     expect(hostY, lessThan(portY));
   });
 
+  testWidgets('submission carries expected_revision from the resolved read',
+      (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final read = jsonDecode(File(
+            'test/capabilities/settings/fixtures/settings_resolved.json')
+        .readAsStringSync()) as Map<String, dynamic>;
+    final controller = SettingsFormController.fromDescriptor(
+      fieldJson: _fields(),
+      values: {
+        'max_rows': 20,
+        'mode': 'extended',
+        'endpoint': 'https://example.com',
+      },
+      resolvedFields: read['fields'] as List<dynamic>,
+      configRevision: SettingsFormController.configRevisionFromRead(read),
+    );
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      received = snapshot;
+    }));
+
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(received, isNotNull);
+    expect(received!.expectedRevision, 9);
+    expect(received!.toPayload()['expected_revision'], 9);
+  });
+
   testWidgets('a group with no visible fields renders no empty header',
       (tester) async {
     configureView(tester);

@@ -669,12 +669,19 @@ class SettingsSnapshot {
   final Set<String> dirtyKeys;
   final Set<String> writableKeys;
 
+  /// The revision the typed values were read against. The settings PUT contract
+  /// requires it as `expected_revision` so a concurrent edit is a 409 rather
+  /// than a silent overwrite. Null means the read did not report one; the
+  /// client never invents a revision.
+  final int? expectedRevision;
+
   const SettingsSnapshot({
     required this.values,
     required this.dirtyValues,
     required this.secretWrites,
     required this.dirtyKeys,
     required this.writableKeys,
+    this.expectedRevision,
   });
 
   bool get isDirty => dirtyKeys.isNotEmpty;
@@ -683,7 +690,12 @@ class SettingsSnapshot {
   /// as "clear". A backend-owned field is not in [writableKeys] (and a derived
   /// field has no local value at all), so echoing it back could clear a value
   /// the client does not own and make the whole atomic save fail.
+  ///
+  /// [expectedRevision] is a separate top-level member of the payload, never a
+  /// field: it is omitted entirely when the read did not supply one, so the
+  /// caller cannot mistake a fabricated `0` for a real revision.
   Map<String, dynamic> toPayload() => {
+        if (expectedRevision != null) 'expected_revision': expectedRevision,
         'values': {
           for (final entry in values.entries)
             if (writableKeys.contains(entry.key)) entry.key: entry.value,
@@ -712,6 +724,16 @@ class SettingsFormController extends ChangeNotifier {
   /// descriptor and the small local evaluator.
   final Map<String, SettingsResolvedField> resolved;
 
+  /// `config_revision` of the resolved read this form was built from. Echoed on
+  /// write as `expected_revision`; never fabricated when the read omits it.
+  final int? configRevision;
+
+  /// Reads `config_revision` from a resolved settings read defensively. A
+  /// scalar/string/malformed revision degrades to null rather than a made-up
+  /// number that could turn a conflict into a silent overwrite.
+  static int? configRevisionFromRead(dynamic resolvedRead) =>
+      _coerceInt(_stringKeyedMap(resolvedRead)['config_revision']);
+
   SettingsFormController({
     required this.fields,
     Map<String, dynamic> values = const {},
@@ -719,7 +741,9 @@ class SettingsFormController extends ChangeNotifier {
     this.states = const {},
     this.permissions = const {},
     Map<String, SettingsResolvedField> resolvedFields = const {},
-  }) : _byKey = {for (final f in fields) f.key: f},
+    dynamic configRevision,
+  })  : configRevision = _coerceInt(configRevision),
+        _byKey = {for (final f in fields) f.key: f},
        resolved = Map.unmodifiable(resolvedFields) {
     for (final field in fields) {
       if (field.isSecret) {
@@ -744,6 +768,7 @@ class SettingsFormController extends ChangeNotifier {
     List<dynamic> resolvedFields = const [],
     Set<String> states = const {},
     Set<String> permissions = const {},
+    dynamic configRevision,
   }) {
     final specs = fieldJson.map(SettingsFieldSpec.fromJson).toList();
     final resolved = <String, SettingsResolvedField>{};
@@ -763,6 +788,7 @@ class SettingsFormController extends ChangeNotifier {
       states: states,
       permissions: permissions,
       resolvedFields: resolved,
+      configRevision: configRevision,
     );
   }
 
@@ -979,6 +1005,7 @@ class SettingsFormController extends ChangeNotifier {
         for (final key in _values.keys)
           if (!isBackendOwned(key)) key,
       },
+      expectedRevision: configRevision,
     );
   }
 
