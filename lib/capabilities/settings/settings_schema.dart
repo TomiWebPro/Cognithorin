@@ -841,6 +841,15 @@ class SettingsFormController extends ChangeNotifier {
   void setSecretValue(String key, String text) {
     final spec = _byKey[key];
     if (spec == null || !spec.isSecret) return;
+    // A blank box is not a value. Typing and then erasing must restore the
+    // "unchanged" state: keep an already-set secret, leave an unset one unset.
+    // Without this, '' would be submitted as a real write and markSaved would
+    // flip is_set to true for an empty secret. Explicit clearing is only ever
+    // done through clearSecret(), which writes null.
+    if (text.trim().isEmpty) {
+      resetSecret(key);
+      return;
+    }
     _secretEdits[key] = _SecretEdit.setEdit(text);
     _dirty.add(key);
     notifyListeners();

@@ -275,6 +275,32 @@ void main() {
       expect(c.hasChanges, isFalse);
     });
 
+    test('a blank secret box means unchanged, never an empty write', () {
+      final c = SettingsFormController.fromDescriptor(fieldJson: _v2Fields);
+
+      // Typing then erasing an unset secret restores "unchanged" — an empty
+      // string must not be submitted as a real secret value or mark the form
+      // dirty, otherwise saving would flip is_set to true for an empty secret.
+      c.setSecretValue('api_key', 'typed');
+      expect(c.snapshot.secretWrites, {'api_key': 'typed'});
+      c.setSecretValue('api_key', '');
+      expect(c.snapshot.secretWrites, isEmpty);
+      expect(c.isDirty('api_key'), isFalse);
+
+      // An already-set secret left blank is kept, not overwritten or cleared.
+      final resolved = _fixture('settings_secret.json');
+      final withSet = SettingsFormController.fromDescriptor(
+        fieldJson: _v2Fields,
+        resolvedFields: resolved['fields'] as List<dynamic>,
+      );
+      expect(withSet.isSecretSet('smtp_password'), isTrue);
+      withSet.setSecretValue('smtp_password', '   ');
+      expect(withSet.snapshot.secretWrites, isEmpty);
+      expect(withSet.isDirty('smtp_password'), isFalse);
+      withSet.markSaved();
+      expect(withSet.isSecretSet('smtp_password'), isTrue);
+    });
+
     test('visible_when and required_when are evaluated against current values',
         () {
       final c = SettingsFormController.fromDescriptor(fieldJson: _v2Fields);

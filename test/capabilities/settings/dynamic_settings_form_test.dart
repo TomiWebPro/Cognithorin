@@ -170,6 +170,38 @@ void main() {
     expect(controller.hasChanges, isFalse);
   });
 
+  testWidgets('erasing a secret box submits no secret write', (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final controller = SettingsFormController.fromDescriptor(fieldJson: [
+      {'key': 'token', 'type': 'password', 'label': 'Token'},
+    ]);
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      received = snapshot;
+    }));
+
+    final input = find.descendant(
+        of: _input('token'), matching: find.byType(EditableText));
+    await tester.enterText(input, 'typed');
+    await tester.pump();
+    expect(controller.isDirty('token'), isTrue);
+    expect(find.text('Unsaved changes'), findsOneWidget);
+
+    await tester.enterText(input, '');
+    await tester.pump();
+    expect(controller.isDirty('token'), isFalse);
+    expect(find.text('Unsaved changes'), findsNothing);
+
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(received, isNotNull);
+    expect(received!.secretWrites, isEmpty);
+    expect(controller.isSecretSet('token'), isFalse);
+  });
+
   testWidgets('unknown field type is preserved read-only, not coerced',
       (tester) async {
     configureView(tester);
