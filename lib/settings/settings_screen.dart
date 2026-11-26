@@ -10,6 +10,7 @@ import '../services/api_service/app_service.dart';
 import '../services/api_service/models.dart';
 import '../services/backend_service.dart';
 import '../services/cache_service.dart';
+import '../reuseable_widgets/app_snack_bar.dart';
 import '../reuseable_widgets/error_with_retry.dart';
 import '../reuseable_widgets/shimmer_widget.dart';
 import '../theme/theme.dart';
@@ -227,20 +228,25 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
   }
 
+  /// All three shell feedback paths used to hand-roll their SnackBar: success
+  /// hardcoded `Colors.green.shade600`, error used a bare `colorScheme.error`
+  /// background (with the framework's default foreground, no guaranteed
+  /// contrast pair), and the navigation hint was a plain SnackBar. None told
+  /// assistive technology whether the action succeeded or failed, and the green
+  /// failed contrast/ignored dark mode (UX-REVIEW #37 and global #25). Route
+  /// them through the shared [AppSnackBar], which maps each kind onto a
+  /// guaranteed-contrast `ColorScheme` container/foreground pair, prefixes the
+  /// message with a status icon and speaks an explicit `'Success:'` / `'Error:'`
+  /// / `'Info:'` label so the outcome is never conveyed by colour alone. All the
+  /// messages, actions and call sites are unchanged.
   void _showError(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-          content: Text(msg),
-          backgroundColor: Theme.of(context).colorScheme.error),
-    );
+    AppSnackBar.show(context, message: msg, kind: AppFeedback.error);
   }
 
   void _showSuccess(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), backgroundColor: Colors.green.shade600),
-    );
+    AppSnackBar.show(context, message: msg, kind: AppFeedback.success);
   }
 
   /// An agent action can need a model before any provider/model exists. The old
@@ -252,16 +258,14 @@ class _SettingsScreenState extends State<SettingsScreen>
   void _showNoModelsHint() {
     if (!mounted) return;
     final hasProviders = _providers.isNotEmpty;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(hasProviders
-            ? 'No models configured yet — add models to a provider first.'
-            : 'No models available yet — add a provider first.'),
-        action: SnackBarAction(
-          label: hasProviders ? 'Models' : 'Providers',
-          onPressed: () => _tabController.animateTo(hasProviders ? 2 : 1),
-        ),
-      ),
+    AppSnackBar.show(
+      context,
+      message: hasProviders
+          ? 'No models configured yet — add models to a provider first.'
+          : 'No models available yet — add a provider first.',
+      kind: AppFeedback.info,
+      actionLabel: hasProviders ? 'Models' : 'Providers',
+      onAction: () => _tabController.animateTo(hasProviders ? 2 : 1),
     );
   }
 
