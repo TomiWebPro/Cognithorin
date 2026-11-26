@@ -129,6 +129,89 @@ void main() {
     });
   });
 
+  group('generic post() cannot smuggle credentials past the guard', () {
+    // `/token` is in the encryption-exclusion list, so the generic post()
+    // sends a *plain* body there — the same username/password shape as
+    // postRaw/postForm. The credential guard must therefore follow the
+    // *path*, not just the two dedicated verbs: otherwise routing the login
+    // through post() would deliver the password over cleartext to a host the
+    // guard never inspected.
+    late FakeHttp fake;
+    late ApiClient client;
+
+    setUp(() {
+      fake = FakeHttp();
+      fake.jsonPost('/token', {'access_token': 'generic-jwt'});
+      client = ApiClient();
+    });
+
+    Future<Map<String, dynamic>> postToken() => withFakeHttp(
+          fake,
+          () => client.post('/token', body: {
+            'username': 'admin',
+            'password': 's3cret',
+          }),
+        );
+
+    test('a public cleartext /token POST is refused before any request',
+        () async {
+      client.setBaseUrl('http://backend.test:4464');
+
+      await expectLater(
+        postToken,
+        throwsA(
+          isA<CleartextCredentialsBlocked>()
+              .having((e) => e.url, 'url', 'http://backend.test:4464')
+              .having((e) => e.zone, 'zone', NetworkZone.publicNetwork),
+        ),
+      );
+      expect(fake.requests, isEmpty);
+    });
+
+    test('a cleartext LAN /token POST needs the explicit opt-in', () async {
+      client.setBaseUrl('http://192.168.1.10:4464');
+
+      await expectLater(postToken, throwsA(isA<CleartextCredentialsBlocked>()));
+      expect(fake.requests, isEmpty);
+
+      client.setAllowLocalNetworkCleartextCredentials(true);
+      expect(await postToken(), {'access_token': 'generic-jwt'});
+      expect(fake.requests, hasLength(1));
+    });
+
+    test('loopback and HTTPS /token POSTs need no opt-in', () async {
+      expect(await postToken(), {'access_token': 'generic-jwt'});
+
+      client.setBaseUrl('https://api.example.com');
+      expect(await postToken(), {'access_token': 'generic-jwt'});
+      expect(fake.requests, hasLength(2));
+    });
+
+    test('a path that rewrites the authority is judged on the real URI',
+        () async {
+      // The guard keys off the effective request URI, so `@public.example`
+      // turning the base's host into userinfo cannot hide the credential's
+      // true destination from post().
+      await expectLater(
+        () => withFakeHttp(
+          fake,
+          () => client.post('@public.example/token', body: {
+            'username': 'admin',
+            'password': 's3cret',
+          }),
+        ),
+        throwsA(
+          isA<CleartextCredentialsBlocked>().having(
+            (e) => e.zone,
+            'zone',
+            NetworkZone.publicNetwork,
+          ),
+        ),
+      );
+      expect(fake.requests, isEmpty);
+    });
+  });
+
   group('JWT placement on authenticated verbs', () {
     late FakeHttp fake;
     late ApiClient client;

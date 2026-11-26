@@ -585,6 +585,14 @@ class ApiClient {
   }) async {
     final uri =
         Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
+    // `/token` is encryption-excluded, so a *generic* post() to it carries a
+    // plain username/password exactly like postRaw/postForm. The credential
+    // guard historically lived only on those two verbs, which left a hole: a
+    // caller that routed the login through post() (a natural refactor, since
+    // post() already handles excluded paths) could send the password over
+    // cleartext to any host with no opt-in. Judge the *effective* request path
+    // so a path that rewrites the authority is caught by the same guard.
+    if (uri.path == '/token') _guardCredentialTransport(path);
     // The backend skips the AES middleware for the excluded paths (see
     // [_isEncryptionExcluded]). Send those bodies plain and read their response
     // plain, mirroring [get]/[getList], so the three-tier model is enforced for
