@@ -305,6 +305,16 @@ class _ConnectContentState extends State<ConnectContent> {
         _needsLanCleartextOptIn(targetUrl) && _isLanCleartextOptedIn(targetUrl);
     widget.apiClient.setAllowLocalNetworkCleartextCredentials(optedIn);
     widget.backendService.setAllowLocalNetworkCleartextCredentials(optedIn);
+    // The visible decision must survive a restart: the app host re-posts stored
+    // credentials to the saved URL before any screen is shown. Persist the
+    // approval for this *exact* URL so that restore can reuse it, and clear it
+    // for an unticked box or a public target instead of letting an earlier
+    // approval silently authorize a different backend later. Best-effort like
+    // the other persistence writes here — a prefs failure must never block a
+    // connection attempt.
+    widget.backendService
+        .saveCleartextOptInTarget(optedIn ? targetUrl : null)
+        .catchError((_) {});
   }
 
   /// The visible opt-in control, rendered only for a cleartext LAN target.

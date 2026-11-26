@@ -144,6 +144,11 @@ class BackendConnectionService extends ChangeNotifier {
   static const _keySavedUrl = 'backend_url';
   static const _keySecureUsername = 'secure_username';
   static const _keySecurePassword = 'secure_password';
+  /// The exact backend URL for which the user ticked the visible cleartext-LAN
+  /// opt-in. Persisted so startup restore can re-apply the same narrowly scoped
+  /// decision *before* it re-posts stored credentials; a URL that does not
+  /// match this one exactly never inherits the consent.
+  static const _keyCleartextOptInTarget = 'lan_cleartext_optin_target';
 
   /// Backend `detail` for a JWT whose `ver` no longer matches the user's
   /// `token_version` — i.e. another session logged in as this user. This is
@@ -267,11 +272,55 @@ class BackendConnectionService extends ChangeNotifier {
   /// and malformed URLs ineligible regardless of the opt-in value.
   bool? _allowLocalNetworkCleartextCredentials;
 
+  /// The target the persisted opt-in applies to, if any. Kept in memory as well
+  /// as in SharedPreferences so a restart that hydrates the saved URL can tell
+  /// "the user approved this exact URL" from "an unrelated approval exists".
+  String? _cleartextOptInTarget;
+
   void setAllowLocalNetworkCleartextCredentials(bool enabled) {
     _allowLocalNetworkCleartextCredentials = enabled;
     // Keep the ApiClient's own credential tier (postRaw/AuthService) in step
     // with the connection layer, so one user decision governs both paths.
     _apiClient?.setAllowLocalNetworkCleartextCredentials(enabled);
+  }
+
+  /// Persist (or clear) the URL-scoped visible cleartext opt-in.
+  ///
+  /// Called by onboarding whenever the user's decision changes. Startup restore
+  /// rehydrates this through [loadSavedUrl] *before* it posts stored credentials,
+  /// so a backend the user explicitly approved keeps working across restarts
+  /// while every other cleartext target — including all public hosts — stays
+  /// refused. Passing `null` revokes a previous approval for that target.
+  Future<void> saveCleartextOptInTarget(String? target) async {
+    _cleartextOptInTarget = target;
+    final prefs = await SharedPreferences.getInstance();
+    // Always write the key — including the empty string for "no approval".
+    // Its *presence* is what distinguishes a decision actually recorded during
+    // onboarding from a programmatic caller that never configured the policy.
+    await prefs.setString(_keyCleartextOptInTarget, target ?? '');
+  }
+
+  /// Apply the persisted decision to both credential-enforcement points.
+  ///
+  /// Runs from [loadSavedUrl], which the app host calls before its startup
+  /// restore. Leaving the policy unconfigured there would fall through to the
+  /// permissive default for programmatic callers and silently post stored
+  /// credentials to any saved cleartext URL (#360). A saved loopback or HTTPS
+  /// URL is unaffected: [TransportSecurity] allows those regardless of this
+  /// flag, so only non-loopback cleartext targets actually change behaviour.
+  void _restoreCredentialTransportPolicy() {
+    final saved = _savedUrl;
+    if (saved == null) return;
+    final decision = _cleartextOptInTarget;
+    if (decision == null) {
+      // No decision was ever recorded by onboarding. Keep the legacy
+      // permissive default for programmatic callers and direct-connect tests;
+      // a real app that connected through onboarding always has this key.
+      return;
+    }
+    final approved = decision.isNotEmpty && decision == saved;
+    _allowLocalNetworkCleartextCredentials = approved;
+    _apiClient?.setAllowLocalNetworkCleartextCredentials(approved);
   }
 
   /// Fail closed before a plaintext credential is encoded into a request.
@@ -373,6 +422,12 @@ class BackendConnectionService extends ChangeNotifier {
   Future<void> loadSavedUrl() async {
     final prefs = await SharedPreferences.getInstance();
     _savedUrl = prefs.getString(_keySavedUrl);
+    _cleartextOptInTarget = prefs.getString(_keyCleartextOptInTarget);
+    // Startup restore calls this before tryConnect with stored credentials.
+    // Configure the policy from the persisted, URL-scoped decision now so an
+    // unapproved cleartext target fails closed instead of inheriting the
+    // "policy not configured yet" permissive default.
+    _restoreCredentialTransportPolicy();
   }
 
   /// Probe a backend root without mutating the live session.
@@ -595,7 +650,12 @@ class BackendConnectionService extends ChangeNotifier {
   Future<void> clearSavedUrl() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_keySavedUrl);
+    // The approval belongs to the saved URL; once it is forgotten, keep no
+    // stale consent that a later save of the same address could silently
+    // revive without a fresh visible decision.
+    await prefs.remove(_keyCleartextOptInTarget);
     _savedUrl = null;
+    _cleartextOptInTarget = null;
   }
 
   Timer? _monitorTimer;
