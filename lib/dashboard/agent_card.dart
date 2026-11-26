@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../reuseable_widgets/metric_chip.dart';
 import '../reuseable_widgets/status_banner.dart';
 import '../reuseable_widgets/status_indicator.dart';
 import '../services/api_service/models.dart';
@@ -210,10 +211,34 @@ class AgentCard extends StatelessWidget {
                 runSpacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  _miniChip(theme, Icons.note, '${runtime.notesCount}'),
-                  _miniChip(theme, Icons.book, '${runtime.diaryCount}'),
-                  _miniChip(theme, Icons.alarm, '${runtime.alarmsCount}'),
-                  _miniChip(theme, Icons.apps, '${runtime.enabledAppsCount}/${runtime.installedAppsCount}'),
+                  // These used to be hand-rolled `Row`s of a decorative icon and
+                  // a bare count `Text` (#245/#274): assistive tech announced
+                  // four context-free numbers ("3", "5", "2", "1/4") and never
+                  // the icon's meaning. The shared [MetricChip] gives each one
+                  // a single labelled semantics node ("Notes: 3", etc.) with
+                  // the visuals excluded, themes the glyph/number from the
+                  // ambient scheme, and ellipsises an over-long count so the
+                  // Wrap can never overflow at large OS text-scaling.
+                  MetricChip(
+                    icon: Icons.note,
+                    value: '${runtime.notesCount}',
+                    semanticLabel: 'Notes: ${runtime.notesCount}',
+                  ),
+                  MetricChip(
+                    icon: Icons.book,
+                    value: '${runtime.diaryCount}',
+                    semanticLabel: 'Diary entries: ${runtime.diaryCount}',
+                  ),
+                  MetricChip(
+                    icon: Icons.alarm,
+                    value: '${runtime.alarmsCount}',
+                    semanticLabel: 'Alarms: ${runtime.alarmsCount}',
+                  ),
+                  MetricChip(
+                    icon: Icons.apps,
+                    value: '${runtime.enabledAppsCount}/${runtime.installedAppsCount}',
+                    semanticLabel: 'Apps enabled: ${runtime.enabledAppsCount} of ${runtime.installedAppsCount}',
+                  ),
                   Text(
                     'CW: ${a.contextWindow}',
                     style: theme.textTheme.bodySmall?.copyWith(
@@ -343,22 +368,5 @@ class AgentCard extends StatelessWidget {
       return 'All apps are disabled — agent cannot execute commands';
     }
     return null;
-  }
-
-  Widget _miniChip(ThemeData theme, IconData icon, String label) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 14, color: theme.colorScheme.onSurfaceVariant),
-        const SizedBox(width: 4),
-        Text(
-          label,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-            fontWeight: FontWeight.w500,
-          ),
-        ),
-      ],
-    );
   }
 }
