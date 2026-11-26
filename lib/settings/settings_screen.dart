@@ -98,6 +98,28 @@ class _SettingsScreenState extends State<SettingsScreen>
   bool _loading = true;
   bool _sidebarExpanded = true;
   String? _error;
+
+  /// Whether each core list has completed at least one successful load (from
+  /// the backend or from a complete cache). Emptiness is a legitimate loaded
+  /// result — a fresh setup has no providers, agents or apps yet — so it must
+  /// NOT be used as a proxy for "not loaded yet". The old `isNotEmpty` gate in
+  /// `_loadAll` did exactly that: every backend reconnect on an empty-but-loaded
+  /// shell flashed the whole Settings shell back into `SettingsShimmer`,
+  /// unmounting the active tab (and its scroll position, open dialogs and
+  /// in-flight work) for a refresh that changed nothing visible (UX-REVIEW #430).
+  /// Per-resource flags preserve the existing full-cache / partial-cache
+  /// behaviour while treating "loaded as empty" as loaded.
+  bool _providersLoaded = false;
+  bool _agentsLoaded = false;
+  bool _appsLoaded = false;
+  bool get _allListsLoaded => _providersLoaded && _agentsLoaded && _appsLoaded;
+
+  /// The full-screen retry view is shown only when a load failed and not one
+  /// list has anything to show. Shared with [_loadAll]'s decision above so the
+  /// two cannot drift apart.
+  bool get _showingErrorView =>
+      _error != null && _providers.isEmpty && _agents.isEmpty && _apps.isEmpty;
+
   /// Agent handed to a sibling tab when navigating from the Agents tab.
   String? _focusedAgentId;
   /// Bumped on every hand-off so re-selecting the same agent still re-focuses
@@ -144,9 +166,18 @@ class _SettingsScreenState extends State<SettingsScreen>
 
     if (cachedProviders != null || cachedAgents != null || cachedApps != null) {
       setState(() {
-        if (cachedProviders != null) _providers.addAll(cachedProviders);
-        if (cachedAgents != null) _agents.addAll(cachedAgents);
-        if (cachedApps != null) _apps.addAll(cachedApps);
+        if (cachedProviders != null) {
+          _providers.addAll(cachedProviders);
+          _providersLoaded = true;
+        }
+        if (cachedAgents != null) {
+          _agents.addAll(cachedAgents);
+          _agentsLoaded = true;
+        }
+        if (cachedApps != null) {
+          _apps.addAll(cachedApps);
+          _appsLoaded = true;
+        }
         _loading = false;
       });
     }
@@ -219,7 +250,12 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   Future<void> _loadAll() async {
-    if (_loading == false && _providers.isNotEmpty && _agents.isNotEmpty && _apps.isNotEmpty) {
+    // A reconnect once every list has loaded (including loaded-as-empty)
+    // refreshes quietly in the background, so the active tab, its scroll
+    // position and any open dialog stay mounted. A fresh or only partially
+    // hydrated shell still takes the full, visible load; so does a failed load
+    // retry (UX-REVIEW #430).
+    if (!_loading && _allListsLoaded) {
       _refreshInBackground();
       return;
     }
@@ -252,7 +288,12 @@ class _SettingsScreenState extends State<SettingsScreen>
       final providers = await _providerService.getProviders();
       _cache.set('settings:providers', providers, group: 'providers');
       if (!mounted) return;
-      setState(() => _providers..clear()..addAll(providers));
+      setState(() {
+        _providers
+          ..clear()
+          ..addAll(providers);
+        _providersLoaded = true;
+      });
     } catch (_) {
       if (_providers.isEmpty) { rethrow; }
     }
@@ -263,7 +304,12 @@ class _SettingsScreenState extends State<SettingsScreen>
       final agents = await _agentService.getAgents();
       _cache.set('settings:agents', agents, group: 'agents');
       if (!mounted) return;
-      setState(() => _agents..clear()..addAll(agents));
+      setState(() {
+        _agents
+          ..clear()
+          ..addAll(agents);
+        _agentsLoaded = true;
+      });
       _ensureFocusedAgentValid(agents);
     } catch (_) {
       if (_agents.isEmpty) { rethrow; }
@@ -275,7 +321,12 @@ class _SettingsScreenState extends State<SettingsScreen>
       final apps = await _appService.getApps(all: true);
       _cache.set('settings:apps', apps, group: 'apps');
       if (!mounted) return;
-      setState(() => _apps..clear()..addAll(apps));
+      setState(() {
+        _apps
+          ..clear()
+          ..addAll(apps);
+        _appsLoaded = true;
+      });
     } catch (_) {
       if (_apps.isEmpty) { rethrow; }
     }
@@ -1781,7 +1832,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   Widget _buildBody() {
     final body = _loading
         ? const SettingsShimmer()
-        : _error != null && _providers.isEmpty && _agents.isEmpty && _apps.isEmpty
+        : _showingErrorView
             ? ErrorWithRetry(message: _error!, onRetry: _loadAll)
             : TabBarView(
                 controller: _tabController,
