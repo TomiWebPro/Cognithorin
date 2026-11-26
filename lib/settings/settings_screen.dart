@@ -620,208 +620,218 @@ class _SettingsScreenState extends State<SettingsScreen>
 
     showDialog(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Add Agent'),
-          content: SingleChildScrollView(
-            child: Form(
-              key: formKey,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextFormField(
-                    controller: nameCtrl,
-                    decoration: const InputDecoration(
-                        labelText: 'Name', border: OutlineInputBorder(), isDense: true),
-                    autofocus: true,
-                    validator: (v) =>
-                        v == null || v.trim().isEmpty ? 'Required' : null,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: cwCtrl,
-                    decoration: const InputDecoration(
-                        labelText: 'Context Window', border: OutlineInputBorder(), isDense: true),
-                    keyboardType: TextInputType.number,
-                    validator: (v) {
-                      final value = int.tryParse(v?.trim() ?? '');
-                      if (value == null || value < 1) {
-                        return 'Enter a positive whole number';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: paCtrl,
-                    decoration: const InputDecoration(
-                        labelText: 'Past Actions Limit (min 3)', border: OutlineInputBorder(), isDense: true),
-                    keyboardType: TextInputType.number,
-                    validator: (v) {
-                      final value = int.tryParse(v?.trim() ?? '');
-                      if (value == null || value < 3) {
-                        return 'Must be at least 3';
-                      }
-                      return null;
-                    },
-                  ),
-                  if (modelRefs.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      initialValue: primaryModel,
+      // UX-REVIEW #304: the optimistic `__temp_…` row is a normal card with
+      // live toggles/actions that would PUT/DELETE against a fake id. A tap on
+      // the dismissible barrier or a system back popped this dialog while
+      // POST /agents was still in flight, exposing that card. Keep the dialog
+      // up until its own Create/Cancel actions settle it (Create pops only on
+      // success, and keeps the form open with an inline error on failure).
+      barrierDismissible: false,
+      builder: (ctx) => PopScope(
+        canPop: !saving,
+        child: StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: const Text('Add Agent'),
+            content: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    TextFormField(
+                      controller: nameCtrl,
                       decoration: const InputDecoration(
-                          labelText: 'Primary Model', border: OutlineInputBorder(), isDense: true),
-                      items: [
-                        const DropdownMenuItem<String>(value: '', child: Text('(none)')),
-                        for (final ref in modelRefs)
-                          DropdownMenuItem<String>(
-                              value: ref,
-                              child: Text(ref,
-                                  style: Theme.of(ctx).textTheme.bodyMedium)),
-                      ],
-                      onChanged: (v) =>
-                          setDialogState(() => primaryModel = v ?? ''),
+                          labelText: 'Name', border: OutlineInputBorder(), isDense: true),
+                      autofocus: true,
+                      validator: (v) =>
+                          v == null || v.trim().isEmpty ? 'Required' : null,
                     ),
                     const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      initialValue: backupModel,
+                    TextFormField(
+                      controller: cwCtrl,
                       decoration: const InputDecoration(
-                          labelText: 'Backup Model', border: OutlineInputBorder(), isDense: true),
-                      items: [
-                        const DropdownMenuItem<String>(value: '', child: Text('(none)')),
-                        for (final ref in modelRefs)
-                          DropdownMenuItem<String>(
-                              value: ref,
-                              child: Text(ref,
-                                  style: Theme.of(ctx).textTheme.bodyMedium)),
-                      ],
-                      onChanged: (v) =>
-                          setDialogState(() => backupModel = v ?? ''),
+                          labelText: 'Context Window', border: OutlineInputBorder(), isDense: true),
+                      keyboardType: TextInputType.number,
+                      validator: (v) {
+                        final value = int.tryParse(v?.trim() ?? '');
+                        if (value == null || value < 1) {
+                          return 'Enter a positive whole number';
+                        }
+                        return null;
+                      },
                     ),
-                  ] else
-                    Padding(
-                      padding: const EdgeInsets.only(top: 12),
-                      child: Text(
-                        'No models available yet — add a provider to link models at creation.',
-                        style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                              color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                            ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: paCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'Past Actions Limit (min 3)', border: OutlineInputBorder(), isDense: true),
+                      keyboardType: TextInputType.number,
+                      validator: (v) {
+                        final value = int.tryParse(v?.trim() ?? '');
+                        if (value == null || value < 3) {
+                          return 'Must be at least 3';
+                        }
+                        return null;
+                      },
+                    ),
+                    if (modelRefs.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        initialValue: primaryModel,
+                        decoration: const InputDecoration(
+                            labelText: 'Primary Model', border: OutlineInputBorder(), isDense: true),
+                        items: [
+                          const DropdownMenuItem<String>(value: '', child: Text('(none)')),
+                          for (final ref in modelRefs)
+                            DropdownMenuItem<String>(
+                                value: ref,
+                                child: Text(ref,
+                                    style: Theme.of(ctx).textTheme.bodyMedium)),
+                        ],
+                        onChanged: (v) =>
+                            setDialogState(() => primaryModel = v ?? ''),
                       ),
+                      const SizedBox(height: 12),
+                      DropdownButtonFormField<String>(
+                        initialValue: backupModel,
+                        decoration: const InputDecoration(
+                            labelText: 'Backup Model', border: OutlineInputBorder(), isDense: true),
+                        items: [
+                          const DropdownMenuItem<String>(value: '', child: Text('(none)')),
+                          for (final ref in modelRefs)
+                            DropdownMenuItem<String>(
+                                value: ref,
+                                child: Text(ref,
+                                    style: Theme.of(ctx).textTheme.bodyMedium)),
+                        ],
+                        onChanged: (v) =>
+                            setDialogState(() => backupModel = v ?? ''),
+                      ),
+                    ] else
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: Text(
+                          'No models available yet — add a provider to link models at creation.',
+                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                                color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                              ),
+                        ),
+                      ),
+                    SwitchListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('Agent can change past actions',
+                          style: Theme.of(ctx).textTheme.bodyMedium),
+                      value: canChangePa,
+                      onChanged: (v) => setDialogState(() => canChangePa = v),
                     ),
-                  SwitchListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text('Agent can change past actions',
-                        style: Theme.of(ctx).textTheme.bodyMedium),
-                    value: canChangePa,
-                    onChanged: (v) => setDialogState(() => canChangePa = v),
-                  ),
-                  SwitchListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    title: Text('Time tab',
-                        style: Theme.of(ctx).textTheme.bodyMedium),
-                    value: showTime,
-                    onChanged: (v) => setDialogState(() => showTime = v),
-                  ),
-                  if (error != null) ...[
-                    const SizedBox(height: 8),
-                    Text('Failed to create agent: $error',
-                        style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                            color: Theme.of(ctx).colorScheme.error)),
+                    SwitchListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text('Time tab',
+                          style: Theme.of(ctx).textTheme.bodyMedium),
+                      value: showTime,
+                      onChanged: (v) => setDialogState(() => showTime = v),
+                    ),
+                    if (error != null) ...[
+                      const SizedBox(height: 8),
+                      Text('Failed to create agent: $error',
+                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                              color: Theme.of(ctx).colorScheme.error)),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
-          ),
-          actions: [
-            TextButton(
-                onPressed: saving ? null : () => Navigator.pop(ctx),
-                child: const Text('Cancel')),
-            FilledButton(
-              onPressed: saving
-                  ? null
-                  : () async {
-                      if (!formKey.currentState!.validate()) return;
-                      final name = nameCtrl.text.trim();
-                      final cw = int.tryParse(cwCtrl.text.trim()) ?? 4096;
-                      final pa = int.tryParse(paCtrl.text.trim()) ?? 15;
-                      final primaryRef = primaryModel.isEmpty ? null : primaryModel;
-                      final backupRef = backupModel.isEmpty ? null : backupModel;
-                      setDialogState(() {
-                        saving = true;
-                        error = null;
-                      });
-
-                      final tempId = '__temp_${DateTime.now().millisecondsSinceEpoch}';
-                      final tempAgent = AgentRecord(
-                        agentId: tempId,
-                        name: name,
-                        status: 'active',
-                        contextWindow: cw,
-                        maxPastActions: pa < 3 ? 3 : pa,
-                        modelRef: primaryRef,
-                        backupModelRef: backupRef,
-                        showContextWindow: true,
-                        agentCanChangeMaxPastActions: canChangePa,
-                        showNotes: true,
-                        showDiary: true,
-                        showTime: showTime,
-                      );
-                      setState(() => _agents.add(tempAgent));
-
-                      try {
-                        final agent = await _agentService.createAgent({
-                          'name': name,
-                          'context_window': cw,
-                          'max_past_actions': pa < 3 ? 3 : pa,
-                          'agent_can_change_max_past_actions': canChangePa,
-                          'show_time': showTime,
-                          'model_ref': ?primaryRef,
-                          'backup_model_ref': ?backupRef,
+            actions: [
+              TextButton(
+                  onPressed: saving ? null : () => Navigator.pop(ctx),
+                  child: const Text('Cancel')),
+              FilledButton(
+                onPressed: saving
+                    ? null
+                    : () async {
+                        if (!formKey.currentState!.validate()) return;
+                        final name = nameCtrl.text.trim();
+                        final cw = int.tryParse(cwCtrl.text.trim()) ?? 4096;
+                        final pa = int.tryParse(paCtrl.text.trim()) ?? 15;
+                        final primaryRef = primaryModel.isEmpty ? null : primaryModel;
+                        final backupRef = backupModel.isEmpty ? null : backupModel;
+                        setDialogState(() {
+                          saving = true;
+                          error = null;
                         });
-                        _cache.invalidateGroup('agents');
-                        if (!mounted) return;
-                        setState(() {
-                          _agents.removeWhere((a) => a.agentId == tempId);
-                          _agents.add(agent);
-                        });
-                        _ensureFocusedAgentValid(_agents);
-                        if (ctx.mounted) Navigator.pop(ctx);
-                        _showSuccess('Agent $name created');
-                      } catch (e) {
-                        // UX-REVIEW #360: a disconnect can dispose this shell
-                        // while the POST is in flight (the Add-Agent dialog can
-                        // be dismissed and the pushed Settings route popped).
-                        // The success path already guards at `if (!mounted)`
-                        // above; the failure path must not roll the optimistic
-                        // row back with `setState` on a disposed State. Mirror
-                        // the `_deleteProvider` guard. The dialog's own state is
-                        // guarded separately by `ctx.mounted` below.
-                        if (!mounted) return;
-                        setState(() => _agents.removeWhere((a) => a.agentId == tempId));
-                        // Keep the dialog mounted with every value intact so the
-                        // user can fix the input and retry without retyping it.
-                        if (ctx.mounted) {
-                          setDialogState(() {
-                            saving = false;
-                            error = e.toString();
+
+                        final tempId = '__temp_${DateTime.now().millisecondsSinceEpoch}';
+                        final tempAgent = AgentRecord(
+                          agentId: tempId,
+                          name: name,
+                          status: 'active',
+                          contextWindow: cw,
+                          maxPastActions: pa < 3 ? 3 : pa,
+                          modelRef: primaryRef,
+                          backupModelRef: backupRef,
+                          showContextWindow: true,
+                          agentCanChangeMaxPastActions: canChangePa,
+                          showNotes: true,
+                          showDiary: true,
+                          showTime: showTime,
+                        );
+                        setState(() => _agents.add(tempAgent));
+
+                        try {
+                          final agent = await _agentService.createAgent({
+                            'name': name,
+                            'context_window': cw,
+                            'max_past_actions': pa < 3 ? 3 : pa,
+                            'agent_can_change_max_past_actions': canChangePa,
+                            'show_time': showTime,
+                            'model_ref': ?primaryRef,
+                            'backup_model_ref': ?backupRef,
                           });
+                          _cache.invalidateGroup('agents');
+                          if (!mounted) return;
+                          setState(() {
+                            _agents.removeWhere((a) => a.agentId == tempId);
+                            _agents.add(agent);
+                          });
+                          _ensureFocusedAgentValid(_agents);
+                          if (ctx.mounted) Navigator.pop(ctx);
+                          _showSuccess('Agent $name created');
+                        } catch (e) {
+                          // UX-REVIEW #360: a disconnect can dispose this shell
+                          // while the POST is in flight (the Add-Agent dialog can
+                          // be dismissed and the pushed Settings route popped).
+                          // The success path already guards at `if (!mounted)`
+                          // above; the failure path must not roll the optimistic
+                          // row back with `setState` on a disposed State. Mirror
+                          // the `_deleteProvider` guard. The dialog's own state is
+                          // guarded separately by `ctx.mounted` below.
+                          if (!mounted) return;
+                          setState(() => _agents.removeWhere((a) => a.agentId == tempId));
+                          // Keep the dialog mounted with every value intact so the
+                          // user can fix the input and retry without retyping it.
+                          if (ctx.mounted) {
+                            setDialogState(() {
+                              saving = false;
+                              error = e.toString();
+                            });
+                          }
                         }
-                      }
-                    },
-              child: saving
-                  ? SizedBox(
-                      width: 16,
-                      height: 16,
-                      // UX-REVIEW #473: honour OS reduce motion for inline
-                      // spinners (static in-progress mark instead of a loop).
-                      child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          value: AppMotion.resolvedProgress(ctx, null)))
-                  : const Text('Create'),
-            ),
-          ],
+                      },
+                child: saving
+                    ? SizedBox(
+                        width: 16,
+                        height: 16,
+                        // UX-REVIEW #473: honour OS reduce motion for inline
+                        // spinners (static in-progress mark instead of a loop).
+                        child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            value: AppMotion.resolvedProgress(ctx, null)))
+                    : const Text('Create'),
+                ),
+              ],
+          ),
         ),
       ),
     );
