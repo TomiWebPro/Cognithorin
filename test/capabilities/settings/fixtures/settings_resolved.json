@@ -1,0 +1,51 @@
+{
+  "app_id": "example_mail",
+  "plugin_version": "1.2.0",
+  "config_revision": 9,
+  "state": "enabled",
+  "fields": [
+    {
+      "key": "max_rows",
+      "value": 20,
+      "source": "manifest_default",
+      "locked": false,
+      "visible": true,
+      "required": false,
+      "valid": true,
+      "apply": "immediate"
+    },
+    {
+      "key": "smtp_password",
+      "value": "MUST-NEVER-PREFILL-OR-RENDER",
+      "is_set": true,
+      "source": "agent_override",
+      "locked": false,
+      "visible": false,
+      "required": false,
+      "valid": true,
+      "apply": "next_turn"
+    },
+    {
+      "key": "mode",
+      "value": "extended",
+      "source": "global_policy",
+      "locked": true,
+      "locked_reason": "policy locks the mode",
+      "visible": true,
+      "required": true,
+      "valid": false,
+      "apply": "restart"
+    },
+    {
+      "key": "endpoint",
+      "source": "derived",
+      "visible": true,
+      "valid": true,
+      "apply": "never"
+    },
+    {"key": 7, "visible": "yes", "locked": 0, "source": 42},
+    "not-a-map"
+  ],
+  "unknown_fields": ["legacy_flag"],
+  "warnings": []
+}

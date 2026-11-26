@@ -1,0 +1,45 @@
+{
+  "schema_version": 2,
+  "plugin": {"id": "example_grouped", "name": "Grouped settings"},
+  "installation_settings": {
+    "fields": [
+      {
+        "key": "label",
+        "type": "string",
+        "label": "Label",
+        "default": "x",
+        "apply": "immediate"
+      },
+      {
+        "key": "host",
+        "type": "string",
+        "label": "Host",
+        "group": "network_access",
+        "apply": "immediate"
+      },
+      {
+        "key": "port",
+        "type": "integer",
+        "label": "Port",
+        "group": "network_access",
+        "default": 80,
+        "apply": "immediate"
+      },
+      {
+        "key": "token",
+        "type": "password",
+        "label": "Token",
+        "group": "credentials",
+        "apply": "next_turn"
+      },
+      {
+        "key": "legacy_flag",
+        "type": "string",
+        "label": "Legacy flag",
+        "group": "legacy",
+        "visible_when": {"field": "label", "op": "eq", "value": "show"},
+        "apply": "immediate"
+      }
+    ]
+  }
+}
