@@ -207,6 +207,15 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
                     fontSize: 11, color: Theme.of(context).colorScheme.error),
               ),
             ),
+          if (_c.isDisabledByCondition(spec.key))
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'Disabled by current settings',
+                style: TextStyle(
+                    fontSize: 11, color: Theme.of(context).colorScheme.outline),
+              ),
+            ),
           const SizedBox(height: 4),
           _buildInput(context, spec),
         ],

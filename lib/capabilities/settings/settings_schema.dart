@@ -153,6 +153,7 @@ class SettingsFieldSpec {
   final bool multiline;
   final SettingsCondition? visibleWhen;
   final SettingsCondition? requiredWhen;
+  final SettingsCondition? enabledWhen;
   final bool locked;
   final String? lockedReason;
   final bool deprecated;
@@ -182,6 +183,7 @@ class SettingsFieldSpec {
     this.multiline = false,
     this.visibleWhen,
     this.requiredWhen,
+    this.enabledWhen,
     this.locked = false,
     this.lockedReason,
     this.deprecated = false,
@@ -217,6 +219,7 @@ class SettingsFieldSpec {
       multiline: _coerceBool(map['multiline']),
       visibleWhen: SettingsCondition.fromField(map['visible_when']),
       requiredWhen: SettingsCondition.fromField(map['required_when']),
+      enabledWhen: SettingsCondition.fromField(map['enabled_when']),
       locked: _coerceBool(map['locked']),
       lockedReason: map['locked_reason'] is String
           ? map['locked_reason'] as String
@@ -795,8 +798,30 @@ class SettingsFormController extends ChangeNotifier {
   bool isLocked(String key) =>
       resolved[key]?.locked ?? _byKey[key]?.locked ?? false;
 
+  /// A field is enabled when its descriptor has no `enabled_when` condition or
+  /// that condition currently holds. Like visibility/requiredness this is the
+  /// small client-side evaluator: the backend remains authoritative for policy,
+  /// and an absent condition means "enabled" (not a hidden disabled field).
+  /// Unknown field references evaluate to false, so a malformed descriptor
+  /// cannot leave a control live that policy meant to disable.
+  bool isEnabled(String key) {
+    final spec = _byKey[key];
+    if (spec == null) return false;
+    final condition = spec.enabledWhen;
+    return condition == null || condition.evaluate(_evalContext);
+  }
+
+  /// True only when `enabled_when` (not a policy lock or immutable timing) is
+  /// what disables a field, so the renderer can explain why it is inert.
+  bool isDisabledByCondition(String key) =>
+      isEnabled(key) == false &&
+      !isLocked(key) &&
+      applyTiming(key) != SettingsApplyTiming.never;
+
   bool isReadOnly(String key) =>
-      isLocked(key) || applyTiming(key) == SettingsApplyTiming.never;
+      isLocked(key) ||
+      applyTiming(key) == SettingsApplyTiming.never ||
+      !isEnabled(key);
 
   bool isVisible(String key) {
     final spec = _byKey[key];

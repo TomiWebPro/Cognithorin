@@ -170,6 +170,52 @@ void main() {
     expect(controller.hasChanges, isFalse);
   });
 
+  testWidgets('enabled_when disables a field and preserves its value',
+      (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final controller = SettingsFormController.fromDescriptor(fieldJson: _fields());
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      received = snapshot;
+    }));
+
+    await tester.enterText(
+      find.descendant(of: _input('endpoint'), matching: find.byType(EditableText)),
+      'https://example.com',
+    );
+    await tester.enterText(
+      find.descendant(of: _input('batch_size'), matching: find.byType(EditableText)),
+      '10',
+    );
+    await tester.pump();
+    bool batchReadOnly() => tester.widget<EditableText>(
+          find.descendant(
+              of: _input('batch_size'), matching: find.byType(EditableText)),
+        ).readOnly;
+    expect(batchReadOnly(), isFalse);
+
+    // The descriptor disables batch_size whenever mode is unrestricted.
+    await tester.tap(find.descendant(
+        of: _input('mode'),
+        matching: find.byType(DropdownButtonFormField<Object?>)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Unrestricted').last);
+    await tester.pumpAndSettle();
+
+    expect(controller.isEnabled('batch_size'), isFalse);
+    expect(batchReadOnly(), isTrue);
+    expect(find.text('Disabled by current settings'), findsOneWidget);
+    expect(controller.value('batch_size'), 10);
+
+    // The preserved value is still submitted, never silently dropped.
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    expect(received, isNotNull);
+    expect(received!.values['batch_size'], 10);
+  });
+
   testWidgets('erasing a secret box submits no secret write', (tester) async {
     configureView(tester);
     SettingsSnapshot? received;

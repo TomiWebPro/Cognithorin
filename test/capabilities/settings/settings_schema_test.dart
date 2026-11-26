@@ -40,6 +40,7 @@ void main() {
       expect(password.visibleWhen, isNotNull);
       final batch = fields.firstWhere((f) => f.key == 'batch_size');
       expect(batch.requiredWhen, isNotNull);
+      expect(batch.enabledWhen, isNotNull);
 
       final hosts = fields.firstWhere((f) => f.key == 'hosts');
       expect(hosts.type, SettingsFieldType.hostList);
@@ -316,6 +317,37 @@ void main() {
       c.setValue('allow_external', false);
       expect(c.isVisible('smtp_password'), isFalse);
       expect(c.validateText('smtp_password', ''), isNull);
+    });
+
+    test('enabled_when disables a field without dropping its value', () {
+      final c = SettingsFormController.fromDescriptor(fieldJson: _v2Fields);
+      expect(c.isEnabled('batch_size'), isTrue);
+      expect(c.isReadOnly('batch_size'), isFalse);
+
+      c.setValue('batch_size', 10);
+      c.setValue('mode', 'unrestricted');
+      expect(c.isEnabled('batch_size'), isFalse);
+      expect(c.isReadOnly('batch_size'), isTrue);
+      // A disabled field keeps its value and rejects local edits: the backend
+      // stays authoritative and the value is never silently dropped.
+      c.setValue('batch_size', 99);
+      expect(c.value('batch_size'), 10);
+      expect(c.snapshot.values['batch_size'], 10);
+
+      c.setValue('mode', 'extended');
+      expect(c.isEnabled('batch_size'), isTrue);
+      expect(c.isReadOnly('batch_size'), isFalse);
+
+      // An unknown reference is a descriptor error, never a silent enable.
+      final unknown = SettingsFormController.fromDescriptor(fieldJson: [
+        {
+          'key': 'f',
+          'type': 'string',
+          'enabled_when': {'field': 'missing', 'op': 'eq', 'value': 1},
+        },
+      ]);
+      expect(unknown.isEnabled('f'), isFalse);
+      expect(unknown.isReadOnly('f'), isTrue);
     });
 
     test('server errors surface inline and clear on markSaved', () {

@@ -44,6 +44,7 @@
         "type": "integer",
         "label": "Batch size",
         "required_when": {"field": "allow_external", "op": "eq", "value": true},
+        "enabled_when": {"field": "mode", "op": "neq", "value": "unrestricted"},
         "min": 1,
         "max": 100,
         "apply": "next_turn"
