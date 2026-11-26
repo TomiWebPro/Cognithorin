@@ -646,4 +646,99 @@ void main() {
     expect(find.text('Select at most 3 items'), findsOneWidget);
     expect(submitted, isFalse);
   });
+
+  testWidgets('backend field errors appear inline on the exact fields',
+      (tester) async {
+    configureView(tester);
+    var attempts = 0;
+    SettingsSnapshot? received;
+    final controller = SettingsFormController.fromDescriptor(fieldJson: _fields());
+    // Satisfy local validation so the rejection can only come from the backend.
+    controller.setValue('endpoint', 'https://example.com');
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      attempts++;
+      if (attempts == 1) {
+        throw SettingsSaveException.fromResponse({
+          'detail': {
+            'code': 'settings_invalid',
+            'fields': [
+              {'key': 'max_rows', 'message': 'Max rows must be at most 10.'},
+              {'key': 'endpoint', 'message': 'Host is blocked'},
+            ],
+          },
+        });
+      }
+      received = snapshot;
+    }));
+
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(
+        find.descendant(
+            of: _field('max_rows'),
+            matching: find.text('Max rows must be at most 10.')),
+        findsOneWidget);
+    expect(
+        find.descendant(
+            of: _field('endpoint'), matching: find.text('Host is blocked')),
+        findsOneWidget);
+    expect(find.textContaining('Failed to save:'), findsOneWidget);
+    expect(received, isNull);
+  });
+
+  testWidgets('a corrected field clears its error and a retry saves cleanly',
+      (tester) async {
+    configureView(tester);
+    var attempts = 0;
+    final controller = SettingsFormController.fromDescriptor(fieldJson: _fields());
+    controller.setValue('endpoint', 'https://example.com');
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      attempts++;
+      if (attempts == 1) {
+        throw SettingsSaveException('Rejected', fieldErrors: {
+          'max_rows': 'Max rows must be at most 10.',
+          'endpoint': 'Host is blocked',
+        });
+      }
+    }));
+
+    Future<void> submit() async {
+      await tester.ensureVisible(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+    }
+
+    await submit();
+    expect(find.text('Max rows must be at most 10.'), findsOneWidget);
+    expect(find.text('Host is blocked'), findsOneWidget);
+
+    await tester.enterText(
+      find.descendant(
+          of: _input('max_rows'), matching: find.byType(EditableText)),
+      '30',
+    );
+    await tester.enterText(
+      find.descendant(
+          of: _input('endpoint'), matching: find.byType(EditableText)),
+      'https://other.example.com',
+    );
+    await tester.pump();
+
+    // Editing drops only that field's stale backend reason; local validation
+    // takes over so the user can actually retry the all-or-nothing save.
+    expect(controller.validateText('max_rows', '30'), isNull);
+    expect(
+        controller.validateText('endpoint', 'https://other.example.com'), isNull);
+
+    await submit();
+    expect(attempts, 2);
+    expect(find.text('Max rows must be at most 10.'), findsNothing);
+    expect(find.text('Host is blocked'), findsNothing);
+    expect(find.textContaining('Failed to save:'), findsNothing);
+    expect(controller.hasChanges, isFalse);
+  });
 }

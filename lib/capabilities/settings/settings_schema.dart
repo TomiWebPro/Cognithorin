@@ -658,6 +658,61 @@ String settingsSourceLabel(String? source) {
   }
 }
 
+/// A rejected settings save that carries the backend's per-field reasons.
+///
+/// The settings PUT is atomic: a 422 writes nothing and returns
+/// `detail.fields` as `{key, code, message}` entries. Transport/typed services
+/// construct this exception; the form never parses raw HTTP and never invents
+/// a field reason. Only keys and messages enter client state — never values,
+/// so a rejected secret stays write-only (the error shape carries no values).
+class SettingsSaveException implements Exception {
+  final String message;
+  final Map<String, String> fieldErrors;
+
+  const SettingsSaveException(this.message, {this.fieldErrors = const {}});
+
+  bool get hasFieldErrors => fieldErrors.isNotEmpty;
+
+  /// Parse the documented error shape defensively. Unknown or malformed shapes
+  /// degrade to a message-only exception: never a silent success and never a
+  /// fabricated field reason. Multiple problems on one key are all kept, since
+  /// an atomic rejection reports them together.
+  factory SettingsSaveException.fromResponse(
+    dynamic body, {
+    String fallbackMessage = 'Settings were rejected',
+  }) {
+    final detail = _stringKeyedMap(body)['detail'];
+    if (detail is String && detail.isNotEmpty) {
+      return SettingsSaveException(detail);
+    }
+    final detailMap = _stringKeyedMap(detail);
+    final errors = <String, String>{};
+    final fields = detailMap['fields'];
+    if (fields is List) {
+      for (final raw in fields) {
+        final field = _stringKeyedMap(raw);
+        final key = _coerceString(field['key'], '');
+        if (key.isEmpty) continue;
+        final reason = _coerceString(
+          field['message'],
+          _coerceString(field['code'], ''),
+        );
+        if (reason.isEmpty) continue;
+        errors[key] = errors.containsKey(key)
+            ? '${errors[key]}; $reason'
+            : reason;
+      }
+    }
+    final code = _coerceString(detailMap['code'], '');
+    final message = code.isEmpty ? fallbackMessage : '$fallbackMessage ($code)';
+    return SettingsSaveException(message,
+        fieldErrors: Map.unmodifiable(errors));
+  }
+
+  @override
+  String toString() => 'SettingsSaveException: $message';
+}
+
 enum _SecretEditKind { setValue, clear }
 
 class _SecretEdit {
@@ -975,6 +1030,10 @@ class SettingsFormController extends ChangeNotifier {
   void setValue(String key, Object? value) {
     final spec = _byKey[key];
     if (spec == null || spec.isSecret || isReadOnly(key)) return;
+    // A corrected value makes the backend's earlier reason stale. Drop it so
+    // local validation takes over and the user can retry; other fields keep
+    // their server errors (the save is all-or-nothing until every one is fixed).
+    _serverErrors.remove(key);
     // Normalise at every entry point, not just at construction: a caller may
     // seed a boolean from a cached config or a resolved read after the form was
     // built. Typed state must never hold a stringified flag.
@@ -995,6 +1054,7 @@ class SettingsFormController extends ChangeNotifier {
   void setSecretValue(String key, String text) {
     final spec = _byKey[key];
     if (spec == null || !spec.isSecret) return;
+    _serverErrors.remove(key);
     // A blank box is not a value. Typing and then erasing must restore the
     // "unchanged" state: keep an already-set secret, leave an unset one unset.
     // Without this, '' would be submitted as a real write and markSaved would
@@ -1012,14 +1072,19 @@ class SettingsFormController extends ChangeNotifier {
   void clearSecret(String key) {
     final spec = _byKey[key];
     if (spec == null || !spec.isSecret) return;
+    _serverErrors.remove(key);
     _secretEdits[key] = _SecretEdit.clearEdit;
     _dirty.add(key);
     notifyListeners();
   }
 
-  /// Discard a pending secret edit (e.g. the user cleared then undid).
+  /// Discard a pending secret edit (e.g. the user cleared then undid). A stale
+  /// backend reason is discarded with it: reverting to the kept value clears
+  /// the rejection just like typing a new one does.
   void resetSecret(String key) {
-    if (_secretEdits.remove(key) != null) {
+    final hadEdit = _secretEdits.remove(key) != null;
+    final hadError = _serverErrors.remove(key) != null;
+    if (hadEdit || hadError) {
       _dirty.remove(key);
       notifyListeners();
     }

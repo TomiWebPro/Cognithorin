@@ -1,0 +1,22 @@
+{
+  "detail": {
+    "code": "settings_invalid",
+    "fields": [
+      {
+        "key": "working_dir",
+        "code": "not_allowed",
+        "message": "Working directory must be inside an allowed root."
+      },
+      {
+        "key": "max_rows",
+        "code": "out_of_range",
+        "message": "Max rows must be at most 10."
+      },
+      {
+        "key": "smtp_password",
+        "code": "too_short",
+        "message": "Secret values must be at least 8 characters."
+      }
+    ]
+  }
+}

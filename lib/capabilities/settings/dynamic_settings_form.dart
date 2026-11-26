@@ -474,7 +474,21 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
     });
     try {
       await widget.onSubmit!(_c.snapshot);
-      if (mounted) _c.markSaved();
+      if (mounted) {
+        _c.markSaved();
+        // FormField caches its errorText; clearing the controller's server
+        // errors alone does not redraw the old inline messages. Revalidate so
+        // a retry that succeeded actually shows a clean form.
+        _formKey.currentState?.validate();
+      }
+    } on SettingsSaveException catch (e) {
+      if (!mounted) return;
+      _c.applyServerErrors(e.fieldErrors);
+      // Applying errors updates controller state, but FormField keeps its old
+      // errorText until validate() runs. Surface the backend's reasons on the
+      // exact fields now instead of leaving only a generic banner.
+      _formKey.currentState?.validate();
+      setState(() => _submitError = e.message);
     } catch (e) {
       if (mounted) setState(() => _submitError = e.toString());
     } finally {

@@ -823,4 +823,69 @@ void main() {
       expect(c.hasChanges, isFalse);
     });
   });
+
+  group('backend field errors (atomic rejection, exact field)', () {
+    test('the settings_invalid body becomes keyed inline reasons, never values',
+        () {
+      final error = SettingsSaveException.fromResponse(
+          _fixture('settings_invalid.json'));
+
+      expect(error.message, contains('settings_invalid'));
+      expect(error.hasFieldErrors, isTrue);
+      expect(error.fieldErrors['working_dir'],
+          'Working directory must be inside an allowed root.');
+      expect(error.fieldErrors['max_rows'], 'Max rows must be at most 10.');
+      expect(error.fieldErrors['smtp_password'],
+          'Secret values must be at least 8 characters.');
+      // The rejection shape carries no value, so a secret cannot leak back in.
+      expect(jsonEncode(error.fieldErrors),
+          isNot(contains('MUST-NEVER-BE-SHOWN')));
+      expect(error.toString(), contains('SettingsSaveException'));
+    });
+
+    test('malformed and non-field errors degrade, never fabricate a field', () {
+      expect(SettingsSaveException.fromResponse('nope').fieldErrors, isEmpty);
+      expect(SettingsSaveException.fromResponse({
+        'detail': 'Plain backend message',
+      }).message, 'Plain backend message');
+      expect(SettingsSaveException.fromResponse({
+        'detail': {'code': 'revision_conflict', 'changed_fields': ['max_rows']},
+      }).fieldErrors, isEmpty);
+      expect(SettingsSaveException.fromResponse({
+        'detail': {
+          'fields': [
+            {'message': 'no key'},
+            {'key': 'max_rows'},
+            {'key': 'max_rows', 'message': 'first'},
+            {'key': 'max_rows', 'message': 'second'},
+          ],
+        },
+      }).fieldErrors, {'max_rows': 'first; second'});
+    });
+
+    test('editing a rejected field clears only its own server error', () {
+      final c = SettingsFormController.fromDescriptor(fieldJson: _v2Fields);
+      c.applyServerErrors({
+        'max_rows': 'Not allowed by policy',
+        'endpoint': 'Host is blocked',
+      });
+      expect(c.validateText('max_rows', '20'), 'Not allowed by policy');
+      expect(c.validateText('endpoint', 'https://example.com'),
+          'Host is blocked');
+
+      c.setValue('max_rows', 30);
+      expect(c.validateText('max_rows', '30'), isNull);
+      expect(c.validateText('endpoint', 'https://example.com'),
+          'Host is blocked');
+
+      // A rejected secret behaves the same: editing drops the stale reason.
+      c.applyServerErrors({'api_key': 'Too short'});
+      expect(c.validateSecret('api_key', 'x'), 'Too short');
+      c.setSecretValue('api_key', 'long-enough-key');
+      expect(c.validateSecret('api_key', 'long-enough-key'), isNull);
+
+      c.markSaved();
+      expect(c.serverError('endpoint'), isNull);
+    });
+  });
 }
