@@ -272,11 +272,25 @@ class _SettingsScreenState extends State<SettingsScreen>
       await Future.wait([_loadProviders(), _loadAgents(), _loadApps()]);
       if (mounted) setState(() => _loading = false);
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _loading = false;
-          _error = e.toString();
-        });
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = e.toString();
+      });
+      // A partial failure — one list failed while another still has rows — keeps
+      // `_showingErrorView` false, so the full-screen retry view never appears
+      // and the failed tab renders an empty list indistinguishable from a
+      // genuinely empty one (UX-REVIEW #205). Keep the good tabs mounted (#430)
+      // and surface one themed, spoken error with a Retry action instead,
+      // mirroring the quiet reconnect-refresh path's #260 fix.
+      if (!_showingErrorView) {
+        AppSnackBar.show(
+          context,
+          message: 'Could not load all settings — showing available data',
+          kind: AppFeedback.error,
+          actionLabel: 'Retry',
+          onAction: _loadAll,
+        );
       }
     }
   }
