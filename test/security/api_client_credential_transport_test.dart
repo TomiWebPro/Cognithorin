@@ -210,6 +210,30 @@ void main() {
       );
       expect(fake.requests, isEmpty);
     });
+
+    test('a base URL path prefix cannot hide a cleartext /token POST', () async {
+      // `post()` decides whether the body is *plain* from the caller's path
+      // (`/token` is encryption-excluded), but used to decide whether to run
+      // the credential guard from the effective URI path. With a base URL
+      // carrying a path prefix those disagree: uri.path is `/api/token`, so
+      // the guard was skipped and a plaintext username/password was posted to
+      // a public cleartext host. The guard must follow the same path that
+      // selects the plain body.
+      client.setBaseUrl('http://backend.test:4464/api');
+      fake.jsonPost('/api/token', {'access_token': 'must-not-happen'});
+
+      await expectLater(
+        postToken,
+        throwsA(
+          isA<CleartextCredentialsBlocked>().having(
+            (e) => e.zone,
+            'zone',
+            NetworkZone.publicNetwork,
+          ),
+        ),
+      );
+      expect(fake.requests, isEmpty);
+    });
   });
 
   group('JWT placement on authenticated verbs', () {

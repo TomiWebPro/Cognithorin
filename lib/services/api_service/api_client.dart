@@ -592,7 +592,17 @@ class ApiClient {
     // post() already handles excluded paths) could send the password over
     // cleartext to any host with no opt-in. Judge the *effective* request path
     // so a path that rewrites the authority is caught by the same guard.
-    if (uri.path == '/token') _guardCredentialTransport(path);
+    //
+    // Also judge [path] itself: that is what [_isEncryptionExcluded] consults
+    // when deciding to send this body *plain*. A base URL carrying a path
+    // prefix (e.g. `http://host/api`) makes `uri.path` `/api/token` while the
+    // body is still sent as plaintext credentials — guarding only uri.path
+    // let that password reach a public cleartext host with no opt-in. Both
+    // spellings must fail closed; ordinary paths keep the base URL in the
+    // refusal details (see [_guardCredentialTransport]).
+    if (path == '/token' || uri.path == '/token') {
+      _guardCredentialTransport(path);
+    }
     // The backend skips the AES middleware for the excluded paths (see
     // [_isEncryptionExcluded]). Send those bodies plain and read their response
     // plain, mirroring [get]/[getList], so the three-tier model is enforced for
