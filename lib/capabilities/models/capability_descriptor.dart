@@ -485,11 +485,14 @@ class CapabilityDescriptor {
         field.requiredWhen,
         field.enabledWhen,
       ]) {
-        final op = condition?.op;
-        if (op != null &&
-            op.isNotEmpty &&
-            !CapabilityAdapterSupport.conditionOps.contains(op)) {
-          out.add("condition op '$op'");
+        // Conditions may nest operators under `all`/`any`/`not` (§5.2). Check
+        // every declared operator, not just the top-level one, so a newer
+        // operator cannot hide below a boolean node and be rendered as if the
+        // host understood it.
+        for (final op in condition?.allOps() ?? const <String>[]) {
+          if (!CapabilityAdapterSupport.conditionOps.contains(op)) {
+            out.add("condition op '$op'");
+          }
         }
       }
     }

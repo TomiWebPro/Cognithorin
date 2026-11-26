@@ -123,6 +123,56 @@ void main() {
       expect(contributions, hasLength(2));
     });
 
+    test('unknown condition ops nested under all/any/not are flagged', () {
+      // CAPABILITY_PLUGIN_API.md §5.2 nests conditions with all/any/not, and
+      // §2 rule 3 forbids silently treating a newer operator as understood.
+      // Checking only a top-level `op` would let a descriptor hide an operator
+      // the host cannot explain below a boolean node and still render enabled.
+      final d = adapt(<String, dynamic>{
+        'schema_version': 2,
+        'plugin': <String, dynamic>{'id': 'nested_cond', 'name': 'Nested'},
+        'installation_settings': <String, dynamic>{
+          'fields': [
+            <String, dynamic>{
+              'key': 'gated',
+              'type': 'string',
+              'visible_when': <String, dynamic>{
+                'all': [
+                  <String, dynamic>{
+                    'field': 'mode',
+                    'op': 'eq',
+                    'value': 'extended',
+                  },
+                  <String, dynamic>{
+                    'any': [
+                      <String, dynamic>{'state': 'enabled'},
+                      <String, dynamic>{
+                        'not': <String, dynamic>{
+                          'field': 'flag',
+                          'op': 'fuzzy',
+                          'value': 'maybe',
+                        },
+                      },
+                    ],
+                  },
+                ],
+              },
+            },
+          ],
+        },
+      });
+
+      final contributions = d.unsupportedContributions();
+      expect(contributions, contains("condition op 'fuzzy'"),
+          reason: 'an unknown operator nested under not/any/all must be named');
+      expect(contributions, isNot(contains("condition op 'eq'")),
+          reason: 'a declared operator the host understands stays supported');
+      expect(d.unsupported, isTrue);
+      expect(CapabilityAdapter.deriveState(descriptor: d).state,
+          CapabilityState.unavailable,
+          reason: 'an unexplained nested condition must not be silently enabled');
+    });
+
     test('unknown fields in agent settings and action params are flagged', () {
       // Agent-settings fields and action params become host-rendered forms too.
       // Flagging only installation fields would let an unknown type be silently

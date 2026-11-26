@@ -174,6 +174,39 @@ class FieldCondition {
   String? get field => raw['field']?.toString();
   String? get op => raw['op']?.toString();
   Object? get value => raw['value'];
+
+  /// Every operator declared in this condition, including those nested under
+  /// `all`, `any` and `not` (CAPABILITY_PLUGIN_API.md §5.2).
+  ///
+  /// Conditions are evaluated by the backend; the host only carries them so a
+  /// renderer can explain *why* a field is shown or required. An operator the
+  /// host cannot explain must still be named as unsupported — checking only
+  /// the top-level `op` would let a newer operator hide below a boolean node
+  /// and be silently rendered as understood. Depth is capped so an unvalidated
+  /// descriptor cannot overflow the stack; unknown shapes are ignored rather
+  /// than crashing a catalog load.
+  List<String> allOps() => _collectOps(raw, 0).toSet().toList();
+
+  static const int _maxConditionDepth = 16;
+
+  static List<String> _collectOps(Object? node, int depth) {
+    final out = <String>[];
+    if (depth > _maxConditionDepth || node is! Map) return out;
+    final op = node['op']?.toString();
+    if (op != null && op.isNotEmpty) out.add(op);
+    for (final key in const <String>['all', 'any']) {
+      final children = node[key];
+      if (children is List) {
+        for (final child in children) {
+          out.addAll(_collectOps(child, depth + 1));
+        }
+      }
+    }
+    if (node.containsKey('not')) {
+      out.addAll(_collectOps(node['not'], depth + 1));
+    }
+    return out;
+  }
 }
 
 /// A single configurable field, projected from a manifest's `config_schema`
