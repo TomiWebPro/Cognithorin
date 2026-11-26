@@ -7,7 +7,9 @@ library;
 
 import 'dart:convert';
 
+import 'package:cognithor_frontend/capabilities/browser/capability_state_chip.dart';
 import 'package:cognithor_frontend/capabilities/browser/config_readiness.dart';
+import 'package:cognithor_frontend/capabilities/browser/config_readiness_chip.dart';
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
 import 'package:cognithor_frontend/services/api_service/app_service.dart';
 import 'package:cognithor_frontend/services/api_service/models.dart';
@@ -81,7 +83,7 @@ void main() {
 
   tearDown(() => cache.invalidateAll());
 
-  Future<void> pumpAndExpand(WidgetTester tester) async {
+  Future<void> pump(WidgetTester tester) async {
     await tester.binding.setSurfaceSize(const Size(800, 1400));
     addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
@@ -97,11 +99,68 @@ void main() {
       ),
     );
     await pumpSettled(tester);
+  }
+
+  Future<void> pumpAndExpand(WidgetTester tester) async {
+    await pump(tester);
     await tester.ensureVisible(find.byType(ExpansionTile).first);
     await pumpSettled(tester);
     await tester.tap(find.byType(ExpansionTile).first);
     await pumpSettled(tester);
   }
+
+  testWidgets('the collapsed row carries needs-configuration next to the '
+      'lifecycle chip, without expanding or adding an action', (tester) async {
+    await pump(tester);
+
+    final tile = find.byType(ExpansionTile);
+    expect(tester.widget<ExpansionTile>(tile).initiallyExpanded, isFalse);
+    // The green state chip alone would misreport an unconfigured app as healthy.
+    expect(
+      find.descendant(of: tile, matching: find.byType(CapabilityStateChip)),
+      findsOneWidget,
+    );
+    final chip = find.descendant(
+        of: tile, matching: find.byType(ConfigReadinessChip));
+    expect(chip, findsOneWidget);
+    expect(
+      find.descendant(of: chip, matching: find.text('Needs config (1)')),
+      findsOneWidget,
+    );
+    final tooltip = tester.widget<Tooltip>(
+      find.descendant(of: chip, matching: find.byType(Tooltip)),
+    );
+    expect(tooltip.message, contains(ConfigReadiness.missingConfigNotice));
+    expect(tooltip.message, contains('api_key'));
+    // Nothing is rendered inside a closed tile that could be tapped as a dead
+    // action; the note is read-only.
+    expect(find.byIcon(Icons.settings), findsNothing);
+    expect(find.byType(Switch), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a stored value clears the collapsed chip without echoing it',
+      (tester) async {
+    service.installed = [
+      AgentAppRecord(
+        agentId: 'a1',
+        appId: 'weather',
+        isEnabled: false,
+        config: jsonEncode({'api_key': 'super-secret'}),
+      ),
+    ];
+
+    await pump(tester);
+
+    final tile = find.byType(ExpansionTile);
+    expect(
+      find.descendant(of: tile, matching: find.byType(ConfigReadinessChip)),
+      findsNothing,
+    );
+    expect(find.textContaining('Needs config'), findsNothing);
+    expect(find.textContaining('super-secret'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('a missing required setting is readable and explains the '
       'backend gap without disabling actions', (tester) async {

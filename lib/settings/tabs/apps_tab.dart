@@ -5,6 +5,7 @@ import '../../capabilities/browser/capability_lifecycle.dart';
 import '../../capabilities/browser/capability_state_badge.dart';
 import '../../capabilities/browser/capability_state_chip.dart';
 import '../../capabilities/browser/config_readiness.dart';
+import '../../capabilities/browser/config_readiness_chip.dart';
 import '../../capabilities/browser/config_readiness_notice.dart';
 import '../../capabilities/browser/no_settings_dialog.dart';
 import '../../capabilities/browser/uninstall_impact.dart';
@@ -946,14 +947,21 @@ class _AppsTabState extends State<AppsTab> {
             final selectedInstallations = selectedAgentApps
                 ?.where((a) => a.appId == app.appId)
                 .toList();
+            final selectedInstalled = (selectedInstallations != null &&
+                    selectedInstallations.isNotEmpty)
+                ? selectedInstallations.first
+                : null;
             final selectedLife = selectedAgentApps == null
                 ? null
-                : resolveCapabilityLifecycle(
-                    app,
-                    (selectedInstallations != null && selectedInstallations.isNotEmpty)
-                        ? selectedInstallations.first
-                        : null,
-                  );
+                : resolveCapabilityLifecycle(app, selectedInstalled);
+            // The same read-only needs-configuration observation the expanded
+            // row and Enabled Apps card show. This backend auto-enables without
+            // validating settings, so the green "Enabled" chip above can hide a
+            // missing required field; carry a compact marker on the scannable
+            // collapsed row too, with no disabled or invented action.
+            final selectedReadiness = selectedInstalled == null
+                ? null
+                : inspectConfigReadiness(app, selectedInstalled);
             return Card(
               margin: const EdgeInsets.only(bottom: 8),
               child: ExpansionTile(
@@ -969,6 +977,12 @@ class _AppsTabState extends State<AppsTab> {
                     if (selectedLife case final CapabilityLifecycle life) ...[
                       const SizedBox(width: 8),
                       CapabilityStateChip(lifecycle: life),
+                    ],
+                    if (selectedReadiness?.needsAttention ?? false) ...[
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: ConfigReadinessChip(readiness: selectedReadiness!),
+                      ),
                     ],
                   ],
                 ),

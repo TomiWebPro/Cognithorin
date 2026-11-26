@@ -44,6 +44,12 @@ class ConfigReadiness {
       ? 'Needs configuration: ${missingFields.join(', ')}'
       : '';
 
+  /// Compact label for a collapsed catalog row, where listing every field key
+  /// would crowd out the lifecycle chip. Only the count is shown here; the
+  /// field names and the backend-gap caveat stay in [explanation]'s tooltip.
+  String get chipLabel =>
+      needsAttention ? 'Needs config (${missingFields.length})' : '';
+
   static const String missingConfigNotice =
       'This backend does not validate settings or block enablement — review '
       'these fields in Configure.';
