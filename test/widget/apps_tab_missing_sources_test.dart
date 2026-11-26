@@ -95,7 +95,18 @@ void main() {
 
       expect(find.text('Unavailable installations'), findsOneWidget);
       expect(find.text('gone'), findsWidgets);
-      expect(find.textContaining('Capability source is missing'), findsOneWidget);
+      // The Enabled Apps card flags this orphan too, so scope the reason to the
+      // dedicated Unavailable installations card.
+      final missingCard = find.ancestor(
+        of: find.text('Unavailable installations'),
+        matching: find.byType(Card),
+      );
+      expect(
+        find.descendant(
+            of: missingCard,
+            matching: find.textContaining('Capability source is missing')),
+        findsOneWidget,
+      );
       expect(find.textContaining(MissingSourceInstallation.configNotice),
           findsOneWidget);
       // Stored values are never echoed into a readable surface.

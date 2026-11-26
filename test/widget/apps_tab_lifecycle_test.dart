@@ -130,8 +130,19 @@ void main() {
       await pumpApps(tester);
       await expandFirstApp(tester);
 
-      expect(find.text('Unavailable'), findsOneWidget);
-      expect(find.textContaining('cannot be enabled'), findsOneWidget);
+      // The Enabled Apps card now also flags this unavailable row, so scope the
+      // state assertions to the per-agent catalog card.
+      final catalogTile = find.byType(ExpansionTile);
+      expect(
+        find.descendant(
+            of: catalogTile, matching: find.text('Unavailable')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+            of: catalogTile, matching: find.textContaining('cannot be enabled')),
+        findsOneWidget,
+      );
 
       // The enable/disable control is inert and explains itself via tooltip.
       // No callback means a tap cannot dispatch a write.

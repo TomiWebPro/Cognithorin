@@ -1829,6 +1829,32 @@ class _EnabledAppsSectionState extends State<_EnabledAppsSection> {
     return appId;
   }
 
+  /// Resolve the same truthful lifecycle the catalog rows use. The backend's
+  /// `GET /agents/{id}/apps/enabled` filters only on `is_enabled` — it does not
+  /// check catalog availability or even that the source still exists — so this
+  /// card can list an enabled installation that is unavailable (registry flag
+  /// off) or whose app was unregistered. Rendering such a row as a healthy
+  /// "Enabled App" hid real capability state. Reusing the resolver keeps this
+  /// schema-driven: no app id or per-app rule is involved.
+  CapabilityLifecycle _lifecycleFor(AgentAppRecord installed) {
+    for (final app in widget.allApps) {
+      if (app.appId == installed.appId) {
+        return resolveCapabilityLifecycle(app, installed);
+      }
+    }
+    return CapabilityLifecycle.sourceMissing(installed);
+  }
+
+  /// Only anomalous rows need a badge here. The card is already titled "Enabled
+  /// Apps", so a second green "Enabled" label would be noise; an unavailable
+  /// (or source-missing) row, on the other hand, must not masquerade as healthy.
+  Widget? _stateBadgeFor(AgentAppRecord installed) {
+    final life = _lifecycleFor(installed);
+    return life.state == CapabilityLifecycleState.unavailable
+        ? CapabilityStateBadge(lifecycle: life)
+        : null;
+  }
+
   @override
   Widget build(BuildContext context) {
     if (widget.agents.isEmpty) return const SizedBox.shrink();
@@ -1900,10 +1926,21 @@ class _EnabledAppsSectionState extends State<_EnabledAppsSection> {
                     leading: const Icon(Icons.extension, size: 18),
                     title: Text(_appName(installed.appId),
                         style: const TextStyle(fontSize: 13)),
-                    subtitle: Text(
-                        '${installed.appId}  ·  Updated ${_AppsTabState._formatTimestamp(installed.updatedAt)}',
-                        style: const TextStyle(
-                            fontSize: 11, color: Colors.grey)),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                            '${installed.appId}  ·  Updated ${_AppsTabState._formatTimestamp(installed.updatedAt)}',
+                            style: const TextStyle(
+                                fontSize: 11, color: Colors.grey)),
+                        // An enabled row is not necessarily a healthy one: the
+                        // backend's enabled list ignores availability and source
+                        // existence. Flag the anomaly with its real reason here
+                        // instead of letting it masquerade as a healthy app.
+                        if (_stateBadgeFor(installed) case final Widget badge)
+                          badge,
+                      ],
+                    ),
                     trailing: installed.config != null &&
                             installed.config!.isNotEmpty
                         ? const Tooltip(
