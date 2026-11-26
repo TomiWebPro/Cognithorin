@@ -141,6 +141,30 @@ void main() {
 
       expect(d.installationFields, isEmpty);
     });
+
+    test('an unvalidated stale app_id cannot override the authoritative record id',
+        () {
+      // The backend joins catalog rows to installations by AppRecord.app_id,
+      // but the v1 manifest column is unvalidated JSON and can carry a stale
+      // app_id. Trusting the manifest would fork one catalog row into two
+      // capabilities; the canonical identity must use the authoritative key.
+      final manifest = jsonEncode(<String, dynamic>{
+        'app_id': 'stale_manifest_id',
+        'name': 'Real App',
+        'config_schema': const [],
+      });
+      final d = CapabilityAdapter.adaptAppRecord(AppRecord(
+        appId: 'real_id',
+        name: 'Real App',
+        manifest: manifest,
+      ));
+
+      expect(d.plugin.id, 'real_id');
+      expect(d.rawManifestSource, manifest,
+          reason: 'the unvalidated manifest is preserved verbatim');
+      expect(d.rawManifest['app_id'], 'stale_manifest_id',
+          reason: 'a later host can still re-interpret the original source');
+    });
   });
 
   group('CapabilityAdapter.adaptAppRecord (v2-shaped descriptor)', () {

@@ -128,6 +128,32 @@ void main() {
       expect(entry.installation!.config['k'], 'v');
       expect(entry.reason, contains('not present in the catalog'));
     });
+
+    test('a stale app_id in an unvalidated manifest does not fork an installed '
+        'capability into two entries', () async {
+      final source = FakeSource(
+        catalog: [
+          AppRecord(
+            appId: 'real_id',
+            name: 'Real App',
+            manifest: jsonEncode(<String, dynamic>{
+              'app_id': 'stale_manifest_id',
+              'name': 'Real App',
+              'config_schema': const [],
+            }),
+          ),
+        ],
+        installs: [installation('real_id', enabled: true)],
+      );
+      final snapshot = await CapabilityRegistry(source).load('agent-1');
+
+      expect(snapshot.entries, hasLength(1),
+          reason: 'one catalog row and one installation produce one entry');
+      expect(snapshot.find('real_id')?.state, CapabilityState.enabled);
+      expect(snapshot.find('real_id')?.installation, isNotNull);
+      expect(snapshot.find('stale_manifest_id'), isNull,
+          reason: 'no phantom available capability from the stale manifest id');
+    });
   });
 
   group('CapabilityRegistry cache and revisions', () {

@@ -76,6 +76,26 @@ class CapabilityAdapter {
         'requires_confirmation', () => record.requiresConfirmation);
     identity.putIfAbsent('is_available', () => record.isAvailable);
 
+    // `AppRecord.app_id` is the authoritative backend key: every install,
+    // config and enable route addresses a capability by that id, while the
+    // manifest column is unvalidated v1 JSON. A stale/wrong `app_id` (or a v2
+    // `plugin.id` that disagrees with the catalog row) must not give one
+    // catalog row a second identity — that would fork it into a phantom
+    // "available" capability and a "missing source" installation, hiding the
+    // real installation from the agent. Force the authoritative id into
+    // whichever shape `PluginIdentity.fromJson` reads; the original manifest
+    // stays verbatim in `rawManifest`/`rawManifestSource` for reinterpretation.
+    if (record.appId.isNotEmpty) {
+      if (identity['plugin'] is Map) {
+        final nested = Map<String, dynamic>.from(identity['plugin'] as Map);
+        nested['id'] = record.appId;
+        identity['plugin'] = nested;
+      } else {
+        identity['id'] = record.appId;
+        identity['app_id'] = record.appId;
+      }
+    }
+
     final plugin = PluginIdentity.fromJson(identity);
     final tool = ToolSchema.fromJson(identity);
     final schemaVersion = _int(source['schema_version'], 1);
