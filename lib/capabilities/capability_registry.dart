@@ -179,12 +179,23 @@ class CapabilityRegistry {
 
     for (final id in descriptors.keys.toList()..sort()) {
       final descriptor = descriptors[id]!;
+      final installation = installations[id];
       // Published entries must never carry a secret value. The v1 backend
       // echoes the whole config JSON, so strip descriptor-declared secrets
       // while leaving the raw installation intact for revision detection.
-      final safeInstallation = installations[id] == null
+      // When the manifest is malformed or absent, the adapter rebuilt the
+      // descriptor from AppRecord columns alone: there is no manifest schema to
+      // tell a credential from an ordinary setting, so withhold the whole
+      // config rather than publish a value the host cannot even name as secret.
+      // A readable manifest that simply declares no fields keeps its config —
+      // that is a legitimate zero-setting capability, not a lost source.
+      final unreadableManifest =
+          CapabilityAdapter.decodeObject(descriptor.rawManifestSource).isEmpty;
+      final safeInstallation = installation == null
           ? null
-          : CapabilityAdapter.redactSecrets(installations[id]!, descriptor);
+          : unreadableManifest
+              ? CapabilityAdapter.withholdConfig(installation)
+              : CapabilityAdapter.redactSecrets(installation, descriptor);
       final derived = CapabilityAdapter.deriveState(
         descriptor: descriptor,
         installation: safeInstallation,
@@ -193,7 +204,10 @@ class CapabilityRegistry {
         descriptor: descriptor,
         installation: safeInstallation,
         state: derived.state,
-        reason: derived.reason,
+        reason: unreadableManifest && installation != null
+            ? '${derived.reason} Stored settings are withheld because the '
+                'manifest could not be read to identify secret fields.'
+            : derived.reason,
       ));
     }
 

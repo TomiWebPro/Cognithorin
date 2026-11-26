@@ -518,6 +518,52 @@ void main() {
       expect(after.find('vanished')!.installation!.config, isEmpty);
     });
 
+    test('an unreadable manifest never publishes its raw config, which may '
+        'carry plaintext credentials', () async {
+      // The v1 backend echoes AgentAppRecord.config verbatim. Secret redaction
+      // identifies keys from the descriptor's installation fields; when a
+      // manifest is malformed or absent the adapter rebuilt the descriptor
+      // from AppRecord columns alone, so there is no way to tell a credential
+      // from an ordinary setting. Publishing the config then would leak a
+      // secret the host cannot even name, so the whole config is withheld —
+      // exactly as for a vanished catalog source. A readable manifest that
+      // simply declares no fields still keeps its config.
+      final source = FakeSource(
+        catalog: [
+          AppRecord(
+            appId: 'unreadable',
+            name: 'Unreadable manifest',
+            manifest: '{not json',
+            isAvailable: true,
+          ),
+        ],
+        installs: [
+          installation('unreadable',
+              enabled: true, config: const {'password': 'plaintext'}),
+        ],
+      );
+      final registry = CapabilityRegistry(source);
+
+      final before = await registry.load('agent-1');
+      final entry = before.find('unreadable')!;
+      expect(entry.installation!.config, isEmpty);
+      expect(entry.installation!.rawConfigString, isNull);
+      expect(entry.installation!.setSecretKeys, isEmpty);
+      expect(entry.installation!.isEnabled, isTrue);
+      expect(entry.reason, contains('withheld'));
+
+      // Withholding the published view must not hide an authoritative config
+      // change from change detection.
+      source.installs = [
+        installation('unreadable',
+            enabled: true, config: const {'password': 'changed'}),
+      ];
+      final after = await registry.load('agent-1');
+      expect(after.revision.descriptorFingerprint,
+          isNot(before.revision.descriptorFingerprint));
+      expect(after.find('unreadable')!.installation!.config, isEmpty);
+    });
+
     test('an empty backend yields an empty snapshot', () async {
       final source = FakeSource(
         catalog: const [],

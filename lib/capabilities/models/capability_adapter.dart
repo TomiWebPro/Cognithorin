@@ -241,19 +241,21 @@ class CapabilityAdapter {
     );
   }
 
-  /// Return an installation safe to publish when no source descriptor exists
-  /// (the catalog row vanished while the installation remained).
+  /// Return an installation safe to publish when no usable schema exists: the
+  /// source descriptor is missing (the catalog row vanished while the
+  /// installation remained), or its manifest is malformed/absent so the
+  /// adapter could only rebuild identity from AppRecord columns.
   ///
-  /// [redactSecrets] identifies secret keys from the descriptor. With no source
-  /// there is no schema to tell a credential from an ordinary setting, yet the
-  /// v1 backend echoes the whole config JSON — including any plaintext
-  /// `password` value. Publishing it would leak a secret the host cannot even
-  /// name, so the config, its raw JSON string and any derived set-state are
-  /// withheld from the published view. Identity, enablement, revision and
-  /// timestamps are preserved so the capability still exists in the world and
-  /// its history stays explainable. Callers that keep the raw installation for
-  /// change detection still see authoritative config changes; only the
-  /// published snapshot is restricted.
+  /// [redactSecrets] identifies secret keys from the descriptor. With no
+  /// installation schema there is no way to tell a credential from an ordinary
+  /// setting, yet the v1 backend echoes the whole config JSON — including any
+  /// plaintext `password` value. Publishing it would leak a secret the host
+  /// cannot even name, so the config, its raw JSON string and any derived
+  /// set-state are withheld from the published view. Identity, enablement,
+  /// revision and timestamps are preserved so the capability still exists in
+  /// the world and its history stays explainable. Callers that keep the raw
+  /// installation for change detection still see authoritative config changes;
+  /// only the published snapshot is restricted.
   static CapabilityInstallation withholdConfig(
     CapabilityInstallation installation,
   ) =>
