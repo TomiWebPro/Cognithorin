@@ -436,6 +436,20 @@ void main() {
       expect(unknown.isReadOnly('f'), isTrue);
     });
 
+    test('a field disabled by enabled_when cannot block the form via required_when',
+        () {
+      final c = SettingsFormController.fromDescriptor(fieldJson: _v2Fields);
+      // allow_external makes batch_size required; unrestricted mode disables it.
+      // The user cannot type into a disabled field, so it must not fail local
+      // required validation and block every save. Its kept value is still
+      // submitted; the backend stays authoritative on what actually applies.
+      c.setValue('allow_external', true);
+      c.setValue('mode', 'unrestricted');
+      expect(c.isRequired('batch_size'), isTrue);
+      expect(c.isEnabled('batch_size'), isFalse);
+      expect(c.validateText('batch_size', ''), isNull);
+    });
+
     test('server errors surface inline and clear on markSaved', () {
       final c = SettingsFormController.fromDescriptor(fieldJson: _v2Fields);
       c.applyServerErrors({'max_rows': 'Not allowed by policy'});

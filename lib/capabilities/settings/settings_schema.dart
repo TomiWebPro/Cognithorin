@@ -1019,6 +1019,12 @@ class SettingsFormController extends ChangeNotifier {
     if (spec == null || !isVisible(key)) return null;
     final server = _serverErrors[key];
     if (server != null) return server;
+    // A field disabled by `enabled_when` cannot be edited by the user, so local
+    // constraints (especially a `required_when` that still holds) must not fail
+    // the whole form and block every save. Its preserved value is still
+    // submitted and the backend remains authoritative on what actually applies.
+    // Server errors are returned above and still block: all-or-nothing saving.
+    if (isDisabledByCondition(key)) return null;
     final decoded = SettingsValueCodec.decode(spec, text);
     if (decoded.error != null) return decoded.error;
     return SettingsValidator.validate(
@@ -1035,6 +1041,9 @@ class SettingsFormController extends ChangeNotifier {
     if (spec == null || !isVisible(key)) return null;
     final server = _serverErrors[key];
     if (server != null) return server;
+    // As with text fields, a secret disabled by `enabled_when` is not editable,
+    // so a `required_when` must not let it block the entire form.
+    if (isDisabledByCondition(key)) return null;
     if (text.trim().isEmpty) {
       if (isRequired(key) && !isSecretSet(key)) return 'Required';
       return null;

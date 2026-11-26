@@ -314,6 +314,35 @@ void main() {
     expect(received!.values['batch_size'], 10);
   });
 
+  testWidgets('a required-but-disabled field does not block a valid submit',
+      (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final controller = SettingsFormController.fromDescriptor(fieldJson: _fields());
+    // allow_external makes batch_size required; unrestricted mode disables it.
+    // The user cannot type into it, so it must not fail validation and block
+    // the whole form. Its preserved value is still submitted.
+    controller.setValue('allow_external', true);
+    controller.setValue('mode', 'unrestricted');
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      received = snapshot;
+    }));
+
+    await tester.enterText(
+      find.descendant(of: _input('endpoint'), matching: find.byType(EditableText)),
+      'https://example.com',
+    );
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(received, isNotNull);
+    expect(find.text('Required'), findsNothing);
+    // The disabled field's kept value is still written, never silently dropped.
+    expect(received!.values.containsKey('batch_size'), isTrue);
+  });
+
   testWidgets('erasing a secret box submits no secret write', (tester) async {
     configureView(tester);
     SettingsSnapshot? received;
