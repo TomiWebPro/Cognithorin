@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Secure by default: release builds never put credentials or JWTs on a
+         cleartext connection. The Dart transport layer additionally refuses to
+         send a username/password over HTTP to any non-loopback host unless the
+         user makes an explicit, narrowly scoped local-network dev opt-in; that
+         policy also requires TLS on the internet. This platform rule is the
+         last line of defence, so it stays strict even if the Dart rule regresses. -->
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>
