@@ -364,20 +364,55 @@ class CapabilityDescriptor {
   ///
   /// This checks contributions, not just [schemaVersion]: a descriptor that
   /// declares a supported version can still introduce an unknown field,
-  /// surface or action type. Tool parameters/outputs are deliberately out of
-  /// scope — they are the agent-facing schema, not host-rendered fields (v1
+  /// surface or action type. Every *host-rendered* field list is inspected —
+  /// installation settings, plugin-contributed agent settings and human action
+  /// params all become UI forms. Tool parameters/outputs are deliberately out
+  /// of scope: they are the agent-facing schema, not host-rendered fields (v1
   /// manifests legitimately declare output type `list`).
   List<String> unsupportedContributions() {
     final out = <String>[];
     if (!CapabilityAdapterSupport.schemaVersions.contains(schemaVersion)) {
       out.add('descriptor schema_version $schemaVersion');
     }
-    for (final field in installationFields) {
+    out.addAll(_unsupportedFieldContributions(installationFields));
+
+    // Agent-settings fields are rendered by the settings composer. An unknown
+    // type there must not be silently dropped just because the installation
+    // fields all parse. Prefix with the section so the UI can name the part.
+    for (final section in agentSettingsSections) {
+      for (final part in _unsupportedFieldContributions(section.fields)) {
+        out.add('agent setting ${section.id}: $part');
+      }
+    }
+
+    for (final surface in surfaces) {
+      if (!CapabilityAdapterSupport.surfaceTypes.contains(surface.type)) {
+        out.add("surface '${surface.id}' type '${surface.type}'");
+      }
+    }
+    for (final action in actions) {
+      if (!CapabilityAdapterSupport.actionTypes.contains(action.type)) {
+        out.add("action '${action.id}' type '${action.type}'");
+      }
+      // Action params are rendered as human action forms, so an unknown field
+      // type/apply/condition here is just as unsupported as in settings.
+      for (final part in _unsupportedFieldContributions(action.params)) {
+        out.add('action ${action.id} param: $part');
+      }
+    }
+    return out;
+  }
+
+  /// Unsupported parts of a single host-rendered field list. Absent `apply` is
+  /// normalised to `unknown` too; only a *declared* timing the host does not
+  /// understand is reported, so a plain field is never flagged.
+  static List<String> _unsupportedFieldContributions(
+      Iterable<FieldSchema> fields) {
+    final out = <String>[];
+    for (final field in fields) {
       if (!CapabilityAdapterSupport.fieldTypes.contains(field.type.wireName)) {
         out.add("field '${field.key}' type '${field.rawType}'");
       }
-      // An absent `apply` is normalised to `unknown` too; only a *declared*
-      // timing that the host does not understand is an unsupported part.
       if (field.rawApply.isNotEmpty &&
           !CapabilityAdapterSupport.applyTimings.contains(field.rawApply)) {
         out.add("field '${field.key}' apply '${field.rawApply}'");
@@ -393,16 +428,6 @@ class CapabilityDescriptor {
             !CapabilityAdapterSupport.conditionOps.contains(op)) {
           out.add("condition op '$op'");
         }
-      }
-    }
-    for (final surface in surfaces) {
-      if (!CapabilityAdapterSupport.surfaceTypes.contains(surface.type)) {
-        out.add("surface '${surface.id}' type '${surface.type}'");
-      }
-    }
-    for (final action in actions) {
-      if (!CapabilityAdapterSupport.actionTypes.contains(action.type)) {
-        out.add("action '${action.id}' type '${action.type}'");
       }
     }
     return out;

@@ -115,6 +115,63 @@ void main() {
       expect(contributions, hasLength(2));
     });
 
+    test('unknown fields in agent settings and action params are flagged', () {
+      // Agent-settings fields and action params become host-rendered forms too.
+      // Flagging only installation fields would let an unknown type be silently
+      // dropped or coerced by the renderer, which is exactly what unknown-safe
+      // forbids (CAPABILITY_PLUGIN_API.md §2 rule 3, §5, §9).
+      final d = adapt(<String, dynamic>{
+        'schema_version': 2,
+        'plugin': <String, dynamic>{'id': 'nested_unknown', 'name': 'Nested'},
+        'agent_settings': <String, dynamic>{
+          'sections': [
+            <String, dynamic>{
+              'id': 'future',
+              'fields': [
+                <String, dynamic>{
+                  'key': 'hologram',
+                  'type': 'hologram',
+                  'apply': 'whenever',
+                },
+              ],
+            },
+          ],
+        },
+        'ui': <String, dynamic>{
+          'actions': [
+            <String, dynamic>{
+              'id': 'beam',
+              'type': 'button',
+              'params': [
+                <String, dynamic>{
+                  'key': 'target',
+                  'type': 'teleporter',
+                  'visible_when': <String, dynamic>{
+                    'field': 'mode',
+                    'op': 'fuzzy',
+                    'value': 'x',
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      });
+
+      final contributions = d.unsupportedContributions();
+      expect(contributions,
+          contains("agent setting future: field 'hologram' type 'hologram'"));
+      expect(contributions,
+          contains("agent setting future: field 'hologram' apply 'whenever'"));
+      expect(contributions,
+          contains("action beam param: field 'target' type 'teleporter'"));
+      expect(contributions, contains("action beam param: condition op 'fuzzy'"));
+      expect(d.unsupported, isTrue);
+      expect(CapabilityAdapter.deriveState(descriptor: d).state,
+          CapabilityState.unavailable,
+          reason: 'an unknown nested contribution must not be silently enabled');
+    });
+
     test('an adapted secret never carries a value in the descriptor', () {
       final d = adapt(fixture('plugin_v2_dynamic.json'));
       final secret = d.installationFields.singleWhere((f) => f.key == 'smtp_password');
