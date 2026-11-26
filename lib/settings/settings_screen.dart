@@ -437,6 +437,20 @@ class _SettingsScreenState extends State<SettingsScreen>
     AppSnackBar.show(context, message: msg, kind: AppFeedback.success);
   }
 
+  /// Translate a caught error into short, user-facing wording before it reaches
+  /// [_showError] (UX-REVIEW #210). The shell used to hand `e.toString()`
+  /// straight to a SnackBar, so a failed write showed a raw
+  /// `TimeoutException after ...` / `SocketException: ...` / `TypeError` —
+  /// implementation detail that reads like a crash and is announced badly by
+  /// assistive technology. The shared helper maps those families to plain,
+  /// actionable wording while preserving a backend `ApiException`'s own status
+  /// and detail (the rule the data screens already follow); the raw detail is
+  /// kept in the debug log only.
+  String _friendlyError(Object error) {
+    debugPrint('Settings shell action failed: $error');
+    return AppErrorMessage.friendlyActionError(error);
+  }
+
   /// An agent action can need a model before any provider/model exists. The old
   /// bare error snackbar only said "add a provider" and left no way to act on it
   /// from the Agents tab — a navigation dead-end. Route to the tab that actually
@@ -560,10 +574,10 @@ class _SettingsScreenState extends State<SettingsScreen>
         }
       });
       _ensureFocusedAgentValid(_agents);
-      // Error wording is intentionally left unchanged (the shared friendly-
-      // error migration is the separate, app-wide #210 finding); this fix is
-      // scoped to keeping the deleted record recoverable after a failed write.
-      _showError(e.toString());
+      // Route the failure through the shared friendly helper (UX-REVIEW #210)
+      // so a raw exception never reaches the user; this fix's own scope is
+      // keeping the deleted record recoverable after a failed write.
+      _showError(_friendlyError(e));
     }
   }
 
@@ -895,7 +909,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           setState(() => _agents[currentIdx] = oldAgent);
         }
       }
-      _showError(e.toString());
+      _showError(_friendlyError(e));
       return false;
     }
     return true;
@@ -1241,7 +1255,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         ),
       );
     } catch (e) {
-      _showError(e.toString());
+      _showError(_friendlyError(e));
     }
   }
 
@@ -1472,7 +1486,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         ),
       );
     } catch (e) {
-      _showError(e.toString());
+      _showError(_friendlyError(e));
     }
   }
 
@@ -1522,7 +1536,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         ),
       );
     } catch (e) {
-      _showError(e.toString());
+      _showError(_friendlyError(e));
     }
   }
 
@@ -1747,7 +1761,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           _providers.insert(idx.clamp(0, _providers.length), old);
         }
       });
-      _showError(e.toString());
+      _showError(_friendlyError(e));
     }
   }
 
@@ -1890,7 +1904,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     try {
       await _providerService.updateProvider(fresh.name, updated);
     } catch (e) {
-      _showError('Could not update active router: $e');
+      _showError('Could not update active router: ${_friendlyError(e)}');
     }
     await _loadProviders();
   }
@@ -1937,7 +1951,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     try {
       await _providerService.updateProvider(fresh.name, updated);
     } catch (e) {
-      _showError('Could not update streaming mode: $e');
+      _showError('Could not update streaming mode: ${_friendlyError(e)}');
     }
     await _loadProviders();
   }
