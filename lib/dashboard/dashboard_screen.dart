@@ -1,3 +1,5 @@
+import 'dart:ui' show SemanticsRole;
+
 import 'package:flutter/material.dart';
 import 'agent_world_screen.dart';
 import '../services/api_service/api_client.dart';
@@ -1457,23 +1459,31 @@ class _DashboardScreenState extends State<DashboardScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            Icon(Icons.person, color: Theme.of(context).colorScheme.primary),
-            const SizedBox(width: 8),
-            // Agent names come from the backend and are unbounded. A bare
-            // `Text` as a Row child has no width bound, so a long name at
-            // narrow widths or large OS text-scaling overflows the dialog with
-            // a RenderFlex error — the same crash `_detailRow` (and the
-            // connect card's `_infoRow`) guard against below. Let the name
-            // flex and ellipsise so the dialog title can never overflow.
-            Expanded(
-              child: Text(
-                a.name,
-                overflow: TextOverflow.ellipsis,
+        // Assistive tech otherwise announced an unnamed dialog and read the
+        // decorative `person` glyph as a stray graphic beside the agent name
+        // (UX-REVIEW #172). Name the route for the spoken agent and exclude the
+        // whole visual title — icon plus visually duplicated name — so the
+        // spoken name is heard exactly once, mirroring the error dialog below.
+        semanticLabel: 'Agent ${a.name} details',
+        title: ExcludeSemantics(
+          child: Row(
+            children: [
+              Icon(Icons.person, color: Theme.of(context).colorScheme.primary),
+              const SizedBox(width: 8),
+              // Agent names come from the backend and are unbounded. A bare
+              // `Text` as a Row child has no width bound, so a long name at
+              // narrow widths or large OS text-scaling overflows the dialog with
+              // a RenderFlex error — the same crash `_detailRow` (and the
+              // connect card's `_infoRow`) guard against below. Let the name
+              // flex and ellipsise so the dialog title can never overflow.
+              Expanded(
+                child: Text(
+                  a.name,
+                  overflow: TextOverflow.ellipsis,
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
         content: SizedBox(
           width: double.maxFinite,
@@ -2374,23 +2384,37 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-            decoration: BoxDecoration(
-              border: Border(
-                bottom: BorderSide(color: Theme.of(context).dividerColor),
+    // A bare `Dialog` had no route name, so assistive tech announced an
+    // unnamed dialog (UX-REVIEW #309). Name it for the agent whose context it
+    // shows. `namesRoute` alone needs no explicit child nodes, so the visible
+    // header text and the Close/Retry actions stay individually reachable.
+    return Semantics(
+      role: SemanticsRole.dialog,
+      namesRoute: true,
+      label: 'Context — ${widget.agentName}',
+      child: Dialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(color: Theme.of(context).dividerColor),
+                ),
               ),
-            ),
-            child: Row(
-              children: [
-                Icon(Icons.visibility, color: Theme.of(context).colorScheme.primary),
-                const SizedBox(width: 8),
+              child: Row(
+                children: [
+                  // Decorative glyph: the adjacent labelled header already
+                  // names the pane, so keep it out of the semantics tree
+                  // (UX-REVIEW #302) instead of announcing a stray "visibility".
+                  ExcludeSemantics(
+                    child: Icon(Icons.visibility,
+                        color: Theme.of(context).colorScheme.primary),
+                  ),
+                  const SizedBox(width: 8),
                 Expanded(
                   child: Text(
                     'Context — ${widget.agentName}',
@@ -2502,6 +2526,7 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                           ),
           ),
         ],
+      ),
       ),
     );
   }
