@@ -681,10 +681,14 @@ class _SettingsScreenState extends State<SettingsScreen>
                       }
                     },
               child: saving
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 16,
                       height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2))
+                      // UX-REVIEW #473: honour OS reduce motion for inline
+                      // spinners (static in-progress mark instead of a loop).
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          value: AppMotion.resolvedProgress(ctx, null)))
                   : const Text('Create'),
             ),
           ],
@@ -878,10 +882,14 @@ class _SettingsScreenState extends State<SettingsScreen>
                       }
                     },
               child: saving
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 16,
                       height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2))
+                      // UX-REVIEW #473: honour OS reduce motion for inline
+                      // spinners (static in-progress mark instead of a loop).
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          value: AppMotion.resolvedProgress(ctx, null)))
                   : const Text('Save'),
             ),
           ],
@@ -960,10 +968,14 @@ class _SettingsScreenState extends State<SettingsScreen>
                       }
                     },
               child: saving
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 16,
                       height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2))
+                      // UX-REVIEW #473: honour OS reduce motion for inline
+                      // spinners (static in-progress mark instead of a loop).
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          value: AppMotion.resolvedProgress(ctx, null)))
                   : const Text('Save'),
             ),
           ],
@@ -2341,10 +2353,15 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
                 ),
                 if (_loadingStats) ...[
                   const SizedBox(width: 12),
-                  const SizedBox(
+                  SizedBox(
                     width: 14,
                     height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    // UX-REVIEW #473: honour OS reduce motion for inline
+                    // spinners (static in-progress mark instead of a loop).
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      value: AppMotion.resolvedProgress(context, null),
+                    ),
                   ),
                 ],
               ],

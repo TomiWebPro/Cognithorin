@@ -16,6 +16,7 @@ import '../reuseable_widgets/error_with_retry.dart';
 import '../reuseable_widgets/shimmer_widget.dart';
 import '../reuseable_widgets/state_announcer.dart';
 import '../settings/settings_screen.dart';
+import '../theme/theme.dart';
 import 'agent_card.dart';
 import 'friendly_error.dart';
 import 'stats_screen.dart';
@@ -2462,15 +2463,23 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                           ? 'Context is empty'
                           : 'Context loaded',
               child: _loading
-                ? const Padding(
-                    padding: EdgeInsets.all(40),
+                ? Padding(
+                    padding: const EdgeInsets.all(40),
                     child: Center(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          CircularProgressIndicator(),
-                          SizedBox(height: 16),
-                          Text('Loading context...'),
+                          // UX-REVIEW #473: an indeterminate spinner loops
+                          // forever regardless of the OS "reduce motion"
+                          // setting. Freeze it to a static in-progress mark
+                          // under reduce motion; the StateAnnouncer above keeps
+                          // the single "Loading context…" live region, so no
+                          // second (or fabricated) progress is spoken.
+                          CircularProgressIndicator(
+                            value: AppMotion.resolvedProgress(context, null),
+                          ),
+                          const SizedBox(height: 16),
+                          const Text('Loading context...'),
                         ],
                       ),
                     ),

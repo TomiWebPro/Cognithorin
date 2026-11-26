@@ -325,12 +325,20 @@ class AgentCard extends StatelessWidget {
                     // optimistic value, so the spinner is what tells the user
                     // the change is not confirmed yet and another tap is ignored.
                     if (isBusy)
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 14),
+                      Padding(
+                        // UX-REVIEW #473: freeze the in-flight status spinner
+                        // into a static mark under OS reduce motion instead
+                        // of looping forever. The optimistic status chip beside
+                        // it already conveys the pending state, so no separate
+                        // progress announcement is needed.
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
                         child: SizedBox(
                           width: 20,
                           height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            value: AppMotion.resolvedProgress(context, null),
+                          ),
                         ),
                       )
                     // A menu of all three real statuses replaces the old binary
