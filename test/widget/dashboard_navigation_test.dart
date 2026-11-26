@@ -4,6 +4,8 @@ import 'package:cognithor_frontend/services/api_service/api_client.dart';
 import 'package:cognithor_frontend/services/backend_service.dart';
 import 'package:cognithor_frontend/services/cache_service.dart';
 import 'package:cognithor_frontend/settings/settings_screen.dart';
+import 'package:cognithor_frontend/settings/tabs/agents_tab.dart';
+import 'package:cognithor_frontend/settings/tabs/connection_tab.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -74,6 +76,9 @@ void main() {
     fake.jsonGet('/providers', <dynamic>[]);
     fake.jsonGet('/agents', <dynamic>[]);
     fake.jsonGet('/apps', <dynamic>[]);
+    // The Settings shell's Apps loader uses /apps/all; register it too so the
+    // pushed shell reaches its loaded body instead of the retry view.
+    fake.jsonGet('/apps/all', <dynamic>[]);
   });
 
   tearDown(() => DataCache.instance.invalidateAll());
@@ -92,6 +97,14 @@ void main() {
     // Let the menu's pop transition finish so its items leave the tree
     // before badge-text assertions run (well under the SnackBar lifetime).
     await tester.pump(const Duration(milliseconds: 300));
+  }
+
+  /// The pushed Settings shell loads three lists through a Future.wait; give
+  /// those async responses enough frames to resolve so its lazy tab body builds.
+  Future<void> pumpSettingsLoaded(WidgetTester tester) async {
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
   }
 
   Future<void> startDashboard(WidgetTester tester) async {
@@ -193,7 +206,7 @@ void main() {
       });
     });
 
-    testWidgets('empty-state Open Settings button opens settings',
+    testWidgets('empty-state Open Settings deep-links to the Agents tab',
         (tester) async {
       fake.jsonGet('/agents/runtime', <dynamic>[]);
 
@@ -204,8 +217,33 @@ void main() {
 
         await tester.tap(find.widgetWithText(FilledButton, 'Open Settings'));
         await pumpSettled(tester);
+        await pumpSettingsLoaded(tester);
 
         expect(find.byType(SettingsScreen), findsOneWidget);
+        // The CTA's guidance tells the user to create an agent, so the shell
+        // must land on the Agents destination rather than the default
+        // Connection page (UX-REVIEW #519).
+        expect(find.byType(AgentsTab), findsOneWidget);
+        expect(find.byType(ConnectionTab), findsNothing);
+      });
+    });
+
+    testWidgets('app-bar Settings button still opens the Connection tab',
+        (tester) async {
+      fake.jsonGet('/agents/runtime', <dynamic>[]);
+
+      await withFakeHttp(fake, () async {
+        await startDashboard(tester);
+        await pumpSettled(tester);
+
+        await tester.tap(find.byTooltip('Settings'));
+        await pumpSettled(tester);
+        await pumpSettingsLoaded(tester);
+
+        expect(find.byType(SettingsScreen), findsOneWidget);
+        // The app-bar entry point keeps its unchanged default destination.
+        expect(find.byType(ConnectionTab), findsOneWidget);
+        expect(find.byType(AgentsTab), findsNothing);
       });
     });
 

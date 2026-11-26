@@ -57,15 +57,28 @@ const _settingsTabs = <_TabItem>[
 ];
 
 class SettingsScreen extends StatefulWidget {
+  /// Index of the Agents destination in [_settingsTabs]. Exposed so a caller
+  /// that opens Settings to create/manage an agent can deep-link straight there
+  /// instead of leaving the user to discover the tab (UX-REVIEW #519). Keep it
+  /// in sync with the order of [_settingsTabs] above.
+  static const int agentsTabIndex = 3;
+
   final ApiClient apiClient;
   final BackendConnectionService backendService;
   final VoidCallback onDisconnect;
+
+  /// Destination selected when the shell first opens; clamped to the valid tab
+  /// range in [initState]. Defaults to Connection (index 0), so every existing
+  /// entry point is unchanged. The dashboard's "No agents configured" call to
+  /// action passes [agentsTabIndex] so its instruction matches where it lands.
+  final int initialTabIndex;
 
   const SettingsScreen({
     super.key,
     required this.apiClient,
     required this.backendService,
     required this.onDisconnect,
+    this.initialTabIndex = 0,
   });
 
   @override
@@ -93,7 +106,10 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// Tab bodies are expensive: several start authenticated loads in initState.
   /// Keep a placeholder until the user first selects a destination, then retain
   /// that mounted body so switching tabs does not discard its local state.
-  final Set<int> _visitedTabs = {0};
+  /// Seeded in [initState] with the initial destination (which may not be 0 when
+  /// opened through a deep link) so the lazy [TabBarView] builds the page the
+  /// user actually lands on instead of a placeholder.
+  final Set<int> _visitedTabs = <int>{};
   int _lastTabIndex = 0;
 
   final List<ProviderRecord> _providers = [];
@@ -156,7 +172,18 @@ class _SettingsScreenState extends State<SettingsScreen>
     _statsService = StatsService(widget.apiClient);
     _settingsService = SettingsService(widget.apiClient);
     _appService = AppService(widget.apiClient);
-    _tabController = TabController(length: 10, vsync: this);
+    final initialTab =
+        widget.initialTabIndex.clamp(0, _settingsTabs.length - 1);
+    _tabController = TabController(
+      length: _settingsTabs.length,
+      vsync: this,
+      initialIndex: initialTab,
+    );
+    // Keep the lazy-tab bookkeeping in step with the controller's starting
+    // page: construct that tab immediately, and treat the first notification as
+    // a no-op so a deep-linked landing does not duplicate the setState below.
+    _visitedTabs.add(initialTab);
+    _lastTabIndex = initialTab;
     _tabController.addListener(_onTabChanged);
     _tryLoadFromCache();
     _loadAll();
