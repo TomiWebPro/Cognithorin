@@ -174,6 +174,46 @@ void main() {
       expect(field.source, 'agent_override');
     });
 
+    test('enum choices come only from the declared options', () {
+      final schema = AgentSettingsSchema.fromMap({
+        'sections': [
+          {
+            'id': 'core.status',
+            'scope': 'core',
+            'label': 'Status',
+            'fields': [
+              {
+                'key': 'status',
+                'type': 'enum',
+                'label': 'Agent status',
+                'value': 'active',
+                'source': 'agent_override',
+                'options': [
+                  {'value': 'active', 'label': 'Active'},
+                  {'value': 'paused', 'label': 'Paused'},
+                ],
+              },
+            ],
+          },
+        ],
+      });
+
+      final field = schema.sections.single.fields.single;
+      expect(field.options.map((option) => option.label), ['Active', 'Paused']);
+      expect(field.optionForValue()?.value, 'active');
+    });
+
+    test('an undeclared enum value has no matching option', () {
+      final field = ResolvedSettingsField(
+        key: 'status',
+        type: 'enum',
+        label: 'Status',
+        value: 'unknown',
+        source: 'agent_override',
+      );
+      expect(field.optionForValue(), isNull);
+    });
+
     test('secret with no value is displayed as not set, never fabricated', () {
       final composed = compose();
       expect(fieldWith(composed, 'api_token').field.displayValue, 'Not set');

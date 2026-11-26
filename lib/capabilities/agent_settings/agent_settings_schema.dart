@@ -62,6 +62,38 @@ List<String> _parseProblems(Object? raw) {
   return List<String>.unmodifiable(problems);
 }
 
+/// A declared option of an `enum` field (`{value, label}` from the field
+/// descriptor). The label and value are backend-owned; the client never
+/// invents either, so a newer contribution cannot be coerced into a fake
+/// choice (CAPABILITY_PLUGIN_API.md §5.1).
+class SettingsFieldOption {
+  final Object? value;
+  final String label;
+
+  const SettingsFieldOption({required this.value, required this.label});
+
+  /// The declared value as text, used as a dropdown key. The original value
+  /// object is kept so a write sends the backend type, not a display string.
+  String get valueText => value?.toString() ?? '';
+}
+
+List<SettingsFieldOption> _parseOptions(Object? raw) {
+  if (raw is! List) return const <SettingsFieldOption>[];
+  final options = <SettingsFieldOption>[];
+  for (final entry in raw) {
+    if (entry is Map<String, dynamic> && entry.containsKey('value')) {
+      options.add(SettingsFieldOption(
+        value: entry['value'],
+        label: _asString(
+          entry['label'],
+          fallback: _asString(entry['value'], fallback: ''),
+        ),
+      ));
+    }
+  }
+  return List<SettingsFieldOption>.unmodifiable(options);
+}
+
 /// A single resolved field as declared by the backend schema.
 ///
 /// `source`, `locked`, `derived` and `apply` are carried verbatim from the
@@ -91,6 +123,11 @@ class ResolvedSettingsField {
   /// shown as if it were in effect (VISION principle 10).
   final bool valid;
 
+  /// Declared choices for an `enum` field. Empty for every other type, and
+  /// empty for an enum whose backend omitted its options — in that case the
+  /// host must not offer a dropdown it would have to invent choices for.
+  final List<SettingsFieldOption> options;
+
   /// Human-readable, field-level reasons the value is invalid. Mirrored
   /// verbatim from the backend's `problems`/`warnings` list; the client never
   /// invents a reason (ACHIEVING_VISION.md §5.3).
@@ -115,6 +152,7 @@ class ResolvedSettingsField {
     this.description,
     this.isSet = false,
     this.valid = true,
+    this.options = const <SettingsFieldOption>[],
     this.problems = const <String>[],
     this.legacy = false,
   });
@@ -145,6 +183,7 @@ class ResolvedSettingsField {
           map['description'] is String ? map['description'] as String : null,
       isSet: _asBool(map['is_set'], fallback: false),
       valid: _asBool(map['valid'], fallback: true),
+      options: _parseOptions(map['options']),
       problems: _parseProblems(map['problems'] ?? map['warnings']),
       legacy: _asBool(map['legacy'], fallback: false),
     );
@@ -168,6 +207,18 @@ class ResolvedSettingsField {
   /// must be rendered read-only with an unsupported badge, never silently
   /// coerced to a string (CAPABILITY_PLUGIN_API.md §2 rule 3 and §5.1).
   bool get isSupportedType => hostSupportedFieldTypes.contains(type);
+
+  /// The declared option matching the current value, or null when the value is
+  /// not one of the backend's choices. An enum editor may only be seeded from
+  /// a declared option; otherwise it would present a choice the backend did
+  /// not declare (CAPABILITY_PLUGIN_API.md §16).
+  SettingsFieldOption? optionForValue() {
+    final current = value?.toString();
+    for (final option in options) {
+      if (option.valueText == current) return option;
+    }
+    return null;
+  }
 }
 
 /// A declared section of the composed agent-settings surface.

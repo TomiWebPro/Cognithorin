@@ -183,11 +183,144 @@ void main() {
       expect(calls, ['show_time:false']);
     });
 
+    testWidgets('string and integer writable fields send the exact backend key',
+        (tester) async {
+      final calls = <String>[];
+      await pumpView(
+        tester,
+        onChanged: (key, value) => calls.add('$key:${value.runtimeType}:$value'),
+      );
+
+      Finder editorOf(String key) => find.descendant(
+            of: fieldByKey(key),
+            matching: find.byType(TextField),
+          );
+
+      expect(editorOf('name'), findsOneWidget);
+      expect(editorOf('model_ref'), findsOneWidget);
+      expect(editorOf('context_window'), findsOneWidget);
+
+      await tester.ensureVisible(editorOf('name'));
+      await tester.enterText(editorOf('name'), 'Bravo');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      await tester.ensureVisible(editorOf('context_window'));
+      await tester.enterText(editorOf('context_window'), '2048');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(calls, ['name:String:Bravo', 'context_window:int:2048']);
+    });
+
+    testWidgets('a writable enum editor uses only declared options',
+        (tester) async {
+      final calls = <String>[];
+      await pumpView(
+        tester,
+        onChanged: (key, value) => calls.add('$key:$value'),
+      );
+
+      final dropdown = find.descendant(
+        of: fieldByKey('status'),
+        matching: find.byType(DropdownButton<String>),
+      );
+      expect(dropdown, findsOneWidget);
+
+      await tester.ensureVisible(dropdown);
+      await tester.tap(dropdown);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Paused').last);
+      await tester.pumpAndSettle();
+
+      expect(calls, ['status:paused']);
+    });
+
+    testWidgets('writable fields with no editor say so instead of pretending to save',
+        (tester) async {
+      final undeclaredOptions = {
+        'agent_revision': 1,
+        'sections': [
+          {
+            'id': 'core.status',
+            'scope': 'core',
+            'label': 'Status',
+            'fields': [
+              {
+                'key': 'status',
+                'type': 'enum',
+                'label': 'Agent status',
+                'value': 'active',
+                'source': 'agent_override',
+              },
+            ],
+          },
+        ],
+      };
+      await pumpView(
+        tester,
+        settings: const AgentSettingsComposer().compose(
+          AgentSettingsSchema.fromMap(undeclaredOptions),
+        ),
+        onChanged: (_, _) {},
+      );
+
+      expect(
+        find.descendant(
+          of: fieldByKey('status'),
+          matching: find.text('No editor for enum — read-only'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: fieldByKey('status'),
+          matching: find.byType(DropdownButton<String>),
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets('read-only fields still have no editors with a write callback',
+        (tester) async {
+      final calls = <String>[];
+      await pumpView(
+        tester,
+        onChanged: (key, value) => calls.add('$key:$value'),
+      );
+
+      for (final key in const [
+        'show_notes',
+        'show_diary',
+        'show_context_window',
+        'agent_id',
+        'effective_model',
+        'max_past_actions',
+        'api_token',
+        'notify_token',
+        'app.example_mail.notify_on_message',
+        'app.legacy_notes.digest',
+      ]) {
+        final field = fieldByKey(key);
+        expect(find.descendant(of: field, matching: find.byType(TextField)),
+            findsNothing, reason: key);
+        expect(
+            find.descendant(
+                of: field, matching: find.byType(DropdownButton<String>)),
+            findsNothing,
+            reason: key);
+        expect(find.descendant(of: field, matching: find.byType(Switch)),
+            findsNothing, reason: key);
+      }
+      expect(calls, isEmpty);
+    });
+
     testWidgets('read-only preview renders values with no editors',
         (tester) async {
       await pumpView(tester);
 
       expect(find.byType(Switch), findsNothing);
+      expect(find.byType(TextField), findsNothing);
       expect(valueOf(tester, 'show_time'), 'On');
     });
   });

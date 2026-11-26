@@ -135,6 +135,92 @@ class AgentSettingsView extends StatelessWidget {
     return value.toString();
   }
 
+  /// Types with an honest inline editor in this client. `secret`, `json`,
+  /// lists and `duration` are deliberately absent: a writable key declaring
+  /// one of those must stay read-only instead of getting a text box that
+  /// corrupts it (CAPABILITY_PLUGIN_API.md §5.1/§11).
+  static const Set<String> _editorTypes = <String>{
+    'string',
+    'path',
+    'directory',
+    'integer',
+    'number',
+    'boolean',
+    'enum',
+  };
+
+  /// Builds an editor only for a field the composer marked writable (so the
+  /// current `PUT /agents/{id}` route honours its key) when a write callback
+  /// exists. Returns null for every read-only path, including a writable key
+  /// whose declared type has no honest editor here.
+  Widget? _editorFor(ResolvedSettingsField field) {
+    final change = onFieldChanged!;
+    if (!_editorTypes.contains(field.type)) return null;
+    switch (field.type) {
+      case 'boolean':
+        return Switch(
+          key: const ValueKey('agent-field-editor'),
+          value: field.value == true,
+          materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          onChanged: (value) => change(field.key, value),
+        );
+      case 'string':
+      case 'path':
+      case 'directory':
+        return _TextValueEditor(
+          key: const ValueKey('agent-field-editor'),
+          initialValue: field.value?.toString() ?? '',
+          keyboardType: TextInputType.text,
+          onSubmit: (text) => change(field.key, text),
+        );
+      case 'integer':
+        return _TextValueEditor(
+          key: const ValueKey('agent-field-editor'),
+          initialValue: field.value?.toString() ?? '',
+          keyboardType: TextInputType.number,
+          onSubmit: (text) {
+            final parsed = int.tryParse(text.trim());
+            if (parsed != null) change(field.key, parsed);
+          },
+        );
+      case 'number':
+        return _TextValueEditor(
+          key: const ValueKey('agent-field-editor'),
+          initialValue: field.value?.toString() ?? '',
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          onSubmit: (text) {
+            final parsed = double.tryParse(text.trim());
+            if (parsed != null) change(field.key, parsed);
+          },
+        );
+      case 'enum':
+        final selected = field.optionForValue();
+        if (selected == null) return null;
+        return DropdownButton<String>(
+          key: const ValueKey('agent-field-editor'),
+          value: selected.valueText,
+          items: [
+            for (final option in field.options)
+              DropdownMenuItem<String>(
+                value: option.valueText,
+                child: Text(option.label),
+              ),
+          ],
+          onChanged: (value) {
+            if (value == null) return;
+            // Send the declared value (which may be non-string), never the
+            // display key — the backend validates the typed value.
+            change(
+              field.key,
+              field.options.firstWhere((option) => option.valueText == value).value,
+            );
+          },
+        );
+      default:
+        return null;
+    }
+  }
+
   Widget _field(BuildContext context, ComposedField composed) {
     final field = composed.field;
     final legacy = composed.readOnlyReason == ReadOnlyReason.legacyValue;
@@ -143,8 +229,8 @@ class AgentSettingsView extends StatelessWidget {
     // "unsupported type" one (the absence of a type is expected here).
     final unsupported = !legacy && !field.isSupportedType;
     final showRaw = legacy || unsupported;
-    final editableBoolean =
-        composed.canEdit && field.type == 'boolean' && onFieldChanged != null;
+    final canWrite = composed.canEdit && onFieldChanged != null;
+    final editor = canWrite ? _editorFor(field) : null;
     return KeyedSubtree(
       key: ValueKey<String>('agent-field-${field.key}'),
       child: Padding(
@@ -160,12 +246,8 @@ class AgentSettingsView extends StatelessWidget {
                       style: const TextStyle(
                           fontWeight: FontWeight.w600, fontSize: 13)),
                 ),
-                if (editableBoolean)
-                  Switch(
-                    value: field.value == true,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    onChanged: (value) => onFieldChanged!(field.key, value),
-                  )
+                if (editor != null)
+                  Flexible(child: editor)
                 else
                   Text(showRaw ? _rawValue(field.value) : field.displayValue,
                       style: const TextStyle(fontSize: 13)),
@@ -198,6 +280,14 @@ class AgentSettingsView extends StatelessWidget {
                   Text('Unsupported type: ${field.type}',
                       style: const TextStyle(
                           fontSize: 11, color: Colors.deepOrange)),
+                // The backend accepts this key but the client has no honest
+                // control for its type (e.g. an enum without declared options,
+                // or a write-only secret). Say so rather than showing a static
+                // value that looks editable but cannot be saved.
+                if (canWrite && editor == null)
+                  Text('No editor for ${field.type} — read-only',
+                      style: TextStyle(
+                          fontSize: 11, color: Colors.orange.shade800)),
                 // "Locked by policy" alone does not answer *why*. The backend's
                 // locked_reason is parsed by the schema model but was dropped
                 // here, leaving the user unable to explain the effective value.
@@ -230,4 +320,51 @@ class AgentSettingsView extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A bounded single-line editor for the primitive field types the backend
+/// accepts. It commits on the keyboard's done action rather than on every
+/// keystroke, so typing does not fire a PUT per character; parse failures are
+/// ignored rather than sent as a fabricated value (the backend validates).
+class _TextValueEditor extends StatefulWidget {
+  final String initialValue;
+  final TextInputType keyboardType;
+  final ValueChanged<String> onSubmit;
+
+  const _TextValueEditor({
+    super.key,
+    required this.initialValue,
+    required this.keyboardType,
+    required this.onSubmit,
+  });
+
+  @override
+  State<_TextValueEditor> createState() => _TextValueEditorState();
+}
+
+class _TextValueEditorState extends State<_TextValueEditor> {
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.initialValue);
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: 180,
+        child: TextField(
+          key: const ValueKey('agent-text-editor'),
+          controller: _controller,
+          keyboardType: widget.keyboardType,
+          textInputAction: TextInputAction.done,
+          onSubmitted: widget.onSubmit,
+          decoration: const InputDecoration(
+            isDense: true,
+            contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          ),
+        ),
+      );
 }

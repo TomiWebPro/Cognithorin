@@ -128,6 +128,11 @@ const Map<String, dynamic> composedAgentSchemaMap = {
           'label': 'Agent status',
           'value': 'active',
           'source': 'agent_override',
+          'options': [
+            {'value': 'active', 'label': 'Active'},
+            {'value': 'paused', 'label': 'Paused'},
+            {'value': 'idle', 'label': 'Idle'},
+          ],
         },
         {
           'key': 'show_time',
