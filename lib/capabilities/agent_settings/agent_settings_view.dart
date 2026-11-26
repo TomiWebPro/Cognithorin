@@ -13,6 +13,22 @@ import 'package:flutter/material.dart';
 import 'agent_settings_composer.dart';
 import 'agent_settings_schema.dart';
 
+/// Human explanation of a backend `apply` timing, shown as a badge beside the
+/// value. The raw tokens are honest but opaque; ACHIEVING_VISION.md §5.5 asks
+/// for badges such as "applies next turn" or "restart required" and requires a
+/// setting that is saved but inactive to say so. `restart` and `enable` values
+/// are explicitly not in effect yet. An unrecognised timing is echoed verbatim
+/// so a newer backend contribution is never silently relabelled (unknown-safe,
+/// CAPABILITY_PLUGIN_API.md §2 rule 3).
+String applyTimingExplanation(String raw) => switch (raw) {
+      'immediate' => 'Applies immediately',
+      'next_turn' => 'Applies next turn',
+      'restart' => 'Restart required — saved but not active yet',
+      'enable' => 'Applies when enabled — saved but inactive',
+      'never' => 'Never applies — read-only',
+      _ => 'Timing: $raw',
+    };
+
 class AgentSettingsView extends StatelessWidget {
   final ComposedAgentSettings composed;
 
@@ -263,8 +279,17 @@ class AgentSettingsView extends StatelessWidget {
                 Text('source: ${field.source}',
                     style: const TextStyle(fontSize: 11, color: Colors.grey)),
                 if (field.apply != null)
-                  Text('applies: ${field.apply}',
-                      style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                  Text(
+                    applyTimingExplanation(field.apply!),
+                    // A saved-but-inactive value is more than a neutral timing
+                    // note: emphasise it so the user cannot mistake the edit
+                    // for something already in effect.
+                    style: TextStyle(
+                        fontSize: 11,
+                        color: field.apply == 'restart' || field.apply == 'enable'
+                            ? Colors.orange.shade800
+                            : Colors.grey),
+                  ),
                 // Required-ness is part of the resolved-field contract. Show it
                 // verbatim from the backend so the user can explain which
                 // values must be supplied; the client never validates locally

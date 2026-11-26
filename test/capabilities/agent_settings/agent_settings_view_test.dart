@@ -133,7 +133,7 @@ void main() {
       await pumpView(tester);
 
       expect(find.text('source: agent_override'), findsWidgets);
-      expect(find.text('applies: next_turn'), findsOneWidget);
+      expect(find.text('Applies next turn'), findsOneWidget);
       expect(
         find.descendant(
           of: fieldByKey('effective_model'),
@@ -380,7 +380,7 @@ void main() {
       // The value stays visible with its declared timing, but the host does
       // not offer a control that would save a change that never applies.
       expect(valueOf(tester, 'name'), 'Alpha');
-      expect(find.text('applies: never'), findsOneWidget);
+      expect(find.text('Never applies — read-only'), findsOneWidget);
       expect(
         find.descendant(
           of: fieldByKey('name'),
@@ -411,6 +411,68 @@ void main() {
       await tester.tap(switchOf('show_time'));
       await tester.pumpAndSettle();
       expect(calls, ['show_time:false']);
+    });
+  });
+
+  group('AgentSettingsView saved-but-inactive apply timing', () {
+    ComposedAgentSettings delayedApply() =>
+        const AgentSettingsComposer().compose(
+          AgentSettingsSchema.fromMap(delayedApplySchemaMap),
+        );
+
+    test('applyTimingExplanation names declared timings and echoes unknown ones',
+        () {
+      expect(applyTimingExplanation('immediate'), 'Applies immediately');
+      expect(applyTimingExplanation('next_turn'), 'Applies next turn');
+      expect(applyTimingExplanation('restart'),
+          'Restart required — saved but not active yet');
+      expect(applyTimingExplanation('enable'),
+          'Applies when enabled — saved but inactive');
+      expect(applyTimingExplanation('never'), 'Never applies — read-only');
+      // Unknown-safe: a newer token is shown verbatim, never relabelled.
+      expect(applyTimingExplanation('future_timing'), 'Timing: future_timing');
+    });
+
+    testWidgets(
+        'restart and enable fields stay editable but say the value is not active yet',
+        (tester) async {
+      final calls = <String>[];
+      await pumpView(
+        tester,
+        settings: delayedApply(),
+        onChanged: (key, value) => calls.add('$key:$value'),
+      );
+
+      // ACHIEVING_VISION.md §5.5: a saved-but-inactive setting must say so.
+      expect(find.text('Restart required — saved but not active yet'),
+          findsOneWidget);
+      expect(find.text('Applies when enabled — saved but inactive'),
+          findsOneWidget);
+
+      // Both keys are honoured by PUT /agents/{id}, so editing stays available —
+      // the delayed timing is explained, not mistaken for read-only.
+      expect(switchOf('show_time'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: fieldByKey('model_ref'),
+          matching: find.byType(TextField),
+        ),
+        findsOneWidget,
+      );
+      await tester.ensureVisible(switchOf('show_time'));
+      await tester.tap(switchOf('show_time'));
+      await tester.pumpAndSettle();
+      expect(calls, ['show_time:false']);
+    });
+
+    testWidgets('an unknown timing token is echoed without relabelling',
+        (tester) async {
+      await pumpView(tester, settings: delayedApply());
+
+      expect(find.text('Timing: future_timing'), findsOneWidget);
+      // The field with the unknown timing keeps its honest value and is not
+      // given a fabricated meaning.
+      expect(valueOf(tester, 'name'), 'Alpha');
     });
   });
 

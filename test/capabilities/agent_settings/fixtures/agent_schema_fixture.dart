@@ -465,6 +465,55 @@ const Map<String, dynamic> neverApplySchemaMap = {
   ],
 };
 
+/// A resolved schema where writable core keys declare apply timings that delay
+/// effect. ACHIEVING_VISION.md §5.5 requires the host to explain these as saved
+/// but not yet in effect, while still accepting the write for keys `PUT
+/// /agents/{id}` honours. `future_timing` models a newer backend timing token:
+/// it must be echoed verbatim, never silently relabelled.
+const Map<String, dynamic> delayedApplySchemaMap = {
+  'agent_revision': 8,
+  'sections': [
+    {
+      'id': 'core.status',
+      'scope': 'core',
+      'label': 'Status',
+      'fields': [
+        {
+          'key': 'show_time',
+          'type': 'boolean',
+          'label': 'Time tab',
+          'value': true,
+          'source': 'agent_override',
+          'apply': 'restart',
+        },
+      ],
+    },
+    {
+      'id': 'core.model',
+      'scope': 'core',
+      'label': 'Model',
+      'fields': [
+        {
+          'key': 'model_ref',
+          'type': 'string',
+          'label': 'Primary model',
+          'value': 'gpt-4o',
+          'source': 'agent_override',
+          'apply': 'enable',
+        },
+        {
+          'key': 'name',
+          'type': 'string',
+          'label': 'Name',
+          'value': 'Alpha',
+          'source': 'agent_override',
+          'apply': 'future_timing',
+        },
+      ],
+    },
+  ],
+};
+
 /// Test helper: the fixture with one section's `state` overridden.
 Map<String, dynamic> schemaMapWithAppState(String sectionId, String state) {
   final sections = (composedAgentSchemaMap['sections'] as List)

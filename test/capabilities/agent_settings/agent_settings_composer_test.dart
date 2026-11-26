@@ -223,6 +223,20 @@ void main() {
       expect(showTime.canEdit, isTrue);
       expect(showTime.readOnlyReason, isNull);
     });
+
+    test('delayed timings still permit the write the PUT route honours', () {
+      final delayed = const AgentSettingsComposer().compose(
+        AgentSettingsSchema.fromMap(delayedApplySchemaMap),
+      );
+
+      // `restart`/`enable`/unknown timings delay *effect*, not the write: the
+      // backend still accepts these keys, so they must stay editable. Only
+      // `never` (covered above) removes the control.
+      for (final key in const ['show_time', 'model_ref', 'name']) {
+        expect(fieldWith(delayed, key).canEdit, isTrue, reason: key);
+        expect(fieldWith(delayed, key).readOnlyReason, isNull, reason: key);
+      }
+    });
   });
 
   group('AgentSettingsSchema parsing', () {
