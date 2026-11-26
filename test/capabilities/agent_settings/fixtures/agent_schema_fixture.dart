@@ -370,6 +370,65 @@ const Map<String, dynamic> hiddenFieldSchemaMap = {
   ],
 };
 
+/// A schema where the backend hid every field of one CORE section while another
+/// core section still has a visible field, and an app section is also fully
+/// hidden. Core sections are always present (VISION §6 "Agent settings are
+/// dynamic too"), so the empty core section must stay as a stable placeholder
+/// with an honest reason, while the empty app contribution is still dropped
+/// (it genuinely does not apply). Hidden values stay in the schema, untouched.
+const Map<String, dynamic> allHiddenCoreSectionSchemaMap = {
+  'agent_revision': 8,
+  'sections': [
+    {
+      'id': 'core.identity',
+      'scope': 'core',
+      'label': 'Identity',
+      'fields': [
+        {
+          'key': 'name',
+          'type': 'string',
+          'label': 'Name',
+          'value': 'Alpha',
+          'source': 'agent_override',
+        },
+      ],
+    },
+    {
+      'id': 'core.memory_visibility',
+      'scope': 'core',
+      'label': 'Memory visibility',
+      'fields': [
+        {
+          // The backend hid this core section's only field.
+          'key': 'show_notes',
+          'type': 'boolean',
+          'label': 'Notes tab',
+          'value': true,
+          'source': 'manifest_default',
+          'visible': false,
+        },
+      ],
+    },
+    {
+      'id': 'app.example_mail',
+      'scope': 'app',
+      'app_id': 'example_mail',
+      'state': 'enabled',
+      'label': 'Mail notifications',
+      'fields': [
+        {
+          'key': 'app.example_mail.hidden_pref',
+          'type': 'boolean',
+          'label': 'Hidden preference',
+          'value': true,
+          'source': 'agent_override',
+          'visible': false,
+        },
+      ],
+    },
+  ],
+};
+
 /// A resolved schema carrying the backend's `required` metadata on core and
 /// app-contributed fields. Required-ness is part of the resolved-field contract
 /// (ACHIEVING_VISION.md §5.2) and must survive composition into the view. The

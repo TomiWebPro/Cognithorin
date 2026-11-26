@@ -136,11 +136,23 @@ class AgentSettingsComposer {
     for (final section in schema.sections) {
       final composed = _composeSection(section);
       // The backend resolves conditional visibility and returns it as a plain
-      // flag. A section whose fields are all hidden has nothing to render —
-      // dropping it avoids a stray empty card or group header instead of
-      // showing a surface the backend said does not apply (VISION "fields that
-      // appear, disappear"; CAPABILITY_PLUGIN_API.md §5.2/§7.1).
-      if (composed.fields.isEmpty) continue;
+      // flag (CAPABILITY_PLUGIN_API.md §5.2/§7.1). An *app* section whose fields
+      // are all hidden has nothing to render: dropping it avoids a stray empty
+      // card or group header for a contribution the backend said does not
+      // apply.
+      //
+      // A CORE section is different. VISION §6 "Agent settings are dynamic
+      // too" says core sections (identity, model, context window, memory
+      // visibility, status) are *always present*, and §7.3 "Dynamic surfaces,
+      // stable navigation" says core panes keep stable positions and every
+      // absent surface states why. Silently dropping a core section because a
+      // policy hid all its fields would remove the stable backbone of the
+      // surface and hide agent state — so it is kept with zero visible fields
+      // and the view explains that the backend hid them. The values themselves
+      // are still held in [AgentSettingsSchema], never deleted.
+      if (composed.fields.isEmpty && section.scope != SettingsScope.core) {
+        continue;
+      }
       if (section.scope == SettingsScope.unsupported) {
         unsupported.add(composed);
       } else if (section.scope == SettingsScope.core) {

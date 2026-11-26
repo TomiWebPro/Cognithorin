@@ -138,6 +138,24 @@ class AgentSettingsView extends StatelessWidget {
                       style: const TextStyle(fontSize: 11, color: Colors.grey)),
                 ),
               const Divider(height: 12),
+              // A core section is always present (VISION §6), but the backend
+              // may resolve all of its fields as hidden (§5.2/§7.1). Keep the
+              // stable header and say why it is empty instead of showing a
+              // bare card or silently dropping the section. The two cases are
+              // distinguished honestly: a schema that declared no fields is
+              // not the same as one whose fields were hidden by policy. No
+              // value is invented or rendered here — a hidden field's value
+              // stays in the backend-owned schema, not in this surface.
+              if (section.fields.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 2),
+                  child: Text(
+                    section.section.fields.isEmpty
+                        ? 'No fields declared in this section'
+                        : 'All fields hidden by the backend',
+                    style: const TextStyle(fontSize: 11, color: Colors.grey),
+                  ),
+                ),
               for (final field in section.fields) _field(context, field),
             ],
           ),

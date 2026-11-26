@@ -493,6 +493,45 @@ void main() {
     });
   });
 
+  group('core sections are always present', () {
+    final schema = AgentSettingsSchema.fromMap(allHiddenCoreSectionSchemaMap);
+    final composed = const AgentSettingsComposer().compose(schema);
+
+    test('a core section with all fields hidden is kept in declared order', () {
+      // VISION §6: core sections (identity, model, context window, memory
+      // visibility, status) are always present. Hiding every field must not
+      // delete the section from the stable surface.
+      expect(
+        composed.coreSections.map((section) => section.section.id),
+        ['core.identity', 'core.memory_visibility'],
+      );
+      final hidden = composed.coreSections.last;
+      expect(hidden.fields, isEmpty);
+      expect(hidden.section.label, 'Memory visibility');
+      expect(
+        hidden.hasEditableFields,
+        isFalse,
+        reason: 'an empty section cannot offer an editor',
+      );
+    });
+
+    test('hiding a core field does not delete its value from the schema', () {
+      final showNotes = schema.sections
+          .expand((section) => section.fields)
+          .firstWhere((field) => field.key == 'show_notes');
+      expect(showNotes.visible, isFalse);
+      expect(showNotes.value, isTrue);
+    });
+
+    test('an app section with all fields hidden is still dropped', () {
+      // An empty app contribution genuinely does not apply, so it keeps the
+      // earlier behaviour — only core sections are unconditionally present.
+      expect(composed.activeAppSections, isEmpty);
+      expect(composed.inactiveAppSections, isEmpty);
+      expect(composed.allSections.length, 2);
+    });
+  });
+
   group('resolved required metadata', () {
     final composed = const AgentSettingsComposer().compose(
       AgentSettingsSchema.fromMap(requiredFieldSchemaMap),

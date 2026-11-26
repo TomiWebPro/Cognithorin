@@ -670,6 +670,56 @@ void main() {
         findsOneWidget,
       );
     });
+
+    testWidgets('an all-hidden core section stays with an honest reason',
+        (tester) async {
+      await pumpView(
+        tester,
+        settings: const AgentSettingsComposer().compose(
+          AgentSettingsSchema.fromMap(allHiddenCoreSectionSchemaMap),
+        ),
+        onChanged: (_, _) {},
+      );
+
+      // The core section header keeps its stable position even though the
+      // backend hid its only field; the view says why instead of silently
+      // dropping the section (VISION §6/§7.3).
+      expect(find.text('Memory visibility'), findsOneWidget);
+      expect(find.text('All fields hidden by the backend'), findsOneWidget);
+      // The hidden value is never rendered, and no placeholder control is
+      // offered for it.
+      expect(find.text('Notes tab'), findsNothing);
+      expect(find.text('On'), findsNothing);
+      expect(find.byType(Switch), findsNothing);
+      // The visible core section and the still-dropped app section are intact.
+      expect(fieldByKey('name'), findsOneWidget);
+      expect(find.text('Mail notifications'), findsNothing);
+      expect(find.text('App-contributed settings'), findsNothing);
+    });
+
+    testWidgets('a declared-empty core section says it has no declared fields',
+        (tester) async {
+      final noFields = {
+        'agent_revision': 1,
+        'sections': [
+          {
+            'id': 'core.status',
+            'scope': 'core',
+            'label': 'Status',
+          },
+        ],
+      };
+      await pumpView(
+        tester,
+        settings: const AgentSettingsComposer().compose(
+          AgentSettingsSchema.fromMap(noFields),
+        ),
+      );
+
+      expect(find.text('Status'), findsOneWidget);
+      expect(find.text('No fields declared in this section'), findsOneWidget);
+      expect(find.text('All fields hidden by the backend'), findsNothing);
+    });
   });
 
   group('AgentSettingsView required metadata', () {
