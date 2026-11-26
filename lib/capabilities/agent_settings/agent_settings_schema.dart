@@ -154,6 +154,15 @@ class ResolvedSettingsField {
   /// that omits it keeps working.
   final bool required;
 
+  /// When the backend last changed this value, carried verbatim from the
+  /// resolved field (`last_changed_at` in CAPABILITY_PLUGIN_API.md §7.1,
+  /// `updated_at` in ACHIEVING_VISION.md §11). A write-only secret never
+  /// returns its value, so this timestamp plus `is_set` is the only honest way
+  /// to answer "was it set, and when — including by another device?". It is
+  /// backend-owned metadata: the client never invents or reformats a date, so a
+  /// schema that omits it stays unaffected.
+  final String? lastChangedAt;
+
   /// Deprecation metadata from the declared field descriptor
   /// (CAPABILITY_PLUGIN_API.md §5 and §12: `deprecated`, `replaced_by`,
   /// `sunset_at`). A deprecated field still has an effective value — the
@@ -183,6 +192,7 @@ class ResolvedSettingsField {
     this.legacy = false,
     this.visible = true,
     this.required = false,
+    this.lastChangedAt,
     this.deprecated = false,
     this.replacedBy,
     this.sunsetAt,
@@ -219,6 +229,12 @@ class ResolvedSettingsField {
       legacy: _asBool(map['legacy'], fallback: false),
       visible: _asBool(map['visible'], fallback: true),
       required: _asBool(map['required'], fallback: false),
+      // Prefer the resolved-field key from §7.1; §11's `updated_at` wording is
+      // accepted as a fallback. A non-string value is ignored rather than
+      // coerced into a fabricated date.
+      lastChangedAt: (map['last_changed_at'] ?? map['updated_at']) is String
+          ? (map['last_changed_at'] ?? map['updated_at']) as String
+          : null,
       deprecated: _asBool(map['deprecated'], fallback: false),
       replacedBy: map['replaced_by'] is String
           ? map['replaced_by'] as String

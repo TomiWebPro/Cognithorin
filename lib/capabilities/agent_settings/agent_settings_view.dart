@@ -278,6 +278,14 @@ class AgentSettingsView extends StatelessWidget {
               children: [
                 Text('source: ${field.source}',
                     style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                // A write-only secret never returns its value, so this
+                // backend-supplied timestamp is the only honest answer to
+                // "set, and when?" — including when another device set it
+                // (ACHIEVING_VISION.md §11). Echo it verbatim; fields that
+                // omit it get no fabricated date.
+                if (field.lastChangedAt != null)
+                  Text('Changed: ${field.lastChangedAt}',
+                      style: const TextStyle(fontSize: 11, color: Colors.grey)),
                 if (field.apply != null)
                   Text(
                     applyTimingExplanation(field.apply!),

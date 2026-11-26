@@ -573,4 +573,36 @@ void main() {
       }
     });
   });
+
+  group('backend change timestamp', () {
+    final composed = const AgentSettingsComposer().compose(
+      AgentSettingsSchema.fromMap(changedAtSchemaMap),
+    );
+
+    test('last_changed_at and updated_at are carried through verbatim', () {
+      // A write-only secret never returns its value; the timestamp is the
+      // backend's own answer to "set, and when?" and must survive composition.
+      expect(fieldWith(composed, 'notify_token').field.lastChangedAt,
+          '2026-11-26T10:00:00Z');
+      expect(fieldWith(composed, 'api_token').field.lastChangedAt,
+          '2026-11-20T08:30:00Z');
+    });
+
+    test('a non-string timestamp is ignored rather than coerced', () {
+      final field = ResolvedSettingsField.fromMap({
+        'key': 'api_token',
+        'type': 'secret',
+        'last_changed_at': 1732610400,
+      });
+      expect(field.lastChangedAt, isNull,
+          reason: 'the host never fabricates or reformats a date');
+    });
+
+    test('schemas without a timestamp get none invented', () {
+      expect(fieldWith(composed, 'name').field.lastChangedAt, isNull);
+      for (final field in compose().allSections.expand((s) => s.fields)) {
+        expect(field.field.lastChangedAt, isNull, reason: field.field.key);
+      }
+    });
+  });
 }

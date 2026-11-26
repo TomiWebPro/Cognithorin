@@ -845,4 +845,58 @@ void main() {
       expect(calls, ['name:Bravo']);
     });
   });
+
+  group('AgentSettingsView change timestamp', () {
+    ComposedAgentSettings changed() =>
+        const AgentSettingsComposer().compose(
+          AgentSettingsSchema.fromMap(changedAtSchemaMap),
+        );
+
+    testWidgets('shows when a secret changed without revealing its value',
+        (tester) async {
+      final calls = <String>[];
+      await pumpView(
+        tester,
+        settings: changed(),
+        onChanged: (key, value) => calls.add('$key:$value'),
+      );
+
+      // The value is still write-only: only is_set and the verbatim backend
+      // timestamp are shown, so "set by another device, and when" is answerable
+      // without ever echoing the secret (ACHIEVING_VISION.md §11).
+      expect(valueOf(tester, 'notify_token'), 'Set');
+      expect(valueOf(tester, 'api_token'), 'Not set');
+      expect(
+        find.descendant(
+          of: fieldByKey('notify_token'),
+          matching: find.text('Changed: 2026-11-26T10:00:00Z'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: fieldByKey('api_token'),
+          matching: find.text('Changed: 2026-11-20T08:30:00Z'),
+        ),
+        findsOneWidget,
+      );
+      // Both are secrets: neither gets an editor that could pretend to save.
+      expect(switchOf('notify_token'), findsNothing);
+      expect(calls, isEmpty);
+    });
+
+    testWidgets('a field without a timestamp gets no Changed badge',
+        (tester) async {
+      await pumpView(tester, settings: changed(), onChanged: (_, _) {});
+
+      expect(
+        find.descendant(
+          of: fieldByKey('name'),
+          matching: find.textContaining('Changed:'),
+        ),
+        findsNothing,
+      );
+      expect(find.textContaining('Changed:'), findsNWidgets(2));
+    });
+  });
 }

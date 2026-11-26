@@ -567,6 +567,50 @@ const Map<String, dynamic> deprecatedFieldSchemaMap = {
   ],
 };
 
+/// A resolved schema carrying the backend's change timestamps on write-only
+/// secrets. The value is never returned (`null`), so `is_set` plus
+/// `last_changed_at` (CAPABILITY_PLUGIN_API.md §7.1) / `updated_at`
+/// (ACHIEVING_VISION.md §11) are the only honest signals of when a secret was
+/// set — including by another device. A field that omits the timestamp must
+/// not get one invented for it.
+const Map<String, dynamic> changedAtSchemaMap = {
+  'agent_revision': 13,
+  'sections': [
+    {
+      'id': 'core.identity',
+      'scope': 'core',
+      'label': 'Identity',
+      'fields': [
+        {
+          'key': 'notify_token',
+          'type': 'secret',
+          'label': 'Notify token',
+          'value': null,
+          'is_set': true,
+          'source': 'agent_override',
+          'last_changed_at': '2026-11-26T10:00:00Z',
+        },
+        {
+          'key': 'api_token',
+          'type': 'secret',
+          'label': 'API token',
+          'value': null,
+          'source': 'agent_override',
+          'updated_at': '2026-11-20T08:30:00Z',
+        },
+        {
+          // No timestamp declared: the host must not fabricate one.
+          'key': 'name',
+          'type': 'string',
+          'label': 'Name',
+          'value': 'Alpha',
+          'source': 'agent_override',
+        },
+      ],
+    },
+  ],
+};
+
 /// Test helper: the fixture with one section's `state` overridden.
 Map<String, dynamic> schemaMapWithAppState(String sectionId, String state) {
   final sections = (composedAgentSchemaMap['sections'] as List)
