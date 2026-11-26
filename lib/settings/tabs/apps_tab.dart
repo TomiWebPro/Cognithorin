@@ -1,6 +1,11 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../../capabilities/browser/capability_lifecycle.dart';
+import '../../capabilities/browser/capability_state_badge.dart';
+import '../../capabilities/browser/no_settings_dialog.dart';
+import '../../capabilities/browser/uninstall_impact.dart';
+import '../../capabilities/browser/missing_sources.dart';
 import '../../services/api_service/api_client.dart';
 import '../../services/cancel_token.dart';
 import '../../services/api_service/app_service.dart';
@@ -374,6 +379,24 @@ class _AppsTabState extends State<AppsTab> {
     }
   }
 
+  /// Whether the cached manifest explicitly declares a `config_schema` whose
+  /// wire shape is not a list. [_schemaList] coerces that to an empty list so a
+  /// malformed payload never throws, but it is still a broken descriptor rather
+  /// than a capability that genuinely has no settings. Keep the established
+  /// error report for the corrupted case; offer the inspect view only when the
+  /// schema is honestly absent.
+  static bool _hasMalformedConfigSchema(AppRecord app) {
+    if (app.manifest == null || app.manifest!.isEmpty) return false;
+    try {
+      final manifest = jsonDecode(app.manifest!);
+      if (manifest is! Map) return false;
+      final raw = manifest['config_schema'];
+      return raw != null && raw is! List;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Backend config-schema fields can carry an `enum` of allowed values (e.g.
   /// an app's `op` or `mode`). Expose those choices as a dropdown instead of a
   /// free-text box so the UI cannot offer values the backend will reject.
@@ -497,7 +520,24 @@ class _AppsTabState extends State<AppsTab> {
     Future<void> Function(Map<String, dynamic> values)? onSave,
   }) {
     if (configSchema.isEmpty) {
-      _showError('This app has no configurable settings');
+      // A manifest that declared a non-list schema is a malformed payload,
+      // not a schema-less capability: keep its existing defensive error.
+      if (_hasMalformedConfigSchema(app)) {
+        _showError('This app has no configurable settings');
+        return;
+      }
+      // Configure is offered on every installed capability, including those
+      // with no declared fields. An error snackbar here was a dead action;
+      // explain the truthful state instead and keep settings inspectable.
+      showDialog<void>(
+        context: context,
+        builder: (_) => NoSettingsDialog(
+          appName: app.name,
+          agentName: agent.name,
+          hasStoredConfig:
+              installed.config != null && installed.config!.isNotEmpty,
+        ),
+      );
       return;
     }
 
@@ -774,6 +814,11 @@ class _AppsTabState extends State<AppsTab> {
       );
     }
 
+    // Installations whose registry row has gone (e.g. an unregistered app)
+    // have no catalog card to render them. Derive the truthful "source missing"
+    // state so they are never silently omitted from the world.
+    final missingSources = findMissingSourceInstallations(_apps, _agentApps);
+
     return Stack(
       children: [
         ListView.builder(
@@ -849,6 +894,11 @@ class _AppsTabState extends State<AppsTab> {
                     focusToken: widget.focusToken,
                     onAgentChanged: _onAgentChanged,
                   ),
+                  _MissingSourcesCard(
+                    entries: missingSources,
+                    agents: widget.agents,
+                    onUninstall: _uninstallApp,
+                  ),
                 ],
               );
             }
@@ -915,6 +965,11 @@ class _AppsTabState extends State<AppsTab> {
                                 ? installedList.first
                                 : null;
                             final isEnabled = installed?.isEnabled ?? false;
+                            // One truthful lifecycle per (app, agent) drives both
+                            // what the user sees and which actions are offered,
+                            // so no app-specific branch can creep into this view.
+                            final lifecycle =
+                                resolveCapabilityLifecycle(app, installed);
                             final toggleKey = '${agent.agentId}:${app.appId}';
                             final isToggling = _togglingApps.contains(toggleKey);
                             return Padding(
@@ -951,36 +1006,50 @@ class _AppsTabState extends State<AppsTab> {
                                                 fontSize: 10, color: Colors.grey),
                                             overflow: TextOverflow.ellipsis,
                                           ),
+                                        CapabilityStateBadge(lifecycle: lifecycle),
                                       ],
                                     ),
                                   ),
                                   if (installed != null) ...[
-                                    SizedBox(
-                                      height: 32,
-                                      child: isToggling
-                                          ? const SizedBox(
-                                              width: 20, height: 20,
-                                              child: CircularProgressIndicator(strokeWidth: 2))
-                                          : Switch(
-                                              value: isEnabled,
-                                              onChanged: (_) => _toggleApp(agent.agentId, app.appId, isEnabled),
-                                              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                            ),
+                                    // The backend's /enable route ignores
+                                    // availability; offering enable here would
+                                    // put a dead capability into the live world.
+                                    // The tooltip explains the disabled switch.
+                                    Tooltip(
+                                      message: lifecycle.canToggle
+                                          ? 'Enable or disable ${app.name} for ${agent.name}'
+                                          : lifecycle.reason,
+                                      child: SizedBox(
+                                        height: 32,
+                                        child: isToggling
+                                            ? const SizedBox(
+                                                width: 20, height: 20,
+                                                child: CircularProgressIndicator(strokeWidth: 2))
+                                            : Switch(
+                                                value: isEnabled,
+                                                onChanged: lifecycle.canToggle
+                                                    ? (_) => _toggleApp(agent.agentId, app.appId, isEnabled)
+                                                    : null,
+                                                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                              ),
+                                      ),
                                     ),
-                                    IconButton(
-                                      icon: const Icon(Icons.settings, size: 18),
-                                      onPressed: () {
-                                        _configureApp(agent, installed, app);
-                                      },
-                                      visualDensity: VisualDensity.compact,
-                                      tooltip: 'Configure',
-                                    ),
-                                    IconButton(
-                                      icon: const Icon(Icons.delete_outline, size: 18),
-                                      onPressed: () => _uninstallApp(agent.agentId, app.appId),
-                                      visualDensity: VisualDensity.compact,
-                                      color: Colors.red,
-                                    ),
+                                    if (lifecycle.canConfigure)
+                                      IconButton(
+                                        icon: const Icon(Icons.settings, size: 18),
+                                        onPressed: () {
+                                          _configureApp(agent, installed, app);
+                                        },
+                                        visualDensity: VisualDensity.compact,
+                                        tooltip: 'Configure',
+                                      ),
+                                    if (lifecycle.canUninstall)
+                                      IconButton(
+                                        icon: const Icon(Icons.delete_outline, size: 18),
+                                        onPressed: () => _uninstallApp(agent.agentId, app.appId),
+                                        visualDensity: VisualDensity.compact,
+                                        color: Colors.red,
+                                      ),
                                   ] else ...[
                                     // POST /agents/{id}/apps rejects an app whose
                                     // registry record has is_available=false with
@@ -992,16 +1061,16 @@ class _AppsTabState extends State<AppsTab> {
                                     // the Edit form's Available switch (the existing
                                     // PUT /apps/{id} control for that flag).
                                     Tooltip(
-                                      message: app.isAvailable
+                                      message: lifecycle.canInstall
                                           ? 'Install for ${agent.name}'
-                                          : 'Unavailable — enable this app in the Edit form first',
+                                          : lifecycle.reason,
                                       child: IconButton(
                                         icon: Icon(
                                           Icons.download,
                                           size: 18,
-                                          color: app.isAvailable ? null : Colors.grey,
+                                          color: lifecycle.canInstall ? null : Colors.grey,
                                         ),
-                                        onPressed: app.isAvailable
+                                        onPressed: lifecycle.canInstall
                                             ? () => _prepareInstall(agent, app)
                                             : null,
                                         visualDensity: VisualDensity.compact,
@@ -1115,8 +1184,52 @@ class _AppsTabState extends State<AppsTab> {
     if (agentApps == null) return;
     final idx = agentApps.indexWhere((a) => a.appId == appId);
     if (idx < 0) return;
+
+    // Uninstall is the one irreversible lifecycle action, so explain its impact
+    // before doing it. Read the agent's open tabs through the existing typed
+    // endpoint (GET /agents/{id}/tabs) so the warning reflects current backend
+    // state; a failed read degrades to "unknown", never to a false zero.
+    Iterable<TabRecord>? tabs;
+    try {
+      tabs = await widget.appService.getAgentTabs(agentId);
+    } catch (_) {
+      tabs = null;
+    }
+    if (!mounted) return;
+    final impact = describeUninstallImpact(appId, agentApps[idx], tabs: tabs);
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Uninstall app'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(impact.summary, style: const TextStyle(fontSize: 13)),
+            const SizedBox(height: 8),
+            const Text(
+              UninstallImpact.retentionNotice,
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Uninstall'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
     final removed = agentApps.removeAt(idx);
-    if (mounted) setState(() {});
+    setState(() {});
     try {
       await widget.appService.uninstallApp(agentId, appId);
       _showSuccess('App uninstalled');
@@ -1244,6 +1357,95 @@ class _AppsTabState extends State<AppsTab> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(msg), backgroundColor: Colors.green.shade600),
+    );
+  }
+}
+
+/// Read-only browser for installations whose capability source has vanished.
+///
+/// These rows have no catalog card, so without this view they were a silent
+/// omission from the agent's world. Every line is derivable from the registry
+/// list and the per-agent installation list the tab already loads. No enable
+/// switch or Configure action is rendered: with no source they could never
+/// work, so withholding them is honest rather than a dead control. Uninstall
+/// is the one action that still works and is offered with its real impact.
+class _MissingSourcesCard extends StatelessWidget {
+  const _MissingSourcesCard({
+    required this.entries,
+    required this.agents,
+    required this.onUninstall,
+  });
+
+  final List<MissingSourceInstallation> entries;
+  final List<AgentRecord> agents;
+  final void Function(String agentId, String appId) onUninstall;
+
+  String _agentLabel(String agentId) {
+    for (final agent in agents) {
+      if (agent.agentId == agentId) return '${agent.name} ($agentId)';
+    }
+    return agentId;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (entries.isEmpty) return const SizedBox.shrink();
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.extension_off,
+                    size: 18, color: Theme.of(context).colorScheme.error),
+                const SizedBox(width: 8),
+                Text('Unavailable installations',
+                    style: Theme.of(context).textTheme.titleSmall),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ...entries.map((entry) => ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.extension_off, size: 18),
+                  // With no registry record there is no display name; the
+                  // installation's app id is the honest identifier.
+                  title: Text(entry.installation.appId,
+                      style: const TextStyle(fontSize: 13)),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${_agentLabel(entry.agentId)}  ·  Updated '
+                        '${_AppsTabState._formatTimestamp(entry.installation.updatedAt)}',
+                        style: const TextStyle(fontSize: 11, color: Colors.grey),
+                      ),
+                      CapabilityStateBadge(lifecycle: entry.lifecycle),
+                      if (entry.hasStoredConfig)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 2),
+                          child: Text(
+                            MissingSourceInstallation.configNotice,
+                            style: TextStyle(fontSize: 10, color: Colors.grey),
+                          ),
+                        ),
+                    ],
+                  ),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete_outline,
+                        size: 18, color: Colors.red),
+                    tooltip: 'Uninstall',
+                    onPressed: () => onUninstall(
+                        entry.agentId, entry.installation.appId),
+                  ),
+                )),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -1627,6 +1829,32 @@ class _EnabledAppsSectionState extends State<_EnabledAppsSection> {
     return appId;
   }
 
+  /// Resolve the same truthful lifecycle the catalog rows use. The backend's
+  /// `GET /agents/{id}/apps/enabled` filters only on `is_enabled` — it does not
+  /// check catalog availability or even that the source still exists — so this
+  /// card can list an enabled installation that is unavailable (registry flag
+  /// off) or whose app was unregistered. Rendering such a row as a healthy
+  /// "Enabled App" hid real capability state. Reusing the resolver keeps this
+  /// schema-driven: no app id or per-app rule is involved.
+  CapabilityLifecycle _lifecycleFor(AgentAppRecord installed) {
+    for (final app in widget.allApps) {
+      if (app.appId == installed.appId) {
+        return resolveCapabilityLifecycle(app, installed);
+      }
+    }
+    return CapabilityLifecycle.sourceMissing(installed);
+  }
+
+  /// Only anomalous rows need a badge here. The card is already titled "Enabled
+  /// Apps", so a second green "Enabled" label would be noise; an unavailable
+  /// (or source-missing) row, on the other hand, must not masquerade as healthy.
+  Widget? _stateBadgeFor(AgentAppRecord installed) {
+    final life = _lifecycleFor(installed);
+    return life.state == CapabilityLifecycleState.unavailable
+        ? CapabilityStateBadge(lifecycle: life)
+        : null;
+  }
+
   @override
   Widget build(BuildContext context) {
     if (widget.agents.isEmpty) return const SizedBox.shrink();
@@ -1698,10 +1926,21 @@ class _EnabledAppsSectionState extends State<_EnabledAppsSection> {
                     leading: const Icon(Icons.extension, size: 18),
                     title: Text(_appName(installed.appId),
                         style: const TextStyle(fontSize: 13)),
-                    subtitle: Text(
-                        '${installed.appId}  ·  Updated ${_AppsTabState._formatTimestamp(installed.updatedAt)}',
-                        style: const TextStyle(
-                            fontSize: 11, color: Colors.grey)),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                            '${installed.appId}  ·  Updated ${_AppsTabState._formatTimestamp(installed.updatedAt)}',
+                            style: const TextStyle(
+                                fontSize: 11, color: Colors.grey)),
+                        // An enabled row is not necessarily a healthy one: the
+                        // backend's enabled list ignores availability and source
+                        // existence. Flag the anomaly with its real reason here
+                        // instead of letting it masquerade as a healthy app.
+                        if (_stateBadgeFor(installed) case final Widget badge)
+                          badge,
+                      ],
+                    ),
                     trailing: installed.config != null &&
                             installed.config!.isNotEmpty
                         ? const Tooltip(

@@ -269,8 +269,8 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('a non-JSON manifest makes Configure show the no-settings '
-        'error', (tester) async {
+    testWidgets('a non-JSON manifest makes Configure explain the missing '
+        'settings form', (tester) async {
       apps.seedInstalled(
         'a1',
         AgentAppRecord(agentId: 'a1', appId: 'weather'),
@@ -280,7 +280,9 @@ void main() {
       await expandFirstApp(tester);
       await openConfigure(tester);
 
-      expect(find.text('This app has no configurable settings'), findsOneWidget);
+      expect(find.text('Settings for Weather'), findsOneWidget);
+      expect(find.textContaining('no configurable fields'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
       expect(tester.takeException(), isNull);
     });
 

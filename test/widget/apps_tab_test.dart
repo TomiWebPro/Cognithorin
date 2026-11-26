@@ -81,6 +81,10 @@ class FakeAppService extends AppService {
   }
 
   @override
+  Future<List<TabRecord>> getAgentTabs(String agentId) async =>
+      const <TabRecord>[];
+
+  @override
   Future<DeleteResult> uninstallApp(String agentId, String appId) async {
     uninstallCalls.add('$agentId:$appId');
     if (failUninstall.contains('$agentId:$appId')) {
@@ -383,6 +387,9 @@ void main() {
       expect(uninstallButton(), findsOneWidget);
       await tapWidget(tester, uninstallButton());
       await pumpSettled(tester);
+      // Uninstall is confirmed through a truthful impact dialog.
+      expect(find.text('Uninstall app'), findsOneWidget);
+      await tapWidget(tester, find.widgetWithText(FilledButton, 'Uninstall'));
 
       expect(apps.uninstallCalls, ['a1:weather']);
       expect(find.text('App uninstalled'), findsOneWidget);
@@ -397,6 +404,8 @@ void main() {
       await expandFirstApp(tester);
       await tapWidget(tester, uninstallButton());
       await pumpSettled(tester);
+      expect(find.text('Uninstall app'), findsOneWidget);
+      await tapWidget(tester, find.widgetWithText(FilledButton, 'Uninstall'));
 
       expect(apps.uninstallCalls, ['a1:weather']);
       expect(find.textContaining('uninstall failed'), findsOneWidget);
@@ -540,8 +549,8 @@ void main() {
       expect(apps.configCalls, isEmpty);
     });
 
-    testWidgets('an app with no config schema shows an error instead',
-        (tester) async {
+    testWidgets('an app with no config schema explains why nothing can be '
+        'edited', (tester) async {
       apps.apps = [makeApp('weather', 'Weather')];
 
       await pumpApps(tester);
@@ -549,7 +558,11 @@ void main() {
       await tapWidget(tester, find.byIcon(Icons.settings));
       await pumpSettled(tester);
 
-      expect(find.text('This app has no configurable settings'), findsOneWidget);
+      // Configure is a real action: it opens a truthful read-only view instead
+      // of an error snackbar, and writes nothing.
+      expect(find.text('Settings for Weather'), findsOneWidget);
+      expect(find.textContaining('no configurable fields'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
       expect(apps.configCalls, isEmpty);
     });
 
