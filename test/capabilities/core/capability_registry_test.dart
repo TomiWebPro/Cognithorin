@@ -241,6 +241,42 @@ void main() {
       expect(snapshot.find('only_app')!.installation!.configRevision, isNull);
     });
 
+    test('secret values never reach entries but still invalidate the revision',
+        () async {
+      final source = FakeSource(
+        catalog: [
+          catalogApp('notify', configSchema: [
+            <String, dynamic>{'name': 'api_key', 'type': 'password'},
+          ]),
+        ],
+        installs: [
+          installation('notify',
+              enabled: true, config: const {'api_key': 'secret-one'}),
+        ],
+      );
+      final registry = CapabilityRegistry(source);
+
+      final before = await registry.load('agent-1');
+      final beforeEntry = before.find('notify')!;
+      expect(beforeEntry.installation!.config.containsKey('api_key'), isFalse);
+      expect(beforeEntry.installation!.rawConfigString, isNull);
+      expect(beforeEntry.installation!.setSecretKeys, {'api_key'});
+
+      // The raw installation still drives the fingerprint, so an authoritative
+      // secret change is not hidden by a redacted cached entry.
+      source.installs = [
+        installation('notify',
+            enabled: true, config: const {'api_key': 'secret-two'}),
+      ];
+      final after = await registry.load('agent-1');
+
+      expect(after.revision.descriptorFingerprint,
+          isNot(before.revision.descriptorFingerprint));
+      expect(after.find('notify')!.installation!.config.containsKey('api_key'),
+          isFalse);
+      expect(after.find('notify')!.installation!.setSecretKeys, {'api_key'});
+    });
+
     test('an empty backend yields an empty snapshot', () async {
       final source = FakeSource(
         catalog: const [],

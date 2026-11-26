@@ -119,6 +119,15 @@ class CapabilityInstallation {
   final String? installedAt;
   final String? updatedAt;
 
+  /// Secret field keys observed as present (non-empty) in the backend config.
+  /// Only keys are kept — never values — so a renderer can show "set / not set"
+  /// without the capability layer carrying a plaintext credential.
+  ///
+  /// Derived locally from the config the v1 backend actually returned, not a
+  /// fabricated backend `is_set`: a v2 backend that withholds secret values
+  /// must supply its own resolved signal before this is used as authority.
+  final Set<String> setSecretKeys;
+
   const CapabilityInstallation({
     required this.appId,
     required this.agentId,
@@ -128,6 +137,7 @@ class CapabilityInstallation {
     this.configRevision,
     this.installedAt,
     this.updatedAt,
+    this.setSecretKeys = const <String>{},
   });
 }
 

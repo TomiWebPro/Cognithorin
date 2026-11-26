@@ -138,14 +138,19 @@ class CapabilityRegistry {
 
     for (final id in descriptors.keys.toList()..sort()) {
       final descriptor = descriptors[id]!;
-      final installation = installations[id];
+      // Published entries must never carry a secret value. The v1 backend
+      // echoes the whole config JSON, so strip descriptor-declared secrets
+      // while leaving the raw installation intact for revision detection.
+      final safeInstallation = installations[id] == null
+          ? null
+          : CapabilityAdapter.redactSecrets(installations[id]!, descriptor);
       final derived = CapabilityAdapter.deriveState(
         descriptor: descriptor,
-        installation: installation,
+        installation: safeInstallation,
       );
       out.add(CapabilityEntry(
         descriptor: descriptor,
-        installation: installation,
+        installation: safeInstallation,
         state: derived.state,
         reason: derived.reason,
       ));

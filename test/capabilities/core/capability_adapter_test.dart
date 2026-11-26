@@ -276,6 +276,95 @@ void main() {
     });
   });
 
+  group('CapabilityAdapter.redactSecrets', () {
+    CapabilityDescriptor descriptorWithSecret() =>
+        CapabilityAdapter.adaptAppRecord(AppRecord(
+          appId: 'notify',
+          name: 'Notify',
+          manifest: jsonEncode(<String, dynamic>{
+            'app_id': 'notify',
+            'name': 'Notify',
+            'config_schema': [
+              <String, dynamic>{
+                'name': 'api_key',
+                'type': 'password',
+                'required': true,
+              },
+              <String, dynamic>{'name': 'max_rows', 'type': 'integer'},
+            ],
+          }),
+        ));
+
+    test('strips the secret value and raw JSON but keeps truthful set state', () {
+      final rawConfig = jsonEncode(<String, dynamic>{
+        'api_key': 'super-secret-value',
+        'max_rows': 20,
+      });
+      final installation = CapabilityAdapter.adaptAgentAppRecord(AgentAppRecord(
+        agentId: 'agent-1',
+        appId: 'notify',
+        isEnabled: true,
+        config: rawConfig,
+      ));
+
+      final safe = CapabilityAdapter.redactSecrets(
+        installation,
+        descriptorWithSecret(),
+      );
+
+      expect(safe.config.containsKey('api_key'), isFalse,
+          reason: 'a write-only secret must not reach a settings renderer');
+      expect(safe.config['max_rows'], 20,
+          reason: 'non-secret configuration is preserved');
+      expect(safe.rawConfigString, isNull,
+          reason: 'the raw JSON string could embed the same plaintext secret');
+      expect(safe.setSecretKeys, {'api_key'});
+      expect(safe.agentId, 'agent-1');
+      expect(safe.isEnabled, isTrue);
+
+      expect(installation.config['api_key'], 'super-secret-value',
+          reason: 'the caller-owned installation is not mutated');
+      expect(installation.rawConfigString, rawConfig);
+    });
+
+    test('an absent secret yields no key and no fabricated value', () {
+      final installation = CapabilityAdapter.adaptAgentAppRecord(AgentAppRecord(
+        agentId: 'agent-1',
+        appId: 'notify',
+        config: jsonEncode(<String, dynamic>{'max_rows': 20}),
+      ));
+
+      final safe = CapabilityAdapter.redactSecrets(
+        installation,
+        descriptorWithSecret(),
+      );
+
+      expect(safe.setSecretKeys, isEmpty);
+      expect(safe.config.containsKey('api_key'), isFalse);
+    });
+
+    test('is a no-op when the descriptor declares no secret fields', () {
+      final installation = CapabilityAdapter.adaptAgentAppRecord(AgentAppRecord(
+        agentId: 'agent-1',
+        appId: 'notify',
+        config: jsonEncode(<String, dynamic>{'max_rows': 20}),
+      ));
+      final descriptor = CapabilityAdapter.adaptAppRecord(AppRecord(
+        appId: 'notify',
+        name: 'Notify',
+        manifest: jsonEncode(<String, dynamic>{
+          'app_id': 'notify',
+          'config_schema': [
+            <String, dynamic>{'name': 'max_rows', 'type': 'integer'},
+          ],
+        }),
+      ));
+
+      expect(CapabilityAdapter.redactSecrets(installation, descriptor),
+          same(installation));
+    });
+  });
+
   group('CapabilityAdapter.deriveState', () {
     CapabilityDescriptor descriptorWithRequired() =>
         CapabilityAdapter.adaptAppRecord(AppRecord(

@@ -165,6 +165,52 @@ class CapabilityAdapter {
     );
   }
 
+  /// Return an installation safe to hand to UI consumers: values the
+  /// descriptor declares secret are removed from [CapabilityInstallation.config]
+  /// and the raw JSON string is dropped, because that string can embed the same
+  /// plaintext credential.
+  ///
+  /// The v1 backend returns `AgentAppRecord.config` verbatim, so a `password`
+  /// field's value can cross the wire even though the plugin contract says
+  /// secrets are write-only and never returned. Removing them here — keyed only
+  /// by the descriptor's declared secret fields, never by app id — keeps the
+  /// canonical capability layer from becoming a second copy of a credential.
+  /// Only the presence of a non-empty value is retained in
+  /// [CapabilityInstallation.setSecretKeys], never the value itself.
+  ///
+  /// This does not mutate [installation] and is a no-op when the descriptor
+  /// declares no secret fields.
+  static CapabilityInstallation redactSecrets(
+    CapabilityInstallation installation,
+    CapabilityDescriptor descriptor,
+  ) {
+    final secretKeys = descriptor.installationFields
+        .where((field) => field.secret)
+        .map((field) => field.key)
+        .toSet();
+    if (secretKeys.isEmpty) return installation;
+
+    final config = Map<String, dynamic>.from(installation.config);
+    final setKeys = <String>{};
+    for (final key in secretKeys) {
+      final value = config.remove(key);
+      if (value != null && value.toString().isNotEmpty) setKeys.add(key);
+    }
+
+    return CapabilityInstallation(
+      appId: installation.appId,
+      agentId: installation.agentId,
+      isEnabled: installation.isEnabled,
+      config: Map<String, dynamic>.unmodifiable(config),
+      // The raw string may still contain the secret value; never carry it.
+      rawConfigString: null,
+      configRevision: installation.configRevision,
+      installedAt: installation.installedAt,
+      updatedAt: installation.updatedAt,
+      setSecretKeys: Set<String>.unmodifiable(setKeys),
+    );
+  }
+
   /// Derive the effective state from a descriptor and its optional
   /// installation. Pure logic: the registry applies this without network I/O.
   ///
