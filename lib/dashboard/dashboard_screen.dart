@@ -12,6 +12,7 @@ import '../services/data_preloader.dart';
 import '../reuseable_widgets/app_snack_bar.dart';
 import '../reuseable_widgets/error_with_retry.dart';
 import '../reuseable_widgets/shimmer_widget.dart';
+import '../reuseable_widgets/state_announcer.dart';
 import '../settings/settings_screen.dart';
 import 'agent_card.dart';
 import 'friendly_error.dart';
@@ -2090,121 +2091,133 @@ class _DashboardScreenState extends State<DashboardScreen> {
           ),
         ],
       ),
-      body: _loading
-          ? const DashboardShimmer()
-          : _error != null
-              // Backend failures are surfaced through friendlyFetchError, but
-              // an ApiException's backend `detail` passes through and can still
-              // embed a long body (e.g. a verbose validation message). ErrorWithRetry
-              // is a non-scrolling Center → Column, so an unbounded message
-              // overflows the viewport at narrow widths or large OS text scaling
-              // and can push its Retry button off-screen — a dead-end with no
-              // way to retry. main.dart already wraps its init error this way;
-              // do the same here so Retry always stays reachable.
-              ? SingleChildScrollView(
-                  child: ErrorWithRetry(
-                    message: _error!,
-                    onRetry: _load,
-                  ),
-                )
-              : _runtimes.isEmpty
-                  // The empty state used to be a bare Center with no way to
-                  // re-fetch: an empty snapshot (e.g. a transient backend
-                  // hiccup that returned no agents, or agents added from
-                  // another client) left the user with only "Open Settings".
-                  // Route that recovery through Settings just to trigger the
-                  // reload on return is indirect and non-obvious. Give the
-                  // empty state the same pull-to-refresh as the populated list,
-                  // plus an explicit Refresh button for discoverability.
-                  // [_refresh] awaits a real fetch and surfaces failures in a
-                  // SnackBar, so a retry never blanks the accessible state.
-                  ? LayoutBuilder(
-                      builder: (context, constraints) => RefreshIndicator(
-                        onRefresh: _refresh,
-                        child: SingleChildScrollView(
-                          // Always scrollable so the pull gesture works even
-                          // though there is no content to scroll normally.
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          child: ConstrainedBox(
-                            constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                            child: Center(
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(Icons.smart_toy_outlined,
-                                      size: 64, color: Theme.of(context).colorScheme.outline),
-                                  const SizedBox(height: 16),
-                                  Text('No agents configured',
-                                      style: Theme.of(context).textTheme.titleMedium),
-                                  const SizedBox(height: 8),
-                                  // `_openSettings` cannot deep-link to the
-                                  // Agents tab: SettingsScreen owns its own
-                                  // TabController and builds it at index 0
-                                  // (Connection). Telling the user only
-                                  // "Create agents in Settings" made the CTA
-                                  // a partial dead-end — it landed on
-                                  // Connection, where the way to Agents had to
-                                  // be discovered unaided. Name the tab in the
-                                  // guidance so the instruction matches where
-                                  // the button actually goes. The full fix
-                                  // (passing an initial tab into SettingsScreen)
-                                  // belongs to the settings owner.
-                                  Text('Open Settings, choose the Agents tab, then create an agent to get started',
-                                      textAlign: TextAlign.center,
-                                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                            color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                          )),
-                                  const SizedBox(height: 16),
-                                  FilledButton.icon(
-                                    icon: const Icon(Icons.settings),
-                                    label: const Text('Open Settings'),
-                                    onPressed: _openSettings,
-                                  ),
-                                  TextButton.icon(
-                                    icon: const Icon(Icons.refresh, size: 18),
-                                    label: Text(_isRefreshing
-                                        ? 'Refreshing...'
-                                        : 'Refresh'),
-                                    onPressed: _isRefreshing ? null : _refresh,
-                                  ),
-                                ],
+      body: StateAnnouncer(
+        // The shimmer already owns the "Loading dashboard…" live region;
+        // keep this node empty until the swap so it cannot announce twice
+        // (UX-REVIEW #446, mirroring the Settings shell's #469 fix).
+        message: _loading
+            ? ''
+            : _error != null
+                ? 'Failed to load dashboard'
+                : _runtimes.isEmpty
+                    ? 'No agents configured'
+                    : 'Dashboard loaded',
+        child: _loading
+            ? const DashboardShimmer()
+            : _error != null
+                // Backend failures are surfaced through friendlyFetchError, but
+                // an ApiException's backend `detail` passes through and can still
+                // embed a long body (e.g. a verbose validation message). ErrorWithRetry
+                // is a non-scrolling Center → Column, so an unbounded message
+                // overflows the viewport at narrow widths or large OS text scaling
+                // and can push its Retry button off-screen — a dead-end with no
+                // way to retry. main.dart already wraps its init error this way;
+                // do the same here so Retry always stays reachable.
+                ? SingleChildScrollView(
+                    child: ErrorWithRetry(
+                      message: _error!,
+                      onRetry: _load,
+                    ),
+                  )
+                : _runtimes.isEmpty
+                    // The empty state used to be a bare Center with no way to
+                    // re-fetch: an empty snapshot (e.g. a transient backend
+                    // hiccup that returned no agents, or agents added from
+                    // another client) left the user with only "Open Settings".
+                    // Route that recovery through Settings just to trigger the
+                    // reload on return is indirect and non-obvious. Give the
+                    // empty state the same pull-to-refresh as the populated list,
+                    // plus an explicit Refresh button for discoverability.
+                    // [_refresh] awaits a real fetch and surfaces failures in a
+                    // SnackBar, so a retry never blanks the accessible state.
+                    ? LayoutBuilder(
+                        builder: (context, constraints) => RefreshIndicator(
+                          onRefresh: _refresh,
+                          child: SingleChildScrollView(
+                            // Always scrollable so the pull gesture works even
+                            // though there is no content to scroll normally.
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+                              child: Center(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(Icons.smart_toy_outlined,
+                                        size: 64, color: Theme.of(context).colorScheme.outline),
+                                    const SizedBox(height: 16),
+                                    Text('No agents configured',
+                                        style: Theme.of(context).textTheme.titleMedium),
+                                    const SizedBox(height: 8),
+                                    // `_openSettings` cannot deep-link to the
+                                    // Agents tab: SettingsScreen owns its own
+                                    // TabController and builds it at index 0
+                                    // (Connection). Telling the user only
+                                    // "Create agents in Settings" made the CTA
+                                    // a partial dead-end — it landed on
+                                    // Connection, where the way to Agents had to
+                                    // be discovered unaided. Name the tab in the
+                                    // guidance so the instruction matches where
+                                    // the button actually goes. The full fix
+                                    // (passing an initial tab into SettingsScreen)
+                                    // belongs to the settings owner.
+                                    Text('Open Settings, choose the Agents tab, then create an agent to get started',
+                                        textAlign: TextAlign.center,
+                                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                              color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                            )),
+                                    const SizedBox(height: 16),
+                                    FilledButton.icon(
+                                      icon: const Icon(Icons.settings),
+                                      label: const Text('Open Settings'),
+                                      onPressed: _openSettings,
+                                    ),
+                                    TextButton.icon(
+                                      icon: const Icon(Icons.refresh, size: 18),
+                                      label: Text(_isRefreshing
+                                          ? 'Refreshing...'
+                                          : 'Refresh'),
+                                      onPressed: _isRefreshing ? null : _refresh,
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
                         ),
+                      )
+                    : RefreshIndicator(
+                        onRefresh: _refresh,
+                        child: ListView.builder(
+                          // Pull-to-refresh is the only way to re-fetch agents
+                          // from the populated dashboard — the app bar offers
+                          // Stats/Settings/Disconnect but no Refresh action. With
+                          // a short list (a single card, or a few cards on a tall
+                          // display) the content is shorter than the viewport, so
+                          // default scroll physics give no overscroll for the
+                          // drag: RefreshIndicator never sees the gesture and the
+                          // advertised refresh silently does nothing, leaving a
+                          // stale agent list with no way to re-fetch — a dead-end
+                          // the user cannot escape except by reopening the app.
+                          // Always allow scrolling so the pull gesture is
+                          // recognized at any content height, mirroring the stats
+                          // list and this screen's own refreshable empty state.
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          padding: const EdgeInsets.only(top: 8, bottom: 24),
+                          itemCount: _runtimes.length,
+                          itemBuilder: (context, index) {
+                            final r = _runtimes[index];
+                            return AgentCard(
+                              runtime: r,
+                              onStatusChange: _setAgentStatus,
+                              onTap: () => _showAgentDetail(r),
+                              onViewContext: () => _viewContext(r),
+                              isBusy: _busyAgentIds.contains(r.agent.agentId),
+                            );
+                          },
+                        ),
                       ),
-                    )
-                  : RefreshIndicator(
-                      onRefresh: _refresh,
-                      child: ListView.builder(
-                        // Pull-to-refresh is the only way to re-fetch agents
-                        // from the populated dashboard — the app bar offers
-                        // Stats/Settings/Disconnect but no Refresh action. With
-                        // a short list (a single card, or a few cards on a tall
-                        // display) the content is shorter than the viewport, so
-                        // default scroll physics give no overscroll for the
-                        // drag: RefreshIndicator never sees the gesture and the
-                        // advertised refresh silently does nothing, leaving a
-                        // stale agent list with no way to re-fetch — a dead-end
-                        // the user cannot escape except by reopening the app.
-                        // Always allow scrolling so the pull gesture is
-                        // recognized at any content height, mirroring the stats
-                        // list and this screen's own refreshable empty state.
-                        physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.only(top: 8, bottom: 24),
-                        itemCount: _runtimes.length,
-                        itemBuilder: (context, index) {
-                          final r = _runtimes[index];
-                          return AgentCard(
-                            runtime: r,
-                            onStatusChange: _setAgentStatus,
-                            onTap: () => _showAgentDetail(r),
-                            onViewContext: () => _viewContext(r),
-                            isBusy: _busyAgentIds.contains(r.agent.agentId),
-                          );
-                        },
-                      ),
-                    ),
+      ),
     );
   }
 }
