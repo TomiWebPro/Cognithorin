@@ -298,6 +298,23 @@ class AgentSettingsView extends StatelessWidget {
                   Text('Required',
                       style: TextStyle(
                           fontSize: 11, color: Colors.orange.shade800)),
+                // Deprecation is backend-declared state about a still-effective
+                // value (CAPABILITY_PLUGIN_API.md §5/§12), not a local decision:
+                // report it verbatim so the user can see the field is on its way
+                // out and which key replaces it. Editability is unchanged — the
+                // backend, not the host, decides when the value stops applying.
+                if (field.deprecated)
+                  Text('Deprecated',
+                      style: TextStyle(
+                          fontSize: 11, color: Colors.orange.shade800)),
+                if (field.replacedBy != null)
+                  Text('Replaced by: ${field.replacedBy}',
+                      style: TextStyle(
+                          fontSize: 11, color: Colors.orange.shade800)),
+                if (field.sunsetAt != null)
+                  Text('Sunset: ${field.sunsetAt}',
+                      style: TextStyle(
+                          fontSize: 11, color: Colors.orange.shade800)),
                 if (composed.readOnlyReason != null)
                   Text(
                     composed.readOnlyReason == ReadOnlyReason.unsupportedType

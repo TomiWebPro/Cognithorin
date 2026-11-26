@@ -717,4 +717,132 @@ void main() {
       expect(find.text('Required'), findsNothing);
     });
   });
+
+  group('AgentSettingsView deprecation metadata', () {
+    ComposedAgentSettings deprecated() =>
+        const AgentSettingsComposer().compose(
+          AgentSettingsSchema.fromMap(deprecatedFieldSchemaMap),
+        );
+
+    testWidgets('shows the declared deprecation, replacement and sunset',
+        (tester) async {
+      await pumpView(
+        tester,
+        settings: deprecated(),
+        onChanged: (_, _) {},
+      );
+
+      // The backend's own words are echoed; the host invents no reason or
+      // replacement of its own (CAPABILITY_PLUGIN_API.md §5/§12).
+      expect(
+        find.descendant(
+          of: fieldByKey('name'),
+          matching: find.text('Deprecated'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: fieldByKey('name'),
+          matching: find.text('Replaced by: display_name'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: fieldByKey('name'),
+          matching: find.text('Sunset: 2026-12-31'),
+        ),
+        findsOneWidget,
+      );
+      // Deprecation is informational: the value keeps its honest editor.
+      expect(
+        find.descendant(
+          of: fieldByKey('name'),
+          matching: find.byType(TextField),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a non-deprecated field shows no deprecation badge',
+        (tester) async {
+      await pumpView(
+        tester,
+        settings: deprecated(),
+        onChanged: (_, _) {},
+      );
+
+      expect(
+        find.descendant(
+          of: fieldByKey('agent_id'),
+          matching: find.text('Deprecated'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: fieldByKey('agent_id'),
+          matching: find.textContaining('Replaced by:'),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: fieldByKey('agent_id'),
+          matching: find.textContaining('Sunset:'),
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets('app-contributed deprecation reports only declared metadata',
+        (tester) async {
+      await pumpView(
+        tester,
+        settings: deprecated(),
+        onChanged: (_, _) {},
+      );
+
+      expect(
+        find.descendant(
+          of: fieldByKey('app.example_mail.notify_on_message'),
+          matching: find.text('Deprecated'),
+        ),
+        findsOneWidget,
+      );
+      // No replacement or sunset was declared, so none is fabricated.
+      expect(find.textContaining('Replaced by:'), findsOneWidget);
+      expect(find.textContaining('Sunset:'), findsOneWidget);
+      // The app field still has no write route, deprecation or not.
+      expect(
+        find.descendant(
+          of: fieldByKey('app.example_mail.notify_on_message'),
+          matching: find.byType(Switch),
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets('a deprecated writable field still sends its backend key',
+        (tester) async {
+      final calls = <String>[];
+      await pumpView(
+        tester,
+        settings: deprecated(),
+        onChanged: (key, value) => calls.add('$key:$value'),
+      );
+
+      final editor = find.descendant(
+        of: fieldByKey('name'),
+        matching: find.byType(TextField),
+      );
+      await tester.ensureVisible(editor);
+      await tester.enterText(editor, 'Bravo');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+
+      expect(calls, ['name:Bravo']);
+    });
+  });
 }

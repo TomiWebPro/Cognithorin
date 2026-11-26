@@ -514,6 +514,59 @@ const Map<String, dynamic> delayedApplySchemaMap = {
   ],
 };
 
+/// A resolved schema carrying backend deprecation metadata on core and
+/// app-contributed fields. CAPABILITY_PLUGIN_API.md §5/§12 declares
+/// `deprecated`, `replaced_by` and `sunset_at` on field descriptors; a host
+/// that drops them hides why a still-effective value is on its way out. The
+/// deprecated `name` stays writable (the backend decides when it stops
+/// applying) while the control field carries no deprecation at all.
+const Map<String, dynamic> deprecatedFieldSchemaMap = {
+  'agent_revision': 10,
+  'sections': [
+    {
+      'id': 'core.identity',
+      'scope': 'core',
+      'label': 'Identity',
+      'fields': [
+        {
+          'key': 'name',
+          'type': 'string',
+          'label': 'Name',
+          'value': 'Alpha',
+          'source': 'agent_override',
+          'deprecated': true,
+          'replaced_by': 'display_name',
+          'sunset_at': '2026-12-31',
+        },
+        {
+          'key': 'agent_id',
+          'type': 'string',
+          'label': 'Agent ID',
+          'value': 'a1',
+          'source': 'derived',
+        },
+      ],
+    },
+    {
+      'id': 'app.example_mail',
+      'scope': 'app',
+      'app_id': 'example_mail',
+      'state': 'enabled',
+      'label': 'Mail notifications',
+      'fields': [
+        {
+          'key': 'app.example_mail.notify_on_message',
+          'type': 'boolean',
+          'label': 'Notify on new mail',
+          'value': true,
+          'source': 'agent_override',
+          'deprecated': true,
+        },
+      ],
+    },
+  ],
+};
+
 /// Test helper: the fixture with one section's `state` overridden.
 Map<String, dynamic> schemaMapWithAppState(String sectionId, String state) {
   final sections = (composedAgentSchemaMap['sections'] as List)

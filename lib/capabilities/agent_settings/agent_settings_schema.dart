@@ -154,6 +154,17 @@ class ResolvedSettingsField {
   /// that omits it keeps working.
   final bool required;
 
+  /// Deprecation metadata from the declared field descriptor
+  /// (CAPABILITY_PLUGIN_API.md §5 and §12: `deprecated`, `replaced_by`,
+  /// `sunset_at`). A deprecated field still has an effective value — the
+  /// backend decides when it stops applying — so the host never drops or
+  /// rewrites it. It only reports the declaration so the user can explain why
+  /// a value is on its way out and what replaces it. Strings are carried
+  /// verbatim and echoed as-is: an older schema that omits them is unaffected.
+  final bool deprecated;
+  final String? replacedBy;
+  final String? sunsetAt;
+
   const ResolvedSettingsField({
     required this.key,
     required this.type,
@@ -172,6 +183,9 @@ class ResolvedSettingsField {
     this.legacy = false,
     this.visible = true,
     this.required = false,
+    this.deprecated = false,
+    this.replacedBy,
+    this.sunsetAt,
   });
 
   factory ResolvedSettingsField.fromMap(
@@ -205,6 +219,12 @@ class ResolvedSettingsField {
       legacy: _asBool(map['legacy'], fallback: false),
       visible: _asBool(map['visible'], fallback: true),
       required: _asBool(map['required'], fallback: false),
+      deprecated: _asBool(map['deprecated'], fallback: false),
+      replacedBy: map['replaced_by'] is String
+          ? map['replaced_by'] as String
+          : null,
+      sunsetAt:
+          map['sunset_at'] is String ? map['sunset_at'] as String : null,
     );
   }
 

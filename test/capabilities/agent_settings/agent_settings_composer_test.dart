@@ -520,4 +520,57 @@ void main() {
       expect(name.readOnlyReason, isNull);
     });
   });
+
+  group('declared deprecation metadata', () {
+    final composed = const AgentSettingsComposer().compose(
+      AgentSettingsSchema.fromMap(deprecatedFieldSchemaMap),
+    );
+
+    test('backend deprecation metadata survives composition verbatim', () {
+      final name = fieldWith(composed, 'name');
+
+      expect(name.field.deprecated, isTrue);
+      expect(name.field.replacedBy, 'display_name');
+      expect(name.field.sunsetAt, '2026-12-31');
+      expect(name.field.value, 'Alpha',
+          reason: 'a deprecated field still has an effective value');
+    });
+
+    test('app-contributed fields can declare deprecation too', () {
+      final notify = fieldWith(composed, 'app.example_mail.notify_on_message');
+
+      expect(notify.field.deprecated, isTrue);
+      expect(notify.field.replacedBy, isNull,
+          reason: 'absent metadata is never invented');
+      expect(notify.field.sunsetAt, isNull);
+    });
+
+    test('a field without deprecation metadata stays undeprecated', () {
+      final agentId = fieldWith(composed, 'agent_id');
+
+      expect(agentId.field.deprecated, isFalse);
+      expect(agentId.field.replacedBy, isNull);
+      expect(agentId.field.sunsetAt, isNull);
+    });
+
+    test('deprecation does not change the backend-driven editability', () {
+      // The host reports the declaration; the backend decides when the value
+      // stops applying, so it must not silently turn a writable key read-only
+      // (or vice versa).
+      expect(fieldWith(composed, 'name').canEdit, isTrue);
+      expect(fieldWith(composed, 'name').readOnlyReason, isNull);
+      expect(
+        fieldWith(composed, 'app.example_mail.notify_on_message').readOnlyReason,
+        ReadOnlyReason.appScoped,
+      );
+    });
+
+    test('schemas that omit deprecation metadata are unaffected', () {
+      for (final field in compose().allSections.expand((s) => s.fields)) {
+        expect(field.field.deprecated, isFalse, reason: field.field.key);
+        expect(field.field.replacedBy, isNull, reason: field.field.key);
+        expect(field.field.sunsetAt, isNull, reason: field.field.key);
+      }
+    });
+  });
 }
