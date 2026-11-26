@@ -861,6 +861,80 @@ const Map<String, dynamic> unsupportedScopeSchemaMap = {
   ],
 };
 
+/// A resolved schema carrying backend-declared `options: [{value,label}]` on
+/// `enum` fields (CAPABILITY_PLUGIN_API.md §5.1). The label is the human-readable
+/// name of the effective value and must be shown on read-only enums too: a
+/// derived value and an app-contributed value would otherwise be opaque tokens
+/// like `fast`/`weekly`, which the user cannot explain without guessing
+/// (VISION "Effective settings are explainable"). A value outside the declared
+/// options keeps its raw text — the host never invents a label.
+const Map<String, dynamic> enumLabelSchemaMap = {
+  'agent_revision': 18,
+  'sections': [
+    {
+      'id': 'core.model',
+      'scope': 'core',
+      'label': 'Model',
+      'fields': [
+        {
+          // Derived → read-only, but still carries declared labels.
+          'key': 'effective_mode',
+          'type': 'enum',
+          'label': 'Effective mode',
+          'value': 'fast',
+          'source': 'derived',
+          'options': [
+            {'value': 'fast', 'label': 'Fast'},
+            {'value': 'safe', 'label': 'Safe'},
+          ],
+        },
+      ],
+    },
+    {
+      'id': 'core.status',
+      'scope': 'core',
+      'label': 'Status',
+      'fields': [
+        {
+          // A writable key whose current value is not among its declared
+          // options: no label may be fabricated for it.
+          'key': 'status',
+          'type': 'enum',
+          'label': 'Agent status',
+          'value': 'future_mode',
+          'source': 'agent_override',
+          'options': [
+            {'value': 'active', 'label': 'Active'},
+            {'value': 'paused', 'label': 'Paused'},
+          ],
+        },
+      ],
+    },
+    {
+      'id': 'app.example_mail',
+      'scope': 'app',
+      'app_id': 'example_mail',
+      'state': 'enabled',
+      'label': 'Mail notifications',
+      'fields': [
+        {
+          // Every app-contributed field is read-only; its declared label must
+          // still reach the contributed surface.
+          'key': 'app.example_mail.digest',
+          'type': 'enum',
+          'label': 'Digest cadence',
+          'value': 'weekly',
+          'source': 'agent_override',
+          'options': [
+            {'value': 'daily', 'label': 'Daily'},
+            {'value': 'weekly', 'label': 'Weekly'},
+          ],
+        },
+      ],
+    },
+  ],
+};
+
 /// Test helper: the fixture with one section's `state` overridden.
 Map<String, dynamic> schemaMapWithAppState(String sectionId, String state) {
   final sections = (composedAgentSchemaMap['sections'] as List)

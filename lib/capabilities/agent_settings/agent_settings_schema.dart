@@ -305,6 +305,19 @@ class ResolvedSettingsField {
     final current = value;
     if (type == 'secret') return isSet ? 'Set' : 'Not set';
     if (current == null) return '-';
+    // An `enum` field carries backend-declared `{value,label}` options
+    // (CAPABILITY_PLUGIN_API.md §5.1). The editable dropdown uses those labels,
+    // but a read-only enum — a derived value or any app-contributed value — used
+    // to fall through to the raw token, hiding the human-readable name the
+    // backend supplied. Reuse the declared option for the current value so the
+    // effective value stays explainable (VISION "Effective settings are
+    // explainable"). A value outside the declared options keeps its raw text:
+    // never fabricate a label the backend did not declare (unknown-safe, §2
+    // rule 3).
+    if (type == 'enum') {
+      final option = optionForValue();
+      if (option != null) return option.label;
+    }
     if (current is bool) return current ? 'On' : 'Off';
     if (current is List) return current.join(', ');
     return current.toString();

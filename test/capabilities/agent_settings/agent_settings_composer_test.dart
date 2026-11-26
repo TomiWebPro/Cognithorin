@@ -821,4 +821,50 @@ void main() {
       );
     });
   });
+
+  group('declared enum option labels', () {
+    final composed = const AgentSettingsComposer().compose(
+      AgentSettingsSchema.fromMap(enumLabelSchemaMap),
+    );
+
+    test('a read-only derived enum shows its declared label, not the token', () {
+      final mode = fieldWith(composed, 'effective_mode');
+
+      expect(mode.field.value, 'fast');
+      expect(mode.field.displayValue, 'Fast',
+          reason: 'the backend-declared label explains the effective value');
+      expect(mode.canEdit, isFalse);
+      expect(mode.readOnlyReason, ReadOnlyReason.derived);
+    });
+
+    test('an app-contributed enum shows its declared label', () {
+      final digest = fieldWith(composed, 'app.example_mail.digest');
+
+      expect(digest.field.value, 'weekly');
+      expect(digest.field.displayValue, 'Weekly');
+      expect(digest.canEdit, isFalse);
+      expect(digest.readOnlyReason, ReadOnlyReason.appScoped);
+    });
+
+    test('a value outside the declared options keeps its raw text', () {
+      final status = fieldWith(composed, 'status');
+
+      expect(status.field.optionForValue(), isNull);
+      expect(status.field.displayValue, 'future_mode',
+          reason: 'the host never fabricates a label the backend did not declare');
+    });
+
+    test('labels neither change editability nor invent written values', () {
+      // A writable key whose value has a declared label stays composer-editable;
+      // the label is display-only and never sent as a write payload.
+      final writable = const AgentSettingsComposer().compose(
+        AgentSettingsSchema.fromMap(composedAgentSchemaMap),
+      );
+      final status = fieldWith(writable, 'status');
+
+      expect(status.field.displayValue, 'Active');
+      expect(status.canEdit, isTrue);
+      expect(status.readOnlyReason, isNull);
+    });
+  });
 }

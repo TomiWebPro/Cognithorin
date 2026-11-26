@@ -1129,4 +1129,59 @@ void main() {
       );
     });
   });
+
+  group('AgentSettingsView enum labels', () {
+    ComposedAgentSettings enumLabels() =>
+        const AgentSettingsComposer().compose(
+          AgentSettingsSchema.fromMap(enumLabelSchemaMap),
+        );
+
+    testWidgets('read-only derived and app enums show their declared labels',
+        (tester) async {
+      await pumpView(tester, settings: enumLabels(), onChanged: (_, _) {});
+
+      // The backend declared human-readable labels for these values. A derived
+      // value and an app-contributed value must not be opaque tokens like
+      // `fast`/`weekly` (VISION "Effective settings are explainable").
+      expect(valueOf(tester, 'effective_mode'), 'Fast');
+      expect(valueOf(tester, 'app.example_mail.digest'), 'Weekly');
+      // The labels are display-only: neither read-only field becomes editable.
+      expect(
+        find.descendant(
+          of: fieldByKey('effective_mode'),
+          matching: find.byType(DropdownButton<String>),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: fieldByKey('app.example_mail.digest'),
+          matching: find.byType(DropdownButton<String>),
+        ),
+        findsNothing,
+      );
+    });
+
+    testWidgets('an undeclared enum value keeps its raw text with no label',
+        (tester) async {
+      final calls = <String>[];
+      await pumpView(
+        tester,
+        settings: enumLabels(),
+        onChanged: (key, value) => calls.add('$key:$value'),
+      );
+
+      expect(valueOf(tester, 'status'), 'future_mode');
+      expect(find.text('Active'), findsNothing,
+          reason: 'no label is fabricated for an undeclared value');
+      expect(
+        find.descendant(
+          of: fieldByKey('status'),
+          matching: find.byType(DropdownButton<String>),
+        ),
+        findsNothing,
+      );
+      expect(calls, isEmpty);
+    });
+  });
 }
