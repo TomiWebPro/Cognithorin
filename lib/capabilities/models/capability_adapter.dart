@@ -282,9 +282,13 @@ class CapabilityAdapter {
     );
   }
 
-  /// Required, non-secret fields with neither a declared default nor a stored
-  /// value. Secret values are write-only and never returned, so a required
-  /// secret is assumed satisfied rather than guessed as missing.
+  /// Required, non-secret fields whose *effective* value is missing or empty.
+  /// A declared default is only a fallback for a key the installation does not
+  /// store: a stored value — even an explicitly cleared one — is authoritative
+  /// and must be checked, or a required field with a default could never move
+  /// the capability to `needs_configuration`. Secret values are write-only and
+  /// never returned, so a required secret is assumed satisfied rather than
+  /// guessed as missing.
   static List<String> _missingRequired(
     CapabilityDescriptor descriptor,
     CapabilityInstallation installation,
@@ -292,8 +296,9 @@ class CapabilityAdapter {
     final missing = <String>[];
     for (final field in descriptor.installationFields) {
       if (!field.required || field.secret) continue;
-      if (field.defaultValue != null) continue;
-      final value = installation.config[field.key];
+      final value = installation.config.containsKey(field.key)
+          ? installation.config[field.key]
+          : field.defaultValue;
       if (value == null ||
           (value is String && value.trim().isEmpty) ||
           (value is List && value.isEmpty) ||

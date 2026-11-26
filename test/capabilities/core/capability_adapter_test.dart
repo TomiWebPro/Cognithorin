@@ -468,6 +468,45 @@ void main() {
       expect(result.state, CapabilityState.needsConfiguration);
     });
 
+    test('a declared default does not mask an invalid stored required value',
+        () {
+      // v1 manifests routinely declare a default on a required field. The
+      // effective value is the stored value when present; an explicitly cleared
+      // one must not be hidden behind the manifest default. Otherwise a
+      // capability with a missing required setting is reported as `enabled`.
+      final descriptor = CapabilityAdapter.adaptAppRecord(AppRecord(
+        appId: 'gated_app',
+        name: 'Gated App',
+        manifest: jsonEncode(<String, dynamic>{
+          'app_id': 'gated_app',
+          'name': 'Gated App',
+          'config_schema': [
+            <String, dynamic>{
+              'name': 'workspace',
+              'type': 'string',
+              'required': true,
+              'default': '/tmp/default-workspace',
+            },
+          ],
+        }),
+      ));
+
+      final cleared = CapabilityAdapter.deriveState(
+        descriptor: descriptor,
+        installation: installation(config: const {'workspace': ''}),
+      );
+      expect(cleared.state, CapabilityState.needsConfiguration,
+          reason: 'an explicitly cleared required value overrides its default');
+      expect(cleared.reason, contains('workspace'));
+
+      final absent = CapabilityAdapter.deriveState(
+        descriptor: descriptor,
+        installation: installation(),
+      );
+      expect(absent.state, CapabilityState.enabled,
+          reason: 'the default satisfies the field when no value is stored');
+    });
+
     test('a satisfied config means enabled', () {
       final result = CapabilityAdapter.deriveState(
         descriptor: descriptorWithRequired(),
