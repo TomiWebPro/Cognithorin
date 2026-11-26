@@ -13,6 +13,7 @@ import '../services/api_service/note_service.dart';
 import '../services/api_service/runtime_service.dart';
 import '../services/api_service/time_service.dart';
 import '../theme/theme.dart';
+import '../world/capabilities_pane.dart';
 import '../world/memory_pane.dart';
 import '../world/time_alarms_pane.dart';
 import '../world/world_status_pane.dart';
@@ -35,6 +36,11 @@ import 'friendly_error.dart';
 /// * simulated time and alarms: the clock mapping (`GET /time/config`) and the
 ///   agent's owner-scoped alarms (`GET /agents/{agent_id}/alarms`), rendered as
 ///   plain snapshots with no ticking, firing or cancellation ([TimeAlarmsPane]);
+/// * installed capabilities: the agent's installation rows
+///   (`GET /agents/{agent_id}/apps`) joined with catalog metadata
+///   (`GET /apps/all`) for the only permission-shaped facts the backend exposes
+///   — a manifest confirmation requirement and timeout ([CapabilitiesPane]).
+///   Effective permission scopes are marked unavailable, not invented;
 /// * open tabs (`GET /agents/{agent_id}/tabs`) and persisted rebuilt context
 ///   (`GET /agents/{agent_id}/context`), side by side.
 ///
@@ -45,7 +51,8 @@ import 'friendly_error.dart';
 ///
 /// Every backend read goes through the typed service layer ([AppService],
 /// [RuntimeService], [NotesService], [DiaryService], [TimeService] and
-/// [AlarmService]), all backed by [ApiClient]. No URI, token or encryption
+/// [AlarmService]), all backed by [ApiClient]. The capabilities pane uses the
+/// same [AppService] for both of its snapshots. No URI, token or encryption
 /// handling is duplicated in this widget (issue #359).
 class AgentWorldScreen extends StatefulWidget {
   final ApiClient apiClient;
@@ -79,6 +86,8 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
   List<DiaryEntry> _diary = <DiaryEntry>[];
   TimeConfig? _timeConfig;
   List<AlarmRecord> _alarms = <AlarmRecord>[];
+  List<AgentAppRecord> _installedApps = <AgentAppRecord>[];
+  List<AppRecord> _catalogApps = <AppRecord>[];
   bool _tabsLoading = false;
   bool _contextLoading = false;
   bool _runtimeLoading = false;
@@ -86,6 +95,8 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
   bool _diaryLoading = false;
   bool _timeLoading = false;
   bool _alarmsLoading = false;
+  bool _installedLoading = false;
+  bool _catalogLoading = false;
   String? _tabsError;
   String? _contextError;
   String? _runtimeError;
@@ -93,6 +104,8 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
   String? _diaryError;
   String? _timeError;
   String? _alarmsError;
+  String? _installedError;
+  String? _catalogError;
   // A slow response for a previously selected agent must not overwrite the
   // freshly loaded pane after the user switches agents (or taps Retry). Each
   // pane owns a generation so one failing pane cannot reset the other's guard.
@@ -103,6 +116,8 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
   int _diaryGeneration = 0;
   int _timeGeneration = 0;
   int _alarmsGeneration = 0;
+  int _installedGeneration = 0;
+  int _catalogGeneration = 0;
 
   @override
   void initState() {
@@ -162,6 +177,8 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     _diaryGeneration++;
     _timeGeneration++;
     _alarmsGeneration++;
+    _installedGeneration++;
+    _catalogGeneration++;
     _tabs = <TabRecord>[];
     _context = null;
     _runtime = null;
@@ -169,6 +186,8 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     _diary = <DiaryEntry>[];
     _timeConfig = null;
     _alarms = <AlarmRecord>[];
+    _installedApps = <AgentAppRecord>[];
+    _catalogApps = <AppRecord>[];
     _tabsError = null;
     _contextError = null;
     _runtimeError = null;
@@ -176,6 +195,8 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     _diaryError = null;
     _timeError = null;
     _alarmsError = null;
+    _installedError = null;
+    _catalogError = null;
     _tabsLoading = false;
     _contextLoading = false;
     _runtimeLoading = false;
@@ -183,6 +204,8 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     _diaryLoading = false;
     _timeLoading = false;
     _alarmsLoading = false;
+    _installedLoading = false;
+    _catalogLoading = false;
   }
 
   void _selectAgent(String id) {
@@ -203,6 +226,8 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     _loadDiary();
     _loadTime();
     _loadAlarms();
+    _loadInstalledApps();
+    _loadCatalog();
   }
 
   Future<void> _loadTabs() async {
@@ -404,6 +429,65 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     }
   }
 
+  /// Reads the selected agent's installation rows through [AppService]
+  /// (`GET /agents/{id}/apps`). Own generation guard: a slow a1 response must
+  /// not overwrite the installation list after the user switches to b2.
+  Future<void> _loadInstalledApps() async {
+    final agentId = _agentId;
+    if (agentId == null) return;
+    final generation = ++_installedGeneration;
+    if (mounted) {
+      setState(() {
+        _installedLoading = true;
+        _installedError = null;
+      });
+    }
+    try {
+      final apps = await _appService.getAgentApps(agentId);
+      if (!mounted || generation != _installedGeneration) return;
+      setState(() {
+        _installedApps = apps;
+        _installedLoading = false;
+      });
+    } catch (e) {
+      if (!mounted || generation != _installedGeneration) return;
+      setState(() {
+        _installedError = friendlyFetchError(e);
+        _installedLoading = false;
+      });
+    }
+  }
+
+  /// Reads the global app catalog through the same [AppService]
+  /// (`GET /apps/all`), using `all: true` so an installed app whose source is
+  /// unavailable still resolves to a catalog row and is reported honestly
+  /// instead of silently disappearing from the pane. This snapshot is global,
+  /// but it has its own generation guard so a pane reset (agent switch or
+  /// retry) cannot leave a stale catalog behind.
+  Future<void> _loadCatalog() async {
+    final generation = ++_catalogGeneration;
+    if (mounted) {
+      setState(() {
+        _catalogLoading = true;
+        _catalogError = null;
+      });
+    }
+    try {
+      final apps = await _appService.getApps(all: true);
+      if (!mounted || generation != _catalogGeneration) return;
+      setState(() {
+        _catalogApps = apps;
+        _catalogLoading = false;
+      });
+    } catch (e) {
+      if (!mounted || generation != _catalogGeneration) return;
+      setState(() {
+        _catalogError = friendlyFetchError(e);
+        _catalogLoading = false;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -480,6 +564,17 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
                   alarmsLoading: _alarmsLoading,
                   alarmsError: _alarmsError,
                   onRetryAlarms: _loadAlarms,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                CapabilitiesPane(
+                  installedApps: _installedApps,
+                  installedLoading: _installedLoading,
+                  installedError: _installedError,
+                  onRetryInstalled: _loadInstalledApps,
+                  catalogApps: _catalogApps,
+                  catalogLoading: _catalogLoading,
+                  catalogError: _catalogError,
+                  onRetryCatalog: _loadCatalog,
                 ),
                 const SizedBox(height: AppSpacing.md),
                 LayoutBuilder(

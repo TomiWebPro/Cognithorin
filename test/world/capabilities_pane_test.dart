@@ -1,0 +1,206 @@
+import 'package:cognithor_frontend/reuseable_widgets/error_with_retry.dart';
+import 'package:cognithor_frontend/reuseable_widgets/loading_indicator.dart';
+import 'package:cognithor_frontend/services/api_service/models.dart';
+import 'package:cognithor_frontend/world/capabilities_pane.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// The pane is presentational: it receives typed [AgentAppRecord] and
+/// [AppRecord] snapshots supplied by `AppService`, so these tests need no HTTP.
+/// They pin the read-only contract, the honest catalog degradation and the
+/// independent section states; end-to-end service wiring is covered in
+/// `test/widget/agent_world_screen_test.dart`.
+void main() {
+  Future<void> pumpPane(
+    WidgetTester tester, {
+    List<AgentAppRecord> installedApps = const <AgentAppRecord>[],
+    List<AppRecord> catalogApps = const <AppRecord>[],
+    bool installedLoading = false,
+    bool catalogLoading = false,
+    String? installedError,
+    String? catalogError,
+    void Function()? onRetryInstalled,
+    void Function()? onRetryCatalog,
+  }) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: CapabilitiesPane(
+              installedApps: installedApps,
+              installedLoading: installedLoading,
+              installedError: installedError,
+              onRetryInstalled: onRetryInstalled ?? () {},
+              catalogApps: catalogApps,
+              catalogLoading: catalogLoading,
+              catalogError: catalogError,
+              onRetryCatalog: onRetryCatalog ?? () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+  }
+
+  AgentAppRecord enabled(String id) => AgentAppRecord(
+        agentId: 'a1',
+        appId: id,
+        isEnabled: true,
+        installedAt: '2026-11-25T10:30:45Z',
+      );
+
+  AgentAppRecord disabled(String id) => AgentAppRecord(
+        agentId: 'a1',
+        appId: id,
+        isEnabled: false,
+      );
+
+  testWidgets('renders installations with catalog hints, read only',
+      (tester) async {
+    await pumpPane(
+      tester,
+      installedApps: <AgentAppRecord>[enabled('notes'), disabled('shell')],
+      catalogApps: <AppRecord>[
+        AppRecord(
+          appId: 'notes',
+          name: 'Notes',
+          version: '1.2.0',
+          requiresConfirmation: true,
+          timeoutSeconds: 30,
+        ),
+        AppRecord(appId: 'shell', name: 'Shell', timeoutSeconds: 10),
+      ],
+    );
+
+    expect(find.text('Installed Capabilities'), findsOneWidget);
+    expect(find.text('1 of 2 installed apps enabled'), findsOneWidget);
+
+    // The catalog supplies a human label and the only permission-shaped facts
+    // the backend actually exposes.
+    expect(find.text('Notes'), findsOneWidget);
+    expect(find.text('Shell'), findsOneWidget);
+    expect(find.textContaining('Confirmation: required'), findsOneWidget);
+    expect(find.textContaining('Confirmation: not required'), findsOneWidget);
+    expect(find.textContaining('Timeout: 30s'), findsOneWidget);
+    expect(find.textContaining('25 Nov 2026, 10:30:45 UTC'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Installed app Notes.*Enabled.*read only')),
+        findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Installed app Shell.*Disabled.*read only')),
+        findsOneWidget);
+
+    // Effective permission scopes are named as unavailable rather than faked.
+    expect(find.text('Permissions'), findsOneWidget);
+    expect(find.textContaining('no backend permission API'), findsOneWidget);
+    expect(find.bySemanticsLabel(
+        RegExp('Permissions: catalog hints only, effective scopes unavailable')),
+        findsOneWidget);
+
+    // No install/enable/disable/configure affordance of any kind.
+    expect(find.byType(IconButton), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byType(Checkbox), findsNothing);
+    expect(find.byType(Switch), findsNothing);
+    expect(find.text('Enable'), findsNothing);
+    expect(find.text('Disable'), findsNothing);
+    expect(find.text('Uninstall'), findsNothing);
+  });
+
+  testWidgets('shows an honest empty state with the permission limits',
+      (tester) async {
+    await pumpPane(tester);
+
+    expect(find.text('No installed apps'), findsOneWidget);
+    expect(find.text('This agent has no installed capabilities.'), findsOneWidget);
+    expect(find.text('Permissions'), findsOneWidget);
+    expect(find.byType(ErrorWithRetry), findsNothing);
+    expect(find.byType(LoadingIndicator), findsNothing);
+  });
+
+  testWidgets('an app missing from the catalog degrades to an explicit notice',
+      (tester) async {
+    await pumpPane(
+      tester,
+      installedApps: <AgentAppRecord>[enabled('mystery')],
+    );
+
+    // No invented name or permission value: the app id is shown and the
+    // missing metadata is stated.
+    expect(find.text('mystery'), findsOneWidget);
+    expect(find.textContaining('No catalog record — source missing'), findsOneWidget);
+    expect(find.textContaining('Confirmation'), findsNothing);
+  });
+
+  testWidgets('an unavailable catalog app is reported, not silently dropped',
+      (tester) async {
+    await pumpPane(
+      tester,
+      installedApps: <AgentAppRecord>[enabled('legacy')],
+      catalogApps: <AppRecord>[
+        AppRecord(appId: 'legacy', name: 'Legacy', isAvailable: false),
+      ],
+    );
+
+    expect(find.text('Legacy'), findsOneWidget);
+    expect(find.textContaining('Unavailable in catalog'), findsOneWidget);
+    expect(find.textContaining('Timeout: 30s'), findsOneWidget);
+  });
+
+  testWidgets('installation and catalog sections load and retry independently',
+      (tester) async {
+    var installedRetries = 0;
+    var catalogRetries = 0;
+    await pumpPane(
+      tester,
+      installedError: 'apps endpoint down',
+      installedApps: const <AgentAppRecord>[],
+      catalogError: 'catalog endpoint down',
+      onRetryInstalled: () => installedRetries++,
+      onRetryCatalog: () => catalogRetries++,
+    );
+
+    // Both failures are visible; neither hides the permission-limit notice.
+    expect(find.byType(ErrorWithRetry), findsNWidgets(2));
+    expect(find.textContaining('apps endpoint down'), findsOneWidget);
+    expect(find.textContaining('catalog endpoint down'), findsOneWidget);
+    expect(find.text('Permissions'), findsOneWidget);
+
+    // The pane is presentational, so both error cards stay up until the owner
+    // rebuilds it with fresh snapshots. Tap each one's Retry independently.
+    await tester.ensureVisible(find.text('Retry').at(0));
+    await tester.tap(find.text('Retry').at(0));
+    await tester.pump();
+    expect(installedRetries, 1);
+    expect(catalogRetries, 0);
+
+    await tester.ensureVisible(find.text('Retry').at(1));
+    await tester.tap(find.text('Retry').at(1));
+    await tester.pump();
+    expect(installedRetries, 1);
+    expect(catalogRetries, 1);
+  });
+
+  testWidgets('a failing catalog keeps installation rows visible',
+      (tester) async {
+    await pumpPane(
+      tester,
+      installedApps: <AgentAppRecord>[enabled('notes')],
+      catalogError: 'catalog endpoint down',
+    );
+
+    expect(find.text('Notes'), findsNothing); // no catalog label to borrow
+    expect(find.text('notes'), findsOneWidget); // backend app id still shown
+    expect(find.textContaining('1 of 1 installed apps enabled'), findsOneWidget);
+    expect(find.textContaining('Catalog metadata unavailable'), findsOneWidget);
+    expect(find.byType(ErrorWithRetry), findsOneWidget);
+  });
+
+  testWidgets('both sections announce their own loading state', (tester) async {
+    await pumpPane(tester, installedLoading: true, catalogLoading: true);
+
+    expect(find.byType(LoadingIndicator), findsNWidgets(2));
+    expect(find.bySemanticsLabel(RegExp('Loading installed apps')), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('Loading app catalog')), findsOneWidget);
+    expect(find.text('No installed apps'), findsNothing);
+  });
+}

@@ -1,0 +1,296 @@
+import 'package:flutter/material.dart';
+
+import '../reuseable_widgets/empty_state.dart';
+import '../reuseable_widgets/error_with_retry.dart';
+import '../reuseable_widgets/loading_indicator.dart';
+import '../services/api_service/models.dart';
+import '../theme/theme.dart';
+
+/// A read-only "Installed Capabilities" pane for the Agent World.
+///
+/// The two inputs are real backend snapshots, both read through the typed
+/// service layer (which is backed by [ApiClient]):
+///
+/// * [installedApps] — this agent's installation rows from
+///   `GET /agents/{agent_id}/apps` (`AppService.getAgentApps`). Each row carries
+///   the app id, its enabled flag and its install/update timestamps.
+/// * [catalogApps] — the global catalog from `GET /apps/all`
+///   (`AppService.getApps(all: true)`). The only permission-shaped facts the
+///   backend actually exposes are a manifest's `requires_confirmation` and
+///   `timeout_seconds`; those are shown as *manifest hints*, never as effective
+///   per-installation permissions.
+///
+/// The capability API in `CAPABILITY_PLUGIN_API.md` (effective permissions,
+/// working roots, allowed hosts, process/network scope, output limits,
+/// lifecycle states, revisions) is **not implemented by the backend yet**.
+/// Rather than invent it, [_PermissionLimits] names those panes as explicitly
+/// unavailable. This is the same honesty rule the world status pane uses for
+/// the missing run/event stream.
+///
+/// There are no controls here: no install, enable, disable, configure or
+/// uninstall action, and nothing is pinned. Every call is a GET made by the
+/// caller; this widget never builds a URI, header or request body.
+class CapabilitiesPane extends StatelessWidget {
+  final List<AgentAppRecord> installedApps;
+  final bool installedLoading;
+  final String? installedError;
+  final VoidCallback onRetryInstalled;
+
+  final List<AppRecord> catalogApps;
+  final bool catalogLoading;
+  final String? catalogError;
+  final VoidCallback onRetryCatalog;
+
+  const CapabilitiesPane({
+    super.key,
+    required this.installedApps,
+    required this.installedLoading,
+    required this.installedError,
+    required this.onRetryInstalled,
+    required this.catalogApps,
+    required this.catalogLoading,
+    required this.catalogError,
+    required this.onRetryCatalog,
+  });
+
+  /// Match an installation to its catalog descriptor by id only. There is no
+  /// app-specific switchboard here: any installed app is looked up the same
+  /// way, and an app missing from the catalog degrades to an explicit notice.
+  static AppRecord? catalogRecordFor(List<AppRecord> catalog, String appId) {
+    for (final record in catalog) {
+      if (record.appId == appId) return record;
+    }
+    return null;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Semantics(
+      container: true,
+      label: 'Installed capabilities pane, read only',
+      child: Card(
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.apps_outlined,
+                      size: 20, color: theme.colorScheme.primary),
+                  const SizedBox(width: AppSpacing.sm),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text('Installed Capabilities',
+                            style: theme.textTheme.titleSmall),
+                        Text(
+                          'Backend installations and catalog hints — no controls',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: AppSpacing.sm),
+              if (installedLoading)
+                const LoadingIndicator.small(label: 'Loading installed apps…')
+              else if (installedError != null)
+                ErrorWithRetry(message: installedError!, onRetry: onRetryInstalled)
+              else if (installedApps.isEmpty)
+                const EmptyState(
+                  title: 'No installed apps',
+                  message: 'This agent has no installed capabilities.',
+                  icon: Icons.apps_outlined,
+                )
+              else ...[
+                _EnabledSummary(apps: installedApps),
+                const SizedBox(height: AppSpacing.xs),
+                ...installedApps.map(
+                  (app) => _InstalledAppRow(
+                    installation: app,
+                    catalog: catalogRecordFor(catalogApps, app.appId),
+                    catalogReady: !catalogLoading && catalogError == null,
+                  ),
+                ),
+              ],
+              // Catalog metadata is a separate snapshot: a failure there is
+              // reported once here while the installation rows stay visible
+              // and degrade to "catalog metadata unavailable" (honest, not
+              // a blank pane). It is rendered even when the installation list
+              // is empty or failed, so one snapshot cannot hide the other's
+              // error.
+              if (catalogLoading)
+                const LoadingIndicator.small(label: 'Loading app catalog…')
+              else if (catalogError != null)
+                ErrorWithRetry(message: catalogError!, onRetry: onRetryCatalog),
+              const SizedBox(height: AppSpacing.sm),
+              const _PermissionLimits(),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A count derived only from the installation rows the backend returned. The
+/// world status pane shows the backend's own count; this one describes exactly
+/// the list rendered below, so a stale snapshot cannot hide a mismatch.
+class _EnabledSummary extends StatelessWidget {
+  final List<AgentAppRecord> apps;
+
+  const _EnabledSummary({required this.apps});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final enabled = apps.where((a) => a.isEnabled).length;
+    final text = '$enabled of ${apps.length} installed apps enabled';
+    return Semantics(
+      container: true,
+      label: text,
+      child: Text(text, style: theme.textTheme.bodyMedium),
+    );
+  }
+}
+
+/// One installation, described by its backend row plus (when resolvable) its
+/// catalog descriptor. Read-only: the state chip reports a fact, it is not a
+/// toggle, and there is no overflow menu.
+class _InstalledAppRow extends StatelessWidget {
+  final AgentAppRecord installation;
+  final AppRecord? catalog;
+  final bool catalogReady;
+
+  const _InstalledAppRow({
+    required this.installation,
+    required this.catalog,
+    required this.catalogReady,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final appId = installation.appId;
+    final label = (catalog != null && catalog!.name.trim().isNotEmpty)
+        ? catalog!.name
+        : appId;
+    final state = installation.isEnabled ? 'Enabled' : 'Disabled';
+    final installed = installation.installedAt == null
+        ? 'install date not reported'
+        : 'installed ${AppTimeFormat.serverTime(installation.installedAt)}';
+
+    final hints = <String>[];
+    if (!catalogReady) {
+      hints.add('Catalog metadata unavailable');
+    } else if (catalog == null) {
+      hints.add('No catalog record — source missing');
+    } else {
+      if (!catalog!.isAvailable) hints.add('Unavailable in catalog');
+      hints.add('Confirmation: ${catalog!.requiresConfirmation ? 'required' : 'not required'}');
+      hints.add('Timeout: ${catalog!.timeoutSeconds}s (manifest hint)');
+    }
+    final hintText = hints.join('  ·  ');
+
+    return Semantics(
+      container: true,
+      label: 'Installed app $label, app id $appId, $state, '
+          '${hints.join(', ')}, $installed, read only',
+      child: ListTile(
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        leading: ExcludeSemantics(
+          child: Icon(
+            installation.isEnabled ? Icons.extension : Icons.extension_off,
+            size: 18,
+            color: theme.colorScheme.primary,
+          ),
+        ),
+        title: Text(label, style: theme.textTheme.bodyMedium),
+        subtitle: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'App: $appId  ·  $installed',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+            Text(
+              hintText,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+        isThreeLine: true,
+        trailing: ExcludeSemantics(
+          child: Chip(
+            avatar: Icon(
+              installation.isEnabled ? Icons.check_circle_outline : Icons.block_outlined,
+              size: 16,
+            ),
+            label: Text(state, style: theme.textTheme.labelSmall),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The permissions the vision asks for but the current backend cannot expose.
+/// Naming them is required: an omitted permission surface would make the world
+/// look complete when it is not.
+class _PermissionLimits extends StatelessWidget {
+  const _PermissionLimits();
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final notices = <String>[
+      'Only a per-app confirmation requirement and execution timeout are '
+      'available (catalog manifest hints shown above).',
+      'Effective permission scopes — working roots, allowed hosts, process / '
+      'network scope and output limits — unavailable: no backend permission API.',
+    ];
+    return Semantics(
+      container: true,
+      label: 'Permissions: catalog hints only, effective scopes unavailable',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Permissions', style: theme.textTheme.labelLarge),
+          const SizedBox(height: AppSpacing.xs),
+          ...notices.map(
+            (text) => Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.block_outlined,
+                      size: 16, color: theme.colorScheme.onSurfaceVariant),
+                  const SizedBox(width: AppSpacing.xs),
+                  Expanded(
+                    child: Text(
+                      text,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

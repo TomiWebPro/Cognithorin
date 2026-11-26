@@ -162,6 +162,45 @@ void main() {
       'agent_id': 'b2',
       'entries': <dynamic>[],
     });
+
+    // Installed Capabilities joins this agent's installation rows with the
+    // global catalog (all: true). Both are real backend endpoints served
+    // through the same typed AppService the screen already uses for tabs.
+    fake.jsonGet('/agents/a1/apps', <dynamic>[
+      <String, dynamic>{
+        'id': 1,
+        'agent_id': 'a1',
+        'app_id': 'notes_cap',
+        'is_enabled': true,
+        'config': '{}',
+        'installed_at': '2026-11-25T10:30:45Z',
+      },
+      <String, dynamic>{
+        'id': 2,
+        'agent_id': 'a1',
+        'app_id': 'shell_cap',
+        'is_enabled': false,
+        'installed_at': '2026-11-24T09:00:00Z',
+      },
+    ]);
+    fake.jsonGet('/agents/b2/apps', <dynamic>[]);
+    fake.jsonGet('/apps/all', <dynamic>[
+      <String, dynamic>{
+        'app_id': 'notes_cap',
+        'name': 'Notes Capability',
+        'version': '1.2.0',
+        'is_available': true,
+        'requires_confirmation': true,
+        'timeout_seconds': 30,
+      },
+      <String, dynamic>{
+        'app_id': 'shell_cap',
+        'name': 'Shell Capability',
+        'is_available': true,
+        'requires_confirmation': false,
+        'timeout_seconds': 10,
+      },
+    ]);
   });
 
   Future<void> start(
@@ -195,7 +234,7 @@ void main() {
       // Typed TabRecord / AgentContext values reach the surface.
       expect(find.text('Shell'), findsOneWidget);
       expect(find.text('Notes'), findsOneWidget);
-      expect(find.textContaining('App: shell'), findsOneWidget);
+      expect(find.textContaining('App: shell  ·  Tab:'), findsOneWidget);
       expect(find.text('The agent remembers the deploy checklist.'), findsOneWidget);
       expect(find.textContaining('Last updated:'), findsOneWidget);
 
@@ -227,6 +266,17 @@ void main() {
         findsOneWidget,
       );
 
+      // Installed Capabilities composes the agent's real installation rows
+      // with the global catalog, showing enablement and the only permission
+      // hints the backend exposes. Effective scopes are named as unavailable.
+      expect(find.text('Installed Capabilities'), findsOneWidget);
+      expect(find.text('Notes Capability'), findsOneWidget);
+      expect(find.text('Shell Capability'), findsOneWidget);
+      expect(find.text('1 of 2 installed apps enabled'), findsOneWidget);
+      expect(find.textContaining('Confirmation: required'), findsOneWidget);
+      expect(find.textContaining('Timeout: 30s'), findsOneWidget);
+      expect(find.textContaining('no backend permission API'), findsOneWidget);
+
       // Only the selected agent's panes were fetched; the other agent's were
       // not. Each pane reads its own endpoint via a typed service, never a
       // hand-rolled request.
@@ -237,11 +287,14 @@ void main() {
       expect(fake.callCount('GET', '/agents/a1/notes'), 1);
       expect(fake.callCount('GET', '/agents/a1/diary'), 1);
       expect(fake.callCount('GET', '/time/config'), 1);
+      expect(fake.callCount('GET', '/agents/a1/apps'), 1);
+      expect(fake.callCount('GET', '/apps/all'), 1);
       expect(fake.wasCalled('GET', '/agents/b2/tabs'), isFalse);
       expect(fake.wasCalled('GET', '/agents/b2/context'), isFalse);
       expect(fake.wasCalled('GET', '/agents/b2/runtime'), isFalse);
       expect(fake.wasCalled('GET', '/agents/b2/notes'), isFalse);
       expect(fake.wasCalled('GET', '/agents/b2/diary'), isFalse);
+      expect(fake.wasCalled('GET', '/agents/b2/apps'), isFalse);
 
       // Every read went through ApiClient: bearer header present, no request
       // body, no mutating verb and no credential field on the wire.
@@ -251,8 +304,10 @@ void main() {
             '/agents/a1/notes',
             '/agents/a1/diary',
             '/time/config',
+            '/agents/a1/apps',
+            '/apps/all',
           ].contains(r.url.path));
-      expect(reads.length, 5);
+      expect(reads.length, 7);
       for (final request in reads) {
         expect(request.method, 'GET');
         expect(request.headers['Authorization'], 'Bearer test-jwt');
@@ -570,6 +625,91 @@ void main() {
       expect(find.byType(ErrorWithRetry), findsNothing);
       // One initial pane read plus the runtime backfill, then one retry.
       expect(fake.callCount('GET', '/agents/a1/alarms'), 3);
+    });
+  });
+
+  testWidgets('capabilities snapshots fail and retry independently',
+      (tester) async {
+    var appsShouldFail = true;
+    var catalogShouldFail = true;
+    fake.handle('GET', '/agents/a1/apps', (_) async => appsShouldFail
+        ? FakeHttp.json(500, {'detail': 'apps endpoint down'})
+        : FakeHttp.json(200, <dynamic>[
+            <String, dynamic>{
+              'agent_id': 'a1',
+              'app_id': 'notes',
+              'is_enabled': true,
+            },
+          ]));
+    fake.handle('GET', '/apps/all', (_) async => catalogShouldFail
+        ? FakeHttp.json(500, {'detail': 'catalog endpoint down'})
+        : FakeHttp.json(200, <dynamic>[
+            <String, dynamic>{
+              'app_id': 'notes',
+              'name': 'Recovered Capability',
+              'requires_confirmation': false,
+              'timeout_seconds': 30,
+            },
+          ]));
+
+    await withFakeHttp(fake, () async {
+      await start(tester);
+
+      // Only the capabilities pane is failing; the healthy panes are intact.
+      expect(find.byType(ErrorWithRetry), findsNWidgets(2));
+      expect(find.textContaining('apps endpoint down'), findsOneWidget);
+      expect(find.textContaining('catalog endpoint down'), findsOneWidget);
+      expect(find.text('Shell'), findsOneWidget);
+      expect(find.text('World Status'), findsOneWidget);
+
+      appsShouldFail = false;
+      await tester.ensureVisible(find.text('Retry').first);
+      await tester.tap(find.text('Retry').first);
+      await pumpSettled(tester);
+
+      // Installations recovered while the catalog is still down: the app id
+      // is shown and the missing metadata is stated explicitly.
+      expect(find.text('notes'), findsOneWidget);
+      expect(find.textContaining('Catalog metadata unavailable'), findsOneWidget);
+      expect(find.byType(ErrorWithRetry), findsOneWidget);
+
+      catalogShouldFail = false;
+      await tester.ensureVisible(find.text('Retry'));
+      await tester.tap(find.text('Retry'));
+      await pumpSettled(tester);
+
+      expect(find.text('Recovered Capability'), findsOneWidget);
+      expect(find.byType(ErrorWithRetry), findsNothing);
+      expect(fake.callCount('GET', '/agents/a1/apps'), 2);
+      expect(fake.callCount('GET', '/apps/all'), 2);
+    });
+  });
+
+  testWidgets('a late installed-apps response cannot overwrite the new agent',
+      (tester) async {
+    final appsGate = Completer<http.StreamedResponse>();
+    fake.handle('GET', '/agents/a1/apps', (_) => appsGate.future);
+
+    await withFakeHttp(fake, () async {
+      await start(tester, initialAgentId: 'a1');
+
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Bravo (b2)').last);
+      await pumpSettled(tester);
+      expect(find.text('No installed apps'), findsOneWidget);
+
+      appsGate.complete(FakeHttp.json(200, <dynamic>[
+        <String, dynamic>{
+          'agent_id': 'a1',
+          'app_id': 'notes',
+          'is_enabled': true,
+        },
+      ]));
+      await pumpSettled(tester);
+
+      expect(find.text('No installed apps'), findsOneWidget);
+      expect(find.text('notes'), findsNothing);
     });
   });
 
