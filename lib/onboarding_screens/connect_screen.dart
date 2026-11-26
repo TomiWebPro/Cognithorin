@@ -807,6 +807,10 @@ class _ConnectContentState extends State<ConnectContent> {
         result = await FilePicker.pickFiles(
           type: FileType.custom,
           allowedExtensions: ['png', 'jpg', 'jpeg'],
+          // Ask for bytes explicitly: Flutter web has no filesystem path for a
+          // picked file, so decoding a path would fail there. Native callers
+          // get the bytes too, which keeps one decode path for every platform.
+          withData: true,
         );
       } catch (e) {
         if (!mounted) return;
@@ -824,15 +828,24 @@ class _ConnectContentState extends State<ConnectContent> {
       // A null/empty pick is a user cancellation, not a failure.
       if (result == null || result.files.isEmpty) return;
 
-      final path = result.files.first.path;
-      if (path == null) {
-        setState(() {
-          _error = 'Could not decode QR code from file';
-        });
-        return;
+      final picked = result.files.first;
+      // Prefer the bytes the picker already read: on web a picked file has no
+      // path at all, and on native this avoids a second read of the same file.
+      // The path fallback keeps native pickers that omit `bytes` working.
+      final bytes = picked.bytes;
+      final String? text;
+      if (bytes != null) {
+        text = decodeQrFromBytes(bytes);
+      } else {
+        final path = picked.path;
+        if (path == null) {
+          setState(() {
+            _error = 'Could not decode QR code from file';
+          });
+          return;
+        }
+        text = await decodeQrFromFile(path);
       }
-
-      final text = await decodeQrFromFile(path);
 
       if (!mounted) return;
 
