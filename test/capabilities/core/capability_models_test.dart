@@ -69,6 +69,39 @@ void main() {
       expect(field.unknownFields.containsKey('key'), isFalse);
     });
 
+    test('a secret never carries a default value in the canonical schema', () {
+      // The v1 backend does not validate config_schema, so it can echo a
+      // plaintext `default` on a `password` field. Secrets are write-only: the
+      // canonical field must not expose that value to a renderer, and must not
+      // smuggle it back in through unknownFields.
+      final source = <String, dynamic>{
+        'name': 'smtp_password',
+        'type': 'password',
+        'default': 'plaintext-secret',
+      };
+      final field = FieldSchema.fromJson(source);
+
+      expect(field.type, CapabilityFieldType.secret);
+      expect(field.secret, isTrue);
+      expect(field.defaultValue, isNull,
+          reason: 'a secret default must never reach a settings renderer');
+      expect(field.unknownFields.containsKey('default'), isFalse);
+      expect(source['default'], 'plaintext-secret',
+          reason: 'the caller-owned source map is not mutated');
+    });
+
+    test('an explicit secret flag suppresses a default on any field type', () {
+      final field = FieldSchema.fromJson(<String, dynamic>{
+        'key': 'token',
+        'type': 'string',
+        'secret': true,
+        'default': 'plaintext-token',
+      });
+
+      expect(field.secret, isTrue);
+      expect(field.defaultValue, isNull);
+    });
+
     test('parses state conditions for a renderer to explain', () {
       final field = FieldSchema.fromJson(<String, dynamic>{
         'key': 'smtp_password',

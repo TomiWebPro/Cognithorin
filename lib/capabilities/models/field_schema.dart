@@ -255,6 +255,12 @@ class FieldSchema {
   factory FieldSchema.fromJson(Map<String, dynamic> json) {
     final rawType = (json['type'] ?? 'string').toString();
     final type = CapabilityFieldType.fromWire(rawType);
+    // A secret is write-only. The unvalidated v1 backend can echo a plaintext
+    // `default` on a `password` field; never carry it into the canonical schema
+    // where a renderer could prefill or display it. The original map is left
+    // untouched and the adapter preserves the raw manifest separately, so a
+    // later host can still re-interpret the source verbatim.
+    final secret = type == CapabilityFieldType.secret || _bool(json['secret']);
     final consumed = <String>{
       'name',
       'key',
@@ -299,8 +305,8 @@ class FieldSchema {
       label: (json['label'] ?? '').toString(),
       description: (json['description'] ?? '').toString(),
       required: _bool(json['required']),
-      defaultValue: json['default'],
-      secret: type == CapabilityFieldType.secret || _bool(json['secret']),
+      defaultValue: secret ? null : json['default'],
+      secret: secret,
       apply: CapabilityApplyTiming.fromWire((json['apply'] ?? '').toString()),
       rawApply: (json['apply'] ?? '').toString(),
       group: (json['group'] ?? '').toString(),
