@@ -827,5 +827,165 @@ void main() {
         );
       });
     });
+
+    group('stored values outside declared constraints', () {
+      CapabilityDescriptor constrained(List<dynamic> schema) =>
+          CapabilityAdapter.adaptAppRecord(AppRecord(
+            appId: 'bounded_app',
+            name: 'Bounded App',
+            manifest: jsonEncode(<String, dynamic>{
+              'app_id': 'bounded_app',
+              'name': 'Bounded App',
+              'config_schema': schema,
+            }),
+          ));
+
+      CapabilityInstallation stored(Map<String, dynamic> config) =>
+          CapabilityAdapter.adaptAgentAppRecord(AgentAppRecord(
+            agentId: 'agent-1',
+            appId: 'bounded_app',
+            isEnabled: true,
+            config: jsonEncode(config),
+          ));
+
+      CapabilityStateResult derive(
+        List<dynamic> schema,
+        Map<String, dynamic> config,
+      ) =>
+          CapabilityAdapter.deriveState(
+            descriptor: constrained(schema),
+            installation: stored(config),
+          );
+
+      test('a value outside declared numeric bounds needs configuration', () {
+        final schema = <dynamic>[
+          <String, dynamic>{
+            'name': 'max_rows',
+            'type': 'integer',
+            'min': 1,
+            'max': 50,
+            'default': 20,
+          },
+        ];
+
+        final tooHigh = derive(schema, const {'max_rows': 100});
+        expect(tooHigh.state, CapabilityState.needsConfiguration);
+        expect(tooHigh.reason, contains('max_rows'));
+        expect(tooHigh.reason, contains('invalid settings'));
+
+        final tooLow = derive(schema, const {'max_rows': 0});
+        expect(tooLow.state, CapabilityState.needsConfiguration);
+
+        expect(derive(schema, const {'max_rows': 50}).state,
+            CapabilityState.enabled);
+        expect(derive(schema, const {}).state, CapabilityState.enabled,
+            reason: 'the declared default satisfies the bounds');
+      });
+
+      test('a numeric string is judged by the same declared bounds', () {
+        // The v1 wire is loosely typed, but '100' is out of range whether it
+        // arrives as a num or a string. The renderer and the registry must not
+        // disagree just because a handler stored the number as text.
+        final schema = <dynamic>[
+          <String, dynamic>{
+            'name': 'max_rows',
+            'type': 'integer',
+            'max': 50,
+          },
+        ];
+        expect(derive(schema, const {'max_rows': '100'}).state,
+            CapabilityState.needsConfiguration);
+        expect(derive(schema, const {'max_rows': '20'}).state,
+            CapabilityState.enabled);
+      });
+
+      test('string length and pattern violations need configuration', () {
+        final schema = <dynamic>[
+          <String, dynamic>{
+            'name': 'endpoint',
+            'type': 'string',
+            'min_length': 8,
+            'pattern': '^https://',
+          },
+        ];
+
+        final tooShort = derive(schema, const {'endpoint': 'http://x'});
+        expect(tooShort.state, CapabilityState.needsConfiguration);
+        expect(tooShort.reason, contains('endpoint'));
+
+        final wrongPattern =
+            derive(schema, const {'endpoint': 'http://example.com'});
+        expect(wrongPattern.state, CapabilityState.needsConfiguration);
+
+        expect(derive(schema, const {'endpoint': 'https://example.com'}).state,
+            CapabilityState.enabled);
+      });
+
+      test('list item count violations need configuration', () {
+        final schema = <dynamic>[
+          <String, dynamic>{
+            'name': 'hosts',
+            'type': 'host_list',
+            'min_items': 1,
+            'max_items': 2,
+          },
+        ];
+
+        expect(derive(schema, const {'hosts': <String>[]}).state,
+            CapabilityState.needsConfiguration);
+        expect(
+            derive(schema, const {
+              'hosts': ['a', 'b', 'c'],
+            }).state,
+            CapabilityState.needsConfiguration);
+        expect(
+            derive(schema, const {
+              'hosts': ['a'],
+            }).state,
+            CapabilityState.enabled);
+      });
+
+      test('a violated declared default also needs configuration', () {
+        // A manifest update can tighten a bound while leaving the old default
+        // behind. With nothing stored, that default is the effective value.
+        final schema = <dynamic>[
+          <String, dynamic>{
+            'name': 'max_rows',
+            'type': 'integer',
+            'max': 10,
+            'default': 100,
+          },
+        ];
+        final result = derive(schema, const {});
+        expect(result.state, CapabilityState.needsConfiguration);
+        expect(result.reason, contains('max_rows'));
+      });
+
+      test('secrets are never judged by declared constraints', () {
+        final schema = <dynamic>[
+          <String, dynamic>{
+            'name': 'token',
+            'type': 'password',
+            'min_length': 100,
+            'pattern': '^never-checked',
+          },
+        ];
+        expect(derive(schema, const {'token': 'short'}).state,
+            CapabilityState.enabled,
+            reason: 'secret values are write-only and never returned');
+      });
+
+      test('a malformed pattern is ignored rather than breaking the load', () {
+        final schema = <dynamic>[
+          <String, dynamic>{
+            'name': 'endpoint',
+            'type': 'string',
+            'pattern': '[',
+          },
+        ];
+        expect(derive(schema, const {'endpoint': 'anything'}).state,
+            CapabilityState.enabled);
+      });
+    });
   });
 }

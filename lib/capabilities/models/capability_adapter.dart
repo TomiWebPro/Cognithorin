@@ -310,10 +310,14 @@ class CapabilityAdapter {
     final missing = _missingRequired(descriptor, installation);
     final stale = _staleEnumValues(descriptor, installation);
     final mistyped = _invalidTypedValues(descriptor, installation);
-    if (missing.isNotEmpty || stale.isNotEmpty || mistyped.isNotEmpty) {
-      // A field can fail both the enum and the type check (for example a map
-      // stored where a scalar choice used to be). Name it once, not twice.
-      final invalid = <String>{...stale, ...mistyped}.join(', ');
+    final outOfRange = _outOfRangeValues(descriptor, installation);
+    if (missing.isNotEmpty ||
+        stale.isNotEmpty ||
+        mistyped.isNotEmpty ||
+        outOfRange.isNotEmpty) {
+      // A field can fail several checks at once (for example a stale choice
+      // that is also outside the declared bounds). Name it once, not twice.
+      final invalid = <String>{...stale, ...mistyped, ...outOfRange}.join(', ');
       final problems = <String>[
         if (missing.isNotEmpty)
           'missing required settings: ${missing.join(', ')}',
@@ -386,6 +390,75 @@ class CapabilityAdapter {
           : field.defaultValue;
       if (value == null || (value is String && value.isEmpty)) continue;
       if (!_valueFitsDeclaredType(value, field.type)) invalid.add(field.key);
+    }
+    return invalid;
+  }
+
+  /// Stored (or defaulted) values that violate a constraint the descriptor
+  /// itself declares: numeric bounds, string length/pattern and list item
+  /// counts. The v1 backend stores config as unvalidated JSON and does not
+  /// revalidate it after a manifest tightens a constraint; reporting such a
+  /// capability as `enabled` would put a value the descriptor says is invalid
+  /// into the agent's live world (VISION acceptance #15).
+  ///
+  /// These are the same mechanical, descriptor-declared checks the settings
+  /// renderer applies, so the registry and the form agree on validity. No
+  /// policy or business rule is evaluated locally and no backend state is
+  /// invented. Secrets are skipped: their values are write-only and never
+  /// returned. A malformed pattern is ignored rather than crashing the load.
+  static List<String> _outOfRangeValues(
+    CapabilityDescriptor descriptor,
+    CapabilityInstallation installation,
+  ) {
+    final invalid = <String>[];
+    for (final field in descriptor.installationFields) {
+      if (field.secret || field.type == CapabilityFieldType.unknown) continue;
+      final value = installation.config.containsKey(field.key)
+          ? installation.config[field.key]
+          : field.defaultValue;
+      if (value == null) continue;
+
+      // The v1 wire is loosely typed: a numeric choice may be stored as a
+      // string. Judge the parsed number, never the raw representation.
+      final number = value is num
+          ? value
+          : (value is String ? num.tryParse(value) : null);
+      if (number != null) {
+        if (field.min != null && number < field.min!) {
+          invalid.add(field.key);
+          continue;
+        }
+        if (field.max != null && number > field.max!) {
+          invalid.add(field.key);
+          continue;
+        }
+      }
+
+      if (value is String) {
+        if (field.minLength != null && value.length < field.minLength!) {
+          invalid.add(field.key);
+          continue;
+        }
+        if (field.maxLength != null && value.length > field.maxLength!) {
+          invalid.add(field.key);
+          continue;
+        }
+        if (field.pattern != null && field.pattern!.isNotEmpty) {
+          try {
+            if (!RegExp(field.pattern!).hasMatch(value)) invalid.add(field.key);
+          } catch (_) {
+            // A malformed descriptor pattern is ignored, never a load failure.
+          }
+        }
+      }
+
+      if (value is List) {
+        if (field.minItems != null && value.length < field.minItems!) {
+          invalid.add(field.key);
+        } else if (field.maxItems != null && value.length > field.maxItems!) {
+          invalid.add(field.key);
+        }
+      }
     }
     return invalid;
   }

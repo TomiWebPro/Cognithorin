@@ -181,6 +181,33 @@ void main() {
       expect(entry.find('view_app')?.state, CapabilityState.needsConfiguration);
       expect(entry.find('view_app')?.reason, contains('view_mode'));
     });
+
+    test('a stored value outside a declared bound is not published as enabled',
+        () async {
+      final source = FakeSource(
+        catalog: [
+          catalogApp('bounded_app', configSchema: [
+            <String, dynamic>{
+              'name': 'max_rows',
+              'type': 'integer',
+              'min': 1,
+              'max': 50,
+              'default': 20,
+            },
+          ]),
+        ],
+        installs: [
+          installation('bounded_app',
+              enabled: true, config: const {'max_rows': 500}),
+        ],
+      );
+
+      final snapshot = await CapabilityRegistry(source).load('agent-1');
+
+      expect(snapshot.find('bounded_app')?.state,
+          CapabilityState.needsConfiguration);
+      expect(snapshot.find('bounded_app')?.reason, contains('max_rows'));
+    });
   });
 
   group('CapabilityRegistry cache and revisions', () {
