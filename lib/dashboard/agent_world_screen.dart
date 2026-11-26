@@ -41,7 +41,10 @@ import 'friendly_error.dart';
 ///   (`GET /agents/{agent_id}/apps`) joined with catalog metadata
 ///   (`GET /apps/all`) for the only permission-shaped facts the backend exposes
 ///   — a manifest confirmation requirement and timeout ([CapabilitiesPane]).
-///   Effective permission scopes are marked unavailable, not invented;
+///   Each installation's manifest-declared config fields are also projected
+///   read-only from the real `GET /apps/{app_id}/config-schema` endpoint.
+///   Effective permission scopes and editable settings are marked unavailable,
+///   not invented;
 /// * capability shelf: the same installation rows joined with the full catalog
 ///   (`GET /apps/all`) so every available, unavailable and source-missing
 ///   capability is shown with the reason it is present or absent
@@ -94,6 +97,13 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
   List<AlarmRecord> _alarms = <AlarmRecord>[];
   List<AgentAppRecord> _installedApps = <AgentAppRecord>[];
   List<AppRecord> _catalogApps = <AppRecord>[];
+  // Declared config schemas are keyed by app id and fetched only for this
+  // agent's installations, through AppService.getAppConfigSchema. Each read
+  // carries the installation generation so a late a1 schema cannot overwrite
+  // b2's after an agent switch or a retry.
+  Map<String, AppConfigSchema> _declaredSchemas = <String, AppConfigSchema>{};
+  Map<String, String> _schemaErrors = <String, String>{};
+  Set<String> _schemaLoading = <String>{};
   bool _tabsLoading = false;
   bool _contextLoading = false;
   bool _runtimeLoading = false;
@@ -194,6 +204,9 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     _alarms = <AlarmRecord>[];
     _installedApps = <AgentAppRecord>[];
     _catalogApps = <AppRecord>[];
+    _declaredSchemas = <String, AppConfigSchema>{};
+    _schemaErrors = <String, String>{};
+    _schemaLoading = <String>{};
     _tabsError = null;
     _contextError = null;
     _runtimeError = null;
@@ -455,11 +468,50 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
         _installedApps = apps;
         _installedLoading = false;
       });
+      _loadDeclaredSettings(apps);
     } catch (e) {
       if (!mounted || generation != _installedGeneration) return;
       setState(() {
         _installedError = friendlyFetchError(e);
         _installedLoading = false;
+      });
+    }
+  }
+
+  /// Project each installation's manifest-declared config fields from the
+  /// backend's own `GET /apps/{app_id}/config-schema` via [AppService]. No field
+  /// is invented locally: an app with no declared fields says so, and a failed
+  /// read is named instead of silently dropping the surface. Reads are tied to
+  /// the installation generation, so switching agents or retrying the list
+  /// discards late results from the previous snapshot.
+  Future<void> _loadDeclaredSettings(List<AgentAppRecord> apps) async {
+    if (apps.isEmpty || !mounted) return;
+    final generation = _installedGeneration;
+    setState(() {
+      _schemaLoading = apps.map((app) => app.appId).toSet();
+      _schemaErrors = <String, String>{};
+    });
+    await Future.wait(
+      apps.map((app) => _loadOneDeclaredSchema(app.appId, generation)),
+    );
+  }
+
+  Future<void> _loadOneDeclaredSchema(String appId, int generation) async {
+    try {
+      final schema = await _appService.getAppConfigSchema(appId);
+      if (!mounted || generation != _installedGeneration) return;
+      setState(() {
+        _schemaLoading = Set<String>.from(_schemaLoading)..remove(appId);
+        _declaredSchemas = Map<String, AppConfigSchema>.from(_declaredSchemas)
+          ..[appId] = schema;
+        _schemaErrors = Map<String, String>.from(_schemaErrors)..remove(appId);
+      });
+    } catch (e) {
+      if (!mounted || generation != _installedGeneration) return;
+      setState(() {
+        _schemaLoading = Set<String>.from(_schemaLoading)..remove(appId);
+        _schemaErrors = Map<String, String>.from(_schemaErrors)
+          ..[appId] = friendlyFetchError(e);
       });
     }
   }
@@ -581,6 +633,9 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
                   catalogLoading: _catalogLoading,
                   catalogError: _catalogError,
                   onRetryCatalog: _loadCatalog,
+                  declaredSchemas: _declaredSchemas,
+                  schemaErrors: _schemaErrors,
+                  schemaLoading: _schemaLoading,
                 ),
                 const SizedBox(height: AppSpacing.md),
                 CapabilityShelfPane(

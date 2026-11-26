@@ -21,6 +21,9 @@ void main() {
     String? catalogError,
     void Function()? onRetryInstalled,
     void Function()? onRetryCatalog,
+    Map<String, AppConfigSchema> declaredSchemas = const <String, AppConfigSchema>{},
+    Map<String, String> schemaErrors = const <String, String>{},
+    Set<String> schemaLoading = const <String>{},
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -35,6 +38,9 @@ void main() {
               catalogLoading: catalogLoading,
               catalogError: catalogError,
               onRetryCatalog: onRetryCatalog ?? () {},
+              declaredSchemas: declaredSchemas,
+              schemaErrors: schemaErrors,
+              schemaLoading: schemaLoading,
             ),
           ),
         ),
@@ -193,6 +199,82 @@ void main() {
     expect(find.textContaining('1 of 1 installed apps enabled'), findsOneWidget);
     expect(find.textContaining('Catalog metadata unavailable'), findsOneWidget);
     expect(find.byType(ErrorWithRetry), findsOneWidget);
+  });
+
+  testWidgets('projects declared config fields as read-only data', (tester) async {
+    await pumpPane(
+      tester,
+      installedApps: <AgentAppRecord>[enabled('notes'), disabled('shell')],
+      catalogApps: <AppRecord>[
+        AppRecord(appId: 'notes', name: 'Notes'),
+        AppRecord(appId: 'shell', name: 'Shell'),
+      ],
+      declaredSchemas: <String, AppConfigSchema>{
+        'notes': AppConfigSchema(
+          appId: 'notes',
+          fields: <AppConfigField>[
+            AppConfigField(
+              name: 'max_rows',
+              label: 'Max rows',
+              type: 'integer',
+              defaultValue: 20,
+            ),
+            AppConfigField(
+              name: 'allow_external',
+              label: 'Allow external',
+              type: 'boolean',
+              required: true,
+              enumValues: <String>['yes', 'no'],
+            ),
+          ],
+        ),
+        // An app that declares nothing says so explicitly; no fields are
+        // invented to make the surface look populated.
+        'shell': const AppConfigSchema(appId: 'shell'),
+      },
+    );
+
+    // Every declared fact is backend data shown verbatim, not a client default.
+    expect(find.text('Declared settings:'), findsOneWidget);
+    expect(find.textContaining('Max rows (integer · default: 20)'), findsOneWidget);
+    expect(
+      find.textContaining('Allow external (boolean · required · options: yes, no)'),
+      findsOneWidget,
+    );
+    expect(find.text('No config fields declared by this app.'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(
+          RegExp('Declared setting Max rows.*default: 20.*read only')),
+      findsOneWidget,
+    );
+
+    // A read-only projection: nothing can be edited, saved or toggled.
+    expect(find.byType(IconButton), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byType(Checkbox), findsNothing);
+    expect(find.byType(Switch), findsNothing);
+    expect(find.text('Save'), findsNothing);
+  });
+
+  testWidgets('a failed or in-flight schema read is stated, never fabricated',
+      (tester) async {
+    await pumpPane(
+      tester,
+      installedApps: <AgentAppRecord>[enabled('a'), enabled('b')],
+      catalogApps: <AppRecord>[
+        AppRecord(appId: 'a', name: 'A'),
+        AppRecord(appId: 'b', name: 'B'),
+      ],
+      schemaErrors: <String, String>{'a': 'config-schema down'},
+      schemaLoading: <String>{'b'},
+    );
+
+    expect(find.textContaining('Declared settings unavailable: config-schema down'),
+        findsOneWidget);
+    expect(find.text('Loading declared settings…'), findsOneWidget);
+    expect(find.text('No config fields declared by this app.'), findsNothing);
+    // The failure does not add a second retry for a read owned by the screen.
+    expect(find.byType(ErrorWithRetry), findsNothing);
   });
 
   testWidgets('both sections announce their own loading state', (tester) async {

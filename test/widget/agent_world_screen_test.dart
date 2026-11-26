@@ -214,6 +214,32 @@ void main() {
         'is_available': false,
       },
     ]);
+
+    // Each installed app's declared config fields are a real backend snapshot
+    // (AppService.getAppConfigSchema). Serve them through the same typed path
+    // so the world projects them without inventing a field or a default.
+    fake.jsonGet('/apps/notes_cap/config-schema', <String, dynamic>{
+      'app_id': 'notes_cap',
+      'config_schema': <dynamic>[
+        <String, dynamic>{
+          'name': 'max_rows',
+          'type': 'integer',
+          'label': 'Max rows',
+          'default': 20,
+        },
+        <String, dynamic>{
+          'name': 'allow_external',
+          'type': 'boolean',
+          'label': 'Allow external',
+          'required': true,
+          'enum': <dynamic>['yes', 'no'],
+        },
+      ],
+    });
+    fake.jsonGet('/apps/shell_cap/config-schema', <String, dynamic>{
+      'app_id': 'shell_cap',
+      'config_schema': <dynamic>[],
+    });
   });
 
   Future<void> start(
@@ -785,6 +811,103 @@ void main() {
             RegExp('Capability Notes Capability.*Available.*read only')),
         findsOneWidget,
       );
+    });
+  });
+
+  testWidgets('projects declared config schemas through the real typed endpoint',
+      (tester) async {
+    await withFakeHttp(fake, () async {
+      await start(tester);
+
+      // Fields come from GET /apps/{id}/config-schema, not from a client form.
+      expect(find.text('Declared settings:'), findsOneWidget);
+      expect(
+        find.textContaining('Max rows (integer · default: 20)'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Allow external (boolean · required · options: yes, no)'),
+        findsOneWidget,
+      );
+      expect(find.text('No config fields declared by this app.'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(
+            RegExp('Declared setting Max rows.*default: 20.*read only')),
+        findsOneWidget,
+      );
+
+      // Two authenticated GETs through ApiClient, one per installation, with
+      // no request body — the world still performs reads only.
+      expect(fake.callCount('GET', '/apps/notes_cap/config-schema'), 1);
+      expect(fake.callCount('GET', '/apps/shell_cap/config-schema'), 1);
+      final reads = fake.requests
+          .where((r) => r.url.path.endsWith('/config-schema'))
+          .toList();
+      expect(reads.length, 2);
+      for (final request in reads) {
+        expect(request.method, 'GET');
+        expect(request.headers['Authorization'], 'Bearer test-jwt');
+        expect((request as http.Request).body, isEmpty);
+      }
+
+      // Rendering a schema must not add an edit/save/toggle affordance.
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byType(Switch), findsNothing);
+      expect(find.byType(Checkbox), findsNothing);
+      expect(find.text('Save'), findsNothing);
+    });
+  });
+
+  testWidgets('a failed config-schema read is named without hiding installations',
+      (tester) async {
+    fake.handle('GET', '/apps/notes_cap/config-schema', (_) async =>
+        FakeHttp.json(500, {'detail': 'schema endpoint down'}));
+
+    await withFakeHttp(fake, () async {
+      await start(tester);
+
+      // The failed surface is stated in place; the installation rows and the
+      // other app's successful schema remain visible.
+      expect(find.textContaining('Declared settings unavailable:'), findsOneWidget);
+      expect(find.textContaining('schema endpoint down'), findsOneWidget);
+      expect(find.text('Notes Capability'), findsNWidgets(2));
+      expect(
+        find.textContaining('Allow external (boolean · required'),
+        findsNothing,
+      );
+      expect(find.byType(ErrorWithRetry), findsNothing);
+    });
+  });
+
+  testWidgets('a late config-schema response cannot overwrite the new agent',
+      (tester) async {
+    final schemaGate = Completer<http.StreamedResponse>();
+    fake.handle('GET', '/apps/notes_cap/config-schema', (_) => schemaGate.future);
+
+    await withFakeHttp(fake, () async {
+      await start(tester, initialAgentId: 'a1');
+
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('Bravo (b2)').last);
+      await pumpSettled(tester);
+      expect(find.text('No installed apps'), findsOneWidget);
+
+      schemaGate.complete(FakeHttp.json(200, <String, dynamic>{
+        'app_id': 'notes_cap',
+        'config_schema': <dynamic>[
+          <String, dynamic>{
+            'name': 'max_rows',
+            'label': 'Max rows',
+            'default': 99,
+          },
+        ],
+      }));
+      await pumpSettled(tester);
+
+      expect(find.text('No installed apps'), findsOneWidget);
+      expect(find.text('Max rows'), findsNothing);
+      expect(find.textContaining('default: 99'), findsNothing);
     });
   });
 

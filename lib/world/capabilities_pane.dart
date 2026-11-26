@@ -19,6 +19,10 @@ import '../theme/theme.dart';
 ///   backend actually exposes are a manifest's `requires_confirmation` and
 ///   `timeout_seconds`; those are shown as *manifest hints*, never as effective
 ///   per-installation permissions.
+/// * [declaredSchemas] — each installed app's manifest-declared config fields,
+///   read from `GET /apps/{app_id}/config-schema` (`AppService.getAppConfigSchema`)
+///   by the screen. They are rendered as a read-only projection of the real
+///   backend schema: no client-side defaults, validation or app-specific form.
 ///
 /// The capability API in `CAPABILITY_PLUGIN_API.md` (effective permissions,
 /// working roots, allowed hosts, process/network scope, output limits,
@@ -41,6 +45,14 @@ class CapabilitiesPane extends StatelessWidget {
   final String? catalogError;
   final VoidCallback onRetryCatalog;
 
+  /// Declared config fields keyed by app id. Supplied by the screen from real
+  /// `GET /apps/{app_id}/config-schema` reads; this widget never builds a URI
+  /// or invents a field. An absent entry renders nothing, so a pane that has
+  /// not (or cannot) load a schema stays honest and unchanged.
+  final Map<String, AppConfigSchema> declaredSchemas;
+  final Map<String, String> schemaErrors;
+  final Set<String> schemaLoading;
+
   const CapabilitiesPane({
     super.key,
     required this.installedApps,
@@ -51,6 +63,9 @@ class CapabilitiesPane extends StatelessWidget {
     required this.catalogLoading,
     required this.catalogError,
     required this.onRetryCatalog,
+    this.declaredSchemas = const <String, AppConfigSchema>{},
+    this.schemaErrors = const <String, String>{},
+    this.schemaLoading = const <String>{},
   });
 
   /// Match an installation to its catalog descriptor by id only. There is no
@@ -116,6 +131,9 @@ class CapabilitiesPane extends StatelessWidget {
                     installation: app,
                     catalog: catalogRecordFor(catalogApps, app.appId),
                     catalogReady: !catalogLoading && catalogError == null,
+                    declaredSchema: declaredSchemas[app.appId],
+                    schemaError: schemaErrors[app.appId],
+                    schemaLoading: schemaLoading.contains(app.appId),
                   ),
                 ),
               ],
@@ -167,11 +185,17 @@ class _InstalledAppRow extends StatelessWidget {
   final AgentAppRecord installation;
   final AppRecord? catalog;
   final bool catalogReady;
+  final AppConfigSchema? declaredSchema;
+  final String? schemaError;
+  final bool schemaLoading;
 
   const _InstalledAppRow({
     required this.installation,
     required this.catalog,
     required this.catalogReady,
+    required this.declaredSchema,
+    required this.schemaError,
+    required this.schemaLoading,
   });
 
   @override
@@ -228,6 +252,15 @@ class _InstalledAppRow extends StatelessWidget {
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
+            // Declared settings are an additional read-only projection of the
+            // backend schema. Rendered only when a schema snapshot exists (or
+            // is in flight/failed), so a pane without schema reads is unchanged.
+            if (schemaLoading || schemaError != null || declaredSchema != null)
+              _DeclaredSettings(
+                schema: declaredSchema,
+                error: schemaError,
+                loading: schemaLoading,
+              ),
           ],
         ),
         isThreeLine: true,
@@ -245,6 +278,81 @@ class _InstalledAppRow extends StatelessWidget {
   }
 }
 
+/// The manifest-declared settings of one installed app, rendered as data.
+///
+/// This is a projection of `GET /apps/{app_id}/config-schema`, not a form:
+/// there is no text field, switch, save or validation here. Defaults and enum
+/// options are the backend's own values and are shown verbatim (bounded in
+/// length) with a read-only semantics label. When the schema read fails, the
+/// failure is stated in place rather than silently dropping the surface.
+class _DeclaredSettings extends StatelessWidget {
+  final AppConfigSchema? schema;
+  final String? error;
+  final bool loading;
+
+  const _DeclaredSettings({
+    required this.schema,
+    required this.error,
+    required this.loading,
+  });
+
+  static String _clamp(Object value, [int max = 80]) {
+    final text = value.toString();
+    return text.length <= max ? text : '${text.substring(0, max)}…';
+  }
+
+  static String labelFor(AppConfigField field) {
+    final label = field.label.trim();
+    return label.isNotEmpty ? label : field.name;
+  }
+
+  /// One read-only line: name, declared type, constraints and backend default.
+  static String summaryFor(AppConfigField field) {
+    final parts = <String>[field.type];
+    if (field.required) parts.add('required');
+    final value = field.defaultValue;
+    if (value != null) parts.add('default: ${_clamp(value)}');
+    if (field.enumValues.isNotEmpty) {
+      parts.add('options: ${_clamp(field.enumValues.join(', '), 60)}');
+    }
+    return '${labelFor(field)} (${parts.join(' · ')})';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return Semantics(
+      container: true,
+      label: 'Declared settings, read only',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (loading)
+            Text('Loading declared settings…', style: style)
+          else if (error != null)
+            Text('Declared settings unavailable: $error', style: style)
+          else if (schema == null || schema!.fields.isEmpty)
+            Text('No config fields declared by this app.', style: style)
+          else ...[
+            Text('Declared settings:', style: style),
+            ...schema!.fields.map(
+              (field) => Semantics(
+                container: true,
+                label: 'Declared setting ${labelFor(field)}, '
+                    '${summaryFor(field)}, read only',
+                child: Text('· ${summaryFor(field)}', style: style),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 /// The permissions the vision asks for but the current backend cannot expose.
 /// Naming them is required: an omitted permission surface would make the world
 /// look complete when it is not.
@@ -255,10 +363,11 @@ class _PermissionLimits extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final notices = <String>[
-      'Only a per-app confirmation requirement and execution timeout are '
-      'available (catalog manifest hints shown above).',
-      'Effective permission scopes — working roots, allowed hosts, process / '
-      'network scope and output limits — unavailable: no backend permission API.',
+      'Available above: a confirmation requirement, an execution timeout and '
+      'the manifest-declared config fields.',
+      'Effective per-installation config values and permission scopes — '
+      'working roots, allowed hosts, process / network scope and output '
+      'limits — unavailable: no backend permission API.',
     ];
     return Semantics(
       container: true,
