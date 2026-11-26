@@ -13,6 +13,7 @@ import '../services/cache_service.dart';
 import '../reuseable_widgets/app_snack_bar.dart';
 import '../reuseable_widgets/error_with_retry.dart';
 import '../reuseable_widgets/shimmer_widget.dart';
+import '../reuseable_widgets/state_announcer.dart';
 import '../theme/theme.dart';
 import 'provider_form_screen.dart';
 import 'model_management_screen.dart';
@@ -1726,7 +1727,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// navigation changes. Kept separate so the breakpoint cannot differentiate
   /// loading/error/visited-tab behaviour between phone and desktop.
   Widget _buildBody() {
-    return _loading
+    final body = _loading
         ? const SettingsShimmer()
         : _error != null && _providers.isEmpty && _agents.isEmpty && _apps.isEmpty
             ? ErrorWithRetry(message: _error!, onRetry: _loadAll)
@@ -1743,6 +1744,21 @@ class _SettingsScreenState extends State<SettingsScreen>
                       const SizedBox.shrink(),
                 ],
               );
+    // The shimmer's "Loading settings…" live region unmounts the moment the
+    // three lists resolve, leaving screen-reader users with no indication of
+    // the outcome (UX-REVIEW #469). Keep one persistent, layout-inert live
+    // region beside the swapped body and change only its message on resolution.
+    // While loading it is deliberately empty so it does not duplicate the
+    // shimmer's own announcement or claim success prematurely. Its 1x1 sibling
+    // leaves the resolved tab content's controls fully discoverable/operable.
+    return StateAnnouncer(
+      message: _loading
+          ? ''
+          : _error != null
+              ? 'Failed to load settings'
+              : 'Settings loaded',
+      child: body,
+    );
   }
 
   Widget _buildTab(int index) => switch (index) {
