@@ -302,7 +302,17 @@ class _SettingsScreenState extends State<SettingsScreen>
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = e.toString();
+        // UX-REVIEW #332: the full-screen retry view used to print the caught
+        // exception verbatim (`TimeoutException after 0:00:30.000000: ...`,
+        // `SocketException: Connection refused`, a Dart `TypeError`) straight
+        // into ErrorWithRetry. Every other shell error surface already routes
+        // through [_friendlyError] / AppErrorMessage.friendlyActionError, so
+        // this one was the last to leak implementation detail that reads like
+        // a crash and is announced badly by assistive technology. Use the same
+        // helper here: recognised transport faults get short, actionable
+        // wording, while a backend ApiException's own status/detail is kept
+        // verbatim so a validation reason stays readable.
+        _error = _friendlyError(e);
       });
       // A partial failure — one list failed while another still has rows — keeps
       // `_showingErrorView` false, so the full-screen retry view never appears
