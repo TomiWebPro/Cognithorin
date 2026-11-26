@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../../capabilities/browser/capability_lifecycle.dart';
 import '../../capabilities/browser/capability_state_badge.dart';
+import '../../capabilities/browser/capability_state_chip.dart';
 import '../../capabilities/browser/no_settings_dialog.dart';
 import '../../capabilities/browser/uninstall_impact.dart';
 import '../../capabilities/browser/missing_sources.dart';
@@ -903,13 +904,44 @@ class _AppsTabState extends State<AppsTab> {
               );
             }
             final app = _apps[index - 1];
+            // One truthful state for the tab-wide selected agent, resolved by
+            // the same schema-driven function the expanded rows use. Showing it
+            // on the collapsed row makes the catalog scannable without opening
+            // every capability. No chip is shown before that agent's
+            // installations have loaded (or when there is no agent), rather
+            // than guessing "Available" from an unread list.
+            final selectedAgentApps = _selectedAgentId == null
+                ? null
+                : _agentApps[_selectedAgentId];
+            final selectedInstallations = selectedAgentApps
+                ?.where((a) => a.appId == app.appId)
+                .toList();
+            final selectedLife = selectedAgentApps == null
+                ? null
+                : resolveCapabilityLifecycle(
+                    app,
+                    (selectedInstallations != null && selectedInstallations.isNotEmpty)
+                        ? selectedInstallations.first
+                        : null,
+                  );
             return Card(
               margin: const EdgeInsets.only(bottom: 8),
               child: ExpansionTile(
                 leading: Text(app.icon, style: const TextStyle(fontSize: 20)),
                 title: Text(app.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: Text('${app.appId} v${app.version}',
-                    style: const TextStyle(fontSize: 12)),
+                subtitle: Row(
+                  children: [
+                    Flexible(
+                      child: Text('${app.appId} v${app.version}',
+                          style: const TextStyle(fontSize: 12),
+                          overflow: TextOverflow.ellipsis),
+                    ),
+                    if (selectedLife case final CapabilityLifecycle life) ...[
+                      const SizedBox(width: 8),
+                      CapabilityStateChip(lifecycle: life),
+                    ],
+                  ],
+                ),
                 children: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),

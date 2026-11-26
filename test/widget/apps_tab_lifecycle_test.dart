@@ -1,3 +1,6 @@
+import 'package:cognithor_frontend/capabilities/browser/capability_lifecycle.dart';
+import 'package:cognithor_frontend/capabilities/browser/capability_state_badge.dart';
+import 'package:cognithor_frontend/capabilities/browser/capability_state_chip.dart';
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
 import 'package:cognithor_frontend/services/api_service/app_service.dart';
 import 'package:cognithor_frontend/services/api_service/models.dart';
@@ -133,9 +136,13 @@ void main() {
       // The Enabled Apps card now also flags this unavailable row, so scope the
       // state assertions to the per-agent catalog card.
       final catalogTile = find.byType(ExpansionTile);
+      // The collapsed row now carries a chip with the same label, so scope the
+      // expanded-badge assertion to the badge itself.
+      final catalogBadge = find.descendant(
+          of: catalogTile, matching: find.byType(CapabilityStateBadge));
       expect(
         find.descendant(
-            of: catalogTile, matching: find.text('Unavailable')),
+            of: catalogBadge, matching: find.text('Unavailable')),
         findsOneWidget,
       );
       expect(
@@ -171,7 +178,18 @@ void main() {
       await pumpApps(tester);
       await expandFirstApp(tester);
 
-      expect(find.text('Installed, disabled'), findsOneWidget);
+      expect(
+        find.descendant(
+            of: find.byType(CapabilityStateBadge),
+            matching: find.text('Installed, disabled')),
+        findsOneWidget,
+      );
+      // The browser must show the truthful backend gap for this state: the
+      // tool surface goes inactive but open tabs are not archived.
+      expect(
+        find.textContaining(CapabilityLifecycle.disabledTabsNotice),
+        findsOneWidget,
+      );
       expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNotNull);
       expect(tester.takeException(), isNull);
     });
@@ -185,7 +203,12 @@ void main() {
       await pumpApps(tester);
       await expandFirstApp(tester);
 
-      expect(find.text('Enabled'), findsOneWidget);
+      expect(
+        find.descendant(
+            of: find.byType(CapabilityStateBadge),
+            matching: find.text('Enabled')),
+        findsOneWidget,
+      );
       expect(tester.widget<Switch>(find.byType(Switch)).onChanged, isNotNull);
       expect(tester.takeException(), isNull);
     });
@@ -197,7 +220,12 @@ void main() {
       await pumpApps(tester);
       await expandFirstApp(tester);
 
-      expect(find.text('Available'), findsOneWidget);
+      expect(
+        find.descendant(
+            of: find.byType(CapabilityStateBadge),
+            matching: find.text('Available')),
+        findsOneWidget,
+      );
       expect(find.byIcon(Icons.download), findsOneWidget);
       expect(find.byType(Switch), findsNothing);
       expect(tester.takeException(), isNull);
@@ -259,6 +287,70 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Uninstall'));
       await pumpSettled(tester);
       expect(apps.uninstallCalls, ['a1:weather']);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('AppsTab collapsed capability states', () {
+    testWidgets('each collapsed row states the selected agent lifecycle '
+        'without being expanded', (tester) async {
+      apps.apps = [app()];
+      apps.seed('a1', installed());
+
+      await pumpApps(tester);
+
+      final tile = find.byType(ExpansionTile);
+      expect(tile, findsOneWidget);
+      expect(tester.widget<ExpansionTile>(tile).initiallyExpanded, isFalse);
+      expect(
+        find.descendant(of: tile, matching: find.byType(CapabilityStateChip)),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: tile, matching: find.text('Installed, disabled')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('an unavailable app is marked before expansion and keeps its '
+        'reason inspectable', (tester) async {
+      apps.apps = [app(available: false)];
+      apps.seed('a1', installed());
+
+      await pumpApps(tester);
+
+      final tile = find.byType(ExpansionTile);
+      final chip = find.descendant(
+          of: tile, matching: find.byType(CapabilityStateChip));
+      expect(chip, findsOneWidget);
+      expect(
+        find.descendant(of: tile, matching: find.text('Unavailable')),
+        findsOneWidget,
+      );
+      final tooltip = tester.widget<Tooltip>(
+        find.descendant(of: chip, matching: find.byType(Tooltip)),
+      );
+      expect(tooltip.message, contains('cannot be enabled'));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('no agent means no guessed state on the collapsed row',
+        (tester) async {
+      apps.apps = [app()];
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: AppsTab(
+            apiClient: ApiClient(),
+            appService: apps,
+            agents: const <AgentRecord>[],
+            onRefresh: () {},
+          ),
+        ),
+      ));
+      await pumpSettled(tester);
+
+      expect(find.byType(CapabilityStateChip), findsNothing);
       expect(tester.takeException(), isNull);
     });
   });
