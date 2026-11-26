@@ -10,6 +10,7 @@ import 'dart:convert';
 import 'package:cognithor_frontend/capabilities/browser/capability_state_chip.dart';
 import 'package:cognithor_frontend/capabilities/browser/config_readiness.dart';
 import 'package:cognithor_frontend/capabilities/browser/config_readiness_chip.dart';
+import 'package:cognithor_frontend/capabilities/browser/config_readiness_notice.dart';
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
 import 'package:cognithor_frontend/services/api_service/app_service.dart';
 import 'package:cognithor_frontend/services/api_service/models.dart';
@@ -106,6 +107,14 @@ void main() {
     await tester.ensureVisible(find.byType(ExpansionTile).first);
     await pumpSettled(tester);
     await tester.tap(find.byType(ExpansionTile).first);
+    await pumpSettled(tester);
+  }
+
+  Future<void> pumpAndConfigure(WidgetTester tester) async {
+    await pumpAndExpand(tester);
+    await tester.ensureVisible(find.byIcon(Icons.settings));
+    await pumpSettled(tester);
+    await tester.tap(find.byIcon(Icons.settings));
     await pumpSettled(tester);
   }
 
@@ -211,5 +220,80 @@ void main() {
 
     expect(find.textContaining('Needs configuration'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  group('needs configuration inside Configure', () {
+    testWidgets('the dialog names the missing required field and keeps the '
+        'form and Save live without pretending the backend validates',
+        (tester) async {
+      await pumpAndConfigure(tester);
+
+      expect(find.text('Configure Weather for Alpha'), findsOneWidget);
+      final dialog = find.byType(AlertDialog);
+      final notice = find.descendant(
+          of: dialog, matching: find.byType(ConfigReadinessNotice));
+      expect(notice, findsOneWidget);
+      expect(
+        find.descendant(
+            of: notice,
+            matching: find.text('Needs configuration: api_key')),
+        findsOneWidget,
+      );
+      final tooltip = tester.widget<Tooltip>(
+        find.descendant(of: notice, matching: find.byType(Tooltip)),
+      );
+      expect(tooltip.message, contains(ConfigReadiness.missingConfigNotice));
+      expect(tooltip.message, contains('api_key'));
+
+      // The note observes, it does not disable: this backend neither validates
+      // nor blocks enablement, so Save and the field stay usable.
+      final save = tester.widget<FilledButton>(
+        find.widgetWithText(FilledButton, 'Save'),
+      );
+      expect(save.onPressed, isNotNull);
+      expect(find.text('api_key *'), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a stored value clears the dialog note', (tester) async {
+      service.installed = [
+        AgentAppRecord(
+          agentId: 'a1',
+          appId: 'weather',
+          isEnabled: false,
+          config: jsonEncode({'api_key': 'a-value'}),
+        ),
+      ];
+
+      await pumpAndConfigure(tester);
+
+      expect(
+        find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(ConfigReadinessNotice)),
+        findsNothing,
+      );
+      expect(find.textContaining('Needs configuration'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the install-with-config dialog does not claim a missing '
+        'setting it is collecting', (tester) async {
+      service.installed = [];
+
+      await pump(tester);
+      await tester.ensureVisible(find.byType(ExpansionTile).first);
+      await pumpSettled(tester);
+      await tester.tap(find.byType(ExpansionTile).first);
+      await pumpSettled(tester);
+      await tester.ensureVisible(find.byIcon(Icons.download));
+      await pumpSettled(tester);
+      await tester.tap(find.byIcon(Icons.download));
+      await pumpSettled(tester);
+
+      expect(find.text('Configure & install Weather for Alpha'), findsOneWidget);
+      expect(find.byType(ConfigReadinessNotice), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

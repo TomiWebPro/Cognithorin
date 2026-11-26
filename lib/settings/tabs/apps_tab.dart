@@ -594,6 +594,16 @@ class _AppsTabState extends State<AppsTab> {
       obscured[fname] = ftype == 'password';
     }
 
+    // "Needs configuration" must also be readable where the user actually
+    // fixes it. Reuse the same truthful, schema-driven observation the catalog
+    // row and live-world card show: manifest fields declared required with no
+    // stored value and no default. The note names only field keys (never a
+    // stored value) and carries the backend-gap caveat in its tooltip. The form
+    // stays editable and Save stays live — this backend neither validates nor
+    // blocks enablement, so withholding an action here would fake semantics it
+    // does not have. A pre-install dialog is already collecting those values,
+    // so it does not need the note (see the `onSave == null` gate below).
+    final readiness = inspectConfigReadiness(app, installed);
     final formKey = GlobalKey<FormState>();
     // A rejected write (bad value, network blip, app removed elsewhere) used
     // to pop this dialog before awaiting, disposing every controller and
@@ -617,6 +627,8 @@ class _AppsTabState extends State<AppsTab> {
                 // when what is being edited does not currently apply. The form
                 // stays editable so settings remain inspectable while inactive.
                 InactiveSettingsNotice(state: applyState),
+                if (onSave == null && readiness.needsAttention)
+                  ConfigReadinessNotice(readiness: readiness),
                 ...configSchema.map<Widget>((field) {
                 final fname = _schemaText(field, 'name');
                 final ftype = _schemaText(field, 'type', 'string');
