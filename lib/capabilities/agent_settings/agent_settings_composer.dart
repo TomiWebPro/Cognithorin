@@ -33,6 +33,7 @@ enum ReadOnlyReason {
   appScoped,
   backendIgnored,
   unsupportedType,
+  unsupportedScope,
   legacyValue,
   neverApplies,
 }
@@ -45,6 +46,7 @@ extension ReadOnlyReasonLabel on ReadOnlyReason {
         ReadOnlyReason.appScoped => 'App setting — no write route yet',
         ReadOnlyReason.backendIgnored => 'Read-only — backend ignores this field',
         ReadOnlyReason.unsupportedType => 'Read-only — unsupported field type',
+        ReadOnlyReason.unsupportedScope => 'Read-only — unsupported section scope',
         ReadOnlyReason.legacyValue => 'Preserved legacy value — no longer in schema',
         ReadOnlyReason.neverApplies => 'Read-only — never applies',
       };
@@ -81,6 +83,12 @@ class ComposedAgentSettings {
   final List<ComposedSection> activeAppSections;
   final List<ComposedSection> inactiveAppSections;
 
+  /// Sections whose declared scope this host does not understand. They are
+  /// kept visible and read-only instead of being relabelled as core or app —
+  /// a newer contribution is never silently turned into an editable surface
+  /// (CAPABILITY_PLUGIN_API.md §2 rule 3).
+  final List<ComposedSection> unsupportedSections;
+
   /// Preserved values for undeclared (`unknown_fields`) keys. They are owned
   /// by no section and are always read-only: the backend no longer declares a
   /// write route for them, so no editor may be offered.
@@ -91,13 +99,19 @@ class ComposedAgentSettings {
     required this.coreSections,
     required this.activeAppSections,
     required this.inactiveAppSections,
+    this.unsupportedSections = const <ComposedSection>[],
     this.preservedFields = const <ComposedField>[],
   });
 
   /// Declaration order: core first, then enabled app sections, then inactive
-  /// ones. Navigation stays stable when an app is enabled or disabled.
-  Iterable<ComposedSection> get allSections =>
-      <ComposedSection>[...coreSections, ...activeAppSections, ...inactiveAppSections];
+  /// ones, then unsupported contributions. Navigation stays stable when an app
+  /// is enabled or disabled.
+  Iterable<ComposedSection> get allSections => <ComposedSection>[
+        ...coreSections,
+        ...activeAppSections,
+        ...inactiveAppSections,
+        ...unsupportedSections,
+      ];
 }
 
 /// Turns a declared schema into [ComposedAgentSettings].
@@ -114,6 +128,7 @@ class AgentSettingsComposer {
     final core = <ComposedSection>[];
     final activeApps = <ComposedSection>[];
     final inactiveApps = <ComposedSection>[];
+    final unsupported = <ComposedSection>[];
 
     for (final section in schema.sections) {
       final composed = _composeSection(section);
@@ -123,7 +138,9 @@ class AgentSettingsComposer {
       // showing a surface the backend said does not apply (VISION "fields that
       // appear, disappear"; CAPABILITY_PLUGIN_API.md §5.2/§7.1).
       if (composed.fields.isEmpty) continue;
-      if (section.scope == SettingsScope.core) {
+      if (section.scope == SettingsScope.unsupported) {
+        unsupported.add(composed);
+      } else if (section.scope == SettingsScope.core) {
         core.add(composed);
       } else if (section.isActive) {
         activeApps.add(composed);
@@ -137,6 +154,7 @@ class AgentSettingsComposer {
       coreSections: core,
       activeAppSections: activeApps,
       inactiveAppSections: inactiveApps,
+      unsupportedSections: unsupported,
       preservedFields: [
         for (final field in schema.preservedFields)
           ComposedField(
@@ -186,6 +204,9 @@ class AgentSettingsComposer {
   /// `apply: never` is the backend's explicit read-only/derived timing
   /// (ACHIEVING_VISION.md §5.5): the declared value is never put into effect,
   /// so an editor here would let the user "save" a change that can never apply.
+  // Only a recognised core scope is editable. An unrecognised scope is never
+  // treated as core, even when its key is one the PUT route honours: writing it
+  // would apply a setting whose scope this host does not understand.
   bool _canEdit(SettingsSection section, ResolvedSettingsField field) =>
       section.isActive &&
       section.scope == SettingsScope.core &&
@@ -200,6 +221,12 @@ class AgentSettingsComposer {
     SettingsSection section,
     ResolvedSettingsField field,
   ) {
+    // Check the scope before the inactive-app branch: an unsupported section
+    // is also inactive, but calling it an "inactive app" would relabel a newer
+    // scope as one this host knows (CAPABILITY_PLUGIN_API.md §2 rule 3).
+    if (section.scope == SettingsScope.unsupported) {
+      return ReadOnlyReason.unsupportedScope;
+    }
     if (!section.isActive) return ReadOnlyReason.inactiveApp;
     if (field.legacy) return ReadOnlyReason.legacyValue;
     if (field.derived) return ReadOnlyReason.derived;

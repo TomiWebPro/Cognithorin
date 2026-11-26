@@ -61,6 +61,12 @@ class AgentSettingsView extends StatelessWidget {
         children.add(_section(context, section));
       }
     }
+    if (composed.unsupportedSections.isNotEmpty) {
+      children.add(_groupHeader('Unsupported settings sections'));
+      for (final section in composed.unsupportedSections) {
+        children.add(_section(context, section));
+      }
+    }
     if (composed.preservedFields.isNotEmpty) {
       children.add(_groupHeader('Preserved legacy values'));
       for (final field in composed.preservedFields) {
@@ -111,6 +117,20 @@ class AgentSettingsView extends StatelessWidget {
               // The explanation comes from the backend's declared lifecycle
               // state; the client invents no reason of its own and echoes an
               // unknown state verbatim.
+              // A newer scope this host does not understand is stated
+              // explicitly, with the backend's own string echoed verbatim.
+              // It is neither relabelled as core/app nor silently dropped;
+              // each field's read-only badge explains why nothing here can be
+              // saved (CAPABILITY_PLUGIN_API.md §2 rule 3).
+              if (section.section.scope == SettingsScope.unsupported)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    'Unsupported scope: ${section.section.declaredScope} — '
+                    'ignored by this client',
+                    style: const TextStyle(fontSize: 11, color: Colors.deepOrange),
+                  ),
+                ),
               if (section.section.isAppSection && !section.section.isActive)
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
@@ -125,17 +145,23 @@ class AgentSettingsView extends StatelessWidget {
       );
 
   Widget _scopeChip(SettingsSection section) {
-    final label = section.scope == SettingsScope.core
-        ? 'core'
-        : 'app${section.appId == null ? '' : ': ${section.appId}'}';
+    final unsupported = section.scope == SettingsScope.unsupported;
+    final label = switch (section.scope) {
+      SettingsScope.core => 'core',
+      SettingsScope.app => 'app${section.appId == null ? '' : ': ${section.appId}'}',
+      // Echo the backend's own scope string: a newer contribution must never
+      // be silently shown as one of the scopes this host understands.
+      SettingsScope.unsupported => 'unsupported: ${section.declaredScope}',
+    };
+    final chipColor = unsupported ? Colors.deepOrange : Colors.blue;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: Colors.blue.withValues(alpha: 0.12),
+        color: chipColor.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(4),
       ),
       child: Text('Scope: $label',
-          style: const TextStyle(fontSize: 10, color: Colors.blueGrey)),
+          style: TextStyle(fontSize: 10, color: chipColor.shade900)),
     );
   }
 

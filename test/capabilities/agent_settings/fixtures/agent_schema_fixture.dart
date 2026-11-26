@@ -813,6 +813,54 @@ const Map<String, dynamic> lockedBySchemaMap = {
   ],
 };
 
+/// A resolved schema carrying a section scope this client does not understand.
+/// CAPABILITY_PLUGIN_API.md §2 rule 3/§7.3 require an explicit unsupported
+/// state rather than a crash, a silent drop, or a silent relabel: the host must
+/// not turn a future scope into `core` (which could expose an editor for the
+/// writable `name` key inside it). A normal core section is kept alongside it
+/// to prove the unsupported section does not leak into the core group.
+const Map<String, dynamic> unsupportedScopeSchemaMap = {
+  'agent_revision': 17,
+  'sections': [
+    {
+      'id': 'core.identity',
+      'scope': 'core',
+      'label': 'Identity',
+      'fields': [
+        {
+          'key': 'name',
+          'type': 'string',
+          'label': 'Name',
+          'value': 'Alpha',
+          'source': 'agent_override',
+        },
+      ],
+    },
+    {
+      'id': 'runtime.future',
+      'scope': 'runtime',
+      'label': 'Future runtime',
+      'fields': [
+        {
+          // A writable core key under an unknown scope must NOT be editable.
+          'key': 'name',
+          'type': 'string',
+          'label': 'Future name',
+          'value': 'Beta',
+          'source': 'agent_override',
+        },
+        {
+          'key': 'runtime.mode',
+          'type': 'boolean',
+          'label': 'Future mode',
+          'value': true,
+          'source': 'agent_override',
+        },
+      ],
+    },
+  ],
+};
+
 /// Test helper: the fixture with one section's `state` overridden.
 Map<String, dynamic> schemaMapWithAppState(String sectionId, String state) {
   final sections = (composedAgentSchemaMap['sections'] as List)

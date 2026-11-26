@@ -9,7 +9,14 @@ library;
 
 /// Where a settings field is declared. Core keys are reserved by the backend;
 /// app keys are namespaced as `app.<plugin_id>.<key>`.
-enum SettingsScope { core, app }
+///
+/// `unsupported` is the unknown-safe bucket (CAPABILITY_PLUGIN_API.md §2 rule 3):
+/// a section declaring a scope this host does not understand must be shown as
+/// unsupported, never silently relabelled as `core`. Relabelling is not cosmetic
+/// here — a non-core contribution carrying a writable core key would otherwise
+/// get an editor and be saved through `PUT /agents/{id}`, pretending to write a
+/// setting whose scope the client does not understand.
+enum SettingsScope { core, app, unsupported }
 
 /// Field types this client can render honestly (CAPABILITY_PLUGIN_API.md §5.1,
 /// `host_contract.field_types`). A backend schema may declare a newer type;
@@ -325,6 +332,12 @@ class ResolvedSettingsField {
 class SettingsSection {
   final String id;
   final SettingsScope scope;
+
+  /// The scope string exactly as the backend declared it. For an unsupported
+  /// scope this is the only honest explanation the view can echo: a newer
+  /// backend contribution must never be silently renamed to `core` or `app`.
+  /// Older schemas that omit `scope` fall back to the canonical `core`.
+  final String declaredScope;
   final String label;
   final String? appId;
   final String state;
@@ -334,16 +347,22 @@ class SettingsSection {
     required this.id,
     required this.scope,
     required this.label,
-    this.appId,
     required this.state,
     required this.fields,
+    this.appId,
+    this.declaredScope = 'core',
   });
 
   bool get isAppSection => scope == SettingsScope.app;
 
   /// Core sections always apply. An app section applies only while its app is
-  /// enabled; every other state keeps the values visible but inactive.
-  bool get isActive => !isAppSection || state == 'enabled';
+  /// enabled. An unsupported scope never applies: this client does not
+  /// understand it, so showing its values as in effect would be a lie.
+  bool get isActive => switch (scope) {
+        SettingsScope.core => true,
+        SettingsScope.app => state == 'enabled',
+        SettingsScope.unsupported => false,
+      };
 
   /// Why an inactive app section does not apply, from the backend's declared
   /// lifecycle state (CAPABILITY_PLUGIN_API.md §6.1). A generic "inactive" tag
@@ -372,7 +391,26 @@ class SettingsSection {
     Map<String, dynamic>? values,
     Map<String, dynamic>? sources,
   }) {
-    final scope = map['scope'] == 'app' ? SettingsScope.app : SettingsScope.core;
+    // A declared scope this host does not understand is kept as `unsupported`
+    // with its raw string, rather than falling through to `core`. Only an
+    // absent/invalid scope uses the legacy `core` default, so older schemas are
+    // unaffected (CAPABILITY_PLUGIN_API.md §2 rule 3, §7.3).
+    final rawScope = map['scope'];
+    final SettingsScope scope;
+    final String declaredScope;
+    if (rawScope == 'core') {
+      scope = SettingsScope.core;
+      declaredScope = 'core';
+    } else if (rawScope == 'app') {
+      scope = SettingsScope.app;
+      declaredScope = 'app';
+    } else if (rawScope is String && rawScope.isNotEmpty) {
+      scope = SettingsScope.unsupported;
+      declaredScope = rawScope;
+    } else {
+      scope = SettingsScope.core;
+      declaredScope = 'core';
+    }
     final rawFields = map['fields'];
     final fields = <ResolvedSettingsField>[];
     if (rawFields is List) {
@@ -389,6 +427,7 @@ class SettingsSection {
     return SettingsSection(
       id: _asString(map['id'], fallback: ''),
       scope: scope,
+      declaredScope: declaredScope,
       label: _asString(map['label'], fallback: _asString(map['id'], fallback: '')),
       appId: map['app_id'] is String ? map['app_id'] as String : null,
       state: _asString(map['state'], fallback: 'enabled'),

@@ -1071,4 +1071,62 @@ void main() {
       expect(find.textContaining('Locked by:'), findsNWidgets(2));
     });
   });
+
+  group('AgentSettingsView unsupported scope', () {
+    late ComposedAgentSettings settings;
+
+    setUp(() {
+      settings = const AgentSettingsComposer().compose(
+        AgentSettingsSchema.fromMap(unsupportedScopeSchemaMap),
+      );
+    });
+
+    testWidgets('unsupported sections are grouped and explained verbatim',
+        (tester) async {
+      await pumpView(tester, settings: settings, onChanged: (_, _) {});
+
+      expect(find.text('Unsupported settings sections'), findsOneWidget);
+      expect(find.text('Scope: unsupported: runtime'), findsOneWidget);
+      expect(
+        find.text('Unsupported scope: runtime — ignored by this client'),
+        findsOneWidget,
+      );
+      expect(find.text('Scope: core'), findsOneWidget);
+    });
+
+    testWidgets('a writable core key under an unknown scope gets no editor',
+        (tester) async {
+      await pumpView(tester, settings: settings, onChanged: (_, _) {});
+
+      final unsupportedCard = find.ancestor(
+        of: find.text('Unsupported scope: runtime — ignored by this client'),
+        matching: find.byType(Card),
+      );
+      expect(
+        find.descendant(of: unsupportedCard, matching: find.byType(TextField)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: unsupportedCard, matching: find.byType(Switch)),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: unsupportedCard,
+          matching: find.text('Read-only — unsupported section scope'),
+        ),
+        findsNWidgets(2),
+      );
+
+      // The genuine core field is untouched and still renders its editor.
+      final coreCard = find.ancestor(
+        of: find.text('Scope: core'),
+        matching: find.byType(Card),
+      );
+      expect(
+        find.descendant(of: coreCard, matching: find.byType(TextField)),
+        findsOneWidget,
+      );
+    });
+  });
 }

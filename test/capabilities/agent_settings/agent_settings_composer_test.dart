@@ -756,4 +756,69 @@ void main() {
       expect(fieldWith(composed, 'context_window').canEdit, isTrue);
     });
   });
+
+  group('unsupported section scope', () {
+    late ComposedAgentSettings composed;
+
+    setUp(() {
+      composed = const AgentSettingsComposer().compose(
+        AgentSettingsSchema.fromMap(unsupportedScopeSchemaMap),
+      );
+    });
+
+    ComposedField futureField(String key) => composed
+        .unsupportedSections
+        .single
+        .fields
+        .firstWhere((field) => field.field.key == key);
+
+    test('an unknown scope is kept verbatim, never relabelled as core', () {
+      final section = composed.unsupportedSections.single;
+      expect(section.section.scope, SettingsScope.unsupported);
+      expect(section.section.declaredScope, 'runtime');
+      expect(section.section.isActive, isFalse);
+      expect(composed.coreSections, hasLength(1));
+      expect(composed.coreSections.single.section.id, 'core.identity');
+      expect(composed.activeAppSections, isEmpty);
+      expect(composed.inactiveAppSections, isEmpty);
+      expect(composed.allSections, [composed.coreSections.single, section]);
+    });
+
+    test('a writable core key under an unknown scope is never editable', () {
+      expect(futureField('name').canEdit, isFalse,
+          reason: 'a future scope cannot shadow the writable core name key');
+      expect(futureField('name').readOnlyReason,
+          ReadOnlyReason.unsupportedScope);
+      expect(futureField('runtime.mode').readOnlyReason,
+          ReadOnlyReason.unsupportedScope);
+      // The real core field is unaffected and keeps its honest editor.
+      expect(composed.coreSections.single.fields.single.canEdit, isTrue);
+    });
+
+    test('a missing scope still falls back to core for older schemas', () {
+      final section = SettingsSection.fromMap({
+        'id': 'core.identity',
+        'label': 'Identity',
+        'fields': const [],
+      });
+      expect(section.scope, SettingsScope.core);
+      expect(section.declaredScope, 'core');
+    });
+
+    test('only a declared non-empty scope string becomes unsupported', () {
+      for (final raw in [null, 7, '', 'core', 'app']) {
+        expect(
+          SettingsSection.fromMap({'scope': raw, 'fields': const []}).scope,
+          isNot(SettingsScope.unsupported),
+          reason: '$raw is not a newer scope declaration',
+        );
+      }
+      expect(
+        SettingsSection.fromMap(
+          {'scope': 'future_scope', 'fields': const []},
+        ).declaredScope,
+        'future_scope',
+      );
+    });
+  });
 }
