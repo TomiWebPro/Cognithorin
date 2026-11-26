@@ -556,7 +556,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                           DropdownMenuItem<String>(
                               value: ref,
                               child: Text(ref,
-                                  style: const TextStyle(fontSize: 13))),
+                                  style: Theme.of(ctx).textTheme.bodyMedium)),
                       ],
                       onChanged: (v) =>
                           setDialogState(() => primaryModel = v ?? ''),
@@ -572,40 +572,42 @@ class _SettingsScreenState extends State<SettingsScreen>
                           DropdownMenuItem<String>(
                               value: ref,
                               child: Text(ref,
-                                  style: const TextStyle(fontSize: 13))),
+                                  style: Theme.of(ctx).textTheme.bodyMedium)),
                       ],
                       onChanged: (v) =>
                           setDialogState(() => backupModel = v ?? ''),
                     ),
                   ] else
-                    const Padding(
-                      padding: EdgeInsets.only(top: 12),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
                       child: Text(
                         'No models available yet — add a provider to link models at creation.',
-                        style: TextStyle(fontSize: 11, color: Colors.grey),
+                        style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                              color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                            ),
                       ),
                     ),
                   SwitchListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Agent can change past actions',
-                        style: TextStyle(fontSize: 13)),
+                    title: Text('Agent can change past actions',
+                        style: Theme.of(ctx).textTheme.bodyMedium),
                     value: canChangePa,
                     onChanged: (v) => setDialogState(() => canChangePa = v),
                   ),
                   SwitchListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Time tab',
-                        style: TextStyle(fontSize: 13)),
+                    title: Text('Time tab',
+                        style: Theme.of(ctx).textTheme.bodyMedium),
                     value: showTime,
                     onChanged: (v) => setDialogState(() => showTime = v),
                   ),
                   if (error != null) ...[
                     const SizedBox(height: 8),
                     Text('Failed to create agent: $error',
-                        style: TextStyle(
-                            fontSize: 12, color: Theme.of(ctx).colorScheme.error)),
+                        style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(ctx).colorScheme.error)),
                   ],
                 ],
               ),
@@ -839,8 +841,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                 if (error != null) ...[
                   const SizedBox(height: 8),
                   Text('Failed to save: $error',
-                      style: TextStyle(
-                          fontSize: 12, color: Theme.of(ctx).colorScheme.error)),
+                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(ctx).colorScheme.error)),
                 ],
               ],
             ),
@@ -924,8 +926,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                 if (error != null) ...[
                   const SizedBox(height: 8),
                   Text('Failed to save: $error',
-                      style: TextStyle(
-                          fontSize: 12, color: Theme.of(ctx).colorScheme.error)),
+                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(ctx).colorScheme.error)),
                 ],
               ],
             ),
@@ -998,7 +1000,8 @@ class _SettingsScreenState extends State<SettingsScreen>
             ListTile(
               dense: true,
               leading: const Icon(Icons.link_off, size: 18),
-              title: const Text('None (unlink)', style: TextStyle(fontSize: 14)),
+              title: Text('None (unlink)',
+                  style: Theme.of(ctx).textTheme.bodyMedium),
               selected: false,
               onTap: () async {
                 Navigator.pop(ctx);
@@ -1015,7 +1018,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                 itemCount: modelRefs.length,
                 itemBuilder: (ctx, i) => ListTile(
                   dense: true,
-                  title: Text(modelRefs[i], style: const TextStyle(fontSize: 14)),
+                  title: Text(modelRefs[i],
+                      style: Theme.of(ctx).textTheme.bodyMedium),
                   selected: current == modelRefs[i],
                   onTap: () async {
                     Navigator.pop(ctx);
@@ -1500,8 +1504,8 @@ class _SettingsScreenState extends State<SettingsScreen>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(title,
-            style: const TextStyle(
-                fontWeight: FontWeight.bold, fontSize: 13)),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                fontWeight: FontWeight.bold)),
         const SizedBox(height: 6),
         ...children,
       ],
@@ -2318,7 +2322,8 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
           children: [
             Row(
               children: [
-                const Text('Stats window', style: TextStyle(fontSize: 12)),
+                Text('Stats window',
+                    style: Theme.of(context).textTheme.bodySmall),
                 const SizedBox(width: 12),
                 DropdownButton<String>(
                   value: _customOpen || !_fleetStatPeriods.contains(_period)
@@ -2360,8 +2365,8 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
                   ),
                 ),
                 const SizedBox(width: 6),
-                const Text('Compare all periods',
-                    style: TextStyle(fontSize: 11)),
+                Text('Compare all periods',
+                    style: Theme.of(context).textTheme.bodySmall),
               ],
             ),
             if (_customOpen)
@@ -2473,7 +2478,7 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
                             ?diaryLine,
                             ...statLines,
                           ].join('\n'),
-                          style: const TextStyle(fontSize: 11),
+                          style: Theme.of(ctx).textTheme.bodySmall,
                         ),
                         isThreeLine: true,
                         onTap: () => widget.onSelectAgent(r.agent),
