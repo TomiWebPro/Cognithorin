@@ -24,6 +24,13 @@ class CapabilityRegistry {
   final Map<String, CapabilitySnapshot> _snapshots =
       <String, CapabilitySnapshot>{};
 
+  /// Loads already in progress, keyed by agent id. The shared registry is the
+  /// single capability view for every UI area; two areas asking for the same
+  /// agent before the first load finishes must join one authoritative fetch
+  /// instead of issuing two and briefly observing two different snapshots.
+  final Map<String, Future<CapabilitySnapshot>> _inFlight =
+      <String, Future<CapabilitySnapshot>>{};
+
   CapabilityRegistry(this._source);
 
   /// Whether a snapshot for [agentId] is currently cached.
@@ -51,11 +58,31 @@ class CapabilityRegistry {
 
   /// Convenience accessor: return the cached snapshot or load it on first use.
   /// Pass [refresh] to force an authoritative refetch.
+  ///
+  /// Concurrent callers for the same agent join a single in-flight [load], so
+  /// the shared registry remains one capability view and the backend is not
+  /// fetched twice. A failed load clears its in-flight marker, letting a later
+  /// caller retry instead of re-joining a failed future forever.
   Future<CapabilitySnapshot> getSnapshot(String agentId,
-          {bool refresh = false}) async =>
-      (!refresh && _snapshots.containsKey(agentId))
-          ? _snapshots[agentId]!
-          : load(agentId);
+      {bool refresh = false}) {
+    if (!refresh) {
+      final cached = _snapshots[agentId];
+      if (cached != null) return Future<CapabilitySnapshot>.value(cached);
+    }
+    final pending = _inFlight[agentId];
+    if (pending != null) return pending;
+
+    final future = load(agentId);
+    _inFlight[agentId] = future;
+    future.whenComplete(() {
+      // Only clear our own marker: never remove a newer load someone else
+      // started after this one settled.
+      if (identical(_inFlight[agentId], future)) {
+        _inFlight.remove(agentId);
+      }
+    }).ignore();
+    return future;
+  }
 
   /// Drop the cached snapshot for one agent. The next [load]/[getSnapshot]
   /// fetches authoritative data again.

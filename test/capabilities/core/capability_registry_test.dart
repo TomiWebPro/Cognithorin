@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cognithor_frontend/capabilities/capability_registry.dart';
@@ -59,6 +60,27 @@ AgentAppRecord installation(
       isEnabled: enabled,
       config: jsonEncode(config),
     );
+
+/// A source whose responses are held open so two callers can ask for a snapshot
+/// before the first load has finished. Call counts make duplicate loads visible.
+class GatedSource implements CapabilitySource {
+  Completer<List<AppRecord>> catalog = Completer<List<AppRecord>>();
+  Completer<List<AgentAppRecord>> installs = Completer<List<AgentAppRecord>>();
+  int catalogCalls = 0;
+  int installsCalls = 0;
+
+  @override
+  Future<List<AppRecord>> loadCatalog() {
+    catalogCalls++;
+    return catalog.future;
+  }
+
+  @override
+  Future<List<AgentAppRecord>> loadInstallations(String agentId) {
+    installsCalls++;
+    return installs.future;
+  }
+}
 
 void main() {
   group('CapabilityRegistry state derivation', () {
@@ -269,6 +291,52 @@ void main() {
   });
 
   group('CapabilityRegistry cache and revisions', () {
+    test('concurrent getSnapshot callers share one authoritative load', () async {
+      // The provider hands one registry to every UI area. When two areas ask
+      // for the same agent before the first load has finished, both must join
+      // the same in-flight load: otherwise the network doubles and the two
+      // areas can observe different snapshots of one authoritative world.
+      final source = GatedSource();
+      final registry = CapabilityRegistry(source);
+
+      final first = registry.getSnapshot('agent-1');
+      final second = registry.getSnapshot('agent-1');
+
+      expect(source.catalogCalls, 1,
+          reason: 'a second consumer must not start a duplicate catalog load');
+      expect(source.installsCalls, 1,
+          reason: 'a second consumer must not start a duplicate installs load');
+
+      source.catalog.complete([catalogApp('shared')]);
+      source.installs.complete(const []);
+
+      final a = await first;
+      final b = await second;
+      expect(a, same(b), reason: 'both consumers observe one snapshot instance');
+      expect(registry.snapshot('agent-1'), same(a));
+      expect(source.catalogCalls, 1);
+    });
+
+    test('a failed load does not poison later snapshot requests', () async {
+      final source = GatedSource();
+      final registry = CapabilityRegistry(source);
+
+      final failed = registry.getSnapshot('agent-1');
+      expect(source.catalogCalls, 1);
+      source.catalog.completeError(StateError('offline'));
+      await expectLater(failed, throwsStateError);
+
+      // The in-flight marker must be cleared on error, so a retry can load
+      // authoritative data instead of re-joining the failed future forever.
+      source.catalog = Completer<List<AppRecord>>();
+      source.installs = Completer<List<AgentAppRecord>>();
+      final retry = registry.getSnapshot('agent-1');
+      expect(source.catalogCalls, 2);
+      source.catalog.complete([catalogApp('shared')]);
+      source.installs.complete(const []);
+      expect((await retry).find('shared'), isNotNull);
+    });
+
     test('a cached snapshot is reused until invalidated', () async {
       final source = FakeSource(
         catalog: [catalogApp('only_app')],
