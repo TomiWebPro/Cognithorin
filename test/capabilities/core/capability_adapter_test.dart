@@ -115,6 +115,41 @@ void main() {
           CapabilityAdapter.fingerprint(source));
     });
 
+    test('an authoritative global disable cannot be masked by a stale manifest '
+        'flag', () {
+      // `is_available` is an AppRecord column written by PUT /apps/{app_id},
+      // not descriptor metadata. The v1 manifest column is unvalidated JSON
+      // and can keep an old copy; trusting it would leave a globally disabled
+      // app looking enabled and hide the change from cache invalidation.
+      final manifest = jsonEncode(<String, dynamic>{
+        'app_id': 'stale_flag_app',
+        'name': 'Stale Flag App',
+        'is_available': true,
+        'config_schema': const [],
+      });
+      final disabled = CapabilityAdapter.adaptAppRecord(AppRecord(
+        appId: 'stale_flag_app',
+        name: 'Stale Flag App',
+        isAvailable: false,
+        manifest: manifest,
+      ));
+      final enabled = CapabilityAdapter.adaptAppRecord(AppRecord(
+        appId: 'stale_flag_app',
+        name: 'Stale Flag App',
+        isAvailable: true,
+        manifest: manifest,
+      ));
+
+      expect(disabled.isAvailable, isFalse,
+          reason: 'the authoritative column wins over the stale manifest copy');
+      expect(enabled.isAvailable, isTrue);
+      expect(disabled.effectiveFingerprint,
+          isNot(enabled.effectiveFingerprint),
+          reason: 'a global disable must invalidate a cached snapshot');
+      expect(disabled.rawManifest['is_available'], true,
+          reason: 'the unvalidated manifest is preserved verbatim');
+    });
+
     test('a malformed manifest degrades to AppRecord identity without throwing',
         () {
       final d = CapabilityAdapter.adaptAppRecord(AppRecord(

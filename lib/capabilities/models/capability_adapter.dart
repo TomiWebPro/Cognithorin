@@ -74,7 +74,15 @@ class CapabilityAdapter {
     identity.putIfAbsent('timeout_seconds', () => record.timeoutSeconds);
     identity.putIfAbsent(
         'requires_confirmation', () => record.requiresConfirmation);
-    identity.putIfAbsent('is_available', () => record.isAvailable);
+    // Unlike the descriptive metadata above, `is_available` is authoritative
+    // backend state: it is an AppRecord column written by PUT /apps/{app_id}.
+    // The manifest column is unvalidated v1 JSON and can carry a stale copy of
+    // that flag. Letting the stale copy win would hide a global disable and
+    // keep an unusable capability in the agent's world. Force the column value
+    // into the identity (which also feeds the fingerprint used for cache
+    // invalidation), exactly as the authoritative app id is forced below. The
+    // original manifest stays verbatim in `rawManifest`/`rawManifestSource`.
+    identity['is_available'] = record.isAvailable;
 
     // `AppRecord.app_id` is the authoritative backend key: every install,
     // config and enable route addresses a capability by that id, while the
@@ -99,7 +107,9 @@ class CapabilityAdapter {
     final plugin = PluginIdentity.fromJson(identity);
     final tool = ToolSchema.fromJson(identity);
     final schemaVersion = _int(source['schema_version'], 1);
-    final isAvailable = _bool(source['is_available'] ?? record.isAvailable);
+    // Availability comes from the authoritative AppRecord column, never from
+    // the unvalidated manifest JSON (which may be stale or absent).
+    final isAvailable = record.isAvailable;
 
     final installationFields = source.containsKey('installation_settings')
         ? _fields(_nestedList(source['installation_settings'], 'fields'))
@@ -367,16 +377,6 @@ class CapabilityAdapter {
     if (v is List) return v.map((e) => e.toString()).toList();
     if (v == null) return const [];
     return [v.toString()];
-  }
-
-  static bool _bool(Object? v) {
-    if (v is bool) return v;
-    if (v is num) return v != 0;
-    if (v is String) {
-      final s = v.toLowerCase();
-      return s == 'true' || s == '1' || s == 'yes';
-    }
-    return false;
   }
 
   static int _int(Object? v, int fallback) {
