@@ -12,6 +12,7 @@ import '../services/backend_service.dart';
 import '../services/cache_service.dart';
 import '../reuseable_widgets/error_with_retry.dart';
 import '../reuseable_widgets/shimmer_widget.dart';
+import '../theme/theme.dart';
 import 'provider_form_screen.dart';
 import 'model_management_screen.dart';
 import 'model_test_provider_service.dart';
@@ -1845,20 +1846,41 @@ class _SettingsScreenState extends State<SettingsScreen>
         color: theme.colorScheme.surfaceContainerLow,
         child: Column(
           children: [
+            // The collapse affordance used to be a bare 44px InkWell with no
+            // accessible name: screen readers announced an unnamed tap target
+            // and the 44px height missed the 48dp minimum (UX-REVIEW #38/#67).
+            // Mirror the shared widgets' pattern — one labelled, tappable
+            // Semantics node with the visual icon + Tooltip excluded so the
+            // action is spoken exactly once, and AppSpacing.tapTarget for the
+            // hit area. The label flips with state so assistive tech knows what
+            // the next tap will do.
             SizedBox(
-              height: 44,
-              child: InkWell(
+              height: AppSpacing.tapTarget,
+              child: Semantics(
+                container: true,
+                button: true,
+                label: _sidebarExpanded ? 'Collapse sidebar' : 'Expand sidebar',
                 onTap: () =>
                     setState(() => _sidebarExpanded = !_sidebarExpanded),
-                child: Container(
-                  alignment: Alignment.center,
-                  child: AnimatedRotation(
-                    duration: const Duration(milliseconds: 200),
-                    turns: _sidebarExpanded ? 0.0 : 0.5,
-                    child: Icon(
-                      Icons.chevron_left,
-                      size: 22,
-                      color: theme.colorScheme.onSurfaceVariant,
+                child: ExcludeSemantics(
+                  child: Tooltip(
+                    message:
+                        _sidebarExpanded ? 'Collapse sidebar' : 'Expand sidebar',
+                    child: InkWell(
+                      onTap: () =>
+                          setState(() => _sidebarExpanded = !_sidebarExpanded),
+                      child: Container(
+                        alignment: Alignment.center,
+                        child: AnimatedRotation(
+                          duration: const Duration(milliseconds: 200),
+                          turns: _sidebarExpanded ? 0.0 : 0.5,
+                          child: Icon(
+                            Icons.chevron_left,
+                            size: 22,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -2286,45 +2308,63 @@ class _SidebarItem extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final foreground = selected
+        ? theme.colorScheme.onPrimaryContainer
+        : theme.colorScheme.onSurfaceVariant;
+    // A destination used to be ~40dp tall (10px padding + a 20px icon), with
+    // its name only as a sibling `Text` and its selected state conveyed by the
+    // container colour alone — screen readers announced an unnamed button and
+    // could not tell which tab was active (UX-REVIEW #38/#77, and #67 for the
+    // sibling collapse toggle). Follow the shared widgets' pattern: one
+    // labelled, tappable Semantics node carrying `selected`, with the visual
+    // icon/label and Tooltip excluded so nothing is announced twice. The
+    // Container's min-height guarantees a 48dp target in both expanded and
+    // icon-only (collapsed) states.
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-      child: Material(
-        color:
-            selected ? theme.colorScheme.primaryContainer : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            child: expanded
-                ? Row(
-                    children: [
-                      const SizedBox(width: 12),
-                      Icon(icon,
-                          size: 20,
-                          color: selected
-                              ? theme.colorScheme.onPrimaryContainer
-                              : theme.colorScheme.onSurfaceVariant),
-                      const SizedBox(width: 12),
-                      Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: selected
-                              ? theme.colorScheme.onPrimaryContainer
-                              : theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  )
-                : Center(
-                    child: Icon(icon,
-                        size: 20,
-                        color: selected
-                            ? theme.colorScheme.onPrimaryContainer
-                            : theme.colorScheme.onSurfaceVariant),
-                  ),
+      child: Semantics(
+        container: true,
+        button: true,
+        selected: selected,
+        label: label,
+        onTap: onTap,
+        child: ExcludeSemantics(
+          child: Tooltip(
+            message: label,
+            child: Material(
+              color: selected
+                  ? theme.colorScheme.primaryContainer
+                  : Colors.transparent,
+              borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                onTap: onTap,
+                child: Container(
+                  constraints:
+                      const BoxConstraints(minHeight: AppSpacing.tapTarget),
+                  alignment: Alignment.center,
+                  padding:
+                      const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
+                  child: expanded
+                      ? Row(
+                          children: [
+                            const SizedBox(width: AppSpacing.sm),
+                            Icon(icon, size: 20, color: foreground),
+                            const SizedBox(width: AppSpacing.sm),
+                            // Deliberately left as a bare Text: the label
+                            // overflow at large text scaling / mid-animation
+                            // is tracked separately as UX-REVIEW #363, and its
+                            // tripwire lives in a test owned by another loop.
+                            Text(
+                              label,
+                              style: TextStyle(fontSize: 13, color: foreground),
+                            ),
+                          ],
+                        )
+                      : Icon(icon, size: 20, color: foreground),
+                ),
+              ),
+            ),
           ),
         ),
       ),
