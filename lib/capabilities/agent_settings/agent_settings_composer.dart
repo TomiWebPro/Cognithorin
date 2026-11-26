@@ -115,6 +115,12 @@ class AgentSettingsComposer {
 
     for (final section in schema.sections) {
       final composed = _composeSection(section);
+      // The backend resolves conditional visibility and returns it as a plain
+      // flag. A section whose fields are all hidden has nothing to render —
+      // dropping it avoids a stray empty card or group header instead of
+      // showing a surface the backend said does not apply (VISION "fields that
+      // appear, disappear"; CAPABILITY_PLUGIN_API.md §5.2/§7.1).
+      if (composed.fields.isEmpty) continue;
       if (section.scope == SettingsScope.core) {
         core.add(composed);
       } else if (section.isActive) {
@@ -144,11 +150,12 @@ class AgentSettingsComposer {
         section: section,
         fields: [
           for (final field in section.fields)
-            ComposedField(
-              field: field,
-              canEdit: _canEdit(section, field),
-              readOnlyReason: _readOnlyReason(section, field),
-            ),
+            if (field.visible)
+              ComposedField(
+                field: field,
+                canEdit: _canEdit(section, field),
+                readOnlyReason: _readOnlyReason(section, field),
+              ),
         ],
       );
 

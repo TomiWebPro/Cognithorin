@@ -416,4 +416,42 @@ void main() {
       expect(field.readOnlyReason, ReadOnlyReason.legacyValue);
     });
   });
+
+  group('backend-resolved field visibility', () {
+    final schema = AgentSettingsSchema.fromMap(hiddenFieldSchemaMap);
+    final composed = const AgentSettingsComposer().compose(schema);
+
+    test('a field the backend hid is absent from the composed surface', () {
+      expect(
+        composed.coreSections.single.fields.map((field) => field.field.key),
+        ['name'],
+      );
+      expect(() => fieldWith(composed, 'agent_id'), throwsStateError);
+      // The app section's only field is hidden, so no empty section is left
+      // behind to produce a stray "App-contributed settings" group.
+      expect(composed.activeAppSections, isEmpty);
+      expect(composed.inactiveAppSections, isEmpty);
+    });
+
+    test('hiding a field does not delete its value from the declared schema', () {
+      final hidden = schema.sections
+          .expand((section) => section.fields)
+          .firstWhere((field) => field.key == 'agent_id');
+
+      expect(hidden.visible, isFalse);
+      expect(hidden.value, 'a1',
+          reason: 'hidden means not shown, not forgotten — the source map still holds it');
+    });
+
+    test('a field with no visible flag stays visible and editable', () {
+      final name = fieldWith(composed, 'name');
+      expect(name.field.visible, isTrue);
+      expect(name.canEdit, isTrue);
+    });
+
+    test('schemas without visibility flags are unaffected', () {
+      expect(compose().coreSections, hasLength(5));
+      expect(compose().activeAppSections, hasLength(1));
+    });
+  });
 }

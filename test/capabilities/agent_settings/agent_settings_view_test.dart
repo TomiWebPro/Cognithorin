@@ -525,4 +525,36 @@ void main() {
       expect(find.textContaining('Unsupported type'), findsNothing);
     });
   });
+
+  group('AgentSettingsView backend-resolved visibility', () {
+    testWidgets('hidden fields and their now-empty section are not rendered',
+        (tester) async {
+      await pumpView(
+        tester,
+        settings: const AgentSettingsComposer().compose(
+          AgentSettingsSchema.fromMap(hiddenFieldSchemaMap),
+        ),
+        onChanged: (_, _) {},
+      );
+
+      // The backend resolved these fields as hidden: the host must not show a
+      // control the backend said does not apply.
+      expect(fieldByKey('agent_id'), findsNothing);
+      expect(find.text('Agent ID'), findsNothing);
+      expect(find.text('Hidden preference'), findsNothing);
+      // The app section's only field was hidden, so neither the section nor a
+      // stray "App-contributed settings" group header is left behind.
+      expect(find.text('Mail notifications'), findsNothing);
+      expect(find.text('App-contributed settings'), findsNothing);
+      // The visible field of the same core section still renders and edits.
+      expect(fieldByKey('name'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: fieldByKey('name'),
+          matching: find.byType(TextField),
+        ),
+        findsOneWidget,
+      );
+    });
+  });
 }

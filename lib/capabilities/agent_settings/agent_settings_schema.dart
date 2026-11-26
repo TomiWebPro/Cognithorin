@@ -139,6 +139,13 @@ class ResolvedSettingsField {
   /// that would silently rewrite it (ACHIEVING_VISION.md §11).
   final bool legacy;
 
+  /// Whether the backend resolved this field as visible. Conditions are
+  /// evaluated server-side and returned as a plain boolean — the client does
+  /// not reimplement policy (CAPABILITY_PLUGIN_API.md §5.2). A field the
+  /// backend hides must not be rendered as if it were in effect; absence of
+  /// the flag means visible, so an older backend still shows its fields.
+  final bool visible;
+
   const ResolvedSettingsField({
     required this.key,
     required this.type,
@@ -155,6 +162,7 @@ class ResolvedSettingsField {
     this.options = const <SettingsFieldOption>[],
     this.problems = const <String>[],
     this.legacy = false,
+    this.visible = true,
   });
 
   factory ResolvedSettingsField.fromMap(
@@ -186,6 +194,7 @@ class ResolvedSettingsField {
       options: _parseOptions(map['options']),
       problems: _parseProblems(map['problems'] ?? map['warnings']),
       legacy: _asBool(map['legacy'], fallback: false),
+      visible: _asBool(map['visible'], fallback: true),
     );
   }
 

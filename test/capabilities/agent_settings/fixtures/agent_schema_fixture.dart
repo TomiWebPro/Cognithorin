@@ -317,6 +317,59 @@ const Map<String, dynamic> preservedLegacyValuesSchemaMap = {
   'unknown_fields': ['legacy_flag', 'app.old_mail.reply_to'],
 };
 
+/// A resolved schema where the backend marked fields hidden (`visible: false`).
+/// Conditions are evaluated server-side; the host honours the returned boolean
+/// rather than reimplementing them (CAPABILITY_PLUGIN_API.md §5.2/§7.1). A
+/// hidden field must not be rendered, and a section whose fields are all hidden
+/// must leave no stray empty card — while the value itself is not deleted.
+const Map<String, dynamic> hiddenFieldSchemaMap = {
+  'agent_revision': 7,
+  'sections': [
+    {
+      'id': 'core.identity',
+      'scope': 'core',
+      'label': 'Identity',
+      'fields': [
+        {
+          'key': 'name',
+          'type': 'string',
+          'label': 'Name',
+          'value': 'Alpha',
+          'source': 'agent_override',
+        },
+        {
+          // Derived and hidden: must not appear in the composed surface.
+          'key': 'agent_id',
+          'type': 'string',
+          'label': 'Agent ID',
+          'value': 'a1',
+          'source': 'derived',
+          'visible': false,
+        },
+      ],
+    },
+    {
+      'id': 'app.example_mail',
+      'scope': 'app',
+      'app_id': 'example_mail',
+      'state': 'enabled',
+      'label': 'Mail notifications',
+      'fields': [
+        {
+          // The only field of this section is hidden, so the whole section is
+          // dropped — no empty "App-contributed settings" card is left.
+          'key': 'app.example_mail.hidden_pref',
+          'type': 'boolean',
+          'label': 'Hidden preference',
+          'value': true,
+          'source': 'agent_override',
+          'visible': false,
+        },
+      ],
+    },
+  ],
+};
+
 /// Test helper: the fixture with one section's `state` overridden.
 Map<String, dynamic> schemaMapWithAppState(String sectionId, String state) {
   final sections = (composedAgentSchemaMap['sections'] as List)
