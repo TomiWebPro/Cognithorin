@@ -88,9 +88,10 @@ class TransportSecurity {
 
   static NetworkZone _zoneOfHost(String host) {
     // RFC 6761: `localhost` and any `*.localhost` name resolve to loopback.
-    if (host == 'localhost' ||
-        host == 'localhost.localdomain' ||
-        host.endsWith('.localhost')) {
+    // `localhost.localdomain` is NOT in that set: it is an ordinary /etc/hosts
+    // alias whose DNS entry can point anywhere, so treating it as loopback
+    // would let a public host receive cleartext credentials with no opt-in.
+    if (host == 'localhost' || host.endsWith('.localhost')) {
       return NetworkZone.loopback;
     }
     final v4 = _parseIpv4(host);
@@ -104,6 +105,16 @@ class TransportSecurity {
       }
       return NetworkZone.publicNetwork;
     }
+    // Every remaining local form is an IPv6 *literal*. A DNS name can never
+    // contain a colon (a colon in a URL authority denotes a port), so gate all
+    // literal checks on that. Without this gate, a public hostname beginning
+    // with the ULA/link-local hex prefixes — e.g. `fccdn.example.com`,
+    // `fd-backend.test`, `fe8relay.example` — matches the prefix checks below
+    // and is misclassified as localNetwork. That would (a) show the visible
+    // "local backend" cleartext opt-in for a public host and (b) let that
+    // opt-in authorize a plaintext username/password to it. Fail closed by
+    // treating every non-literal host as public.
+    if (!host.contains(':')) return NetworkZone.publicNetwork;
     // IPv6: loopback, unique-local (fc00::/7) and link-local (fe80::/10) are
     // local. An IPv4-mapped address inherits the embedded IPv4's zone.
     if (host.startsWith('::ffff:')) {
@@ -115,9 +126,9 @@ class TransportSecurity {
       return NetworkZone.localNetwork;
     }
     if (RegExp(r'^fe[89ab]').hasMatch(host)) return NetworkZone.localNetwork;
-    // Anything else (including an unparseable IPv6 literal or a DNS name) is
-    // treated as public so an ambiguous target can never silently receive a
-    // cleartext credential.
+    // Anything else (including an unparseable IPv6 literal) is treated as
+    // public so an ambiguous target can never silently receive a cleartext
+    // credential.
     return NetworkZone.publicNetwork;
   }
 

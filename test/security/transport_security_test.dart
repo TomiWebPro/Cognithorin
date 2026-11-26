@@ -62,6 +62,31 @@ void main() {
       expect(TransportSecurity.hostZone('not a url'), NetworkZone.invalid);
       expect(TransportSecurity.hostZone(''), NetworkZone.invalid);
     });
+
+    test('DNS names with IPv6-local-looking prefixes stay public', () {
+      // The ULA (fc00::/7) and link-local (fe80::/10) prefixes are hex
+      // *literal* ranges. A hostname that merely starts with those characters
+      // is still a DNS name and can resolve anywhere — it must never be
+      // classified as a local network just because of its first characters.
+      for (final url in [
+        'http://fccdn.example.com:4464',
+        'http://fd-backend.example',
+        'http://fe8relay.example.com:4464',
+        'http://feb-mail.test',
+        'http://localhost.localdomain:4464',
+      ]) {
+        expect(TransportSecurity.hostZone(url), NetworkZone.publicNetwork,
+            reason: url);
+      }
+      // Genuine IPv6 literals keep their local classification.
+      for (final url in [
+        'http://[fd00::1]:4464',
+        'http://[fe80::1]:4464',
+      ]) {
+        expect(TransportSecurity.hostZone(url), NetworkZone.localNetwork,
+            reason: url);
+      }
+    });
   });
 
   group('TransportSecurity.allowsCredentials', () {
@@ -113,6 +138,34 @@ void main() {
           reason: url,
         );
       }
+    });
+
+    test('the opt-in never authorizes IPv6-prefixed public DNS names', () {
+      // Regression: a public hostname starting with fc/fd/fe8 must not become
+      // eligible for a plaintext credential just because the LAN opt-in is on.
+      for (final url in [
+        'http://fccdn.example.com:4464/token',
+        'http://fd-backend.example/token',
+        'http://fe8relay.example.com:4464/token',
+        'http://localhost.localdomain:4464/token',
+      ]) {
+        expect(
+          TransportSecurity.allowsCredentials(
+            url,
+            allowLocalNetworkCleartext: true,
+          ),
+          isFalse,
+          reason: url,
+        );
+      }
+      // A real ULA/link-local literal is still allowed with the opt-in.
+      expect(
+        TransportSecurity.allowsCredentials(
+          'http://[fd00::1]:4464/token',
+          allowLocalNetworkCleartext: true,
+        ),
+        isTrue,
+      );
     });
 
     test('non-HTTP(S) schemes are refused', () {
@@ -180,6 +233,23 @@ void main() {
       await expectLater(
         () => withFakeHttp(fake, () => client.postRaw('/token')),
         throwsA(isA<CleartextCredentialsBlocked>()),
+      );
+      expect(fake.requests, isEmpty);
+    });
+
+    test('opt-in does not unlock a public DNS name starting with a ULA prefix',
+        () async {
+      client.setBaseUrl('http://fccdn.example.com:4464');
+      client.setAllowLocalNetworkCleartextCredentials(true);
+      await expectLater(
+        () => withFakeHttp(
+          fake,
+          () => client.postRaw('/token', body: {'username': 'admin'}),
+        ),
+        throwsA(
+          isA<CleartextCredentialsBlocked>()
+              .having((e) => e.zone, 'zone', NetworkZone.publicNetwork),
+        ),
       );
       expect(fake.requests, isEmpty);
     });

@@ -188,6 +188,12 @@ void main() {
 
       await pumpConnect(tester, 'http://backend.test:8000');
       expect(find.text(controlLabel), findsNothing);
+
+      // A public DNS name that merely begins with an IPv6 ULA/link-local hex
+      // prefix is still public. It must not be shown the "local backend"
+      // cleartext opt-in (which would authorize a plaintext password to it).
+      await pumpConnect(tester, 'http://fccdn.example.com:4464');
+      expect(find.text(controlLabel), findsNothing);
     });
   });
 
