@@ -35,7 +35,9 @@ class _ReadinessAppService extends AppService {
     String agentId, {
     bool enabledOnly = false,
   }) async =>
-      List<AgentAppRecord>.of(installed);
+      List<AgentAppRecord>.of(
+        enabledOnly ? installed.where((a) => a.isEnabled) : installed,
+      );
 
   @override
   Future<AgentAppRecord> getAgentApp(String agentId, String appId) async =>

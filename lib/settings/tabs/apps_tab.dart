@@ -5,6 +5,7 @@ import '../../capabilities/browser/capability_lifecycle.dart';
 import '../../capabilities/browser/capability_state_badge.dart';
 import '../../capabilities/browser/capability_state_chip.dart';
 import '../../capabilities/browser/config_readiness.dart';
+import '../../capabilities/browser/config_readiness_notice.dart';
 import '../../capabilities/browser/no_settings_dialog.dart';
 import '../../capabilities/browser/uninstall_impact.dart';
 import '../../capabilities/browser/missing_sources.dart';
@@ -1062,18 +1063,8 @@ class _AppsTabState extends State<AppsTab> {
                                           ),
                                         CapabilityStateBadge(lifecycle: lifecycle),
                                         if (readiness?.needsAttention ?? false)
-                                          Padding(
-                                            padding: const EdgeInsets.only(top: 2),
-                                            child: Tooltip(
-                                              message: readiness!.explanation,
-                                              child: Text(
-                                                readiness.label,
-                                                style: TextStyle(
-                                                    fontSize: 10,
-                                                    color: Colors.orange.shade800),
-                                              ),
-                                            ),
-                                          ),
+                                          ConfigReadinessNotice(
+                                              readiness: readiness!),
                                       ],
                                     ),
                                   ),
@@ -1912,6 +1903,26 @@ class _EnabledAppsSectionState extends State<_EnabledAppsSection> {
     return CapabilityLifecycle.sourceMissing(installed);
   }
 
+  /// The needs-configuration condition must be readable in the live-world card
+  /// too, not just in the catalog row. This backend auto-enables on install and
+  /// has no config validation, so an enabled row can be missing required
+  /// settings. Reusing the same pure, schema-driven observation the catalog uses
+  /// keeps the two views consistent and adds no app-specific rule. A source that
+  /// was unregistered has no manifest to read, so it yields an unreadable (and
+  /// therefore silent) observation rather than a guessed "configured" state.
+  ConfigReadiness _readinessFor(AgentAppRecord installed) {
+    for (final app in widget.allApps) {
+      if (app.appId == installed.appId) {
+        return inspectConfigReadiness(app, installed);
+      }
+    }
+    return const ConfigReadiness(
+      missingFields: <String>[],
+      declaredRequiredFields: 0,
+      schemaReadable: false,
+    );
+  }
+
   /// Only anomalous rows need a badge here. The card is already titled "Enabled
   /// Apps", so a second green "Enabled" label would be noise; an unavailable
   /// (or source-missing) row, on the other hand, must not masquerade as healthy.
@@ -1987,35 +1998,45 @@ class _EnabledAppsSectionState extends State<_EnabledAppsSection> {
                     style: TextStyle(fontSize: 12, color: Colors.grey)),
               )
             else
-              ..._enabledApps.map((installed) => ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.extension, size: 18),
-                    title: Text(_appName(installed.appId),
-                        style: const TextStyle(fontSize: 13)),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                            '${installed.appId}  ·  Updated ${_AppsTabState._formatTimestamp(installed.updatedAt)}',
-                            style: const TextStyle(
-                                fontSize: 11, color: Colors.grey)),
-                        // An enabled row is not necessarily a healthy one: the
-                        // backend's enabled list ignores availability and source
-                        // existence. Flag the anomaly with its real reason here
-                        // instead of letting it masquerade as a healthy app.
-                        if (_stateBadgeFor(installed) case final Widget badge)
-                          badge,
-                      ],
-                    ),
-                    trailing: installed.config != null &&
-                            installed.config!.isNotEmpty
-                        ? const Tooltip(
-                            message: 'Has configuration',
-                            child: Icon(Icons.tune, size: 16),
-                          )
-                        : null,
-                  )),
+              ..._enabledApps.map((installed) {
+                final readiness = _readinessFor(installed);
+                return ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.extension, size: 18),
+                  title: Text(_appName(installed.appId),
+                      style: const TextStyle(fontSize: 13)),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                          '${installed.appId}  ·  Updated ${_AppsTabState._formatTimestamp(installed.updatedAt)}',
+                          style: const TextStyle(
+                              fontSize: 11, color: Colors.grey)),
+                      // An enabled row is not necessarily a healthy one: the
+                      // backend's enabled list ignores availability and source
+                      // existence. Flag the anomaly with its real reason here
+                      // instead of letting it masquerade as a healthy app.
+                      if (_stateBadgeFor(installed) case final Widget badge)
+                        badge,
+                      // Nor does the enabled list mean the config is complete:
+                      // the backend auto-enables without validating required
+                      // fields, so surface the same needs-configuration
+                      // observation the catalog row shows. No dead action is
+                      // added — this card only reports the truth.
+                      if (readiness.needsAttention)
+                        ConfigReadinessNotice(readiness: readiness),
+                    ],
+                  ),
+                  trailing: installed.config != null &&
+                          installed.config!.isNotEmpty
+                      ? const Tooltip(
+                          message: 'Has configuration',
+                          child: Icon(Icons.tune, size: 16),
+                        )
+                      : null,
+                );
+              }),
             Align(
               alignment: Alignment.centerRight,
               child: TextButton.icon(
