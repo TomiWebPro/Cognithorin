@@ -45,6 +45,12 @@ class AgentSettingsView extends StatelessWidget {
         children.add(_section(context, section));
       }
     }
+    if (composed.preservedFields.isNotEmpty) {
+      children.add(_groupHeader('Preserved legacy values'));
+      for (final field in composed.preservedFields) {
+        children.add(_field(context, field));
+      }
+    }
     if (children.isEmpty) {
       return const Padding(
         padding: EdgeInsets.all(16),
@@ -113,9 +119,10 @@ class AgentSettingsView extends StatelessWidget {
     );
   }
 
-  /// An unknown type is shown as its raw value (JSON for structured data), not
-  /// run through [ResolvedSettingsField.displayValue]'s On/Off/list coercion —
-  /// that would present a value this client cannot interpret as a valid one.
+  /// An unknown type or a preserved legacy value is shown as its raw value
+  /// (JSON for structured data), not run through
+  /// [ResolvedSettingsField.displayValue]'s On/Off/list coercion — that would
+  /// present a value this client cannot interpret as a valid one.
   String _rawValue(Object? value) {
     if (value == null) return '-';
     if (value is Map || value is List) {
@@ -130,7 +137,12 @@ class AgentSettingsView extends StatelessWidget {
 
   Widget _field(BuildContext context, ComposedField composed) {
     final field = composed.field;
-    final unsupported = !field.isSupportedType;
+    final legacy = composed.readOnlyReason == ReadOnlyReason.legacyValue;
+    // A preserved value has no declared type, so it is rendered as raw data
+    // just like an unsupported type — but it gets the legacy badge, not an
+    // "unsupported type" one (the absence of a type is expected here).
+    final unsupported = !legacy && !field.isSupportedType;
+    final showRaw = legacy || unsupported;
     final editableBoolean =
         composed.canEdit && field.type == 'boolean' && onFieldChanged != null;
     return KeyedSubtree(
@@ -155,7 +167,7 @@ class AgentSettingsView extends StatelessWidget {
                     onChanged: (value) => onFieldChanged!(field.key, value),
                   )
                 else
-                  Text(unsupported ? _rawValue(field.value) : field.displayValue,
+                  Text(showRaw ? _rawValue(field.value) : field.displayValue,
                       style: const TextStyle(fontSize: 13)),
               ],
             ),

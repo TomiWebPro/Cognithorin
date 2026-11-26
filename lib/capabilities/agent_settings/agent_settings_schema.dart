@@ -96,6 +96,12 @@ class ResolvedSettingsField {
   /// invents a reason (ACHIEVING_VISION.md §5.3).
   final List<String> problems;
 
+  /// True for a value the backend preserved after a plugin update removed its
+  /// field (`unknown_fields`). A key the current schema no longer declares has
+  /// no write route, so it must stay read-only; the host never offers a control
+  /// that would silently rewrite it (ACHIEVING_VISION.md §11).
+  final bool legacy;
+
   const ResolvedSettingsField({
     required this.key,
     required this.type,
@@ -110,6 +116,7 @@ class ResolvedSettingsField {
     this.isSet = false,
     this.valid = true,
     this.problems = const <String>[],
+    this.legacy = false,
   });
 
   factory ResolvedSettingsField.fromMap(
@@ -139,6 +146,7 @@ class ResolvedSettingsField {
       isSet: _asBool(map['is_set'], fallback: false),
       valid: _asBool(map['valid'], fallback: true),
       problems: _parseProblems(map['problems'] ?? map['warnings']),
+      legacy: _asBool(map['legacy'], fallback: false),
     );
   }
 
@@ -221,13 +229,34 @@ class AgentSettingsSchema {
   final int revision;
   final List<SettingsSection> sections;
 
-  const AgentSettingsSchema({required this.revision, required this.sections});
+  /// Values the backend still holds for keys the current schema no longer
+  /// declares (`unknown_fields` on `GET /agents/{id}/settings`). They belong to
+  /// no section — a field absent from the schema cannot be grouped by it — so
+  /// they are carried separately and rendered as read-only legacy values
+  /// instead of being silently dropped (ACHIEVING_VISION.md §11).
+  final List<ResolvedSettingsField> preservedFields;
+
+  const AgentSettingsSchema({
+    required this.revision,
+    required this.sections,
+    this.preservedFields = const <ResolvedSettingsField>[],
+  });
 
   factory AgentSettingsSchema.fromMap(
     Map<String, dynamic> map, {
     Map<String, dynamic>? values,
     Map<String, dynamic>? sources,
   }) {
+    // `GET /agents/{id}/settings` returns `values`/`sources` beside the schema;
+    // a caller may also split them out explicitly. Both shapes must preserve
+    // the same values, including those of unknown/legacy keys.
+    final resolvedValues = values ?? (map['values'] is Map<String, dynamic>
+        ? map['values'] as Map<String, dynamic>
+        : null);
+    final resolvedSources = sources ?? (map['sources'] is Map<String, dynamic>
+        ? map['sources'] as Map<String, dynamic>
+        : null);
+
     final rawSections = map['sections'];
     final sections = <SettingsSection>[];
     if (rawSections is List) {
@@ -235,15 +264,35 @@ class AgentSettingsSchema {
         if (entry is Map<String, dynamic>) {
           sections.add(SettingsSection.fromMap(
             entry,
-            values: values,
-            sources: sources,
+            values: resolvedValues,
+            sources: resolvedSources,
           ));
         }
       }
     }
+
+    final preserved = <ResolvedSettingsField>[];
+    final rawUnknown = map['unknown_fields'];
+    if (rawUnknown is List) {
+      for (final entry in rawUnknown) {
+        if (entry is! String || entry.isEmpty) continue;
+        preserved.add(ResolvedSettingsField(
+          key: entry,
+          // A key without a declaration has no trusted type. Rendering it as
+          // raw data (never an editor) is the only honest option.
+          type: 'unknown',
+          label: entry,
+          value: resolvedValues?[entry],
+          source: resolvedSources?[entry] ?? 'unknown',
+          legacy: true,
+        ));
+      }
+    }
+
     return AgentSettingsSchema(
       revision: _asInt(map['agent_revision'] ?? map['revision'], fallback: 0),
       sections: sections,
+      preservedFields: List<ResolvedSettingsField>.unmodifiable(preserved),
     );
   }
 }

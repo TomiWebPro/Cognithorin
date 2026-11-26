@@ -281,6 +281,37 @@ const Map<String, dynamic> invalidValueSchemaMap = {
   ],
 };
 
+/// A resolved settings response carrying `unknown_fields`: values the backend
+/// preserved after an app update removed their field declarations
+/// (CAPABILITY_PLUGIN_API.md §7.1/§8, ACHIEVING_VISION.md §11). `values` sits
+/// beside the schema, as it does on `GET /agents/{id}/settings`. The values
+/// must survive composition and stay visible but read-only — there is no write
+/// route for a key the backend no longer declares.
+const Map<String, dynamic> preservedLegacyValuesSchemaMap = {
+  'agent_revision': 21,
+  'sections': [
+    {
+      'id': 'core.identity',
+      'scope': 'core',
+      'label': 'Identity',
+      'fields': [
+        {
+          'key': 'name',
+          'type': 'string',
+          'label': 'Name',
+          'value': 'Alpha',
+          'source': 'agent_override',
+        },
+      ],
+    },
+  ],
+  'values': {
+    'legacy_flag': true,
+    'app.old_mail.reply_to': 'old@example.test',
+  },
+  'unknown_fields': ['legacy_flag', 'app.old_mail.reply_to'],
+};
+
 /// Test helper: the fixture with one section's `state` overridden.
 Map<String, dynamic> schemaMapWithAppState(String sectionId, String state) {
   final sections = (composedAgentSchemaMap['sections'] as List)

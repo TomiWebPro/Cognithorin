@@ -259,4 +259,68 @@ void main() {
       expect(name.field.problems, isEmpty);
     });
   });
+
+  group('preserved legacy values', () {
+    final composed = const AgentSettingsComposer().compose(
+      AgentSettingsSchema.fromMap(preservedLegacyValuesSchemaMap),
+    );
+
+    test('unknown_fields are preserved with their resolved values', () {
+      expect(
+        composed.preservedFields.map((field) => field.field.key),
+        ['legacy_flag', 'app.old_mail.reply_to'],
+      );
+      expect(
+        composed.preservedFields.map((field) => field.field.value),
+        [true, 'old@example.test'],
+      );
+      for (final field in composed.preservedFields) {
+        expect(field.field.legacy, isTrue, reason: field.field.key);
+        expect(field.canEdit, isFalse, reason: field.field.key);
+        expect(field.readOnlyReason, ReadOnlyReason.legacyValue);
+      }
+    });
+
+    test('preserved fields do not leak into the declared sections', () {
+      expect(composed.coreSections.single.fields.map((f) => f.field.key),
+          ['name']);
+      expect(composed.activeAppSections, isEmpty);
+      expect(composed.inactiveAppSections, isEmpty);
+      expect(() => fieldWith(composed, 'legacy_flag'), throwsStateError);
+    });
+
+    test('a schema with no unknown_fields preserves nothing', () {
+      expect(compose().preservedFields, isEmpty);
+    });
+
+    test('a legacy flag on a declared field also blocks editing', () {
+      final legacyDeclared = AgentSettingsSchema.fromMap({
+        'sections': [
+          {
+            'id': 'core.identity',
+            'scope': 'core',
+            'label': 'Identity',
+            'fields': [
+              {
+                'key': 'name',
+                'type': 'string',
+                'label': 'Name',
+                'value': 'Old',
+                'source': 'agent_override',
+                'legacy': true,
+              },
+            ],
+          },
+        ],
+      });
+      final field = const AgentSettingsComposer()
+          .compose(legacyDeclared)
+          .coreSections
+          .single
+          .fields
+          .single;
+      expect(field.canEdit, isFalse);
+      expect(field.readOnlyReason, ReadOnlyReason.legacyValue);
+    });
+  });
 }

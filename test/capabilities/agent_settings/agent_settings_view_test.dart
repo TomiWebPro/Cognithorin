@@ -316,4 +316,43 @@ void main() {
       expect(find.textContaining('Problem:'), findsNothing);
     });
   });
+
+  group('AgentSettingsView preserved legacy values', () {
+    ComposedAgentSettings preserved() =>
+        const AgentSettingsComposer().compose(
+          AgentSettingsSchema.fromMap(preservedLegacyValuesSchemaMap),
+        );
+
+    testWidgets('keeps preserved values visible but read-only', (tester) async {
+      final calls = <String>[];
+      await pumpView(
+        tester,
+        settings: preserved(),
+        onChanged: (key, value) => calls.add('$key:$value'),
+      );
+
+      expect(find.text('Preserved legacy values'), findsOneWidget);
+      // Raw values, not displayValue coercion: a legacy boolean must not be
+      // presented as a meaningful On/Off setting this client can no longer
+      // interpret or write.
+      expect(valueOf(tester, 'legacy_flag'), 'true');
+      expect(valueOf(tester, 'app.old_mail.reply_to'), 'old@example.test');
+      expect(
+        find.descendant(
+          of: fieldByKey('legacy_flag'),
+          matching: find.text('Preserved legacy value — no longer in schema'),
+        ),
+        findsOneWidget,
+      );
+      expect(find.byType(Switch), findsNothing);
+      expect(calls, isEmpty);
+    });
+
+    testWidgets('does not mislabel a legacy value as an unsupported type',
+        (tester) async {
+      await pumpView(tester, settings: preserved());
+
+      expect(find.textContaining('Unsupported type'), findsNothing);
+    });
+  });
 }

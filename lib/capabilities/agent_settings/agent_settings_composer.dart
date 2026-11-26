@@ -33,6 +33,7 @@ enum ReadOnlyReason {
   appScoped,
   backendIgnored,
   unsupportedType,
+  legacyValue,
 }
 
 extension ReadOnlyReasonLabel on ReadOnlyReason {
@@ -43,6 +44,7 @@ extension ReadOnlyReasonLabel on ReadOnlyReason {
         ReadOnlyReason.appScoped => 'App setting — no write route yet',
         ReadOnlyReason.backendIgnored => 'Read-only — backend ignores this field',
         ReadOnlyReason.unsupportedType => 'Read-only — unsupported field type',
+        ReadOnlyReason.legacyValue => 'Preserved legacy value — no longer in schema',
       };
 }
 
@@ -77,11 +79,17 @@ class ComposedAgentSettings {
   final List<ComposedSection> activeAppSections;
   final List<ComposedSection> inactiveAppSections;
 
+  /// Preserved values for undeclared (`unknown_fields`) keys. They are owned
+  /// by no section and are always read-only: the backend no longer declares a
+  /// write route for them, so no editor may be offered.
+  final List<ComposedField> preservedFields;
+
   const ComposedAgentSettings({
     required this.revision,
     required this.coreSections,
     required this.activeAppSections,
     required this.inactiveAppSections,
+    this.preservedFields = const <ComposedField>[],
   });
 
   /// Declaration order: core first, then enabled app sections, then inactive
@@ -121,6 +129,14 @@ class AgentSettingsComposer {
       coreSections: core,
       activeAppSections: activeApps,
       inactiveAppSections: inactiveApps,
+      preservedFields: [
+        for (final field in schema.preservedFields)
+          ComposedField(
+            field: field,
+            canEdit: false,
+            readOnlyReason: ReadOnlyReason.legacyValue,
+          ),
+      ],
     );
   }
 
@@ -147,6 +163,7 @@ class AgentSettingsComposer {
       field.isSupportedType &&
       !field.derived &&
       !field.locked &&
+      !field.legacy &&
       writableFields.contains(field.key);
 
   ReadOnlyReason? _readOnlyReason(
@@ -154,6 +171,7 @@ class AgentSettingsComposer {
     ResolvedSettingsField field,
   ) {
     if (!section.isActive) return ReadOnlyReason.inactiveApp;
+    if (field.legacy) return ReadOnlyReason.legacyValue;
     if (field.derived) return ReadOnlyReason.derived;
     if (field.locked) return ReadOnlyReason.locked;
     if (!field.isSupportedType) return ReadOnlyReason.unsupportedType;
