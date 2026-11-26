@@ -254,7 +254,20 @@ class _ConnectContentState extends State<ConnectContent> {
   // HTTP to a local-network backend. Off by default: a cleartext LAN target is
   // refused until the user deliberately ticks the control shown beside the
   // address. Public cleartext hosts are never eligible, with or without this.
-  bool _allowLanCleartext = false;
+  //
+  // The decision is bound to the exact target URL, not kept as a bare bool.
+  // Consent to send a password over plain HTTP to LAN backend A is NOT consent
+  // to send it to LAN backend B: retargeting (editing Host/Port, a different QR
+  // or passkey, auto-detect) changes the URL, so this no longer matches and
+  // [_syncCredentialTransport] falls back to refusing credentials for the new
+  // target until the user ticks the visible control for *that* backend. As a
+  // plain bool it survived every retarget, so a single tick silently unlocked
+  // cleartext credentials for every later LAN backend in the session.
+  String? _lanCleartextOptInTarget;
+
+  /// Whether the user explicitly opted into cleartext credentials for [url].
+  bool _isLanCleartextOptedIn(String url) =>
+      _lanCleartextOptInTarget != null && _lanCleartextOptInTarget == url;
 
   /// Whether [url] is a cleartext local-network target — the only case where
   /// the transport policy allows credentials with an explicit opt-in.
@@ -273,11 +286,15 @@ class _ConnectContentState extends State<ConnectContent> {
   /// than being silently handed a LAN permission it can never legitimately use.
   /// Leaving the flag untouched for those targets also preserves the contract
   /// of callers that drive the connection service directly.
+  ///
+  /// The value comes from [_isLanCleartextOptedIn], so a retarget to a different
+  /// LAN backend resets both enforcement points to "refuse" even though the
+  /// user once opted into a different address earlier in this session.
   void _syncCredentialTransport(String targetUrl) {
     if (!_needsLanCleartextOptIn(targetUrl)) return;
-    widget.apiClient.setAllowLocalNetworkCleartextCredentials(_allowLanCleartext);
-    widget.backendService
-        .setAllowLocalNetworkCleartextCredentials(_allowLanCleartext);
+    final optedIn = _isLanCleartextOptedIn(targetUrl);
+    widget.apiClient.setAllowLocalNetworkCleartextCredentials(optedIn);
+    widget.backendService.setAllowLocalNetworkCleartextCredentials(optedIn);
   }
 
   /// The visible opt-in control, rendered only for a cleartext LAN target.
@@ -286,9 +303,13 @@ class _ConnectContentState extends State<ConnectContent> {
     return Padding(
       padding: const EdgeInsets.only(top: 12),
       child: CheckboxListTile(
-        value: _allowLanCleartext,
+        // Checked only for the URL the user actually approved. A different LAN
+        // target renders this unchecked, so the visible control (and the flag
+        // it drives) reflects the new backend's permission rather than a stale
+        // decision made for a previous address.
+        value: _isLanCleartextOptedIn(targetUrl),
         onChanged: (value) => setState(() {
-          _allowLanCleartext = value ?? false;
+          _lanCleartextOptInTarget = (value ?? false) ? targetUrl : null;
           _syncCredentialTransport(targetUrl);
         }),
         contentPadding: EdgeInsets.zero,

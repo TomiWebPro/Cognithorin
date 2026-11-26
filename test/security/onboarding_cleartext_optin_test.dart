@@ -309,5 +309,51 @@ void main() {
       expect(backend.token, 'jwt');
       expect(connectedCalls, 1);
     });
+
+    testWidgets('the opt-in is scoped to one LAN target and never carries to '
+        'a different backend', (tester) async {
+      backend.setAllowLocalNetworkCleartextCredentials(false);
+      await pumpConnect(tester, 'http://192.168.1.10:4464');
+      await reachCard(tester);
+
+      // Give cleartext credentials to backend A via the visible control.
+      await tester.ensureVisible(find.byType(CheckboxListTile));
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pump();
+      expect(apiClient.allowLocalNetworkCleartextCredentials, isTrue);
+
+      // Retarget to a *different* LAN backend through the editable fields.
+      await tester.tap(find.widgetWithText(TextButton, 'Choose Different'));
+      await tester.pump();
+      await tester.enterText(fieldByLabel('IP / Host'), '192.168.1.11');
+      await tester.enterText(fieldByLabel('Port'), '4464');
+      await withFakeHttp(fake, () async {
+        await tester.tap(find.widgetWithText(OutlinedButton, 'Test Connection'));
+        await pumpSettled(tester);
+      });
+      expect(find.text('Backend Found'), findsOneWidget);
+
+      // Consent for backend A must not unlock backend B: the checkbox is shown
+      // unchecked and both credential-enforcement points are reset to refuse.
+      expect(apiClient.allowLocalNetworkCleartextCredentials, isFalse);
+      expect(
+        tester.widget<CheckboxListTile>(find.byType(CheckboxListTile)).value,
+        isFalse,
+      );
+
+      // The Login button therefore refuses before posting a password to B.
+      await tapLogin(tester);
+      expect(fake.callCount('POST', '/token'), 0);
+      expect(backend.token, isNull);
+
+      // A fresh, visible decision for B is what unlocks its Login POST.
+      await tester.ensureVisible(find.byType(CheckboxListTile));
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pump();
+      expect(apiClient.allowLocalNetworkCleartextCredentials, isTrue);
+      await tapLogin(tester);
+      expect(fake.callCount('POST', '/token'), 1);
+      expect(backend.token, 'jwt');
+    });
   });
 }
