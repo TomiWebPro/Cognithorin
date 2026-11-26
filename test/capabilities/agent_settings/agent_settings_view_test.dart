@@ -899,4 +899,76 @@ void main() {
       expect(find.textContaining('Changed:'), findsNWidgets(2));
     });
   });
+
+  group('AgentSettingsView field description', () {
+    ComposedAgentSettings described() =>
+        const AgentSettingsComposer().compose(
+          AgentSettingsSchema.fromMap(describedFieldSchemaMap),
+        );
+
+    testWidgets('shows backend descriptions verbatim on core and app fields',
+        (tester) async {
+      await pumpView(tester, settings: described(), onChanged: (_, _) {});
+
+      expect(
+        find.descendant(
+          of: fieldByKey('context_window'),
+          matching: find.text('Maximum tokens kept in the rebuilt context.'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: fieldByKey('app.example_mail.address'),
+          matching: find.text('Replies are sent from this address.'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('a field without a description gets no help text',
+        (tester) async {
+      await pumpView(tester, settings: described(), onChanged: (_, _) {});
+
+      expect(
+        find.descendant(
+          of: fieldByKey('max_past_actions'),
+          matching: find.textContaining('tokens kept'),
+        ),
+        findsNothing,
+      );
+      // Only the two declared descriptions appear — neither was invented.
+      expect(find.textContaining('Maximum tokens kept'), findsOneWidget);
+      expect(find.textContaining('Replies are sent from'), findsOneWidget);
+    });
+
+    testWidgets('a described writable field keeps its honest editor',
+        (tester) async {
+      final calls = <String>[];
+      await pumpView(
+        tester,
+        settings: described(),
+        onChanged: (key, value) => calls.add('$key:$value'),
+      );
+
+      // The description is explanatory only; it neither blocks the write the
+      // PUT route honours nor grants one to the app-scoped field.
+      final editor = find.descendant(
+        of: fieldByKey('context_window'),
+        matching: find.byType(TextField),
+      );
+      await tester.ensureVisible(editor);
+      await tester.enterText(editor, '8192');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(calls, ['context_window:8192']);
+      expect(
+        find.descendant(
+          of: fieldByKey('app.example_mail.address'),
+          matching: find.byType(TextField),
+        ),
+        findsNothing,
+      );
+    });
+  });
 }

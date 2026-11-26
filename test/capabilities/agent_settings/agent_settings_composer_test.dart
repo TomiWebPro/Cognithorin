@@ -605,4 +605,44 @@ void main() {
       }
     });
   });
+
+  group('declared field descriptions', () {
+    final described = const AgentSettingsComposer().compose(
+      AgentSettingsSchema.fromMap(describedFieldSchemaMap),
+    );
+
+    test('core and app descriptions survive composition verbatim', () {
+      // CAPABILITY_PLUGIN_API.md §5 declares `description` on a field
+      // descriptor; it is backend-owned and must reach the view unchanged.
+      expect(fieldWith(described, 'context_window').field.description,
+          'Maximum tokens kept in the rebuilt context.');
+      expect(fieldWith(described, 'app.example_mail.address').field.description,
+          'Replies are sent from this address.');
+    });
+
+    test('a field without a description gets none invented', () {
+      expect(fieldWith(described, 'max_past_actions').field.description, isNull);
+      for (final field in compose().allSections.expand((s) => s.fields)) {
+        expect(field.field.description, isNull, reason: field.field.key);
+      }
+    });
+
+    test('a non-string description is ignored rather than coerced', () {
+      final field = ResolvedSettingsField.fromMap({
+        'key': 'context_window',
+        'type': 'integer',
+        'description': 4096,
+      });
+      expect(field.description, isNull,
+          reason: 'the host never fabricates help text from other types');
+    });
+
+    test('a description does not change backend-driven editability', () {
+      // The description is explanatory metadata only. A writable core key stays
+      // editable and a locked key stays read-only regardless of one.
+      expect(fieldWith(described, 'context_window').canEdit, isTrue);
+      expect(fieldWith(described, 'app.example_mail.address').canEdit, isFalse);
+      expect(fieldWith(described, 'max_past_actions').canEdit, isFalse);
+    });
+  });
 }

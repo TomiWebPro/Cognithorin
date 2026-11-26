@@ -243,6 +243,12 @@ class AgentSettingsView extends StatelessWidget {
 
   Widget _field(BuildContext context, ComposedField composed) {
     final field = composed.field;
+    // A backend-declared description explains what a field means or what
+    // constrains its value (CAPABILITY_PLUGIN_API.md §5). It is echoed verbatim
+    // like every other backend-owned string; a field that omits it gets no
+    // invented help text. VISION principle 10 asks that each effective value be
+    // explainable without guessing.
+    final description = field.description;
     final legacy = composed.readOnlyReason == ReadOnlyReason.legacyValue;
     // A preserved value has no declared type, so it is rendered as raw data
     // just like an unsupported type — but it gets the legacy badge, not an
@@ -273,6 +279,12 @@ class AgentSettingsView extends StatelessWidget {
                       style: const TextStyle(fontSize: 13)),
               ],
             ),
+            if (description != null && description.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Text(description,
+                    style: const TextStyle(fontSize: 11, color: Colors.grey)),
+              ),
             Wrap(
               spacing: 8,
               children: [

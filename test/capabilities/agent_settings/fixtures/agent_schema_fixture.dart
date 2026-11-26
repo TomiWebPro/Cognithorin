@@ -611,6 +611,61 @@ const Map<String, dynamic> changedAtSchemaMap = {
   ],
 };
 
+/// A resolved schema carrying the backend's field `description`
+/// (CAPABILITY_PLUGIN_API.md §5: a field descriptor's human-readable purpose /
+/// constraint, e.g. "Must be inside an allowed root."). VISION principle 10
+/// requires every effective value to be explainable; a host that parses the
+/// description but drops it hides this backend-owned explanation. Descriptions
+/// must be echoed verbatim, and a field that omits one must not get a fabricated
+/// help string.
+const Map<String, dynamic> describedFieldSchemaMap = {
+  'agent_revision': 14,
+  'sections': [
+    {
+      'id': 'core.context_window',
+      'scope': 'core',
+      'label': 'Context window',
+      'fields': [
+        {
+          'key': 'context_window',
+          'type': 'integer',
+          'label': 'Window size',
+          'value': 4096,
+          'source': 'agent_override',
+          'description': 'Maximum tokens kept in the rebuilt context.',
+        },
+        {
+          // No description: the host must not invent help text for it.
+          'key': 'max_past_actions',
+          'type': 'integer',
+          'label': 'Past actions',
+          'value': 15,
+          'source': 'global_policy',
+          'locked': true,
+          'locked_reason': 'pinned by global policy',
+        },
+      ],
+    },
+    {
+      'id': 'app.example_mail',
+      'scope': 'app',
+      'app_id': 'example_mail',
+      'state': 'enabled',
+      'label': 'Mail notifications',
+      'fields': [
+        {
+          'key': 'app.example_mail.address',
+          'type': 'string',
+          'label': 'Reply address',
+          'value': 'a@b.test',
+          'source': 'agent_override',
+          'description': 'Replies are sent from this address.',
+        },
+      ],
+    },
+  ],
+};
+
 /// Test helper: the fixture with one section's `state` overridden.
 Map<String, dynamic> schemaMapWithAppState(String sectionId, String state) {
   final sections = (composedAgentSchemaMap['sections'] as List)
