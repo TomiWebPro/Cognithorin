@@ -1,0 +1,17 @@
+{
+  "_comment": [
+    "Known backend plugin/app IDs. This list is the guard's source of truth.",
+    "IDs are allowed here, in test fixtures, and in backend manifests — never in",
+    "central lib/ Dart code. Adding an app here makes the guard cover it",
+    "automatically, so a new plugin cannot silently become an app-specific branch.",
+    "Keep IDs in sync with the backend catalog (discovered apps)."
+  ],
+  "app_ids": [
+    "agent_mail",
+    "agent_chat",
+    "agent_calendar",
+    "agent_tasks",
+    "example_mail",
+    "code_runner"
+  ]
+}
