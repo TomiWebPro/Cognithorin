@@ -190,4 +190,118 @@ void main() {
       expect(find.text(controlLabel), findsNothing);
     });
   });
+
+  /// The checkbox setting a flag is not enough on its own: the visible Login
+  /// button is where a password is actually entered, and the transport guard
+  /// must still refuse that POST for a non-loopback cleartext host. These tests
+  /// drive the real flow end to end (real `BackendConnectionService`, hermetic
+  /// [FakeHttp]): Test Connection reveals the card, then Login either refuses
+  /// before any `/token` POST (public, or LAN without the opt-in) or succeeds
+  /// only after the user ticks the visible control. The checkbox tests above
+  /// only assert the flag; these assert what actually goes on the wire.
+  group('visible Login path enforces the chosen credential policy', () {
+    late FakeHttp fake;
+    late ApiClient apiClient;
+    late BackendConnectionService backend;
+    late int connectedCalls;
+
+    setUp(() {
+      fake = FakeHttp();
+      apiClient = ApiClient();
+      backend = BackendConnectionService();
+      connectedCalls = 0;
+      // The root probe carries no credentials and is allowed on any scheme;
+      // only POST /token is guarded.
+      fake.jsonGet('', _rootBody);
+      fake.jsonPost('/token', {'access_token': 'jwt'});
+      fake.jsonGet('/users/me', {'username': 'admin'});
+    });
+
+    Finder fieldByLabel(String label) => find.byWidgetPredicate(
+          (widget) => widget is TextField && widget.decoration?.labelText == label,
+        );
+
+    Future<void> pumpConnect(WidgetTester tester, String url) async {
+      await withFakeHttp(fake, () async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: ConnectContent(
+                backendService: backend,
+                apiClient: apiClient,
+                onConnected: () => connectedCalls++,
+                initialUrl: url,
+                autoReconnect: false,
+              ),
+            ),
+          ),
+        );
+        await pumpSettled(tester);
+      });
+    }
+
+    /// Reach the "Backend Found" card the way a user does: "Test Connection"
+    /// with an empty password is a credential-less root probe.
+    Future<void> reachCard(WidgetTester tester) async {
+      await withFakeHttp(fake, () async {
+        await tester.tap(find.widgetWithText(OutlinedButton, 'Test Connection'));
+        await pumpSettled(tester);
+      });
+      expect(find.text('Backend Found'), findsOneWidget);
+      expect(fake.callCount('POST', '/token'), 0);
+    }
+
+    Future<void> tapLogin(WidgetTester tester) async {
+      await withFakeHttp(fake, () async {
+        await tester.enterText(fieldByLabel('Username'), 'admin');
+        await tester.enterText(fieldByLabel('Password'), 's3cret');
+        await tester.tap(find.widgetWithText(FilledButton, 'Login'));
+        await pumpSettled(tester);
+      });
+    }
+
+    testWidgets('the Login button refuses a public cleartext backend before '
+        'any credential POST', (tester) async {
+      backend.setAllowLocalNetworkCleartextCredentials(false);
+      await pumpConnect(tester, 'http://backend.test:4464');
+      await reachCard(tester);
+      // A public host has no legitimate opt-in control to tick.
+      expect(find.byType(CheckboxListTile), findsNothing);
+
+      await tapLogin(tester);
+
+      expect(fake.callCount('POST', '/token'), 0);
+      expect(backend.token, isNull);
+      expect(connectedCalls, 0);
+      expect(backend.error, contains('Refusing to send credentials'));
+    });
+
+    testWidgets('the visible opt-in is what unlocks a local-network Login',
+        (tester) async {
+      backend.setAllowLocalNetworkCleartextCredentials(false);
+      await pumpConnect(tester, 'http://192.168.1.10:4464');
+      await reachCard(tester);
+
+      expect(find.byType(CheckboxListTile), findsOneWidget);
+      expect(apiClient.allowLocalNetworkCleartextCredentials, isFalse);
+
+      await tapLogin(tester);
+      expect(fake.callCount('POST', '/token'), 0);
+      expect(backend.token, isNull);
+
+      // Tick the visible control: it must govern both credential-enforcement
+      // points before the next Login POST sends the password. It sits at the
+      // bottom of the card, below the viewport, so scroll it into view first.
+      await tester.ensureVisible(find.byType(CheckboxListTile));
+      await tester.pump();
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pump();
+      expect(apiClient.allowLocalNetworkCleartextCredentials, isTrue);
+
+      await tapLogin(tester);
+      expect(fake.callCount('POST', '/token'), 1);
+      expect(backend.token, 'jwt');
+      expect(connectedCalls, 1);
+    });
+  });
 }
