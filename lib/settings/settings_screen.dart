@@ -280,33 +280,68 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
   }
 
+  /// Quietly refetch all three lists after a reconnect so the active tab, its
+  /// scroll position and any open dialog stay mounted (UX-REVIEW #430).
+  ///
+  /// This used to swallow every failure in `catch (_) {}`. A failed reconnect
+  /// refresh therefore left stale providers/agents/apps on screen with no error,
+  /// retry or announcement (#260) — the user could not tell the data was out of
+  /// date. Keep the existing lists mounted (never set [_error] here, so an empty
+  /// but legitimately loaded shell still stays mounted across reconnects) and
+  /// surface one themed, spoken feedback message instead. Each loader reports
+  /// `false` when it swallowed a failure because it still had rows to show;
+  /// `Future.wait` only throws for the genuine empty-list case (which the
+  /// initial-load/retry path needs to rethrow into `ErrorWithRetry`).
   Future<void> _refreshInBackground() async {
+    var anyFailed = false;
     try {
-      await Future.wait([_loadProviders(), _loadAgents(), _loadApps()]);
-    } catch (_) {}
+      final results = await Future.wait<bool>([
+        _loadProviders(),
+        _loadAgents(),
+        _loadApps(),
+      ]);
+      anyFailed = results.contains(false);
+    } catch (_) {
+      // An empty list's loader rethrows so the initial load can show its retry
+      // view; on the quiet path that is simply a failed refresh.
+      anyFailed = true;
+    }
+    if (anyFailed && mounted) {
+      AppSnackBar.show(
+        context,
+        message: 'Could not refresh settings — showing last known values',
+        kind: AppFeedback.error,
+      );
+    }
   }
 
-  Future<void> _loadProviders() async {
+  /// Returns whether the fetch succeeded. A failure with non-empty cached rows
+  /// is reported as `false` rather than rethrown so [Future.wait] can surface it
+  /// on the quiet refresh path; the empty case still rethrows for the visible
+  /// initial-load/retry view.
+  Future<bool> _loadProviders() async {
     try {
       final providers = await _providerService.getProviders();
       _cache.set('settings:providers', providers, group: 'providers');
-      if (!mounted) return;
+      if (!mounted) return true;
       setState(() {
         _providers
           ..clear()
           ..addAll(providers);
         _providersLoaded = true;
       });
+      return true;
     } catch (_) {
-      if (_providers.isEmpty) { rethrow; }
+      if (_providers.isEmpty) rethrow;
+      return false;
     }
   }
 
-  Future<void> _loadAgents() async {
+  Future<bool> _loadAgents() async {
     try {
       final agents = await _agentService.getAgents();
       _cache.set('settings:agents', agents, group: 'agents');
-      if (!mounted) return;
+      if (!mounted) return true;
       setState(() {
         _agents
           ..clear()
@@ -314,24 +349,28 @@ class _SettingsScreenState extends State<SettingsScreen>
         _agentsLoaded = true;
       });
       _ensureFocusedAgentValid(agents);
+      return true;
     } catch (_) {
-      if (_agents.isEmpty) { rethrow; }
+      if (_agents.isEmpty) rethrow;
+      return false;
     }
   }
 
-  Future<void> _loadApps() async {
+  Future<bool> _loadApps() async {
     try {
       final apps = await _appService.getApps(all: true);
       _cache.set('settings:apps', apps, group: 'apps');
-      if (!mounted) return;
+      if (!mounted) return true;
       setState(() {
         _apps
           ..clear()
           ..addAll(apps);
         _appsLoaded = true;
       });
+      return true;
     } catch (_) {
-      if (_apps.isEmpty) { rethrow; }
+      if (_apps.isEmpty) rethrow;
+      return false;
     }
   }
 
