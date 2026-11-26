@@ -280,19 +280,29 @@ class _ConnectContentState extends State<ConnectContent> {
   /// Push the user's decision to both credential-enforcement points before a
   /// probe or login sends a username/password.
   ///
-  /// Only a cleartext LAN target activates the policy: that is exactly the case
-  /// the visible opt-in controls. Loopback and HTTPS need no permission, and a
-  /// public cleartext host must keep its own transport-level refusal rather
-  /// than being silently handed a LAN permission it can never legitimately use.
-  /// Leaving the flag untouched for those targets also preserves the contract
-  /// of callers that drive the connection service directly.
+  /// Every non-loopback cleartext target must configure the policy explicitly,
+  /// not just a LAN one. The connection layer treats an *unconfigured* policy
+  /// as the historical, permissive default for programmatic callers, so leaving
+  /// it untouched for a public cleartext target let the real onboarding flow
+  /// POST a plaintext password to an arbitrary host with no opt-in (#360) — the
+  /// transport guard only refused it when a test or caller had pre-set the flag
+  /// to false. Setting it here makes the decision the user can actually see:
+  /// the opt-in control is rendered only for a LAN target, so a public host is
+  /// always configured to "refuse" before any bytes leave the device.
   ///
-  /// The value comes from [_isLanCleartextOptedIn], so a retarget to a different
-  /// LAN backend resets both enforcement points to "refuse" even though the
-  /// user once opted into a different address earlier in this session.
+  /// Loopback and HTTPS keep the flag untouched: loopback is always eligible
+  /// and HTTPS is encrypted, so neither needs a decision, and this preserves
+  /// the contract of callers that drive the connection service directly.
+  ///
+  /// The value is [_needsLanCleartextOptIn] && [_isLanCleartextOptedIn], so a
+  /// retarget to a different backend — or to a public host — resets both
+  /// enforcement points to "refuse" even after an opt-in earlier in the session.
   void _syncCredentialTransport(String targetUrl) {
-    if (!_needsLanCleartextOptIn(targetUrl)) return;
-    final optedIn = _isLanCleartextOptedIn(targetUrl);
+    final uri = Uri.tryParse(targetUrl);
+    if (uri == null || uri.scheme.toLowerCase() != 'http') return;
+    if (TransportSecurity.hostZone(targetUrl) == NetworkZone.loopback) return;
+    final optedIn =
+        _needsLanCleartextOptIn(targetUrl) && _isLanCleartextOptedIn(targetUrl);
     widget.apiClient.setAllowLocalNetworkCleartextCredentials(optedIn);
     widget.backendService.setAllowLocalNetworkCleartextCredentials(optedIn);
   }

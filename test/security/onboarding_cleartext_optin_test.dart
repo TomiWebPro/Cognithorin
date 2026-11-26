@@ -282,6 +282,31 @@ void main() {
       expect(backend.error, contains('Refusing to send credentials'));
     });
 
+    testWidgets('a public cleartext Login is refused even when onboarding '
+        'never pre-configured the transport policy', (tester) async {
+      // The connection layer deliberately keeps an unconfigured policy
+      // permissive for programmatic callers. The real onboarding flow must
+      // therefore *actively* configure it for every non-loopback cleartext
+      // target, otherwise a password typed on this screen goes to an arbitrary
+      // public host with no opt-in at all (#360). Drive that exact path: no
+      // setAllowLocalNetworkCleartextCredentials() call in setup.
+      await pumpConnect(tester, 'http://backend.test:4464');
+      await reachCard(tester);
+
+      // Probing a public target already locked both credential enforcement
+      // points to "refuse" — there is no visible opt-in to tick for it.
+      expect(find.byType(CheckboxListTile), findsNothing);
+      expect(apiClient.allowLocalNetworkCleartextCredentials, isFalse);
+
+      await tapLogin(tester);
+
+      expect(fake.callCount('POST', '/token'), 0,
+          reason: 'A public cleartext Login must never send a password');
+      expect(backend.token, isNull);
+      expect(connectedCalls, 0);
+      expect(backend.error, contains('Refusing to send credentials'));
+    });
+
     testWidgets('the visible opt-in is what unlocks a local-network Login',
         (tester) async {
       backend.setAllowLocalNetworkCleartextCredentials(false);
