@@ -308,16 +308,65 @@ class CapabilityAdapter {
     }
 
     final missing = _missingRequired(descriptor, installation);
-    if (missing.isNotEmpty) {
+    final stale = _staleEnumValues(descriptor, installation);
+    if (missing.isNotEmpty || stale.isNotEmpty) {
+      final problems = <String>[
+        if (missing.isNotEmpty)
+          'missing required settings: ${missing.join(', ')}',
+        if (stale.isNotEmpty) 'invalid settings: ${stale.join(', ')}',
+      ];
       return CapabilityStateResult(
         CapabilityState.needsConfiguration,
-        'Installed but missing required settings: ${missing.join(', ')}.',
+        'Installed but ${problems.join('; ')}.',
       );
     }
     return const CapabilityStateResult(
       CapabilityState.enabled,
       'Installed, enabled and configuration satisfied.',
     );
+  }
+
+  /// Stored (or defaulted) values that the descriptor's own enum choices no
+  /// longer offer. The v1 backend stores config as unvalidated JSON: a manifest
+  /// update can remove a choice while the installation keeps the old value.
+  /// Reporting that capability as `enabled` would put an invalid configuration
+  /// into the agent's live world (VISION acceptance #15), so it is named here
+  /// and reported as `needs_configuration` instead of being silently coerced.
+  ///
+  /// Only constraints the descriptor itself declares are checked — no policy or
+  /// business rule is evaluated locally, and no backend state is invented.
+  /// Secrets are skipped: their values are write-only and never returned.
+  static List<String> _staleEnumValues(
+    CapabilityDescriptor descriptor,
+    CapabilityInstallation installation,
+  ) {
+    final stale = <String>[];
+    for (final field in descriptor.installationFields) {
+      // v1 declares choices as `type: string` plus an `enum` list; v2 uses
+      // `type: enum` plus `options`. Both normalise to a non-empty [options],
+      // so the choices — not the declared type — decide whether a constraint
+      // exists. A plain string field has no choices and cannot drift here.
+      if (field.secret || field.options.isEmpty) continue;
+      final value = installation.config.containsKey(field.key)
+          ? installation.config[field.key]
+          : field.defaultValue;
+      if (value == null) continue;
+      if (!field.options.any((option) => _sameWireValue(option.value, value))) {
+        stale.add(field.key);
+      }
+    }
+    return stale;
+  }
+
+  /// Cross-type equality for the loose wire values the unvalidated backend
+  /// emits (a numeric choice can be stored as a string and vice versa). This
+  /// matches the comparison the settings renderer uses, so the registry and the
+  /// form agree on whether a stored choice is still valid.
+  static bool _sameWireValue(Object? a, Object? b) {
+    if (a == b) return true;
+    if (a is num && b is num) return a.toDouble() == b.toDouble();
+    if (a == null || b == null) return false;
+    return a.toString() == b.toString();
   }
 
   /// Required, non-secret fields whose *effective* value is missing or empty.

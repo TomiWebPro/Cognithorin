@@ -615,5 +615,130 @@ void main() {
       expect(result.state, CapabilityState.unavailable);
       expect(result.reason, contains('not supported'));
     });
+
+    group('stored enum values after a manifest update', () {
+      CapabilityDescriptor enumDescriptor({
+        List<String> choices = const ['compact', 'full'],
+        String defaultValue = 'full',
+      }) =>
+          CapabilityAdapter.adaptAppRecord(AppRecord(
+            appId: 'view_app',
+            name: 'View App',
+            manifest: jsonEncode(<String, dynamic>{
+              'app_id': 'view_app',
+              'name': 'View App',
+              'config_schema': [
+                <String, dynamic>{
+                  'name': 'view_mode',
+                  'type': 'string',
+                  'enum': choices,
+                  'default': defaultValue,
+                },
+              ],
+            }),
+          ));
+
+      CapabilityInstallation enumInstallation(Map<String, dynamic> config) =>
+          CapabilityAdapter.adaptAgentAppRecord(AgentAppRecord(
+            agentId: 'agent-1',
+            appId: 'view_app',
+            isEnabled: true,
+            config: jsonEncode(config),
+          ));
+
+      test('a stored choice removed from the manifest needs configuration', () {
+        // The v1 backend keeps arbitrary config JSON and does not revalidate it
+        // when a manifest drops an enum choice. The host must not call this
+        // capability `enabled` with an invalid effective value.
+        final result = CapabilityAdapter.deriveState(
+          descriptor: enumDescriptor(),
+          installation: enumInstallation(const {'view_mode': 'legacy'}),
+        );
+
+        expect(result.state, CapabilityState.needsConfiguration);
+        expect(result.reason, contains('view_mode'));
+        expect(result.reason, contains('invalid settings'));
+      });
+
+      test('a stale default needs configuration when nothing is stored', () {
+        final result = CapabilityAdapter.deriveState(
+          descriptor: enumDescriptor(defaultValue: 'legacy'),
+          installation: enumInstallation(const {}),
+        );
+
+        expect(result.state, CapabilityState.needsConfiguration);
+        expect(result.reason, contains('view_mode'));
+      });
+
+      test('a still-declared choice stays enabled', () {
+        final result = CapabilityAdapter.deriveState(
+          descriptor: enumDescriptor(),
+          installation: enumInstallation(const {'view_mode': 'compact'}),
+        );
+
+        expect(result.state, CapabilityState.enabled);
+      });
+
+      test('numeric choices stored as strings are not treated as stale', () {
+        final descriptor = CapabilityAdapter.adaptAppRecord(AppRecord(
+          appId: 'rows_app',
+          name: 'Rows App',
+          manifest: jsonEncode(<String, dynamic>{
+            'app_id': 'rows_app',
+            'config_schema': [
+              <String, dynamic>{'name': 'rows', 'type': 'enum', 'enum': [10, 20]},
+            ],
+          }),
+        ));
+        final installation = CapabilityAdapter.adaptAgentAppRecord(AgentAppRecord(
+          agentId: 'agent-1',
+          appId: 'rows_app',
+          isEnabled: true,
+          config: jsonEncode(<String, dynamic>{'rows': '20'}),
+        ));
+
+        expect(
+          CapabilityAdapter.deriveState(
+            descriptor: descriptor,
+            installation: installation,
+          ).state,
+          CapabilityState.enabled,
+          reason: 'wire values are loosely typed; a numeric choice may be '
+              'stored as a string',
+        );
+      });
+
+      test('secret fields are never judged by enum choices', () {
+        final descriptor = CapabilityAdapter.adaptAppRecord(AppRecord(
+          appId: 'secret_app',
+          name: 'Secret App',
+          manifest: jsonEncode(<String, dynamic>{
+            'app_id': 'secret_app',
+            'config_schema': [
+              <String, dynamic>{
+                'name': 'token',
+                'type': 'password',
+                'enum': ['current'],
+              },
+            ],
+          }),
+        ));
+        final installation = CapabilityAdapter.adaptAgentAppRecord(AgentAppRecord(
+          agentId: 'agent-1',
+          appId: 'secret_app',
+          isEnabled: true,
+          config: jsonEncode(<String, dynamic>{'token': 'legacy'}),
+        ));
+
+        expect(
+          CapabilityAdapter.deriveState(
+            descriptor: descriptor,
+            installation: installation,
+          ).state,
+          CapabilityState.enabled,
+          reason: 'secret values are write-only and never returned',
+        );
+      });
+    });
   });
 }

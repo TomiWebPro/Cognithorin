@@ -157,6 +157,30 @@ void main() {
       expect(snapshot.find('stale_manifest_id'), isNull,
           reason: 'no phantom available capability from the stale manifest id');
     });
+
+    test('a stored enum choice removed by a manifest update moves the '
+        'capability to needs_configuration', () async {
+      final source = FakeSource(
+        catalog: [
+          catalogApp('view_app', configSchema: [
+            <String, dynamic>{
+              'name': 'view_mode',
+              'type': 'string',
+              'enum': ['compact', 'full'],
+            },
+          ]),
+        ],
+        installs: [
+          installation('view_app',
+              enabled: true, config: const {'view_mode': 'legacy'}),
+        ],
+      );
+
+      final entry = await CapabilityRegistry(source).load('agent-1');
+
+      expect(entry.find('view_app')?.state, CapabilityState.needsConfiguration);
+      expect(entry.find('view_app')?.reason, contains('view_mode'));
+    });
   });
 
   group('CapabilityRegistry cache and revisions', () {
