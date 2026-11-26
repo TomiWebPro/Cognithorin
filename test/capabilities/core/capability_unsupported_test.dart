@@ -50,6 +50,14 @@ void main() {
       expect(contributions, contains("field 'layout' type 'unknown_widget'"));
       expect(contributions, contains("surface 'world_map' type 'map'"));
       expect(contributions, contains("action 'teleport' type 'teleport'"));
+      expect(
+        contributions,
+        contains(
+          'plugin requires host 2.0.0 or newer '
+          '(this host ${CapabilityAdapterSupport.hostVersion})',
+        ),
+        reason: 'the fixture also requires a newer host contract',
+      );
 
       final derived = CapabilityAdapter.deriveState(descriptor: d);
       expect(derived.state, CapabilityState.unavailable);
@@ -170,6 +178,81 @@ void main() {
       expect(CapabilityAdapter.deriveState(descriptor: d).state,
           CapabilityState.unavailable,
           reason: 'an unknown nested contribution must not be silently enabled');
+    });
+
+    test('a declared host-version range outside this host is unsupported', () {
+      // CAPABILITY_PLUGIN_API.md §12: min_host/max_host are a distinct
+      // negotiation dimension. Reporting only schema/field/surface/action
+      // support would let a descriptor that requires a newer host be rendered
+      // and enabled as if this host understood it.
+      final tooNew = adapt(<String, dynamic>{
+        'schema_version': 2,
+        'plugin': <String, dynamic>{
+          'id': 'future_host',
+          'name': 'Future Host',
+          'min_host': '2.0.0',
+        },
+      });
+      final tooOld = adapt(<String, dynamic>{
+        'schema_version': 2,
+        'plugin': <String, dynamic>{
+          'id': 'old_host',
+          'name': 'Old Host',
+          'max_host': '0.9.0',
+        },
+      });
+
+      expect(
+        tooNew.unsupportedContributions(),
+        contains(
+          'plugin requires host 2.0.0 or newer '
+          '(this host ${CapabilityAdapterSupport.hostVersion})',
+        ),
+      );
+      expect(
+        tooOld.unsupportedContributions(),
+        contains(
+          'plugin requires host 0.9.0 or older '
+          '(this host ${CapabilityAdapterSupport.hostVersion})',
+        ),
+      );
+      expect(CapabilityAdapter.deriveState(descriptor: tooNew).state,
+          CapabilityState.unavailable);
+      expect(CapabilityAdapter.deriveState(descriptor: tooOld).state,
+          CapabilityState.unavailable);
+    });
+
+    test('a compatible host range stays supported and bounds are preserved', () {
+      final d = adapt(<String, dynamic>{
+        'schema_version': 2,
+        'plugin': <String, dynamic>{
+          'id': 'compatible_host',
+          'name': 'Compatible Host',
+          'min_host': '1.0.0',
+          'max_host': '2.0.0',
+        },
+      });
+
+      expect(d.plugin.minHost, '1.0.0');
+      expect(d.plugin.maxHost, '2.0.0');
+      expect(d.unsupportedContributions(), isEmpty,
+          reason: 'a declared bound this host satisfies is not unsupported');
+      expect(d.unsupported, isFalse);
+    });
+
+    test('an unparseable declared host bound is reported, not accepted', () {
+      final d = adapt(<String, dynamic>{
+        'schema_version': 2,
+        'plugin': <String, dynamic>{
+          'id': 'malformed_host',
+          'name': 'Malformed Host',
+          'min_host': 'future',
+        },
+      });
+
+      expect(d.unsupportedContributions(),
+          contains("plugin declares invalid host bound 'future'"));
+      expect(d.unsupported, isTrue);
     });
 
     test('an adapted secret never carries a value in the descriptor', () {

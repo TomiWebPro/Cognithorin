@@ -20,6 +20,7 @@ class PluginIdentity {
   final String license;
   final int api;
   final String minHost;
+  final String maxHost;
 
   const PluginIdentity({
     this.id = '',
@@ -31,6 +32,7 @@ class PluginIdentity {
     this.license = '',
     this.api = 0,
     this.minHost = '',
+    this.maxHost = '',
   });
 
   static PluginIdentity fromJson(Map<String, dynamic> json) {
@@ -48,6 +50,7 @@ class PluginIdentity {
       license: (p['license'] ?? '').toString(),
       api: _int(p['api'], 0),
       minHost: (p['min_host'] ?? '').toString(),
+      maxHost: (p['max_host'] ?? '').toString(),
     );
   }
 
@@ -374,6 +377,7 @@ class CapabilityDescriptor {
     if (!CapabilityAdapterSupport.schemaVersions.contains(schemaVersion)) {
       out.add('descriptor schema_version $schemaVersion');
     }
+    out.addAll(_unsupportedHostBounds(plugin));
     out.addAll(_unsupportedFieldContributions(installationFields));
 
     // Agent-settings fields are rendered by the settings composer. An unknown
@@ -401,6 +405,65 @@ class CapabilityDescriptor {
       }
     }
     return out;
+  }
+
+  /// Host compatibility declared by the plugin (`min_host`/`max_host`) is a
+  /// version dimension separate from `schema_version`, field types and surfaces
+  /// (CAPABILITY_PLUGIN_API.md §12). A descriptor that requires a newer — or
+  /// older — host than this one cannot be rendered, so it is named explicitly
+  /// rather than silently enabled. An absent bound declares no constraint; an
+  /// unparseable one is reported instead of being treated as a pass.
+  static List<String> _unsupportedHostBounds(PluginIdentity plugin) {
+    const host = CapabilityAdapterSupport.hostVersion;
+    final out = <String>[];
+    if (plugin.minHost.isNotEmpty) {
+      final cmp = _compareHostVersions(plugin.minHost, host);
+      if (cmp == null) {
+        out.add("plugin declares invalid host bound '${plugin.minHost}'");
+      } else if (cmp > 0) {
+        out.add('plugin requires host ${plugin.minHost} or newer (this host $host)');
+      }
+    }
+    if (plugin.maxHost.isNotEmpty) {
+      final cmp = _compareHostVersions(plugin.maxHost, host);
+      if (cmp == null) {
+        out.add("plugin declares invalid host bound '${plugin.maxHost}'");
+      } else if (cmp < 0) {
+        out.add('plugin requires host ${plugin.maxHost} or older (this host $host)');
+      }
+    }
+    return out;
+  }
+
+  /// Compare two dotted numeric versions segment by segment, padding missing
+  /// trailing segments with zero. Returns `null` when either value cannot be
+  /// parsed, so an unknown bound is never silently treated as compatible.
+  static int? _compareHostVersions(String a, String b) {
+    final left = _hostSegments(a);
+    final right = _hostSegments(b);
+    if (left == null || right == null) return null;
+    final length = left.length > right.length ? left.length : right.length;
+    for (var i = 0; i < length; i++) {
+      final x = i < left.length ? left[i] : 0;
+      final y = i < right.length ? right[i] : 0;
+      if (x != y) return x < y ? -1 : 1;
+    }
+    return 0;
+  }
+
+  static List<int>? _hostSegments(String raw) {
+    // Strip an optional pre-release/build suffix so `1.2.3-beta` and
+    // `1.2.3+4` compare by their numeric core.
+    final core = raw.trim().split(RegExp(r'[+\-]')).first;
+    if (core.isEmpty) return null;
+    final out = <int>[];
+    for (final part in core.split('.')) {
+      if (part.isEmpty) return null;
+      final segment = int.tryParse(part);
+      if (segment == null) return null;
+      out.add(segment);
+    }
+    return out.isEmpty ? null : out;
   }
 
   /// Unsupported parts of a single host-rendered field list. Absent `apply` is
@@ -443,6 +506,11 @@ class CapabilityDescriptor {
 /// advertised by `GET /capabilities` (CAPABILITY_PLUGIN_API.md §3, §5.1, §7.2).
 /// Kept as data so a later host can widen support without changing model shape.
 class CapabilityAdapterSupport {
+  /// The host contract version this client implements. Separate from the app
+  /// package version because descriptor compatibility negotiates against the
+  /// host, not against the release channel (CAPABILITY_PLUGIN_API.md §12).
+  static const String hostVersion = '1.0.0';
+
   static const int maxSchemaVersion = 2;
   static const Set<int> schemaVersions = {1, 2};
 
