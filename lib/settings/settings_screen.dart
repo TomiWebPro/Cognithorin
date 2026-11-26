@@ -735,6 +735,15 @@ class _SettingsScreenState extends State<SettingsScreen>
                         if (ctx.mounted) Navigator.pop(ctx);
                         _showSuccess('Agent $name created');
                       } catch (e) {
+                        // UX-REVIEW #360: a disconnect can dispose this shell
+                        // while the POST is in flight (the Add-Agent dialog can
+                        // be dismissed and the pushed Settings route popped).
+                        // The success path already guards at `if (!mounted)`
+                        // above; the failure path must not roll the optimistic
+                        // row back with `setState` on a disposed State. Mirror
+                        // the `_deleteProvider` guard. The dialog's own state is
+                        // guarded separately by `ctx.mounted` below.
+                        if (!mounted) return;
                         setState(() => _agents.removeWhere((a) => a.agentId == tempId));
                         // Keep the dialog mounted with every value intact so the
                         // user can fix the input and retry without retyping it.
