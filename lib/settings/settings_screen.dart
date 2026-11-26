@@ -678,6 +678,12 @@ class _SettingsScreenState extends State<SettingsScreen>
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
                         initialValue: primaryModel,
+                        // Without isExpanded the closed field lays its selected
+                        // item out at intrinsic width inside an unconstrained
+                        // Row, so a long `provider::model` ref overflows the
+                        // dialog at narrow widths / large OS text scaling.
+                        // Expanding constrains the value to the field width.
+                        isExpanded: true,
                         decoration: const InputDecoration(
                             labelText: 'Primary Model', border: OutlineInputBorder(), isDense: true),
                         items: [
@@ -694,6 +700,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                       const SizedBox(height: 12),
                       DropdownButtonFormField<String>(
                         initialValue: backupModel,
+                        // See the Primary Model field above: keep a long
+                        // selected ref inside the field instead of overflowing.
+                        isExpanded: true,
                         decoration: const InputDecoration(
                             labelText: 'Backup Model', border: OutlineInputBorder(), isDense: true),
                         items: [
