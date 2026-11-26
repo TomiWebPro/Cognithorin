@@ -179,8 +179,9 @@ class CapabilityAdapter {
     if (descriptor.unsupported) {
       return CapabilityStateResult(
         CapabilityState.unavailable,
-        'Descriptor schema v${descriptor.schemaVersion} is not supported by '
-            'this host (max v${CapabilityAdapterSupport.maxSchemaVersion}).',
+        'Descriptor not supported by this host: '
+            '${descriptor.unsupportedContributions().join('; ')}. '
+            'The installation is preserved but cannot be enabled.',
       );
     }
     if (!descriptor.isAvailable) {

@@ -63,6 +63,40 @@ enum CapabilityFieldType {
         return CapabilityFieldType.unknown;
     }
   }
+
+  /// Canonical wire spelling used by the host-contract support sets. The v1
+  /// spelling `password` is not a canonical type: it is normalised to
+  /// [secret] by [fromWire] before support is checked.
+  String get wireName {
+    switch (this) {
+      case CapabilityFieldType.string:
+        return 'string';
+      case CapabilityFieldType.secret:
+        return 'secret';
+      case CapabilityFieldType.integer:
+        return 'integer';
+      case CapabilityFieldType.number:
+        return 'number';
+      case CapabilityFieldType.boolean:
+        return 'boolean';
+      case CapabilityFieldType.enumeration:
+        return 'enum';
+      case CapabilityFieldType.path:
+        return 'path';
+      case CapabilityFieldType.directory:
+        return 'directory';
+      case CapabilityFieldType.hostList:
+        return 'host_list';
+      case CapabilityFieldType.stringList:
+        return 'string_list';
+      case CapabilityFieldType.duration:
+        return 'duration';
+      case CapabilityFieldType.json:
+        return 'json';
+      case CapabilityFieldType.unknown:
+        return '';
+    }
+  }
 }
 
 /// When a saved field value takes effect.
@@ -154,6 +188,12 @@ class FieldSchema {
   final Object? defaultValue;
   final bool secret;
   final CapabilityApplyTiming apply;
+
+  /// Declared apply timing before normalisation. Kept so a descriptor that
+  /// declares a timing the host does not understand can be named explicitly
+  /// instead of being confused with a field that declared no timing at all
+  /// (both normalise to [CapabilityApplyTiming.unknown]).
+  final String rawApply;
   final String group;
   final int order;
   final bool advanced;
@@ -188,6 +228,7 @@ class FieldSchema {
     this.defaultValue,
     this.secret = false,
     this.apply = CapabilityApplyTiming.unknown,
+    this.rawApply = '',
     this.group = '',
     this.order = 0,
     this.advanced = false,
@@ -261,6 +302,7 @@ class FieldSchema {
       defaultValue: json['default'],
       secret: type == CapabilityFieldType.secret || _bool(json['secret']),
       apply: CapabilityApplyTiming.fromWire((json['apply'] ?? '').toString()),
+      rawApply: (json['apply'] ?? '').toString(),
       group: (json['group'] ?? '').toString(),
       order: _int(json['order'], 0),
       advanced: _bool(json['advanced']),

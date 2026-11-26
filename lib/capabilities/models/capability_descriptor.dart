@@ -358,14 +358,108 @@ class CapabilityDescriptor {
     this.unknownFields = const {},
   });
 
-  /// True when this descriptor declares a schema version this host cannot
-  /// render. Such a capability must be shown as unsupported/unavailable, never
-  /// silently dropped or coerced.
-  bool get unsupported => schemaVersion > CapabilityAdapterSupport.maxSchemaVersion;
+  /// Every declared contribution this host cannot render, named explicitly so
+  /// a renderer can show "unsupported by this client" instead of silently
+  /// dropping or coercing it. Empty means the whole descriptor is renderable.
+  ///
+  /// This checks contributions, not just [schemaVersion]: a descriptor that
+  /// declares a supported version can still introduce an unknown field,
+  /// surface or action type. Tool parameters/outputs are deliberately out of
+  /// scope — they are the agent-facing schema, not host-rendered fields (v1
+  /// manifests legitimately declare output type `list`).
+  List<String> unsupportedContributions() {
+    final out = <String>[];
+    if (!CapabilityAdapterSupport.schemaVersions.contains(schemaVersion)) {
+      out.add('descriptor schema_version $schemaVersion');
+    }
+    for (final field in installationFields) {
+      if (!CapabilityAdapterSupport.fieldTypes.contains(field.type.wireName)) {
+        out.add("field '${field.key}' type '${field.rawType}'");
+      }
+      // An absent `apply` is normalised to `unknown` too; only a *declared*
+      // timing that the host does not understand is an unsupported part.
+      if (field.rawApply.isNotEmpty &&
+          !CapabilityAdapterSupport.applyTimings.contains(field.rawApply)) {
+        out.add("field '${field.key}' apply '${field.rawApply}'");
+      }
+      for (final condition in [
+        field.visibleWhen,
+        field.requiredWhen,
+        field.enabledWhen,
+      ]) {
+        final op = condition?.op;
+        if (op != null &&
+            op.isNotEmpty &&
+            !CapabilityAdapterSupport.conditionOps.contains(op)) {
+          out.add("condition op '$op'");
+        }
+      }
+    }
+    for (final surface in surfaces) {
+      if (!CapabilityAdapterSupport.surfaceTypes.contains(surface.type)) {
+        out.add("surface '${surface.id}' type '${surface.type}'");
+      }
+    }
+    for (final action in actions) {
+      if (!CapabilityAdapterSupport.actionTypes.contains(action.type)) {
+        out.add("action '${action.id}' type '${action.type}'");
+      }
+    }
+    return out;
+  }
+
+  /// True when any declared part of this descriptor cannot be rendered. Such a
+  /// capability must be shown as unsupported/unavailable, never silently
+  /// dropped or coerced.
+  bool get unsupported => unsupportedContributions().isNotEmpty;
 }
 
-/// The host's declared descriptor ceiling. Kept as a separate constant so a
-/// future host can raise support without changing model shape.
+/// The contributions this host understands, mirroring the `host_contract`
+/// advertised by `GET /capabilities` (CAPABILITY_PLUGIN_API.md §3, §5.1, §7.2).
+/// Kept as data so a later host can widen support without changing model shape.
 class CapabilityAdapterSupport {
   static const int maxSchemaVersion = 2;
+  static const Set<int> schemaVersions = {1, 2};
+
+  /// Canonical wire names only. v1 `password` is normalised to `secret` by the
+  /// adapter, so it is intentionally absent here.
+  static const Set<String> fieldTypes = {
+    'string',
+    'secret',
+    'integer',
+    'number',
+    'boolean',
+    'enum',
+    'path',
+    'directory',
+    'host_list',
+    'string_list',
+    'duration',
+    'json',
+  };
+  static const Set<String> applyTimings = {
+    'immediate',
+    'next_turn',
+    'restart',
+    'enable',
+    'never',
+  };
+  static const Set<String> conditionOps = {
+    'eq',
+    'neq',
+    'in',
+    'not_in',
+    'exists',
+    'matches',
+    'gt',
+    'lt',
+  };
+  static const Set<String> surfaceTypes = {
+    'status',
+    'messages',
+    'table',
+    'timeline',
+    'detail',
+  };
+  static const Set<String> actionTypes = {'form', 'message', 'button'};
 }
