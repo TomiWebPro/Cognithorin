@@ -1538,9 +1538,27 @@ class _SettingsScreenState extends State<SettingsScreen>
     try {
       await _providerService.deleteProvider(name);
       _cache.invalidateGroup('providers');
+      // A disconnect can dispose this shell while the DELETE is in flight;
+      // do not show a SnackBar through a dead context (UX-REVIEW #360).
+      if (!mounted) return;
       _showSuccess('$name deleted');
     } catch (e) {
-      setState(() => _providers.insert(idx, old));
+      // UX-REVIEW #407/#360: `idx` was captured before the await, but a
+      // background reload (`_onBackendChanged` → `_loadAll` →
+      // `_refreshInBackground`) or another delete can replace/shorten
+      // `_providers` in the meantime. Writing `old` back to that stale index
+      // corrupts a different row or throws a RangeError if the list shrank.
+      // Re-resolve by name, skip the rollback if a reload already restored the
+      // provider, and clamp the insertion point so a shorter list cannot make
+      // `insert` throw. A disconnect mid-request must not setState on a
+      // disposed State either, so guard `mounted` first.
+      if (!mounted) return;
+      setState(() {
+        final currentIdx = _providers.indexWhere((p) => p.name == name);
+        if (currentIdx < 0) {
+          _providers.insert(idx.clamp(0, _providers.length), old);
+        }
+      });
       _showError(e.toString());
     }
   }
