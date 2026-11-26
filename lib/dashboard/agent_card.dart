@@ -215,10 +215,15 @@ class AgentCard extends StatelessWidget {
                     // the primary connected card reads `openai — gpt-4o-mini`
                     // instead of leaking the delimiter (UX-REVIEW #523).
                     modelRefLabel(a.modelRef),
+                    // The old raw `fontSize: 12` overrode the bodySmall token and
+                    // had no line cap, so a long model key wrapped onto several
+                    // lines and pushed the metrics row down (UX-REVIEW #81/#455).
+                    // Inherit the themed bodySmall size and clip to one
+                    // ellipsised line like the ID row above.
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.primary,
-                      fontSize: 12,
                     ),
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],
@@ -268,9 +273,13 @@ class AgentCard extends StatelessWidget {
                     ),
                     Text(
                       'CW: ${a.contextWindow}',
+                      // `outline` is a border/divider role and fails text
+                      // contrast; the raw `fontSize: 11` bypassed the bodySmall
+                      // token (UX-REVIEW #81/#303). Use the surface-text role
+                      // and the themed size so metadata stays legible and scales
+                      // with the OS text setting.
                       style: theme.textTheme.bodySmall?.copyWith(
-                        color: theme.colorScheme.outline,
-                        fontSize: 11,
+                        color: theme.colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ],
