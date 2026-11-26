@@ -115,6 +115,30 @@ void main() {
         findsOneWidget,
       );
     });
+
+    testWidgets('a locked field shows the backend reason, not just a badge',
+        (tester) async {
+      await pumpView(tester);
+
+      // The generic badge alone cannot answer "why is this locked?" — the
+      // backend-reported locked_reason must be surfaced verbatim on that field.
+      expect(
+        find.descendant(
+          of: fieldByKey('max_past_actions'),
+          matching: find.text('Reason: pinned by global policy'),
+        ),
+        findsOneWidget,
+      );
+      // Unlocked fields must not fabricate a reason (no locked_reason in the
+      // schema for them).
+      expect(
+        find.descendant(
+          of: fieldByKey('name'),
+          matching: find.textContaining('Reason:'),
+        ),
+        findsNothing,
+      );
+    });
   });
 
   group('AgentSettingsView editing', () {

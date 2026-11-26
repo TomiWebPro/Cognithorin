@@ -158,6 +158,14 @@ class AgentSettingsView extends StatelessWidget {
                             ? Colors.grey
                             : Colors.orange.shade800),
                   ),
+                // "Locked by policy" alone does not answer *why*. The backend's
+                // locked_reason is parsed by the schema model but was dropped
+                // here, leaving the user unable to explain the effective value.
+                // Show it verbatim for locked fields; never invent one for the
+                // rest (CAPABILITY_PLUGIN_API.md §7.1).
+                if (field.locked && field.lockedReason != null)
+                  Text('Reason: ${field.lockedReason}',
+                      style: TextStyle(fontSize: 11, color: Colors.orange.shade800)),
               ],
             ),
           ],

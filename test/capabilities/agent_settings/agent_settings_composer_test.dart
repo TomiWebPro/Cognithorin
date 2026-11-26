@@ -119,10 +119,10 @@ void main() {
         fieldWith(composed, 'agent_id').readOnlyReason,
         ReadOnlyReason.derived,
       );
-      expect(
-        fieldWith(composed, 'max_past_actions').readOnlyReason,
-        ReadOnlyReason.locked,
-      );
+      final locked = fieldWith(composed, 'max_past_actions');
+      expect(locked.readOnlyReason, ReadOnlyReason.locked);
+      expect(locked.field.lockedReason, 'pinned by global policy',
+          reason: 'the composer must carry the backend reason through to the view');
       expect(
         fieldWith(composed, 'app.example_mail.notify_on_message').readOnlyReason,
         ReadOnlyReason.appScoped,
