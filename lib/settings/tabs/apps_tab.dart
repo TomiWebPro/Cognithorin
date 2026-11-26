@@ -13,6 +13,7 @@ import '../../capabilities/browser/missing_sources.dart';
 import '../../capabilities/browser/update_gap.dart';
 import '../../capabilities/browser/update_gap_notice.dart';
 import '../../capabilities/browser/inactive_settings_notice.dart';
+import '../../capabilities/browser/install_outcome.dart';
 import '../../capabilities/browser/settings_apply_state.dart';
 import '../../services/api_service/api_client.dart';
 import '../../services/cancel_token.dart';
@@ -1270,12 +1271,16 @@ class _AppsTabState extends State<AppsTab> {
     String appId, {
     Map<String, dynamic>? config,
   }) async {
-    await widget.appService.installApp(
+    final installed = await widget.appService.installApp(
       agentId,
       appId,
       config: config != null ? jsonEncode(config) : null,
     );
-    _showSuccess('App installed');
+    // Report the backend's auto-enable-on-install truth instead of implying a
+    // clean "installed, disabled" result the response did not return. Both the
+    // schema-less and the configure-with-install paths land here, so the gap is
+    // explained once, from the real is_enabled flag, with no invented state.
+    _showInstallSuccess(InstallOutcome.fromRecord(installed));
     _backgroundRefresh();
   }
 
@@ -1457,6 +1462,32 @@ class _AppsTabState extends State<AppsTab> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(msg), backgroundColor: Colors.green.shade600),
+    );
+  }
+
+  /// A successful install reads as "installed, disabled" in the capability API,
+  /// but this backend reports the new installation as already enabled. Keep the
+  /// short success line and add the backend-gap explanation only when the
+  /// response actually carries that flag, so the browser never claims an
+  /// auto-enable the backend did not do.
+  void _showInstallSuccess(InstallOutcome outcome) {
+    if (!mounted) return;
+    final notice = outcome.notice;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('App installed'),
+            if (notice != null) ...[
+              const SizedBox(height: 4),
+              Text(notice, style: const TextStyle(fontSize: 11)),
+            ],
+          ],
+        ),
+        backgroundColor: Colors.green.shade600,
+      ),
     );
   }
 }
