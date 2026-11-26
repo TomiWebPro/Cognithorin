@@ -72,7 +72,11 @@ void main() {
       await pumpView(tester);
 
       expect(valueOf(tester, 'app.legacy_notes.digest'), 'Off');
-      expect(find.text('inactive'), findsOneWidget);
+      // The declared state is stated, not a generic "inactive" tag: the user
+      // can answer why the preserved value is not in effect.
+      expect(find.text('disabled — excluded from the agent context'),
+          findsOneWidget);
+      expect(find.text('inactive'), findsNothing);
       expect(
         find.descendant(
           of: fieldByKey('app.legacy_notes.digest'),
@@ -80,6 +84,39 @@ void main() {
         ),
         findsOneWidget,
       );
+    });
+
+    testWidgets('each inactive state states its own reason', (tester) async {
+      // The explanation is state-driven, never app-specific: the same section
+      // with a different declared state reports that state instead.
+      await pumpView(
+        tester,
+        settings: const AgentSettingsComposer().compose(
+          AgentSettingsSchema.fromMap(
+            schemaMapWithAppState('app.legacy_notes', 'needs_configuration'),
+          ),
+        ),
+      );
+
+      expect(find.text('needs configuration — settings must be valid first'),
+          findsOneWidget);
+      expect(find.textContaining('disabled'), findsNothing);
+    });
+
+    testWidgets('an enabled app section is not labelled inactive',
+        (tester) async {
+      await pumpView(
+        tester,
+        settings: const AgentSettingsComposer().compose(
+          AgentSettingsSchema.fromMap(
+            schemaMapWithAppState('app.legacy_notes', 'enabled'),
+          ),
+        ),
+      );
+
+      expect(find.textContaining('excluded from the agent context'), findsNothing);
+      expect(find.textContaining('needs configuration'), findsNothing);
+      expect(find.text('Mail notifications'), findsOneWidget);
     });
 
     testWidgets('a set secret shows its state, never a fabricated value',

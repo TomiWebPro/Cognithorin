@@ -88,15 +88,19 @@ class AgentSettingsView extends StatelessWidget {
                     ),
                   ),
                   _scopeChip(section.section),
-                  if (section.section.isAppSection &&
-                      !section.section.isActive)
-                    const Padding(
-                      padding: EdgeInsets.only(left: 6),
-                      child: Text('inactive',
-                          style: TextStyle(fontSize: 11, color: Colors.grey)),
-                    ),
                 ],
               ),
+              // State why an app section is present but not in effect, on its
+              // own wrapping line so a long reason never clips the header.
+              // The explanation comes from the backend's declared lifecycle
+              // state; the client invents no reason of its own and echoes an
+              // unknown state verbatim.
+              if (section.section.isAppSection && !section.section.isActive)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(section.section.inactiveExplanation,
+                      style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                ),
               const Divider(height: 12),
               for (final field in section.fields) _field(context, field),
             ],

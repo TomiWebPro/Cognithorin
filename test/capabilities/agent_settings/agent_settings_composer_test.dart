@@ -79,6 +79,59 @@ void main() {
     });
   });
 
+  group('inactive section explanation', () {
+    ComposedAgentSettings composedWithState(String sectionId, String state) =>
+        const AgentSettingsComposer().compose(
+          AgentSettingsSchema.fromMap(
+            schemaMapWithAppState(sectionId, state),
+          ),
+        );
+
+    String explanationOf(ComposedAgentSettings composed, String sectionId) =>
+        composed.allSections
+            .firstWhere((section) => section.section.id == sectionId)
+            .section
+            .inactiveExplanation;
+
+    test('each declared inactive state states its own reason', () {
+      const expected = {
+        'disabled': 'disabled — excluded from the agent context',
+        'needs_configuration': 'needs configuration — settings must be valid first',
+        'unavailable': 'unavailable — source missing or incompatible',
+        'updating': 'updating — manifest reconciling',
+        'quarantined': 'quarantined — not executable',
+        'error': 'error — not executable',
+      };
+      for (final entry in expected.entries) {
+        expect(
+          explanationOf(composedWithState('app.legacy_notes', entry.key),
+              'app.legacy_notes'),
+          entry.value,
+          reason: entry.key,
+        );
+      }
+    });
+
+    test('an unknown state is echoed verbatim, never silently relabelled', () {
+      expect(
+        explanationOf(composedWithState('app.legacy_notes', 'future_state'),
+            'app.legacy_notes'),
+        'inactive: future_state',
+      );
+    });
+
+    test('core and enabled app sections have no inactive explanation', () {
+      final composed = compose();
+      for (final section in composed.coreSections) {
+        expect(section.section.inactiveExplanation, isEmpty,
+            reason: section.section.id);
+      }
+      // The fixture's mail section is enabled, so it applies and has nothing
+      // to explain even though it is app-scoped.
+      expect(explanationOf(composed, 'app.example_mail'), isEmpty);
+    });
+  });
+
   group('AgentSettingsComposer editability', () {
     test('only core keys the PUT route honours are editable', () {
       final composed = compose();

@@ -245,6 +245,28 @@ class SettingsSection {
   /// enabled; every other state keeps the values visible but inactive.
   bool get isActive => !isAppSection || state == 'enabled';
 
+  /// Why an inactive app section does not apply, from the backend's declared
+  /// lifecycle state (CAPABILITY_PLUGIN_API.md §6.1). A generic "inactive" tag
+  /// cannot answer the user's question of *why* the values are not in effect —
+  /// VISION requires that a disabled/blocked surface states its reason.
+  ///
+  /// Known states get a short, state-driven explanation; an unrecognised state
+  /// is shown verbatim so a newer backend contribution is never silently
+  /// relabelled (unknown-safe, CAPABILITY_PLUGIN_API.md §2 rule 3). Core and
+  /// active sections have nothing to explain and return an empty string.
+  String get inactiveExplanation {
+    if (isActive) return '';
+    return switch (state) {
+      'disabled' => 'disabled — excluded from the agent context',
+      'needs_configuration' => 'needs configuration — settings must be valid first',
+      'unavailable' => 'unavailable — source missing or incompatible',
+      'updating' => 'updating — manifest reconciling',
+      'quarantined' => 'quarantined — not executable',
+      'error' => 'error — not executable',
+      _ => 'inactive: $state',
+    };
+  }
+
   factory SettingsSection.fromMap(
     Map<String, dynamic> map, {
     Map<String, dynamic>? values,
