@@ -5,6 +5,7 @@ import '../../capabilities/browser/capability_lifecycle.dart';
 import '../../capabilities/browser/capability_state_badge.dart';
 import '../../capabilities/browser/no_settings_dialog.dart';
 import '../../capabilities/browser/uninstall_impact.dart';
+import '../../capabilities/browser/missing_sources.dart';
 import '../../services/api_service/api_client.dart';
 import '../../services/cancel_token.dart';
 import '../../services/api_service/app_service.dart';
@@ -813,6 +814,11 @@ class _AppsTabState extends State<AppsTab> {
       );
     }
 
+    // Installations whose registry row has gone (e.g. an unregistered app)
+    // have no catalog card to render them. Derive the truthful "source missing"
+    // state so they are never silently omitted from the world.
+    final missingSources = findMissingSourceInstallations(_apps, _agentApps);
+
     return Stack(
       children: [
         ListView.builder(
@@ -887,6 +893,11 @@ class _AppsTabState extends State<AppsTab> {
                     initialAgentId: _selectedAgentId,
                     focusToken: widget.focusToken,
                     onAgentChanged: _onAgentChanged,
+                  ),
+                  _MissingSourcesCard(
+                    entries: missingSources,
+                    agents: widget.agents,
+                    onUninstall: _uninstallApp,
                   ),
                 ],
               );
@@ -1346,6 +1357,95 @@ class _AppsTabState extends State<AppsTab> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(msg), backgroundColor: Colors.green.shade600),
+    );
+  }
+}
+
+/// Read-only browser for installations whose capability source has vanished.
+///
+/// These rows have no catalog card, so without this view they were a silent
+/// omission from the agent's world. Every line is derivable from the registry
+/// list and the per-agent installation list the tab already loads. No enable
+/// switch or Configure action is rendered: with no source they could never
+/// work, so withholding them is honest rather than a dead control. Uninstall
+/// is the one action that still works and is offered with its real impact.
+class _MissingSourcesCard extends StatelessWidget {
+  const _MissingSourcesCard({
+    required this.entries,
+    required this.agents,
+    required this.onUninstall,
+  });
+
+  final List<MissingSourceInstallation> entries;
+  final List<AgentRecord> agents;
+  final void Function(String agentId, String appId) onUninstall;
+
+  String _agentLabel(String agentId) {
+    for (final agent in agents) {
+      if (agent.agentId == agentId) return '${agent.name} ($agentId)';
+    }
+    return agentId;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (entries.isEmpty) return const SizedBox.shrink();
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.extension_off,
+                    size: 18, color: Theme.of(context).colorScheme.error),
+                const SizedBox(width: 8),
+                Text('Unavailable installations',
+                    style: Theme.of(context).textTheme.titleSmall),
+              ],
+            ),
+            const SizedBox(height: 8),
+            ...entries.map((entry) => ListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.extension_off, size: 18),
+                  // With no registry record there is no display name; the
+                  // installation's app id is the honest identifier.
+                  title: Text(entry.installation.appId,
+                      style: const TextStyle(fontSize: 13)),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '${_agentLabel(entry.agentId)}  ·  Updated '
+                        '${_AppsTabState._formatTimestamp(entry.installation.updatedAt)}',
+                        style: const TextStyle(fontSize: 11, color: Colors.grey),
+                      ),
+                      CapabilityStateBadge(lifecycle: entry.lifecycle),
+                      if (entry.hasStoredConfig)
+                        const Padding(
+                          padding: EdgeInsets.only(top: 2),
+                          child: Text(
+                            MissingSourceInstallation.configNotice,
+                            style: TextStyle(fontSize: 10, color: Colors.grey),
+                          ),
+                        ),
+                    ],
+                  ),
+                  trailing: IconButton(
+                    icon: const Icon(Icons.delete_outline,
+                        size: 18, color: Colors.red),
+                    tooltip: 'Uninstall',
+                    onPressed: () => onUninstall(
+                        entry.agentId, entry.installation.appId),
+                  ),
+                )),
+          ],
+        ),
+      ),
     );
   }
 }

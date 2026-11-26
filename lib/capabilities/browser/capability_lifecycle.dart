@@ -66,6 +66,41 @@ class CapabilityLifecycle {
 
   /// The enable/disable switch is one control; either side may still be legal.
   bool get canToggle => canEnable || canDisable;
+
+  /// A capability whose registry record has disappeared (for example after an
+  /// app was unregistered while its installations remained). This is the same
+  /// [CapabilityLifecycleState.unavailable] state as a registry row flagged
+  /// unavailable, with a reason that names the real cause.
+  ///
+  /// Everything here is derived from data the backend already returns — the
+  /// installation row and the registry's lack of a matching record. No app id
+  /// or other capability-specific rule is involved.
+  factory CapabilityLifecycle.sourceMissing(AgentAppRecord installation) {
+    final enabled = installation.isEnabled;
+    return CapabilityLifecycle(
+      state: CapabilityLifecycleState.unavailable,
+      label: 'Unavailable',
+      reason: 'Capability source is missing from the registry. Its installation '
+          'and history remain, but it cannot be enabled or configured. Stored '
+          'settings cannot be inspected without the source.',
+      installed: true,
+      enabled: enabled,
+      available: false,
+      canInstall: false,
+      // No source exists to execute, so enable would create a dead world.
+      canEnable: false,
+      // A corrective disable still works: the backend's disable route only
+      // needs the installation id. Clearing a stale enabled flag is honest.
+      canDisable: enabled,
+      // There is no manifest to render fields from; Configure would be a dead
+      // action, so it is withheld and explained instead.
+      canConfigure: false,
+      // Uninstall only needs the installation id and remains the user's way
+      // to clean up a capability that can no longer run.
+      canUninstall: true,
+      settingsInspectable: false,
+    );
+  }
 }
 
 /// Resolve [app] and its optional [installation] into a truthful lifecycle.
