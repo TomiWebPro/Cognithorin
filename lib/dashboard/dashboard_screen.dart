@@ -2462,7 +2462,21 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
             ),
           ),
           Flexible(
-            child: _loading
+            // UX-REVIEW #403: the spinner -> content/error/empty swap was silent
+            // to assistive technology — "Loading context..." simply unmounted
+            // and nothing announced the outcome. A dedicated StateAnnouncer
+            // sibling speaks the new state while leaving the resolved content's
+            // own controls (SelectableText, Retry/Refresh, Close) fully operable;
+            // an ExcludeSemantics wrapper would strip them from the tree.
+            child: StateAnnouncer(
+              message: _loading
+                  ? 'Loading context…'
+                  : _error != null
+                      ? 'Failed to load context'
+                      : _content!.isEmpty
+                          ? 'Context is empty'
+                          : 'Context loaded',
+              child: _loading
                 ? const Padding(
                     padding: EdgeInsets.all(40),
                     child: Center(
@@ -2537,6 +2551,7 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                               ],
                             ),
                           ),
+            ),
           ),
         ],
       ),

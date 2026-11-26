@@ -50,9 +50,9 @@ import 'package:flutter/material.dart';
 /// ```
 ///
 /// This is a non-interactive, layout-inert wrapper: it adds no tap target of
-/// its own. Adopted by the Settings shell (#469) and the dashboard body (#446);
-/// per-screen adoption for the remaining sites (notably the agent-context
-/// dialog's swap, #403) stays with each owning dept.
+/// its own. Adopted by the Settings shell (#469), the dashboard body (#446) and
+/// the agent-context dialog's swap (#403); adoption for any remaining sites
+/// stays with each owning dept.
 class StateAnnouncer extends StatelessWidget {
   const StateAnnouncer({
     super.key,
