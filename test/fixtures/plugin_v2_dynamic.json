@@ -1,0 +1,156 @@
+{
+  "_comment": [
+    "Synthetic v2 descriptor with dynamic settings (CAPABILITY_PLUGIN_API.md S4).",
+    "Covers the hard cases in one fixture: a NEW field absent from plugin_v1.json",
+    "(thread_view), a write-only SECRET with no value (smtp_password), and a",
+    "CONDITIONAL field (smtp_password.visible_when depends on allow_external).",
+    "It declares a supported messages surface and message action, so a host that",
+    "renders only advertised types can drive this plugin with zero central code.",
+    "IDs here are fixture-only, never in lib/."
+  ],
+  "schema_version": 2,
+  "plugin": {
+    "id": "example_mail",
+    "name": "Example Mail",
+    "version": "1.2.0",
+    "author": "dept/mem",
+    "icon": "✉",
+    "description": "Addressed messages and threads.",
+    "license": "MIT-0",
+    "api": 1,
+    "min_host": "1.0.0"
+  },
+  "tool": {
+    "parameters": [
+      {
+        "name": "op",
+        "type": "string",
+        "required": false,
+        "default": "inbox",
+        "enum": ["send", "inbox", "read", "reply"]
+      },
+      {"name": "to", "type": "string", "required": false},
+      {"name": "body", "type": "string", "required": false}
+    ],
+    "outputs": [
+      {"name": "success", "type": "boolean", "required": true},
+      {"name": "messages", "type": "list", "required": false}
+    ],
+    "timeout_seconds": 10,
+    "requires_confirmation": false
+  },
+  "installation_settings": {
+    "fields": [
+      {
+        "key": "max_rows",
+        "type": "integer",
+        "label": "Max rows",
+        "default": 20,
+        "min": 1,
+        "max": 50,
+        "apply": "immediate"
+      },
+      {
+        "key": "max_body_chars",
+        "type": "integer",
+        "label": "Max body chars",
+        "default": 2000,
+        "apply": "next_turn"
+      },
+      {
+        "key": "allow_external",
+        "type": "boolean",
+        "label": "Allow external mail",
+        "default": false,
+        "apply": "next_turn"
+      },
+      {
+        "key": "smtp_password",
+        "type": "secret",
+        "label": "SMTP password",
+        "required": false,
+        "write_only": true,
+        "apply": "next_turn",
+        "visible_when": {"field": "allow_external", "op": "eq", "value": true}
+      },
+      {
+        "key": "thread_view",
+        "type": "boolean",
+        "label": "Threaded view",
+        "default": false,
+        "apply": "immediate"
+      }
+    ]
+  },
+  "agent_settings": {
+    "sections": [
+      {
+        "id": "notifications",
+        "label": "Mail notifications",
+        "fields": [
+          {
+            "key": "notify_on_message",
+            "type": "boolean",
+            "label": "Notify on new mail",
+            "default": true,
+            "apply": "next_turn"
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": [
+    {
+      "id": "agent.message",
+      "label": "Send messages",
+      "reason": "Deliver a message to another agent or the owner.",
+      "default": true
+    },
+    {
+      "id": "net.smtp",
+      "label": "Send external mail",
+      "reason": "Only when external mail is enabled.",
+      "default": false
+    }
+  ],
+  "ui": {
+    "surfaces": [
+      {
+        "id": "mailbox",
+        "type": "messages",
+        "label": "Mail",
+        "order": 20,
+        "visible_when": {"state": ["enabled"]},
+        "data": {"op": "inbox", "max_rows": 20}
+      }
+    ],
+    "actions": [
+      {
+        "id": "send",
+        "type": "message",
+        "label": "Send message",
+        "submit_label": "Send",
+        "wake": "if_idle",
+        "visible_when": {"state": ["enabled"]},
+        "params": [
+          {"key": "to", "type": "string", "label": "To", "required": true},
+          {"key": "subject", "type": "string", "label": "Subject", "required": true},
+          {
+            "key": "body",
+            "type": "string",
+            "label": "Message",
+            "required": true,
+            "multiline": true,
+            "max_length": 4000
+          }
+        ]
+      }
+    ]
+  },
+  "lifecycle": {
+    "auto_enable": false,
+    "disable_behavior": "archive_tabs",
+    "uninstall_data": "keep_history_delete_config"
+  },
+  "events": ["message.sent", "message.received"]
+}

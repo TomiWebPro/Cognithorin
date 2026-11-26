@@ -1,0 +1,62 @@
+{
+  "_comment": [
+    "Synthetic v1 backend manifest (CAPABILITY_PLUGIN_API.md S4 v1 column).",
+    "This is the pre-adapter shape: app_id/parameters/outputs/config_schema,",
+    "no schema_version. The host adapts it on read into a v2 descriptor.",
+    "Fields use v1 names: config_schema entries are keyed by 'name' and use",
+    "the v1 type 'integer'. IDs here are fixture-only, never in lib/.",
+    "Paired with plugin_v2_dynamic.json to prove v1 -> v2 adaptation keeps",
+    "identity and config keys while adding fields with no frontend release."
+  ],
+  "app_id": "example_mail",
+  "name": "Example Mail",
+  "description": "Addressed messages and threads.",
+  "version": "1.1.0",
+  "author": "dept/mem",
+  "icon": "✉",
+  "parameters": [
+    {
+      "name": "op",
+      "type": "string",
+      "description": "Operation: send|inbox|read|reply (default inbox).",
+      "required": false,
+      "default": "inbox",
+      "enum": ["send", "inbox", "read", "reply"]
+    },
+    {
+      "name": "to",
+      "type": "string",
+      "description": "Recipient agent id for send/reply.",
+      "required": false
+    },
+    {
+      "name": "body",
+      "type": "string",
+      "description": "Message body for send/reply.",
+      "required": false
+    }
+  ],
+  "outputs": [
+    {"name": "success", "type": "boolean", "required": true},
+    {"name": "messages", "type": "list", "required": false}
+  ],
+  "config_schema": [
+    {
+      "name": "max_rows",
+      "type": "integer",
+      "label": "Max Rows",
+      "description": "Max rows listed per call (1-50).",
+      "required": false,
+      "default": 20
+    },
+    {
+      "name": "max_body_chars",
+      "type": "integer",
+      "label": "Max Body Chars",
+      "description": "Max stored body characters (1-4000).",
+      "required": false,
+      "default": 2000
+    }
+  ],
+  "timeout_seconds": 10
+}
