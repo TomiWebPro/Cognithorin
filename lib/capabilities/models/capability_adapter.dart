@@ -309,11 +309,15 @@ class CapabilityAdapter {
 
     final missing = _missingRequired(descriptor, installation);
     final stale = _staleEnumValues(descriptor, installation);
-    if (missing.isNotEmpty || stale.isNotEmpty) {
+    final mistyped = _invalidTypedValues(descriptor, installation);
+    if (missing.isNotEmpty || stale.isNotEmpty || mistyped.isNotEmpty) {
+      // A field can fail both the enum and the type check (for example a map
+      // stored where a scalar choice used to be). Name it once, not twice.
+      final invalid = <String>{...stale, ...mistyped}.join(', ');
       final problems = <String>[
         if (missing.isNotEmpty)
           'missing required settings: ${missing.join(', ')}',
-        if (stale.isNotEmpty) 'invalid settings: ${stale.join(', ')}',
+        if (invalid.isNotEmpty) 'invalid settings: $invalid',
       ];
       return CapabilityStateResult(
         CapabilityState.needsConfiguration,
@@ -356,6 +360,67 @@ class CapabilityAdapter {
       }
     }
     return stale;
+  }
+
+  /// Stored (or defaulted) values whose shape contradicts the field type the
+  /// descriptor declares. The v1 backend stores config as unvalidated JSON and
+  /// does not revalidate it after a manifest retype; reporting such a
+  /// capability as `enabled` would put a value the descriptor says cannot work
+  /// into the agent's live world (VISION acceptance #15).
+  ///
+  /// Only mechanical, shape-level checks of constraints the descriptor itself
+  /// declares are applied — no policy or business rule is evaluated locally,
+  /// and no backend state is invented. The v1 wire is loosely typed (handlers
+  /// coerce numeric and boolean-like strings), so those coercible scalars stay
+  /// valid; only values that cannot represent the declared type at all are
+  /// reported. Secrets are skipped: they are write-only and never returned.
+  static List<String> _invalidTypedValues(
+    CapabilityDescriptor descriptor,
+    CapabilityInstallation installation,
+  ) {
+    final invalid = <String>[];
+    for (final field in descriptor.installationFields) {
+      if (field.secret || field.type == CapabilityFieldType.unknown) continue;
+      final value = installation.config.containsKey(field.key)
+          ? installation.config[field.key]
+          : field.defaultValue;
+      if (value == null || (value is String && value.isEmpty)) continue;
+      if (!_valueFitsDeclaredType(value, field.type)) invalid.add(field.key);
+    }
+    return invalid;
+  }
+
+  /// Whether a stored value can represent [type] on the loosely typed v1 wire.
+  static bool _valueFitsDeclaredType(Object? value, CapabilityFieldType type) {
+    switch (type) {
+      case CapabilityFieldType.json:
+        // A JSON field may hold any JSON shape; the backend validates content.
+        return true;
+      case CapabilityFieldType.hostList:
+      case CapabilityFieldType.stringList:
+        return value is List;
+      case CapabilityFieldType.integer:
+      case CapabilityFieldType.number:
+      case CapabilityFieldType.duration:
+        if (value is num) return true;
+        if (value is String) return num.tryParse(value) != null;
+        // `bool` is not a `num` in Dart and cannot represent a numeric setting.
+        return false;
+      case CapabilityFieldType.string:
+      case CapabilityFieldType.path:
+      case CapabilityFieldType.directory:
+      case CapabilityFieldType.boolean:
+      case CapabilityFieldType.enumeration:
+        // Scalar on the wire. Loose scalar coercions are tolerated (v1 handlers
+        // coerce strings and booleans), but a collection can never be a scalar
+        // setting, so a manifest retype cannot leave a stale object visible as
+        // a valid value.
+        return value is! List && value is! Map;
+      case CapabilityFieldType.secret:
+      case CapabilityFieldType.unknown:
+        // Never judge a write-only secret or an unrecognised type.
+        return true;
+    }
   }
 
   /// Cross-type equality for the loose wire values the unvalidated backend

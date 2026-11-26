@@ -740,5 +740,92 @@ void main() {
         );
       });
     });
+
+    group('stored values that contradict the declared field type', () {
+      CapabilityDescriptor descriptorWith(List<dynamic> schema) =>
+          CapabilityAdapter.adaptAppRecord(AppRecord(
+            appId: 'typed_app',
+            name: 'Typed App',
+            manifest: jsonEncode(<String, dynamic>{
+              'app_id': 'typed_app',
+              'name': 'Typed App',
+              'config_schema': schema,
+            }),
+          ));
+
+      CapabilityInstallation typedInstallation(Map<String, dynamic> config) =>
+          CapabilityAdapter.adaptAgentAppRecord(AgentAppRecord(
+            agentId: 'agent-1',
+            appId: 'typed_app',
+            isEnabled: true,
+            config: jsonEncode(config),
+          ));
+
+      CapabilityState stateFor(
+        List<dynamic> schema,
+        Map<String, dynamic> config,
+      ) =>
+          CapabilityAdapter.deriveState(
+            descriptor: descriptorWith(schema),
+            installation: typedInstallation(config),
+          ).state;
+
+      test('a non-numeric value on an integer field needs configuration', () {
+        final result = CapabilityAdapter.deriveState(
+          descriptor: descriptorWith([
+            <String, dynamic>{
+              'name': 'max_rows',
+              'type': 'integer',
+              'default': 20,
+            },
+          ]),
+          installation: typedInstallation(const {'max_rows': 'not-a-number'}),
+        );
+
+        expect(result.state, CapabilityState.needsConfiguration);
+        expect(result.reason, contains('max_rows'));
+        expect(result.reason, contains('invalid settings'));
+      });
+
+      test('a numeric string on a numeric field is not treated as invalid', () {
+        // The v1 wire is loosely typed: handlers coerce numeric strings. Only a
+        // value that cannot represent the declared type at all is a problem.
+        expect(
+          stateFor([
+            <String, dynamic>{'name': 'max_rows', 'type': 'integer'},
+          ], const {'max_rows': '20'}),
+          CapabilityState.enabled,
+        );
+      });
+
+      test('a collection stored for a scalar field needs configuration', () {
+        // A manifest retype from a JSON/list field to a scalar leaves the old
+        // collection in unvalidated v1 config. Coercing it would invent state.
+        final result = CapabilityAdapter.deriveState(
+          descriptor: descriptorWith([
+            <String, dynamic>{'name': 'label', 'type': 'string'},
+          ]),
+          installation:
+              typedInstallation(const {'label': <String, dynamic>{'old': true}}),
+        );
+
+        expect(result.state, CapabilityState.needsConfiguration);
+        expect(result.reason, contains('label'));
+      });
+
+      test('a json field and a secret field are not type-judged', () {
+        expect(
+          stateFor([
+            <String, dynamic>{'name': 'payload', 'type': 'json'},
+            <String, dynamic>{'name': 'token', 'type': 'password'},
+          ], const {
+            'payload': <String, dynamic>{'any': 'shape'},
+            'token': <String, dynamic>{'odd': 'shape'},
+          }),
+          CapabilityState.enabled,
+          reason: 'json accepts any shape and secrets are write-only',
+        );
+      });
+    });
   });
 }
