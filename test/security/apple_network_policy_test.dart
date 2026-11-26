@@ -5,7 +5,9 @@
 ///
 /// iOS keeps App Transport Security enforced for the internet (no
 /// `NSAllowsArbitraryLoads`) and grants only a scoped local-network exception
-/// so a developer can reach a local/LAN backend. macOS grants the sandboxed app
+/// so a developer can reach a local/LAN backend. iOS 14+ separately requires a
+/// purpose string for that local-network access, or the system prompt has
+/// nothing to show and the LAN backend is unreachable. macOS grants the sandboxed app
 /// the outbound `network.client` entitlement it needs to reach any backend at
 /// all in both debug and release, without granting extra server privileges.
 library;
@@ -25,6 +27,13 @@ String _read(String path) => File(path).readAsStringSync();
 /// or documentation-only mention from satisfying the assertion.
 bool _keyIsTrue(String content, String key) =>
     RegExp('<key>$key</key>\\s*<true\\s*/>').hasMatch(content);
+
+/// The `<string>` value immediately following [key] in property-list XML, or
+/// `null` when the key is absent. Requires the value to be adjacent so a
+/// comment mentioning the key cannot satisfy the assertion.
+String? _stringFor(String content, String key) => RegExp(
+      '<key>$key</key>\\s*<string>([^<]*)</string>',
+    ).firstMatch(content)?.group(1);
 
 void main() {
   group('iOS App Transport Security', () {
@@ -48,6 +57,23 @@ void main() {
         reason: 'A developer must be able to reach a loopback/LAN backend '
             'over HTTP while ATS stays on for the internet.',
       );
+    });
+
+    test('local network access has a real purpose string for the iOS prompt',
+        () {
+      final description = _stringFor(plist, 'NSLocalNetworkUsageDescription');
+      expect(
+        description,
+        isNotNull,
+        reason: 'iOS 14+ requires a purpose string before an app may access '
+            'devices on the local network. Without it the system prompt has '
+            'no text and access to a LAN backend can be denied, making the '
+            'in-app cleartext opt-in unusable.',
+      );
+      final text = description!.toLowerCase();
+      expect(text.trim(), isNotEmpty);
+      expect(text, contains('local network'));
+      expect(text, contains('backend'));
     });
 
     test('ATS is never globally disabled for arbitrary hosts', () {

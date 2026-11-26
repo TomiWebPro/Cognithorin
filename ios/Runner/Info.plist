@@ -26,6 +26,14 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Camera is used to scan QR codes for connecting to the Cognithor backend</string>
+	<!-- iOS 14+ gates access to devices on the local network behind a system
+	     prompt. Without a purpose string that prompt has nothing to show and
+	     access to a locally hosted backend can be denied, making the in-app
+	     local-network cleartext opt-in unusable. This only explains local
+	     network use; App Transport Security below still requires TLS for the
+	     public internet. -->
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Cognithorin connects to a Cognithor backend on your local network so you can work with your agent.</string>
 	<!-- App Transport Security stays enforced (TLS required for internet hosts):
 	     NSAllowsArbitraryLoads is deliberately NOT set. Only cleartext to the
 	     local network / loopback is permitted so a developer can point the app
