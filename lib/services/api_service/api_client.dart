@@ -441,6 +441,35 @@ class ApiClient {
     return decrypted;
   }
 
+  /// Send a credential-bearing POST without following redirects.
+  ///
+  /// [_guardCredentialTransport] authorizes the *initial* request URI. Dart's
+  /// HTTP client follows 3xx responses by default and re-sends the body on
+  /// 307/308, which would deliver a plaintext password to whatever host a
+  /// redirect names — a host the guard never inspected. Building the request
+  /// explicitly lets us pin `followRedirects = false`, so a redirect surfaces
+  /// as a non-2xx response (a failed login) instead of an exfiltration. The
+  /// body encoding mirrors `http.post`: a String body goes through `body`, a
+  /// form map through `bodyFields` (which applies x-www-form-urlencoding).
+  Future<http.Response> _sendCredentialPost(
+    Uri uri, {
+    required Map<String, String> headers,
+    String? body,
+    Map<String, String>? bodyFields,
+  }) async {
+    final request = http.Request('POST', uri)
+      ..followRedirects = false
+      ..maxRedirects = 0;
+    request.headers.addAll(headers);
+    if (bodyFields != null) {
+      request.bodyFields = bodyFields;
+    } else if (body != null) {
+      request.body = body;
+    }
+    final streamed = await request.send();
+    return http.Response.fromStream(streamed);
+  }
+
   Future<Map<String, dynamic>> postRaw(
     String path, {
     Map<String, dynamic>? body,
@@ -458,13 +487,11 @@ class ApiClient {
       'Content-Type': 'application/json',
     };
     final response = await _httpWithCancel(
-      () => http
-          .post(
-            uri,
-            headers: headers,
-            body: body != null ? jsonEncode(body) : null,
-          )
-          .timeout(_timeout),
+      () => _sendCredentialPost(
+        uri,
+        headers: headers,
+        body: body != null ? jsonEncode(body) : null,
+      ).timeout(_timeout),
       cancelToken,
     );
     // `postRaw` is the plain **login** tier (`POST /token`). A 401 here means
@@ -599,13 +626,11 @@ class ApiClient {
       headers['Authorization'] = 'Bearer $_token';
     }
     final response = await _httpWithCancel(
-      () => http
-          .post(
-            uri,
-            headers: headers,
-            body: fields,
-          )
-          .timeout(_timeout),
+      () => _sendCredentialPost(
+        uri,
+        headers: headers,
+        bodyFields: fields,
+      ).timeout(_timeout),
       cancelToken,
     );
     // Form posts are never AES-wrapped on the request side; read an excluded
