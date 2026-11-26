@@ -599,8 +599,11 @@ class ApiClient {
     // body is still sent as plaintext credentials — guarding only uri.path
     // let that password reach a public cleartext host with no opt-in. Both
     // spellings must fail closed; ordinary paths keep the base URL in the
-    // refusal details (see [_guardCredentialTransport]).
-    if (path == '/token' || uri.path == '/token') {
+    // refusal details (see [_guardCredentialTransport]). The credential tier
+    // also pins `followRedirects = false` below so a 307/308 cannot re-send
+    // the plain password to a host the guard never inspected.
+    final credentialPost = path == '/token' || uri.path == '/token';
+    if (credentialPost) {
       _guardCredentialTransport(path);
     }
     // The backend skips the AES middleware for the excluded paths (see
@@ -611,14 +614,27 @@ class ApiClient {
     final requestBody = body != null
         ? (excluded ? body : _encryptBody(body))
         : null;
+    final encodedBody = requestBody != null ? jsonEncode(requestBody) : null;
     final response = await _httpWithCancel(
-      () => http
-          .post(
-            uri,
-            headers: _headers,
-            body: requestBody != null ? jsonEncode(requestBody) : null,
-          )
-          .timeout(_timeout),
+      // The initial-URI guard above is worthless if package:http then follows
+      // a 3xx and re-sends this body on a 307/308: a compromised/cleartext
+      // backend could redirect a plain /token POST to a public host the guard
+      // never inspected and harvest the password. Route the credential tier
+      // through the redirect-pinned sender (as postRaw/postForm already do);
+      // ordinary authenticated posts keep the platform default.
+      () => credentialPost
+          ? _sendCredentialPost(
+              uri,
+              headers: _headers,
+              body: encodedBody,
+            ).timeout(_timeout)
+          : http
+              .post(
+                uri,
+                headers: _headers,
+                body: encodedBody,
+              )
+              .timeout(_timeout),
       cancelToken,
     );
     return excluded ? _handleResponse(response) : _decryptResponse(response);

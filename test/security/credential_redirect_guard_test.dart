@@ -58,6 +58,31 @@ void main() {
     expect(request.followRedirects, isFalse);
   });
 
+  test('generic post() to /token does not allow a redirect to re-send the '
+      'password', () async {
+    // post() is an encryption-excluded tier at /token, so it carries a *plain*
+    // username/password just like postRaw/postForm. The initial-URI guard alone
+    // is not enough: package:http follows 3xx by default and re-sends the POST
+    // body on 307/308, so a redirect could deliver the plaintext credential to
+    // a host the guard never inspected. It must use the redirect-pinned sender.
+    await withFakeHttp(
+      fake,
+      () => client.post('/token', body: {
+        'username': 'admin',
+        'password': 's3cret',
+      }),
+    );
+
+    final request = fake.requests.single;
+    expect(
+      request.followRedirects,
+      isFalse,
+      reason: 'A 307/308 must not re-send the plaintext password to an '
+          'unapproved host that the credential guard never checked',
+    );
+    expect(request.maxRedirects, 0);
+  });
+
   test('the credential body is still sent intact with redirects disabled',
       () async {
     await withFakeHttp(
@@ -86,6 +111,22 @@ void main() {
       isTrue,
       reason: 'Only the credential tier is hardened; other verbs must not '
           'change their transport behaviour',
+    );
+  });
+
+  test('a generic post() to a non-credential path keeps redirects enabled',
+      () async {
+    fake.jsonPost('/plain', const <String, dynamic>{});
+    await withFakeHttp(
+      fake,
+      () => client.post('/plain', body: {'k': 'v'}),
+    );
+
+    final request = fake.requests.single;
+    expect(
+      request.followRedirects,
+      isTrue,
+      reason: 'Only the credential-bearing /token tier is hardened',
     );
   });
 }
