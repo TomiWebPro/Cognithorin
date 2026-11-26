@@ -213,3 +213,57 @@ class CapabilityRegistry {
     );
   }
 }
+
+/// The single, process-wide entry point for UI areas that consume capabilities.
+///
+/// Handing out one registry prevents two screens from keeping two competing
+/// caches of the same authoritative backend state. Installing a source
+/// ([configure]) always replaces the registry, so a session or owner change
+/// cannot leave a previous user's snapshot cached. A source is never invented:
+/// [registry] throws until a caller supplies one.
+class CapabilityRegistryProvider {
+  CapabilityRegistryProvider._();
+
+  static final CapabilityRegistryProvider instance =
+      CapabilityRegistryProvider._();
+
+  CapabilitySource? _source;
+  CapabilityRegistry? _registry;
+
+  /// Whether a source has been installed. Does not create a registry or do I/O.
+  bool get isConfigured => _source != null;
+
+  /// Install or replace the authoritative source (for example after login or
+  /// a session change). Every cached snapshot is discarded with the old
+  /// registry; no backend state is fabricated to fill the gap.
+  void configure(CapabilitySource source) {
+    _source = source;
+    _registry = null;
+  }
+
+  /// The shared registry. Throws a [StateError] before [configure] so a caller
+  /// cannot accidentally work against a source it never supplied.
+  CapabilityRegistry get registry {
+    final source = _source;
+    if (source == null) {
+      throw StateError(
+        'CapabilityRegistryProvider.configure(source) must be called before '
+        'the shared registry is accessed.',
+      );
+    }
+    return _registry ??= CapabilityRegistry(source);
+  }
+
+  /// Whether a snapshot for [agentId] is cached in the shared registry.
+  /// Never performs network I/O or creates a registry.
+  bool isCached(String agentId) => _registry?.isCached(agentId) ?? false;
+
+  /// Drop all cached snapshots while keeping the configured source.
+  void invalidateAll() => _registry?.invalidateAll();
+
+  /// Forget the source and every cached snapshot (for example on logout).
+  void clear() {
+    _source = null;
+    _registry = null;
+  }
+}
