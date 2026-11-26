@@ -226,6 +226,33 @@ void main() {
       expect(SettingsValueCodec.encode(_spec('hosts'), ['a', 'b']), 'a, b');
       expect(SettingsValueCodec.encode(_spec('max_rows'), null), '');
     });
+
+    test('json fields encode structured defaults as valid JSON text', () {
+      // A json field's default may be a real map/list, not pre-serialised text.
+      // Rendering Dart's toString() ("{a: 1}") would fail the field's own JSON
+      // validator and block every save until the user retypes it by hand.
+      final spec = SettingsFieldSpec.fromJson({
+        'key': 'payload',
+        'type': 'json',
+        'default': {'a': 1, 'b': [2, 3]},
+      });
+      final text = SettingsValueCodec.encode(spec, spec.defaultValue);
+      final decoded = SettingsValueCodec.decode(spec, text);
+      expect(text, '{"a":1,"b":[2,3]}');
+      expect(decoded.error, isNull);
+      expect(SettingsValidator.validate(spec, decoded.value), isNull);
+
+      // The controller holds the same JSON text as a typed value, so no edit
+      // and no save has to round-trip a raw map.
+      final c = SettingsFormController.fromDescriptor(fieldJson: [
+        {'key': 'payload', 'type': 'json', 'default': {'a': 1, 'b': [2, 3]}},
+      ]);
+      expect(c.value('payload'), '{"a":1,"b":[2,3]}');
+      expect(c.validateText('payload', c.value('payload') as String), isNull);
+      c.setValue('payload', {'x': true});
+      expect(c.value('payload'), '{"x":true}');
+      expect(c.snapshot.values['payload'], '{"x":true}');
+    });
   });
 
   group('whole-number integers stay typed across the pipeline', () {

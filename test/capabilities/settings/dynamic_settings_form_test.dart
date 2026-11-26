@@ -418,6 +418,40 @@ void main() {
     expect(controller.isSecretSet('token'), isFalse);
   });
 
+  testWidgets('structured json default renders valid JSON and saves without retyping',
+      (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final controller = SettingsFormController.fromDescriptor(fieldJson: [
+      {
+        'key': 'payload',
+        'type': 'json',
+        'label': 'Payload',
+        'default': {'a': 1, 'b': [2, 3]},
+      },
+    ]);
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      received = snapshot;
+    }));
+
+    final input = tester.widget<TextFormField>(
+      find.descendant(
+          of: _input('payload'), matching: find.byType(TextFormField)),
+    );
+    // A structured default must render as JSON text, not Dart's `{a: 1}`
+    // (which fails the field's own validator and blocks every save).
+    expect(input.controller!.text, '{"a":1,"b":[2,3]}');
+
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(received, isNotNull);
+    expect(find.text('Invalid JSON'), findsNothing);
+    expect(received!.values['payload'], '{"a":1,"b":[2,3]}');
+  });
+
   testWidgets('unknown field type is preserved read-only, not coerced',
       (tester) async {
     configureView(tester);

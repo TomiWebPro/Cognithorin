@@ -420,7 +420,12 @@ class SettingsValueCodec {
       final whole = _wholeInt(value);
       if (whole != null) return whole.toString();
     }
-    if (spec.isStructured) {
+    // `json` fields carry either pre-serialised text or a structured default.
+    // Encoding a map/list with Dart's toString() yields `{a: 1}` — not JSON —
+    // so the field would fail its own validator and block every save. Keep text
+    // untouched and serialise structured values exactly like the other JSON
+    // field types, so encode/decode/validate agree on a round-trip.
+    if (spec.isStructured || spec.type == SettingsFieldType.json) {
       return value is String ? value : jsonEncode(value);
     }
     if (spec.isStringList && value is Iterable) {
@@ -890,12 +895,24 @@ class SettingsFormController extends ChangeNotifier {
           ? _coerceBool(value)
           : value;
 
+  /// A `json` field's typed value is its JSON text (what the codec's decode
+  /// returns). A descriptor may declare a structured default instead, so fold it
+  /// into text at intake; otherwise the value stays a map that the field's own
+  /// validator rejects and a save would echo back untyped as a map.
+  static Object? _normalizeJson(SettingsFieldSpec spec, Object? value) =>
+      spec.type == SettingsFieldType.json &&
+              value != null &&
+              value is! String
+          ? SettingsValueCodec.encode(spec, value)
+          : value;
+
   /// Normalise the value a form starts from. A JSON manifest may serialise an
   /// integer default as `20.0`; leaving that double in typed state would show
   /// `20.0` in the text box and then fail the field's own integer codec, so the
   /// form could never be saved without the user retyping the field.
   static Object? _normalizeInitial(SettingsFieldSpec spec, Object? value) {
-    final normalized = _normalizeBoolean(spec, _normalizeEnum(spec, value));
+    final normalized = _normalizeJson(
+        spec, _normalizeBoolean(spec, _normalizeEnum(spec, value)));
     if (spec.type == SettingsFieldType.integer) {
       final whole = _wholeInt(normalized);
       if (whole != null) return whole;
@@ -1096,7 +1113,7 @@ class SettingsFormController extends ChangeNotifier {
     // Normalise at every entry point, not just at construction: a caller may
     // seed a boolean from a cached config or a resolved read after the form was
     // built. Typed state must never hold a stringified flag.
-    final typed = _normalizeBoolean(spec, value);
+    final typed = _normalizeJson(spec, _normalizeBoolean(spec, value));
     _values[key] = typed;
     _syncDirty(key, typed, _initial[key]);
     notifyListeners();
