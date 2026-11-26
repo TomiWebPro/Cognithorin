@@ -328,4 +328,85 @@ void main() {
       expect(snapshot.isDirty, isTrue);
     });
   });
+
+  group('backend-resolved fields (authoritative flags, local fallback)', () {
+    SettingsFormController fromResolved() =>
+        SettingsFormController.fromDescriptor(
+          fieldJson: _v2Fields,
+          values: {
+            'max_rows': 20,
+            'mode': 'extended',
+            'endpoint': 'https://example.com',
+          },
+          resolvedFields:
+              (_fixture('settings_resolved.json')['fields'] as List<dynamic>),
+        );
+
+    test('resolved visibility/required/timing win over local conditions', () {
+      final c = fromResolved();
+      // The descriptor would reveal this secret once allow_external is on; the
+      // backend resolved it as hidden, so the client must not show it.
+      c.setValue('allow_external', true);
+      expect(c.isVisible('smtp_password'), isFalse);
+
+      expect(c.isRequired('mode'), isTrue);
+      expect(c.applyTiming('mode'), SettingsApplyTiming.restart);
+      expect(c.isValid('mode'), isFalse);
+      expect(settingsSourceLabel(c.source('mode')), 'Global policy');
+      expect(settingsSourceLabel(c.source('max_rows')), 'Manifest default');
+      expect(settingsSourceLabel(c.source('endpoint')), 'Derived (read-only)');
+      expect(settingsSourceLabel(null), '');
+      expect(settingsSourceLabel('future_source'), 'Unknown source (future_source)');
+    });
+
+    test('absent resolved flags fall back to the small evaluator', () {
+      final c = SettingsFormController.fromDescriptor(
+        fieldJson: _v2Fields,
+        resolvedFields: [
+          {'key': 'max_rows', 'source': 'manifest_default'},
+        ],
+      );
+      expect(c.isVisible('smtp_password'), isFalse);
+      c.setValue('allow_external', true);
+      expect(c.isVisible('smtp_password'), isTrue);
+      expect(c.isRequired('batch_size'), isTrue);
+      expect(c.applyTiming('max_rows'), SettingsApplyTiming.immediate);
+      expect(c.source('max_rows'), 'manifest_default');
+      expect(c.isLocked('max_rows'), isFalse);
+    });
+
+    test('policy-locked and derived fields reject local edits', () {
+      final c = fromResolved();
+      expect(c.isLocked('mode'), isTrue);
+      expect(c.isReadOnly('mode'), isTrue);
+      c.setValue('mode', 'unrestricted');
+      c.setText('mode', 'unrestricted');
+      expect(c.value('mode'), 'extended');
+      expect(c.isReadOnly('endpoint'), isTrue);
+      c.setText('endpoint', 'http://changed');
+      expect(c.value('endpoint'), 'https://example.com');
+      expect(c.hasChanges, isFalse);
+    });
+
+    test('a resolved secret value can never enter client state or a payload', () {
+      final c = fromResolved();
+      expect(c.isSecretSet('smtp_password'), isTrue);
+      expect(c.value('smtp_password'), isNull);
+      expect(c.secretDraft('smtp_password'), isNull);
+      c.setSecretValue('api_key', 'fresh');
+      final payload = jsonEncode(c.snapshot.toPayload());
+      expect(payload, isNot(contains('MUST-NEVER-PREFILL-OR-RENDER')));
+      expect(payload, contains('fresh'));
+    });
+
+    test('malformed resolved entries degrade instead of throwing', () {
+      final c = SettingsFormController.fromDescriptor(
+        fieldJson: _v2Fields,
+        resolvedFields: ['not-a-map', {'key': 7, 'visible': 'yes', 'locked': 0}],
+      );
+      expect(c.isVisible('max_rows'), isTrue);
+      expect(c.isRequired('endpoint'), isTrue);
+      expect(c.hasChanges, isFalse);
+    });
+  });
 }

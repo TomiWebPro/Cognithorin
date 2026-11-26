@@ -21,6 +21,13 @@ List<dynamic> _resolvedFields() {
   return fixture['fields'] as List<dynamic>;
 }
 
+List<dynamic> _resolvedSettingFields() {
+  final fixture = jsonDecode(File(
+          'test/capabilities/settings/fixtures/settings_resolved.json')
+      .readAsStringSync()) as Map<String, dynamic>;
+  return fixture['fields'] as List<dynamic>;
+}
+
 Widget _form(SettingsFormController controller,
         {Future<void> Function(SettingsSnapshot)? onSubmit}) =>
     MaterialApp(
@@ -173,5 +180,49 @@ void main() {
 
     expect(find.textContaining('Unsupported field type'), findsOneWidget);
     expect(find.textContaining('{"x":1}'), findsOneWidget);
+  });
+
+  testWidgets('renders backend-resolved flags without ever showing a secret value',
+      (tester) async {
+    configureView(tester);
+    final controller = SettingsFormController.fromDescriptor(
+      fieldJson: _fields(),
+      values: {
+        'max_rows': 20,
+        'mode': 'extended',
+        'endpoint': 'https://example.com',
+      },
+      resolvedFields: _resolvedSettingFields(),
+    );
+    // The descriptor would reveal this field; the resolved read hides it.
+    controller.setValue('allow_external', true);
+    await tester.pumpWidget(_form(controller));
+
+    expect(_field('smtp_password'), findsNothing);
+    expect(find.textContaining('MUST-NEVER-PREFILL-OR-RENDER'), findsNothing);
+    expect(find.text('Source: Global policy'), findsOneWidget);
+    expect(find.text('Source: Manifest default'), findsOneWidget);
+    expect(find.text('Locked: policy locks the mode'), findsOneWidget);
+    expect(
+      find.descendant(
+          of: _field('mode'), matching: find.text('Saved value needs attention')),
+      findsOneWidget,
+    );
+    // Resolved apply timing (restart) wins over the descriptor's next_turn.
+    expect(
+      find.descendant(
+          of: _field('mode'), matching: find.text('Restart required')),
+      findsOneWidget,
+    );
+
+    // Policy-locked choices cannot be changed locally.
+    final dropdown = tester.widget<DropdownButtonFormField<Object?>>(
+      find.descendant(
+          of: _input('mode'), matching: find.byType(DropdownButtonFormField<Object?>)),
+    );
+    expect(dropdown.onChanged, isNull);
+    expect(controller.isDirty('mode'), isFalse);
+    expect(controller.isDirty('endpoint'), isFalse);
+    expect(controller.isDirty('allow_external'), isTrue);
   });
 }

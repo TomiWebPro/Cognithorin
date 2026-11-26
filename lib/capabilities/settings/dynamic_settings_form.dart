@@ -139,6 +139,11 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
     final required = _c.isEffectivelyRequired(spec.key);
     final label = '${spec.label}${required ? ' *' : ''}';
     final dirty = _c.isDirty(spec.key);
+    final source = settingsSourceLabel(_c.source(spec.key));
+    final needsAttention = _c.isValid(spec.key) == false;
+    final locked = _c.isLocked(spec.key);
+    final lockedReason =
+        _c.resolvedField(spec.key)?.lockedReason ?? spec.lockedReason;
 
     return Padding(
       key: ValueKey('dynamic-field-${spec.key}'),
@@ -161,7 +166,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
                   child: Icon(Icons.edit, size: 12),
                 ),
               Text(
-                applyTimingLabel(spec.apply),
+                applyTimingLabel(_c.applyTiming(spec.key)),
                 style: TextStyle(
                   fontSize: 10,
                   color: Theme.of(context).colorScheme.outline,
@@ -175,11 +180,29 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
               child: Text(spec.description,
                   style: const TextStyle(fontSize: 11)),
             ),
-          if (spec.locked && spec.lockedReason != null)
+          if (source.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(
-                'Locked: ${spec.lockedReason}',
+                'Source: $source',
+                style: TextStyle(
+                    fontSize: 11, color: Theme.of(context).colorScheme.outline),
+              ),
+            ),
+          if (needsAttention)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'Saved value needs attention',
+                style: TextStyle(
+                    fontSize: 11, color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          if (locked && lockedReason != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'Locked: $lockedReason',
                 style: TextStyle(
                     fontSize: 11, color: Theme.of(context).colorScheme.error),
               ),
@@ -217,7 +240,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
       controlAffinity: ListTileControlAffinity.leading,
       title: Text(spec.label, style: const TextStyle(fontSize: 12)),
       value: _c.value(spec.key) == true,
-      onChanged: spec.isReadOnly
+      onChanged: _c.isReadOnly(spec.key)
           ? null
           : (value) => _c.setValue(spec.key, value ?? false),
     );
@@ -241,7 +264,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
             child: Text(option.label, style: const TextStyle(fontSize: 13)),
           ),
       ],
-      onChanged: spec.isReadOnly
+      onChanged: _c.isReadOnly(spec.key)
           ? null
           : (value) => _c.setValue(spec.key, value),
     );
@@ -266,7 +289,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
             ),
             if (isSet)
               TextButton(
-                onPressed: spec.isReadOnly
+                onPressed: _c.isReadOnly(spec.key)
                     ? null
                     : () {
                         controller.clear();
@@ -279,7 +302,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
         TextFormField(
           controller: controller,
           obscureText: hidden,
-          readOnly: spec.isReadOnly,
+          readOnly: _c.isReadOnly(spec.key),
           validator: (value) => _c.validateSecret(spec.key, value ?? ''),
           onChanged: (value) => _c.setSecretValue(spec.key, value),
           decoration: _decoration(spec).copyWith(
@@ -303,7 +326,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
     final structured = spec.isStructured;
     return TextFormField(
       controller: controller,
-      readOnly: spec.isReadOnly,
+      readOnly: _c.isReadOnly(spec.key),
       maxLines: structured || spec.type == SettingsFieldType.json
           ? 3
           : (spec.multiline ? 3 : 1),

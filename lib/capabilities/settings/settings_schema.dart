@@ -569,6 +569,76 @@ class SettingsValidator {
   }
 }
 
+/// One field entry from a resolved settings read (GET .../settings).
+///
+/// The backend is authoritative for these flags; the client never recomputes
+/// policy. This model deliberately has **no `value` member**: resolved values
+/// are supplied by the caller as `values`, and a secret's backend `value` must
+/// never enter client state at all — only its `is_set` flag crosses the wire.
+/// Flags the backend did not send stay `null` so the small local condition
+/// evaluator can act as a fallback until resolved flags are available.
+class SettingsResolvedField {
+  final String key;
+  final String? source;
+  final bool? locked;
+  final String? lockedReason;
+  final bool? visible;
+  final bool? required;
+  final bool? valid;
+  final SettingsApplyTiming? apply;
+  final bool? isSet;
+
+  const SettingsResolvedField({
+    required this.key,
+    this.source,
+    this.locked,
+    this.lockedReason,
+    this.visible,
+    this.required,
+    this.valid,
+    this.apply,
+    this.isSet,
+  });
+
+  factory SettingsResolvedField.fromJson(dynamic raw) {
+    final map = _stringKeyedMap(raw);
+    return SettingsResolvedField(
+      key: _coerceString(map['key'], _coerceString(map['name'], '')),
+      source: map['source'] is String ? map['source'] as String : null,
+      locked: map.containsKey('locked') ? _coerceBool(map['locked']) : null,
+      lockedReason: map['locked_reason'] is String
+          ? map['locked_reason'] as String
+          : null,
+      visible: map.containsKey('visible') ? _coerceBool(map['visible']) : null,
+      required: map.containsKey('required') ? _coerceBool(map['required']) : null,
+      valid: map.containsKey('valid') ? _coerceBool(map['valid']) : null,
+      apply: map.containsKey('apply') ? parseApplyTiming(map['apply']) : null,
+      isSet: map.containsKey('is_set') ? _coerceBool(map['is_set']) : null,
+    );
+  }
+}
+
+/// Human label for the scope that supplied a resolved value. An unknown source
+/// is labelled honestly instead of being silently dropped.
+String settingsSourceLabel(String? source) {
+  switch (source) {
+    case 'manifest_default':
+      return 'Manifest default';
+    case 'global_policy':
+      return 'Global policy';
+    case 'agent_override':
+      return 'Agent override';
+    case 'runtime_override':
+      return 'Runtime override';
+    case 'derived':
+      return 'Derived (read-only)';
+    case null:
+      return '';
+    default:
+      return 'Unknown source ($source)';
+  }
+}
+
 enum _SecretEditKind { setValue, clear }
 
 class _SecretEdit {
@@ -623,13 +693,19 @@ class SettingsFormController extends ChangeNotifier {
   final Map<String, String?> _serverErrors = {};
   final Set<String> _dirty = {};
 
+  /// Backend-resolved flags, keyed by field. Absent entries fall back to the
+  /// descriptor and the small local evaluator.
+  final Map<String, SettingsResolvedField> resolved;
+
   SettingsFormController({
     required this.fields,
     Map<String, dynamic> values = const {},
     Map<String, bool> secretStates = const {},
     this.states = const {},
     this.permissions = const {},
-  }) : _byKey = {for (final f in fields) f.key: f} {
+    Map<String, SettingsResolvedField> resolvedFields = const {},
+  }) : _byKey = {for (final f in fields) f.key: f},
+       resolved = Map.unmodifiable(resolvedFields) {
     for (final field in fields) {
       if (field.isSecret) {
         // Never seed a secret value from the backend. Only its set/unset state
@@ -645,8 +721,8 @@ class SettingsFormController extends ChangeNotifier {
   }
 
   /// Build a controller from raw descriptor/resolved-settings JSON.
-  /// [resolvedFields] may include a backend `value` for a secret — it is
-  /// deliberately ignored.
+  /// A resolved field's `value` is never read: the model cannot carry it, so a
+  /// secret can never be prefilled from the backend.
   factory SettingsFormController.fromDescriptor({
     required List<dynamic> fieldJson,
     Map<String, dynamic> values = const {},
@@ -655,20 +731,23 @@ class SettingsFormController extends ChangeNotifier {
     Set<String> permissions = const {},
   }) {
     final specs = fieldJson.map(SettingsFieldSpec.fromJson).toList();
-    final secretStates = <String, bool>{};
+    final resolved = <String, SettingsResolvedField>{};
     for (final raw in resolvedFields) {
-      final map = _stringKeyedMap(raw);
-      final key = _coerceString(map['key'], _coerceString(map['name'], ''));
-      if (key.isEmpty) continue;
-      // Read only is_set for secrets; `value` is never read or stored.
-      if (map.containsKey('is_set')) secretStates[key] = _coerceBool(map['is_set']);
+      final field = SettingsResolvedField.fromJson(raw);
+      if (field.key.isEmpty) continue;
+      resolved[field.key] = field;
     }
+    final secretStates = <String, bool>{
+      for (final entry in resolved.entries)
+        if (entry.value.isSet != null) entry.key: entry.value.isSet!,
+    };
     return SettingsFormController(
       fields: specs,
       values: values,
       secretStates: secretStates,
       states: states,
       permissions: permissions,
+      resolvedFields: resolved,
     );
   }
 
@@ -701,9 +780,31 @@ class SettingsFormController extends ChangeNotifier {
         permissions: permissions,
       );
 
+  SettingsResolvedField? resolvedField(String key) => resolved[key];
+
+  /// Which scope supplied the effective value, when the backend reported it.
+  String? source(String key) => resolved[key]?.source;
+
+  /// `false` means the backend flagged the stored value as needing attention.
+  bool? isValid(String key) => resolved[key]?.valid;
+
+  /// Apply timing from the resolved read when present, descriptor otherwise.
+  SettingsApplyTiming applyTiming(String key) =>
+      resolved[key]?.apply ?? _byKey[key]?.apply ?? SettingsApplyTiming.unknown;
+
+  bool isLocked(String key) =>
+      resolved[key]?.locked ?? _byKey[key]?.locked ?? false;
+
+  bool isReadOnly(String key) =>
+      isLocked(key) || applyTiming(key) == SettingsApplyTiming.never;
+
   bool isVisible(String key) {
     final spec = _byKey[key];
     if (spec == null) return false;
+    // Backend-resolved flags win: policy/state the client cannot see is why
+    // they exist. The local evaluator is only the fallback.
+    final resolvedVisible = resolved[key]?.visible;
+    if (resolvedVisible != null) return resolvedVisible;
     final condition = spec.visibleWhen;
     return condition == null || condition.evaluate(_evalContext);
   }
@@ -711,6 +812,8 @@ class SettingsFormController extends ChangeNotifier {
   bool isRequired(String key) {
     final spec = _byKey[key];
     if (spec == null) return false;
+    final resolvedRequired = resolved[key]?.required;
+    if (resolvedRequired != null) return resolvedRequired;
     if (spec.required) return true;
     final condition = spec.requiredWhen;
     return condition != null && condition.evaluate(_evalContext);
@@ -721,7 +824,7 @@ class SettingsFormController extends ChangeNotifier {
 
   void setValue(String key, Object? value) {
     final spec = _byKey[key];
-    if (spec == null || spec.isSecret || spec.isReadOnly) return;
+    if (spec == null || spec.isSecret || isReadOnly(key)) return;
     _values[key] = value;
     _syncDirty(key, value, _initial[key]);
     notifyListeners();
@@ -731,7 +834,7 @@ class SettingsFormController extends ChangeNotifier {
   /// through [validateText] rather than silently storing a string.
   void setText(String key, String text) {
     final spec = _byKey[key];
-    if (spec == null || spec.isSecret || spec.isReadOnly) return;
+    if (spec == null || spec.isSecret || isReadOnly(key)) return;
     setValue(key, SettingsValueCodec.decode(spec, text).value);
   }
 
