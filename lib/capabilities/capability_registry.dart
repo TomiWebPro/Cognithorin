@@ -1,0 +1,210 @@
+/// The host's single, revision-aware view of one agent's capabilities.
+///
+/// The registry loads the authoritative v1 endpoints through [CapabilitySource]
+/// (`GET /apps/all` and `GET /agents/{id}/apps`), adapts every row with
+/// [CapabilityAdapter], derives effective lifecycle states, and caches a
+/// [CapabilitySnapshot] per agent. It is descriptor-driven: no app id appears
+/// in this file and no backend state is invented.
+///
+/// v1 exposes no revision fields and no capability event stream. Snapshot
+/// revision integers therefore stay at their documented "unknown" zero and the
+/// string fingerprint is a *local* digest of the manifest/config data actually
+/// observed. Cache invalidation is explicit ([invalidate]/[invalidateAll]) for
+/// callers that learn of a change; no events are fabricated here.
+library;
+
+import '../../services/api_service/capability_service.dart';
+import '../../services/api_service/models.dart';
+import 'models/capability_adapter.dart';
+import 'models/capability_descriptor.dart';
+import 'models/capability_state.dart';
+
+class CapabilityRegistry {
+  final CapabilitySource _source;
+  final Map<String, CapabilitySnapshot> _snapshots =
+      <String, CapabilitySnapshot>{};
+
+  CapabilityRegistry(this._source);
+
+  /// Whether a snapshot for [agentId] is currently cached.
+  bool isCached(String agentId) => _snapshots.containsKey(agentId);
+
+  /// Agent ids with a cached snapshot. Unmodifiable so callers cannot mutate
+  /// the registry's cache through this view.
+  Set<String> get cachedAgentIds => Set<String>.unmodifiable(_snapshots.keys);
+
+  /// The cached snapshot for [agentId], or `null` when it has not been loaded.
+  /// Never performs network I/O.
+  CapabilitySnapshot? snapshot(String agentId) => _snapshots[agentId];
+
+  /// Fetch the authoritative catalog and installations and rebuild the
+  /// snapshot for [agentId]. If the observed data produces the same revision
+  /// as the cached snapshot, the cached instance is returned unchanged so its
+  /// identity and `fetchedAt` stay stable.
+  Future<CapabilitySnapshot> load(String agentId) async {
+    final catalogFuture = _source.loadCatalog();
+    final installsFuture = _source.loadInstallations(agentId);
+    final catalog = await catalogFuture;
+    final installs = await installsFuture;
+    return _publish(agentId, catalog, installs);
+  }
+
+  /// Convenience accessor: return the cached snapshot or load it on first use.
+  /// Pass [refresh] to force an authoritative refetch.
+  Future<CapabilitySnapshot> getSnapshot(String agentId,
+          {bool refresh = false}) async =>
+      (!refresh && _snapshots.containsKey(agentId))
+          ? _snapshots[agentId]!
+          : load(agentId);
+
+  /// Drop the cached snapshot for one agent. The next [load]/[getSnapshot]
+  /// fetches authoritative data again.
+  void invalidate(String agentId) => _snapshots.remove(agentId);
+
+  /// Drop all cached snapshots.
+  void invalidateAll() => _snapshots.clear();
+
+  /// One entry from the cached snapshot, if present.
+  CapabilityEntry? entry(String agentId, String appId) =>
+      _snapshots[agentId]?.find(appId);
+
+  /// Cached entries already in [state]. Useful to render a single state pane
+  /// without re-deriving logic in a screen.
+  List<CapabilityEntry> entriesOfState(String agentId, CapabilityState state) =>
+      _snapshots[agentId]?.entries.where((e) => e.state == state).toList() ??
+      <CapabilityEntry>[];
+
+  CapabilitySnapshot _publish(
+    String agentId,
+    List<AppRecord> catalog,
+    List<AgentAppRecord> installs,
+  ) {
+    final descriptors = _descriptors(catalog);
+    final installations = _installations(installs);
+    final revision = _revision(descriptors, installations);
+
+    final cached = _snapshots[agentId];
+    if (cached != null &&
+        cached.agentId == agentId &&
+        cached.revision.descriptorFingerprint ==
+            revision.descriptorFingerprint) {
+      return cached;
+    }
+
+    final snapshot = CapabilitySnapshot(
+      agentId: agentId,
+      entries: List<CapabilityEntry>.unmodifiable(
+          _entries(descriptors, installations)),
+      revision: revision,
+      fetchedAt: DateTime.now(),
+    );
+    _snapshots[agentId] = snapshot;
+    return snapshot;
+  }
+
+  /// Catalog rows keyed by plugin id. The first occurrence wins so a malformed
+  /// catalog with duplicate ids cannot produce two entries for one capability.
+  Map<String, CapabilityDescriptor> _descriptors(List<AppRecord> catalog) {
+    final out = <String, CapabilityDescriptor>{};
+    for (final record in catalog) {
+      final descriptor = CapabilityAdapter.adaptAppRecord(record);
+      final id = descriptor.plugin.id.isNotEmpty
+          ? descriptor.plugin.id
+          : record.appId;
+      out.putIfAbsent(id, () => descriptor);
+    }
+    return out;
+  }
+
+  /// Installations keyed by app id, adapted defensively from `AgentAppRecord`.
+  Map<String, CapabilityInstallation> _installations(
+      List<AgentAppRecord> installs) {
+    final out = <String, CapabilityInstallation>{};
+    for (final record in installs) {
+      final installation = CapabilityAdapter.adaptAgentAppRecord(record);
+      out.putIfAbsent(installation.appId, () => installation);
+    }
+    return out;
+  }
+
+  /// Combine descriptors and installations into one entry per capability.
+  /// An installation whose source vanished from the catalog is still surfaced
+  /// as `unavailable` — "no silent capability loss" — with its config intact.
+  List<CapabilityEntry> _entries(
+    Map<String, CapabilityDescriptor> descriptors,
+    Map<String, CapabilityInstallation> installations,
+  ) {
+    final out = <CapabilityEntry>[];
+
+    for (final id in descriptors.keys.toList()..sort()) {
+      final descriptor = descriptors[id]!;
+      final installation = installations[id];
+      final derived = CapabilityAdapter.deriveState(
+        descriptor: descriptor,
+        installation: installation,
+      );
+      out.add(CapabilityEntry(
+        descriptor: descriptor,
+        installation: installation,
+        state: derived.state,
+        reason: derived.reason,
+      ));
+    }
+
+    for (final id in installations.keys.toList()..sort()) {
+      if (descriptors.containsKey(id)) continue;
+      final installation = installations[id]!;
+      final descriptor = CapabilityDescriptor(
+        schemaVersion: 1,
+        isAvailable: false,
+        plugin: PluginIdentity(id: id, name: id),
+      );
+      out.add(CapabilityEntry(
+        descriptor: descriptor,
+        installation: installation,
+        state: CapabilityState.unavailable,
+        reason: 'Installed capability "$id" is not present in the catalog. '
+            'Its installation and history are preserved, but it cannot be '
+            'enabled.',
+      ));
+    }
+
+    return out;
+  }
+
+  /// Local change-detection digest over exactly the data observed from the
+  /// backend. The integer revisions remain zero because v1 does not send them;
+  /// a later host can populate them without changing the snapshot shape.
+  CapabilityRevision _revision(
+    Map<String, CapabilityDescriptor> descriptors,
+    Map<String, CapabilityInstallation> installations,
+  ) {
+    final parts = <String>[];
+    for (final id in descriptors.keys.toList()..sort()) {
+      final descriptor = descriptors[id]!;
+      final installation = installations[id];
+      parts.add([
+        id,
+        descriptor.rawManifestFingerprint,
+        installation?.isEnabled.toString() ?? 'uninstalled',
+        installation?.rawConfigString ?? '',
+        installation?.configRevision?.toString() ?? '',
+      ].join('|'));
+    }
+    for (final id in installations.keys.toList()..sort()) {
+      if (descriptors.containsKey(id)) continue;
+      final installation = installations[id]!;
+      parts.add([
+        id,
+        'missing-source',
+        installation.isEnabled.toString(),
+        installation.rawConfigString ?? '',
+        installation.configRevision?.toString() ?? '',
+      ].join('|'));
+    }
+    return CapabilityRevision(
+      descriptorFingerprint:
+          parts.isEmpty ? '' : CapabilityAdapter.fingerprint(parts.join('\n')),
+    );
+  }
+}

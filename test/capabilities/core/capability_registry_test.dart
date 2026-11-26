@@ -1,0 +1,265 @@
+import 'dart:convert';
+
+import 'package:cognithor_frontend/capabilities/capability_registry.dart';
+import 'package:cognithor_frontend/capabilities/models/capability_state.dart';
+import 'package:cognithor_frontend/services/api_service/capability_service.dart';
+import 'package:cognithor_frontend/services/api_service/models.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+/// Synthetic source: no socket is opened, and call counts make cache behaviour
+/// directly assertable.
+class FakeSource implements CapabilitySource {
+  List<AppRecord> catalog;
+  List<AgentAppRecord> installs;
+  int catalogCalls = 0;
+  int installCalls = 0;
+  String? lastAgentId;
+
+  FakeSource({required this.catalog, required this.installs});
+
+  @override
+  Future<List<AppRecord>> loadCatalog() async {
+    catalogCalls++;
+    return catalog;
+  }
+
+  @override
+  Future<List<AgentAppRecord>> loadInstallations(String agentId) async {
+    installCalls++;
+    lastAgentId = agentId;
+    return installs;
+  }
+}
+
+AppRecord catalogApp(
+  String id, {
+  List<dynamic> configSchema = const [],
+  bool isAvailable = true,
+}) =>
+    AppRecord(
+      appId: id,
+      name: 'App $id',
+      isAvailable: isAvailable,
+      manifest: jsonEncode(<String, dynamic>{
+        'app_id': id,
+        'name': 'App $id',
+        'config_schema': configSchema,
+      }),
+    );
+
+AgentAppRecord installation(
+  String appId, {
+  required bool enabled,
+  Map<String, dynamic> config = const {},
+  String agentId = 'agent-1',
+}) =>
+    AgentAppRecord(
+      agentId: agentId,
+      appId: appId,
+      isEnabled: enabled,
+      config: jsonEncode(config),
+    );
+
+void main() {
+  group('CapabilityRegistry state derivation', () {
+    test('derives all documented states from catalog + installations', () async {
+      final source = FakeSource(
+        catalog: [
+          catalogApp('free_app'),
+          catalogApp('disabled_app'),
+          catalogApp('live_app'),
+          catalogApp(
+            'gated_app',
+            configSchema: [
+              <String, dynamic>{
+                'name': 'workspace',
+                'type': 'string',
+                'required': true,
+              },
+            ],
+          ),
+          catalogApp('gone_app', isAvailable: false),
+        ],
+        installs: [
+          installation('disabled_app', enabled: false),
+          installation('live_app', enabled: true),
+          installation('gated_app', enabled: true),
+          installation('gone_app', enabled: true),
+        ],
+      );
+      final registry = CapabilityRegistry(source);
+
+      final snapshot = await registry.load('agent-1');
+
+      expect(snapshot.agentId, 'agent-1');
+      expect(snapshot.find('free_app')?.state, CapabilityState.available);
+      expect(snapshot.find('disabled_app')?.state,
+          CapabilityState.installedDisabled);
+      expect(snapshot.find('gated_app')?.state,
+          CapabilityState.needsConfiguration);
+      expect(snapshot.find('live_app')?.state, CapabilityState.enabled);
+      expect(snapshot.find('gone_app')?.state, CapabilityState.unavailable);
+
+      for (final entry in snapshot.entries) {
+        expect(entry.reason, isNotEmpty,
+            reason: 'every state must explain why it applies');
+      }
+      expect(
+        snapshot.entries.map((e) => e.descriptor.plugin.id).toList(),
+        ['disabled_app', 'free_app', 'gated_app', 'gone_app', 'live_app'],
+        reason: 'entry order is deterministic',
+      );
+    });
+
+    test('an installed capability missing from the catalog is not silently lost',
+        () async {
+      final source = FakeSource(
+        catalog: const [],
+        installs: [
+          installation('orphan', enabled: true, config: const {'k': 'v'}),
+        ],
+      );
+      final snapshot = await CapabilityRegistry(source).load('agent-1');
+
+      final entry = snapshot.find('orphan');
+      expect(entry, isNotNull);
+      expect(entry!.state, CapabilityState.unavailable);
+      expect(entry.installation, isNotNull);
+      expect(entry.installation!.config['k'], 'v');
+      expect(entry.reason, contains('not present in the catalog'));
+    });
+  });
+
+  group('CapabilityRegistry cache and revisions', () {
+    test('a cached snapshot is reused until invalidated', () async {
+      final source = FakeSource(
+        catalog: [catalogApp('only_app')],
+        installs: const [],
+      );
+      final registry = CapabilityRegistry(source);
+
+      final first = await registry.getSnapshot('agent-1');
+      final second = await registry.getSnapshot('agent-1');
+
+      expect(first, same(second));
+      expect(source.catalogCalls, 1);
+      expect(source.installCalls, 1);
+      expect(registry.isCached('agent-1'), isTrue);
+      expect(registry.cachedAgentIds, {'agent-1'});
+
+      registry.invalidate('agent-1');
+      expect(registry.isCached('agent-1'), isFalse);
+
+      final third = await registry.getSnapshot('agent-1');
+      expect(first, isNot(same(third)));
+      expect(source.catalogCalls, 2);
+    });
+
+    test('an unchanged refetch keeps the cached snapshot identity', () async {
+      final source = FakeSource(
+        catalog: [catalogApp('only_app')],
+        installs: const [],
+      );
+      final registry = CapabilityRegistry(source);
+
+      final first = await registry.load('agent-1');
+      final second = await registry.load('agent-1');
+
+      expect(source.catalogCalls, 2, reason: 'backend stays authoritative');
+      expect(first, same(second), reason: 'the revision did not change');
+    });
+
+    test('authoritative changes produce a new revision and snapshot', () async {
+      final source = FakeSource(
+        catalog: [catalogApp('first_app')],
+        installs: const [],
+      );
+      final registry = CapabilityRegistry(source);
+
+      final before = await registry.load('agent-1');
+      source.catalog = [catalogApp('first_app'), catalogApp('second_app')];
+      final after = await registry.load('agent-1');
+
+      expect(after.revision.descriptorFingerprint,
+          isNot(before.revision.descriptorFingerprint));
+      expect(before, isNot(same(after)));
+      expect(after.entries, hasLength(before.entries.length + 1));
+      expect(registry.snapshot('agent-1'), same(after));
+    });
+
+    test('an enabled flag change is reflected in the revision', () async {
+      final source = FakeSource(
+        catalog: [catalogApp('toggle_app')],
+        installs: [installation('toggle_app', enabled: false)],
+      );
+      final registry = CapabilityRegistry(source);
+
+      final before = await registry.load('agent-1');
+      source.installs = [installation('toggle_app', enabled: true)];
+      final after = await registry.load('agent-1');
+
+      expect(before.find('toggle_app')?.state,
+          CapabilityState.installedDisabled);
+      expect(after.find('toggle_app')?.state, CapabilityState.enabled);
+      expect(after.revision.descriptorFingerprint,
+          isNot(before.revision.descriptorFingerprint));
+    });
+
+    test('no revision integers are fabricated for a v1 backend', () async {
+      final source = FakeSource(
+        catalog: [catalogApp('only_app')],
+        installs: [installation('only_app', enabled: true)],
+      );
+      final snapshot = await CapabilityRegistry(source).load('agent-1');
+
+      expect(snapshot.revision.config, 0);
+      expect(snapshot.revision.world, 0);
+      expect(snapshot.revision.agentSettings, 0);
+      expect(snapshot.find('only_app')!.installation!.configRevision, isNull);
+    });
+
+    test('an empty backend yields an empty snapshot', () async {
+      final source = FakeSource(
+        catalog: const [],
+        installs: const [],
+      );
+      final snapshot = await CapabilityRegistry(source).load('agent-1');
+
+      expect(snapshot.entries, isEmpty);
+      expect(snapshot.revision.descriptorFingerprint, '');
+    });
+  });
+
+  group('CapabilityRegistry accessors', () {
+    test('entry and entriesOfState read only the cached snapshot', () async {
+      final source = FakeSource(
+        catalog: [catalogApp('a'), catalogApp('b')],
+        installs: [installation('a', enabled: false)],
+      );
+      final registry = CapabilityRegistry(source);
+      await registry.load('agent-1');
+
+      expect(registry.entry('agent-1', 'a')?.state,
+          CapabilityState.installedDisabled);
+      expect(registry.entry('agent-1', 'missing'), isNull);
+      expect(registry.entry('other-agent', 'a'), isNull);
+      expect(
+        registry
+            .entriesOfState('agent-1', CapabilityState.available)
+            .map((e) => e.descriptor.plugin.id)
+            .toList(),
+        ['b'],
+      );
+    });
+
+    test('the exact agent id is passed through to the source', () async {
+      final source = FakeSource(
+        catalog: const [],
+        installs: const [],
+      );
+      await CapabilityRegistry(source).load('agent with spaces ? &');
+
+      expect(source.lastAgentId, 'agent with spaces ? &');
+    });
+  });
+}
