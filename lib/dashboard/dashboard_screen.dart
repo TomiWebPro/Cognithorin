@@ -7,6 +7,7 @@ import '../services/api_service/models.dart';
 import '../services/backend_service.dart';
 import '../services/cache_service.dart';
 import '../services/data_preloader.dart';
+import '../reuseable_widgets/app_snack_bar.dart';
 import '../reuseable_widgets/error_with_retry.dart';
 import '../reuseable_widgets/shimmer_widget.dart';
 import '../settings/settings_screen.dart';
@@ -749,10 +750,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
           _loading = false;
           _error = null;
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Could not refresh agents — ${friendlyFetchError(e)}'),
-          ),
+        AppSnackBar.show(
+          context,
+          message: 'Could not refresh agents — ${friendlyFetchError(e)}',
+          kind: AppFeedback.error,
         );
       } else {
         setState(() {
@@ -818,12 +819,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // cached snapshot was empty — the user could not tell a timeout from an
       // unreachable backend and had no actionable hint to retry. Reuse the
       // shared helper so a stalled/errored background refresh yields a short,
-      // consistent message (e.g. "The backend did not respond in time"). No
-      // new widget: the same SnackBar, with a translated message.
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Could not refresh agents — ${friendlyFetchError(e)}'),
-        ),
+      // consistent message (e.g. "The backend did not respond in time"),
+      // surfaced through the themed AppSnackBar like every other feedback on
+      // this screen (state is announced, not just shown by colour).
+      AppSnackBar.show(
+        context,
+        message: 'Could not refresh agents — ${friendlyFetchError(e)}',
+        kind: AppFeedback.error,
       );
     }
   }
@@ -912,10 +914,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // A superseded refresh must not raise a failure SnackBar over a newer
       // load that is already resolving the state.
       if (!_isFetchCurrent(generation)) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Could not refresh agents — ${friendlyFetchError(e)}'),
-        ),
+      AppSnackBar.show(
+        context,
+        message: 'Could not refresh agents — ${friendlyFetchError(e)}',
+        kind: AppFeedback.error,
       );
     } finally {
       // Clear on every outcome — success, failure, a stale-session drop, or a
@@ -1005,11 +1007,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
       if (confirmedIdx >= 0) {
         setState(() => _runtimes[confirmedIdx].agent.status = newStatus);
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(_statusMessage(newStatus)),
-          backgroundColor: Colors.green.shade600,
-        ),
+      AppSnackBar.show(
+        context,
+        message: _statusMessage(newStatus),
+        kind: AppFeedback.success,
       );
       statusConfirmed = true;
     } catch (e) {
