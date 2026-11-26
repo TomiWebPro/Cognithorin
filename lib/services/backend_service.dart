@@ -255,8 +255,50 @@ class BackendConnectionService extends ChangeNotifier {
   static String _normalizeBaseUrl(String url) =>
       url.trim().replaceFirst(RegExp(r'/+$'), '');
 
+  /// Explicit, narrowly scoped development opt-in for sending credentials over
+  /// plain HTTP to a local-network (RFC1918/link-local) backend.
+  ///
+  /// `null` means the onboarding flow has not configured the policy yet; callers
+  /// that drive the service directly (unit tests, programmatic callers) keep
+  /// their historical behaviour. Onboarding sets this before a LAN probe or
+  /// login carries a username/password, so a cleartext local-network target is
+  /// refused until the user deliberately turns the visible opt-in on. Once
+  /// configured, the shared [TransportSecurity] policy also keeps public hosts
+  /// and malformed URLs ineligible regardless of the opt-in value.
+  bool? _allowLocalNetworkCleartextCredentials;
+
+  void setAllowLocalNetworkCleartextCredentials(bool enabled) {
+    _allowLocalNetworkCleartextCredentials = enabled;
+    // Keep the ApiClient's own credential tier (postRaw/AuthService) in step
+    // with the connection layer, so one user decision governs both paths.
+    _apiClient?.setAllowLocalNetworkCleartextCredentials(enabled);
+  }
+
+  /// Fail closed before a plaintext credential is encoded into a request.
+  ///
+  /// Runs in both credential-bearing paths ([_requestToken] and
+  /// [_recoverSession]) because they use a candidate [base] that may differ
+  /// from the committed ApiClient base URL — routing them through
+  /// `ApiClient.postRaw` would guard the wrong target during a retarget.
+  void _guardCredentialTransport(String base) {
+    final optIn = _allowLocalNetworkCleartextCredentials;
+    if (optIn == null) return; // Policy not configured by onboarding yet.
+    final url = '$base/token';
+    if (!TransportSecurity.allowsCredentials(
+      url,
+      allowLocalNetworkCleartext: optIn,
+    )) {
+      throw CleartextCredentialsBlocked(url, TransportSecurity.hostZone(url));
+    }
+  }
+
   void setApiClient(ApiClient client) {
     _apiClient = client;
+    // A client attached after the user opted in inherits the decision; a
+    // freshly constructed service (or a test that never opts in) stays on the
+    // legacy path rather than silently broadening permissions.
+    final optIn = _allowLocalNetworkCleartextCredentials;
+    if (optIn != null) client.setAllowLocalNetworkCleartextCredentials(optIn);
     // Every JWT rotation that goes through ApiClient.setToken — login, token
     // refresh and session recovery — must also update the cached token used by
     // the health monitor's Bearer probes. In particular, after a refresh the
@@ -368,6 +410,10 @@ class BackendConnectionService extends ChangeNotifier {
     String password,
     int generation,
   ) async {
+    // Outside the try: a transport refusal is a deliberate, visible security
+    // decision, not a network failure to be reduced to a generic null token.
+    // No request body is built and no socket is opened on this path.
+    _guardCredentialTransport(base);
     try {
       final response = await http
           .post(
@@ -775,6 +821,10 @@ class BackendConnectionService extends ChangeNotifier {
     }
 
     try {
+      // A silent recovery is the easiest place to leak credentials: it runs in
+      // the background with no form on screen. Refuse before building the body
+      // when onboarding configured a policy that forbids this target.
+      _guardCredentialTransport(base);
       final uri = Uri.parse('$base/token');
       final response = await http.post(
         uri,

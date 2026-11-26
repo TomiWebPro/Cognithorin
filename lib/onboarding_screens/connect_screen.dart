@@ -250,6 +250,62 @@ class _ConnectContentState extends State<ConnectContent> {
   // fields no longer match and the normal build path takes over.
   String? _exactTargetUrl;
 
+  // Explicit, visible development opt-in for sending credentials over plain
+  // HTTP to a local-network backend. Off by default: a cleartext LAN target is
+  // refused until the user deliberately ticks the control shown beside the
+  // address. Public cleartext hosts are never eligible, with or without this.
+  bool _allowLanCleartext = false;
+
+  /// Whether [url] is a cleartext local-network target — the only case where
+  /// the transport policy allows credentials with an explicit opt-in.
+  static bool _needsLanCleartextOptIn(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.scheme.toLowerCase() != 'http') return false;
+    return TransportSecurity.hostZone(url) == NetworkZone.localNetwork;
+  }
+
+  /// Push the user's decision to both credential-enforcement points before a
+  /// probe or login sends a username/password.
+  ///
+  /// Only a cleartext LAN target activates the policy: that is exactly the case
+  /// the visible opt-in controls. Loopback and HTTPS need no permission, and a
+  /// public cleartext host must keep its own transport-level refusal rather
+  /// than being silently handed a LAN permission it can never legitimately use.
+  /// Leaving the flag untouched for those targets also preserves the contract
+  /// of callers that drive the connection service directly.
+  void _syncCredentialTransport(String targetUrl) {
+    if (!_needsLanCleartextOptIn(targetUrl)) return;
+    widget.apiClient.setAllowLocalNetworkCleartextCredentials(_allowLanCleartext);
+    widget.backendService
+        .setAllowLocalNetworkCleartextCredentials(_allowLanCleartext);
+  }
+
+  /// The visible opt-in control, rendered only for a cleartext LAN target.
+  Widget _buildLanCleartextOptIn(String targetUrl) {
+    if (!_needsLanCleartextOptIn(targetUrl)) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: CheckboxListTile(
+        value: _allowLanCleartext,
+        onChanged: (value) => setState(() {
+          _allowLanCleartext = value ?? false;
+          _syncCredentialTransport(targetUrl);
+        }),
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        controlAffinity: ListTileControlAffinity.leading,
+        title: const Text(
+          'Allow unencrypted connection to this local backend',
+          style: TextStyle(fontSize: 13),
+        ),
+        subtitle: const Text(
+          'Development only. Your username and password travel over plain HTTP.',
+          style: TextStyle(fontSize: 12),
+        ),
+      ),
+    );
+  }
+
   /// Whether the "Scan with Camera" affordance can actually work here.
   ///
   /// `mobile_scanner` (6.0.11) ships plugin implementations only for Android,
@@ -1256,6 +1312,9 @@ class _ConnectContentState extends State<ConnectContent> {
           'Enter a backend address (IP / host) or scan/paste a passkey.');
       return;
     }
+    // Apply the user's visible decision to both credential paths before any
+    // probe that may carry a username/password reaches the transport guard.
+    _syncCredentialTransport(targetUrl);
 
     setState(() {
       if (keepFormMounted) {
@@ -1653,6 +1712,9 @@ class _ConnectContentState extends State<ConnectContent> {
   Future<void> _runLogin() async {
     final url = _detectedUrl;
     if (url == null) return;
+    // The Login button is where the user actually enters a password, so the
+    // opt-in state shown on this card must govern the credential POST too.
+    _syncCredentialTransport(url);
 
     final username = _usernameController.text.trim();
     // Mirror `_testConnection`: never trim the secret. Trimming here rewrote a
@@ -2055,6 +2117,8 @@ class _ConnectContentState extends State<ConnectContent> {
           icon: const Icon(Icons.close, size: 18),
           label: const Text('Choose Different'),
         ),
+        // Last, so the Login and Choose Different controls keep their positions.
+        _buildLanCleartextOptIn(_detectedUrl!),
       ],
     );
   }
@@ -2261,6 +2325,9 @@ class _ConnectContentState extends State<ConnectContent> {
             _errorBanner(),
           ],
         ],
+        // Render last so the opt-in never shifts the existing connect controls
+        // off-screen (the passkey field is the other bottom-anchored control).
+        _buildLanCleartextOptIn(_manualUrl()),
       ],
     );
   }
