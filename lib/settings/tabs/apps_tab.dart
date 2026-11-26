@@ -11,6 +11,8 @@ import '../../capabilities/browser/uninstall_impact.dart';
 import '../../capabilities/browser/missing_sources.dart';
 import '../../capabilities/browser/update_gap.dart';
 import '../../capabilities/browser/update_gap_notice.dart';
+import '../../capabilities/browser/inactive_settings_notice.dart';
+import '../../capabilities/browser/settings_apply_state.dart';
 import '../../services/api_service/api_client.dart';
 import '../../services/cancel_token.dart';
 import '../../services/api_service/app_service.dart';
@@ -370,7 +372,16 @@ class _AppsTabState extends State<AppsTab> {
       // Keep the manifest-derived schema as fallback.
     }
     if (!mounted) return;
-    _openConfigDialog(agent, fresh, app, configSchema);
+    // A disabled installation's settings are stored and editable but not in
+    // effect. Reuse the same lifecycle the state badge resolved so the dialog
+    // cannot claim a different truth than the row it was opened from. The
+    // install-with-config path passes the default (active) state instead: a
+    // pre-install placeholder is not yet a disabled installation.
+    final applyState = inspectSettingsApplyState(
+      resolveCapabilityLifecycle(app, fresh),
+    );
+    _openConfigDialog(agent, fresh, app, configSchema,
+        applyState: applyState);
   }
 
   List<dynamic> _manifestConfigSchema(AppRecord app) {
@@ -523,6 +534,7 @@ class _AppsTabState extends State<AppsTab> {
     String? title,
     String? saveLabel,
     Future<void> Function(Map<String, dynamic> values)? onSave,
+    SettingsApplyState applyState = SettingsApplyState.active,
   }) {
     if (configSchema.isEmpty) {
       // A manifest that declared a non-list schema is a malformed payload,
@@ -600,6 +612,10 @@ class _AppsTabState extends State<AppsTab> {
             child: ListView(
               shrinkWrap: true,
               children: [
+                // Keep the settings form real in every state, but say plainly
+                // when what is being edited does not currently apply. The form
+                // stays editable so settings remain inspectable while inactive.
+                InactiveSettingsNotice(state: applyState),
                 ...configSchema.map<Widget>((field) {
                 final fname = _schemaText(field, 'name');
                 final ftype = _schemaText(field, 'type', 'string');
