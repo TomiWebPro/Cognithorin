@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../../capabilities/browser/capability_lifecycle.dart';
 import '../../capabilities/browser/capability_state_badge.dart';
+import '../../capabilities/browser/no_settings_dialog.dart';
 import '../../capabilities/browser/uninstall_impact.dart';
 import '../../services/api_service/api_client.dart';
 import '../../services/cancel_token.dart';
@@ -377,6 +378,24 @@ class _AppsTabState extends State<AppsTab> {
     }
   }
 
+  /// Whether the cached manifest explicitly declares a `config_schema` whose
+  /// wire shape is not a list. [_schemaList] coerces that to an empty list so a
+  /// malformed payload never throws, but it is still a broken descriptor rather
+  /// than a capability that genuinely has no settings. Keep the established
+  /// error report for the corrupted case; offer the inspect view only when the
+  /// schema is honestly absent.
+  static bool _hasMalformedConfigSchema(AppRecord app) {
+    if (app.manifest == null || app.manifest!.isEmpty) return false;
+    try {
+      final manifest = jsonDecode(app.manifest!);
+      if (manifest is! Map) return false;
+      final raw = manifest['config_schema'];
+      return raw != null && raw is! List;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Backend config-schema fields can carry an `enum` of allowed values (e.g.
   /// an app's `op` or `mode`). Expose those choices as a dropdown instead of a
   /// free-text box so the UI cannot offer values the backend will reject.
@@ -500,7 +519,24 @@ class _AppsTabState extends State<AppsTab> {
     Future<void> Function(Map<String, dynamic> values)? onSave,
   }) {
     if (configSchema.isEmpty) {
-      _showError('This app has no configurable settings');
+      // A manifest that declared a non-list schema is a malformed payload,
+      // not a schema-less capability: keep its existing defensive error.
+      if (_hasMalformedConfigSchema(app)) {
+        _showError('This app has no configurable settings');
+        return;
+      }
+      // Configure is offered on every installed capability, including those
+      // with no declared fields. An error snackbar here was a dead action;
+      // explain the truthful state instead and keep settings inspectable.
+      showDialog<void>(
+        context: context,
+        builder: (_) => NoSettingsDialog(
+          appName: app.name,
+          agentName: agent.name,
+          hasStoredConfig:
+              installed.config != null && installed.config!.isNotEmpty,
+        ),
+      );
       return;
     }
 

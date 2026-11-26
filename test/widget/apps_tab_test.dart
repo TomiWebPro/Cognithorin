@@ -549,8 +549,8 @@ void main() {
       expect(apps.configCalls, isEmpty);
     });
 
-    testWidgets('an app with no config schema shows an error instead',
-        (tester) async {
+    testWidgets('an app with no config schema explains why nothing can be '
+        'edited', (tester) async {
       apps.apps = [makeApp('weather', 'Weather')];
 
       await pumpApps(tester);
@@ -558,7 +558,11 @@ void main() {
       await tapWidget(tester, find.byIcon(Icons.settings));
       await pumpSettled(tester);
 
-      expect(find.text('This app has no configurable settings'), findsOneWidget);
+      // Configure is a real action: it opens a truthful read-only view instead
+      // of an error snackbar, and writes nothing.
+      expect(find.text('Settings for Weather'), findsOneWidget);
+      expect(find.textContaining('no configurable fields'), findsOneWidget);
+      expect(find.byType(SnackBar), findsNothing);
       expect(apps.configCalls, isEmpty);
     });
 
