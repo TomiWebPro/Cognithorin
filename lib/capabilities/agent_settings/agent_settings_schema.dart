@@ -146,6 +146,14 @@ class ResolvedSettingsField {
   /// the flag means visible, so an older backend still shows its fields.
   final bool visible;
 
+  /// Whether the backend declares this field as requiring a value. The client
+  /// reports it verbatim as part of the resolved-field contract
+  /// (ACHIEVING_VISION.md §5.2: value, source, locked, locked_reason, visible,
+  /// required, valid, apply, is_set) — it never validates locally. Absence of
+  /// the flag means optional, matching `valid`/`visible` so an older backend
+  /// that omits it keeps working.
+  final bool required;
+
   const ResolvedSettingsField({
     required this.key,
     required this.type,
@@ -163,6 +171,7 @@ class ResolvedSettingsField {
     this.problems = const <String>[],
     this.legacy = false,
     this.visible = true,
+    this.required = false,
   });
 
   factory ResolvedSettingsField.fromMap(
@@ -195,6 +204,7 @@ class ResolvedSettingsField {
       problems: _parseProblems(map['problems'] ?? map['warnings']),
       legacy: _asBool(map['legacy'], fallback: false),
       visible: _asBool(map['visible'], fallback: true),
+      required: _asBool(map['required'], fallback: false),
     );
   }
 

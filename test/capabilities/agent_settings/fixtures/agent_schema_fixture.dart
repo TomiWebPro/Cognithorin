@@ -370,6 +370,59 @@ const Map<String, dynamic> hiddenFieldSchemaMap = {
   ],
 };
 
+/// A resolved schema carrying the backend's `required` metadata on core and
+/// app-contributed fields. Required-ness is part of the resolved-field contract
+/// (ACHIEVING_VISION.md §5.2) and must survive composition into the view. The
+/// client reports it verbatim and never validates locally — the `name` field's
+/// empty value is intentional: a required-but-empty value is surfaced as such,
+/// not turned into a client-side error the backend did not declare.
+const Map<String, dynamic> requiredFieldSchemaMap = {
+  'agent_revision': 6,
+  'sections': [
+    {
+      'id': 'core.identity',
+      'scope': 'core',
+      'label': 'Identity',
+      'fields': [
+        {
+          'key': 'name',
+          'type': 'string',
+          'label': 'Name',
+          'value': '',
+          'source': 'manifest_default',
+          'required': true,
+        },
+        {
+          // No `required` flag: absence means optional, like `valid`/`visible`.
+          'key': 'agent_id',
+          'type': 'string',
+          'label': 'Agent ID',
+          'value': 'a1',
+          'source': 'derived',
+        },
+      ],
+    },
+    {
+      'id': 'app.example_mail',
+      'scope': 'app',
+      'app_id': 'example_mail',
+      'state': 'enabled',
+      'label': 'Mail notifications',
+      'fields': [
+        {
+          'key': 'app.example_mail.address',
+          'type': 'string',
+          'label': 'Reply address',
+          'value': 'a@b.test',
+          'source': 'agent_override',
+          'required': true,
+          'apply': 'next_turn',
+        },
+      ],
+    },
+  ],
+};
+
 /// Test helper: the fixture with one section's `state` overridden.
 Map<String, dynamic> schemaMapWithAppState(String sectionId, String state) {
   final sections = (composedAgentSchemaMap['sections'] as List)

@@ -557,4 +557,50 @@ void main() {
       );
     });
   });
+
+  group('AgentSettingsView required metadata', () {
+    testWidgets('required fields show a badge; optional fields do not',
+        (tester) async {
+      await pumpView(
+        tester,
+        settings: const AgentSettingsComposer().compose(
+          AgentSettingsSchema.fromMap(requiredFieldSchemaMap),
+        ),
+        onChanged: (_, _) {},
+      );
+
+      for (final key in const ['name', 'app.example_mail.address']) {
+        expect(
+          find.descendant(
+            of: fieldByKey(key),
+            matching: find.text('Required'),
+          ),
+          findsOneWidget,
+          reason: key,
+        );
+      }
+      expect(
+        find.descendant(
+          of: fieldByKey('agent_id'),
+          matching: find.text('Required'),
+        ),
+        findsNothing,
+      );
+      // A required core field keeps its honest editor: required-ness is
+      // reported, never enforced by a client-side validator the backend
+      // would have to trust.
+      expect(
+        find.descendant(
+          of: fieldByKey('name'),
+          matching: find.byType(TextField),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('schemas that omit required show no badge', (tester) async {
+      await pumpView(tester, onChanged: (_, _) {});
+      expect(find.text('Required'), findsNothing);
+    });
+  });
 }

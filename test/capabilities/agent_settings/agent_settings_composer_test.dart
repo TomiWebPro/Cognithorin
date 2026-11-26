@@ -454,4 +454,32 @@ void main() {
       expect(compose().activeAppSections, hasLength(1));
     });
   });
+
+  group('resolved required metadata', () {
+    final composed = const AgentSettingsComposer().compose(
+      AgentSettingsSchema.fromMap(requiredFieldSchemaMap),
+    );
+
+    test('required is carried through for core and app-contributed fields', () {
+      expect(fieldWith(composed, 'name').field.required, isTrue);
+      expect(
+        fieldWith(composed, 'app.example_mail.address').field.required,
+        isTrue,
+      );
+    });
+
+    test('absence of required means optional, so older schemas still work', () {
+      expect(fieldWith(composed, 'agent_id').field.required, isFalse);
+      for (final field in compose().allSections.expand((s) => s.fields)) {
+        expect(field.field.required, isFalse, reason: field.field.key);
+      }
+    });
+
+    test('required-ness does not change editability or validate locally', () {
+      final name = fieldWith(composed, 'name');
+      expect(name.field.value, isEmpty, reason: 'the empty value is preserved');
+      expect(name.canEdit, isTrue, reason: 'the backend revalidates on write');
+      expect(name.readOnlyReason, isNull);
+    });
+  });
 }

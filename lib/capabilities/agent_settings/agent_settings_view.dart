@@ -265,6 +265,14 @@ class AgentSettingsView extends StatelessWidget {
                 if (field.apply != null)
                   Text('applies: ${field.apply}',
                       style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                // Required-ness is part of the resolved-field contract. Show it
+                // verbatim from the backend so the user can explain which
+                // values must be supplied; the client never validates locally
+                // (ACHIEVING_VISION.md §5.2/§5.3).
+                if (field.required)
+                  Text('Required',
+                      style: TextStyle(
+                          fontSize: 11, color: Colors.orange.shade800)),
                 if (composed.readOnlyReason != null)
                   Text(
                     composed.readOnlyReason == ReadOnlyReason.unsupportedType
