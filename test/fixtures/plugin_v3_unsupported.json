@@ -1,0 +1,53 @@
+{
+  "_comment": [
+    "Synthetic future descriptor the current host does NOT understand",
+    "(CAPABILITY_PLUGIN_API.md S18: plugin_v3_unsupported.json, S3/S12).",
+    "It advertises schema_version 3 (host supports 1 and 2), an unknown field",
+    "type (unknown_widget), an unknown surface type (map) and an unknown action",
+    "type (teleport). A compliant host parses this without crashing and shows",
+    "an explicit 'unsupported by this client' state naming what is unsupported.",
+    "Contract tests assert every contribution is detected as unsupported; none",
+    "may be silently coerced, dropped or rendered. IDs here are fixture-only."
+  ],
+  "schema_version": 3,
+  "plugin": {
+    "id": "future_mail",
+    "name": "Future Mail",
+    "version": "3.0.0",
+    "author": "dept/mem",
+    "icon": "✉",
+    "description": "A plugin from a newer host contract.",
+    "api": 2,
+    "min_host": "2.0.0"
+  },
+  "tool": {
+    "parameters": [],
+    "outputs": [],
+    "timeout_seconds": 10,
+    "requires_confirmation": false
+  },
+  "installation_settings": {
+    "fields": [
+      {
+        "key": "layout",
+        "type": "unknown_widget",
+        "label": "Future layout widget",
+        "apply": "immediate"
+      }
+    ]
+  },
+  "ui": {
+    "surfaces": [
+      {"id": "world_map", "type": "map", "label": "World map", "order": 10}
+    ],
+    "actions": [
+      {"id": "teleport", "type": "teleport", "label": "Teleport"}
+    ]
+  },
+  "lifecycle": {
+    "auto_enable": false,
+    "disable_behavior": "archive_tabs",
+    "uninstall_data": "keep_history_delete_config"
+  },
+  "events": ["location.changed"]
+}

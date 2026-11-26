@@ -55,6 +55,12 @@ jobs:
         run: flutter test test/contracts/openapi_route_coverage_test.dart --reporter expanded
       - name: No-app-ID guard unit tests
         run: flutter test test/contracts/no_app_id_guard_test.dart --reporter expanded
+      - name: Descriptor fixture contract
+        # Validates the synthetic v1/v2/v3 descriptor fixtures against the
+        # advertised host contract: v1->v2 adaptation, new field, write-only
+        # secret, conditional field, and an explicit unsupported state for a
+        # future descriptor. Mutating a fixture fails loudly.
+        run: flutter test test/contracts/descriptor_fixtures_test.dart --reporter expanded
       # Refresh the baseline locally after bumping the backend checkout:
       #   python3 tool/contract_baseline.py generate --backend /path/to/Cognithor
       #   python3 tool/contract_baseline.py check --backend /path/to/Cognithor
