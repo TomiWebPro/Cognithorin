@@ -1217,7 +1217,21 @@ class _SettingsScreenState extends State<SettingsScreen>
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
                       child: Text(
-                        'Last updated: $lastUpdated',
+                        // UX-REVIEW: this Settings-shell context dialog used
+                        // to print the backend's raw ISO-8601 string verbatim
+                        // (`2026-11-26T10:30:45.123456+00:00`) — a technical
+                        // detail that is hard to scan, reads aloud as a stream
+                        // of punctuation, and could be mistaken for device-local
+                        // time. The dashboard's equivalent "Last updated" line
+                        // and the connection/onboarding server-time rows already
+                        // route through AppTimeFormat.serverTime (the shared
+                        // token authored for exactly this wording), so this one
+                        // surface was the last to render the instant differently.
+                        // Humanise through that token so one instant has one
+                        // wording app-wide, preserving the backend's wall-clock
+                        // time and zone; a malformed value degrades to the
+                        // neutral fallback instead of leaking raw technical text.
+                        'Last updated: ${AppTimeFormat.serverTime(lastUpdated)}',
                         // Theme tokens, not raw literals: muted metadata must
                         // resolve from the ambient ColorScheme so it keeps
                         // contrast in dark mode and scales with the OS text

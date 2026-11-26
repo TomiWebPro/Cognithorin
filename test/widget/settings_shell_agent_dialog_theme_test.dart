@@ -166,7 +166,11 @@ void main() {
         await openAgentDialog(tester, theme, 'Context');
       });
       expect(find.text('Context — Alpha'), findsOneWidget);
-      expectThemedCaption(tester, 'Last updated: 2026-11-26T10:00:00Z', theme);
+      // "Last updated" is humanised through the shared AppTimeFormat token,
+      // so the backend's raw ISO string is never shown verbatim. The dedicated
+      // settings_shell_context_time_test.dart covers the zone-preservation and
+      // raw-string-absence assertions; this test only checks the theme tokens.
+      expectThemedCaption(tester, 'Last updated: 26 Nov 2026, 10:00:00 UTC', theme);
       expectThemedCaption(tester, 'Go to agent data', theme);
 
       // Running body text uses the bodyMedium token, not a raw 13px literal.
