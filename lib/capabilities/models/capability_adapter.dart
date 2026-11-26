@@ -238,6 +238,10 @@ class CapabilityAdapter {
       installedAt: installation.installedAt,
       updatedAt: installation.updatedAt,
       setSecretKeys: Set<String>.unmodifiable(setKeys),
+      // The set/unset signal was derived from config the backend actually
+      // returned, so a required secret absent from it is truthfully unset —
+      // not a guess about a backend that withholds values.
+      secretsResolved: true,
     );
   }
 
@@ -269,6 +273,9 @@ class CapabilityAdapter {
         installedAt: installation.installedAt,
         updatedAt: installation.updatedAt,
         setSecretKeys: const <String>{},
+        // No schema identified the secrets, so there is no truthful set/unset
+        // signal. A required secret must not be guessed as missing here.
+        secretsResolved: false,
       );
 
   /// Derive the effective state from a descriptor and its optional
@@ -509,20 +516,34 @@ class CapabilityAdapter {
     return a.toString() == b.toString();
   }
 
-  /// Required, non-secret fields whose *effective* value is missing or empty.
+  /// Required fields whose *effective* value is missing or empty.
   /// A declared default is only a fallback for a key the installation does not
   /// store: a stored value — even an explicitly cleared one — is authoritative
   /// and must be checked, or a required field with a default could never move
   /// the capability to `needs_configuration`. Secret values are write-only and
   /// never returned, so a required secret is assumed satisfied rather than
-  /// guessed as missing.
+  /// guessed as missing — except when the adapter has a truthful set/unset
+  /// signal for the descriptor's secrets (derived from config the v1 backend
+  /// actually echoed). A required secret that signal says is unset cannot be
+  /// reported as `enabled` without putting an unusable capability in the
+  /// agent's live world (VISION acceptance #15).
   static List<String> _missingRequired(
     CapabilityDescriptor descriptor,
     CapabilityInstallation installation,
   ) {
     final missing = <String>[];
     for (final field in descriptor.installationFields) {
-      if (!field.required || field.secret) continue;
+      if (!field.required) continue;
+      if (field.secret) {
+        // Judge a secret only when the host actually resolved its set state.
+        // Withholding config because no schema could identify secrets leaves
+        // `secretsResolved` false, so no state is invented from that silence.
+        if (installation.secretsResolved &&
+            !installation.setSecretKeys.contains(field.key)) {
+          missing.add(field.key);
+        }
+        continue;
+      }
       final value = installation.config.containsKey(field.key)
           ? installation.config[field.key]
           : field.defaultValue;

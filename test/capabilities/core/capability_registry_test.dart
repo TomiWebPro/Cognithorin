@@ -483,6 +483,55 @@ void main() {
       expect(after.find('notify')!.installation!.setSecretKeys, {'api_key'});
     });
 
+    test('a required secret that is not set needs configuration', () async {
+      // VISION acceptance #15: an app must not be enabled with a missing
+      // required setting. The v1 backend echoes config, so the redacted entry
+      // has a truthful set/unset signal for declared secret keys — use it
+      // instead of publishing an unusable capability into the agent's world.
+      final source = FakeSource(
+        catalog: [
+          catalogApp('notify', configSchema: [
+            <String, dynamic>{
+              'name': 'api_key',
+              'type': 'password',
+              'required': true,
+            },
+          ]),
+        ],
+        installs: [installation('notify', enabled: true, config: const {})],
+      );
+
+      final snapshot = await CapabilityRegistry(source).load('agent-1');
+
+      expect(snapshot.find('notify')?.state, CapabilityState.needsConfiguration);
+      expect(snapshot.find('notify')?.reason, contains('api_key'));
+    });
+
+    test('a required secret that is set stays enabled and never leaks', () async {
+      final source = FakeSource(
+        catalog: [
+          catalogApp('notify', configSchema: [
+            <String, dynamic>{
+              'name': 'api_key',
+              'type': 'password',
+              'required': true,
+            },
+          ]),
+        ],
+        installs: [
+          installation('notify',
+              enabled: true, config: const {'api_key': 'bearer-token'}),
+        ],
+      );
+
+      final snapshot = await CapabilityRegistry(source).load('agent-1');
+      final entry = snapshot.find('notify')!;
+
+      expect(entry.state, CapabilityState.enabled);
+      expect(entry.installation!.config.containsKey('api_key'), isFalse);
+      expect(entry.installation!.setSecretKeys, {'api_key'});
+    });
+
     test('a vanished source never publishes stored config or its raw JSON',
         () async {
       // The v1 backend echoes config verbatim. With no catalog row there is no

@@ -528,6 +528,26 @@ void main() {
           reason: 'required secrets are write-only and cannot be judged');
     });
 
+    test('a resolved but unset required secret needs configuration', () {
+      // With the set/unset signal resolved from config the backend actually
+      // returned, a required secret that is absent is a real missing setting.
+      // Without that signal (raw install, withheld config) the existing test
+      // above correctly refuses to judge a write-only secret.
+      final descriptor = descriptorWithRequired();
+      final safe = CapabilityAdapter.redactSecrets(
+        installation(config: const {'workspace': 'ready'}),
+        descriptor,
+      );
+
+      final result = CapabilityAdapter.deriveState(
+        descriptor: descriptor,
+        installation: safe,
+      );
+
+      expect(result.state, CapabilityState.needsConfiguration);
+      expect(result.reason, contains('api_key'));
+    });
+
     test('an empty required string still needs configuration', () {
       final result = CapabilityAdapter.deriveState(
         descriptor: descriptorWithRequired(),

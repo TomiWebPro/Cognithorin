@@ -128,6 +128,17 @@ class CapabilityInstallation {
   /// must supply its own resolved signal before this is used as authority.
   final Set<String> setSecretKeys;
 
+  /// Whether [setSecretKeys] is a trustworthy answer for the descriptor's
+  /// declared secrets. `true` only after `CapabilityAdapter.redactSecrets`
+  /// derived the set/unset signal from config the backend actually echoed;
+  /// `false` when no schema could identify secrets (config withheld) or no
+  /// redaction has run.
+  ///
+  /// A required secret is judged missing only when this is true. A backend
+  /// that withholds values without supplying an `is_set` signal must never be
+  /// guessed as unset — absence of evidence is not evidence of absence.
+  final bool secretsResolved;
+
   const CapabilityInstallation({
     required this.appId,
     required this.agentId,
@@ -138,6 +149,7 @@ class CapabilityInstallation {
     this.installedAt,
     this.updatedAt,
     this.setSecretKeys = const <String>{},
+    this.secretsResolved = false,
   });
 }
 
