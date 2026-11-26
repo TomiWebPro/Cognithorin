@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../reuseable_widgets/status_indicator.dart';
 import '../services/api_service/models.dart';
 
 class AgentCard extends StatelessWidget {
@@ -28,16 +29,26 @@ class AgentCard extends StatelessWidget {
     this.isBusy = false,
   });
 
-  Color _statusColor(String status) {
+  /// The semantic meaning of a backend agent status, from the shared palette.
+  ///
+  /// This used to be a `_statusColor` method returning raw
+  /// `Colors.green/red/orange/grey`: those literals ignored the ambient theme
+  /// (failing dark mode and contrast) and only ever fed a coloured dot + a chip
+  /// whose text was drawn in the same colour as its own 0.12-alpha tint. A tone
+  /// keeps the same green/red/orange/grey *meaning* but resolves to the active
+  /// `ColorScheme`'s guaranteed-contrast `on*Container`/`*Container` pair via
+  /// [StatusToneStyle], and lets the shared [StatusChip] announce the state so
+  /// it is never conveyed by colour alone (UX-REVIEW #18/#24/#26/#32/#45/#212).
+  StatusTone _statusTone(String status) {
     switch (status) {
       case 'active':
-        return Colors.green;
+        return StatusTone.success;
       case 'paused':
-        return Colors.red;
+        return StatusTone.danger;
       case 'idle':
-        return Colors.orange;
+        return StatusTone.warning;
       default:
-        return Colors.grey;
+        return StatusTone.neutral;
     }
   }
 
@@ -98,7 +109,7 @@ class AgentCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final a = runtime.agent;
     final theme = Theme.of(context);
-    final statusColor = _statusColor(a.status);
+    final statusTone = _statusTone(a.status);
     final appsWarning = _noUsableAppsWarning(runtime);
 
     return Card(
@@ -114,15 +125,6 @@ class AgentCard extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  Container(
-                    width: 10,
-                    height: 10,
-                    decoration: BoxDecoration(
-                      color: statusColor,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       a.name,
@@ -140,38 +142,24 @@ class AgentCard extends StatelessWidget {
                       ),
                     ),
                   ),
-                  // The chip is an unbounded child of this Row, so its label
-                  // must be length-limited. `statusLabel` returns the raw
-                  // backend value for any status outside active/paused/idle
-                  // (its `default` branch), and this app talks to arbitrary
-                  // self-hosted backends that can report a fourth value after
-                  // a version bump. A long/unbreakable token then sizes this
-                  // non-flexible child past the Row's width, overflowing the
-                  // header with a RenderFlex error — the same crash the name
-                  // Text above already guards against with ellipsis. Bound the
-                  // chip with a max width and ellipsise its single line so the
-                  // (already-ellipsised) name keeps the rest of the space and
-                  // the card can never overflow. The full value stays visible
-                  // in the guarded Status row of the detail dialog. Uses only
-                  // widgets already on this card — no new widget.
+                  // The status used to be a bare coloured dot + a chip whose
+                  // text was drawn in the same colour as its own 0.12-alpha
+                  // tint — unreadable in dark mode and invisible to screen
+                  // readers. The shared [StatusChip] fixes all of that in one
+                  // place: a guaranteed-contrast `on*Container` foreground on
+                  // a `*Container` fill, a single labelled `Semantics` node
+                  // that speaks "Status: <label>" (so state is never colour-
+                  // only), and themed typography/spacing. `statusLabel` still
+                  // returns the raw backend value for unknown statuses, so an
+                  // unbreakable drift token is bounded to one ellipsised line
+                  // via the max width + the chip's own `Flexible`/ellipsis.
                   ConstrainedBox(
                     constraints: const BoxConstraints(maxWidth: 120),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                      decoration: BoxDecoration(
-                        color: statusColor.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        statusLabel(a.status),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                          color: statusColor,
-                        ),
-                      ),
+                    child: StatusChip(
+                      label: statusLabel(a.status),
+                      tone: statusTone,
+                      showDot: true,
+                      semanticLabel: 'Status: ${statusLabel(a.status)}',
                     ),
                   ),
                 ],
@@ -296,7 +284,13 @@ class AgentCard extends StatelessWidget {
                   else
                     PopupMenuButton<String>(
                       tooltip: 'Change status (${statusLabel(a.status)})',
-                      icon: Icon(_statusIcon(a.status), color: statusColor),
+                      // Derive the glyph colour from the same theme tone as the
+                      // chip instead of a hardcoded `Colors.green/red/orange`
+                      // that ignored dark mode (#212).
+                      icon: Icon(
+                        _statusIcon(a.status),
+                        color: statusTone.style(theme.colorScheme).dot,
+                      ),
                       onSelected: (status) => onStatusChange(a.agentId, status),
                       itemBuilder: (ctx) => [
                         for (final status in _statuses)
@@ -311,7 +305,9 @@ class AgentCard extends StatelessWidget {
                                 Icon(
                                   _statusIcon(status),
                                   size: 18,
-                                  color: _statusColor(status),
+                                  color: _statusTone(status)
+                                      .style(theme.colorScheme)
+                                      .dot,
                                 ),
                                 const SizedBox(width: 8),
                                 Text(statusLabel(status)),

@@ -1,5 +1,7 @@
 import 'package:cognithor_frontend/dashboard/agent_card.dart';
+import 'package:cognithor_frontend/reuseable_widgets/status_indicator.dart';
 import 'package:cognithor_frontend/services/api_service/models.dart';
+import 'package:cognithor_frontend/theme/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -48,6 +50,7 @@ void main() {
     contextViews = 0;
     await tester.pumpWidget(
       MaterialApp(
+        theme: AppTheme.light,
         home: Scaffold(
           body: AgentCard(
             runtime: runtime,
@@ -110,15 +113,32 @@ void main() {
       expect(find.text('maintenance'), findsOneWidget);
     });
 
-    testWidgets('status dot and label use the mapped color', (tester) async {
-      Future<(Color, Color)> pumpAndReadColors(
-        String status,
-        String label,
-      ) async {
+    testWidgets('status chip is themed, labelled and never colour-only',
+        (tester) async {
+      // Each backend status maps to a semantic tone; the dot and the label are
+      // drawn in that tone's guaranteed-contrast on*Container role (not a
+      // hardcoded Colors.green/red/orange/grey), and one Semantics node speaks
+      // the status so screen readers are not left with a bare coloured dot.
+      final cases = <(String, String, StatusTone)>[
+        ('active', 'Active', StatusTone.success),
+        ('paused', 'Paused', StatusTone.danger),
+        ('idle', 'Idle', StatusTone.warning),
+        ('maintenance', 'maintenance', StatusTone.neutral),
+      ];
+
+      for (final (status, label, tone) in cases) {
         await pumpCard(tester, runtime: runtimeFor(status: status));
 
-        // The circular decoration is the 10x10 status dot; its color is the
-        // same value the label badge and label text use.
+        final colors = Theme.of(tester.element(find.byType(AgentCard))).colorScheme;
+        final expected = tone.style(colors).foreground;
+
+        final chip = tester.widget<StatusChip>(find.byType(StatusChip));
+        expect(chip.tone, tone, reason: 'tone for $status');
+        expect(chip.showDot, isTrue);
+
+        // The circular decoration is the StatusChip dot; it and the label
+        // share the same on*Container foreground, guaranteeing contrast on
+        // the *Container fill in both light and dark schemes.
         final dot = tester.widget<DecoratedBox>(
           find.byWidgetPredicate(
             (w) =>
@@ -127,26 +147,15 @@ void main() {
                 (w.decoration as BoxDecoration).shape == BoxShape.circle,
           ),
         );
-        final dotColor = (dot.decoration as BoxDecoration).color;
-        final textColor = tester.widget<Text>(find.text(label)).style!.color;
-        return (dotColor!, textColor!);
+        expect((dot.decoration as BoxDecoration).color, expected,
+            reason: 'dot colour for $status');
+        expect(tester.widget<Text>(find.text(label)).style!.color, expected,
+            reason: 'label colour for $status');
+
+        // Status is announced, not just coloured — the whole point of #26/#32.
+        expect(find.bySemanticsLabel('Status: $label'), findsOneWidget,
+            reason: 'semantics for $status');
       }
-
-      final active = await pumpAndReadColors('active', 'Active');
-      expect(active.$1, Colors.green);
-      expect(active.$2, Colors.green);
-
-      final paused = await pumpAndReadColors('paused', 'Paused');
-      expect(paused.$1, Colors.red);
-      expect(paused.$2, Colors.red);
-
-      final idle = await pumpAndReadColors('idle', 'Idle');
-      expect(idle.$1, Colors.orange);
-      expect(idle.$2, Colors.orange);
-
-      final unknown = await pumpAndReadColors('maintenance', 'maintenance');
-      expect(unknown.$1, Colors.grey);
-      expect(unknown.$2, Colors.grey);
     });
 
     testWidgets('warns when no apps are installed', (tester) async {
