@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import '../services/api_service/api_client.dart';
 import '../services/api_service/provider_service.dart';
 import '../services/api_service/agent_service.dart';
@@ -10,8 +11,14 @@ import '../services/api_service/app_service.dart';
 import '../services/api_service/models.dart';
 import '../services/backend_service.dart';
 import '../services/cache_service.dart';
+import '../reuseable_widgets/app_icon.dart';
+import '../reuseable_widgets/app_snack_bar.dart';
 import '../reuseable_widgets/error_with_retry.dart';
+import '../reuseable_widgets/settings_checkbox.dart';
 import '../reuseable_widgets/shimmer_widget.dart';
+import '../reuseable_widgets/state_announcer.dart';
+import '../reuseable_widgets/status_indicator.dart';
+import '../theme/theme.dart';
 import 'provider_form_screen.dart';
 import 'model_management_screen.dart';
 import 'model_test_provider_service.dart';
@@ -27,6 +34,27 @@ import 'tabs/diary_tab.dart';
 import 'tabs/alarms_tab.dart';
 import 'tabs/time_tab.dart';
 import 'tabs/security_tab.dart';
+
+/// Width below which the Settings shell stops reserving a fixed 200px sidebar
+/// and moves the same destinations into a modal drawer. 600dp is Material's
+/// compact breakpoint: on phones the active tab gets the whole viewport, while
+/// tablets/desktops keep the permanent, labelled sidebar.
+const double _compactNavBreakpoint = 600;
+
+/// The shell's destinations, shared by the wide sidebar and the compact drawer
+/// so adding or reordering a tab can never make the two navigations drift.
+const _settingsTabs = <_TabItem>[
+  _TabItem(icon: Icons.info_outline, label: 'Connection'),
+  _TabItem(icon: Icons.cloud, label: 'Providers'),
+  _TabItem(icon: Icons.smart_toy, label: 'Models'),
+  _TabItem(icon: Icons.person, label: 'Agents'),
+  _TabItem(icon: Icons.apps, label: 'Apps'),
+  _TabItem(icon: Icons.note, label: 'Notes'),
+  _TabItem(icon: Icons.book, label: 'Diary'),
+  _TabItem(icon: Icons.alarm, label: 'Alarms'),
+  _TabItem(icon: Icons.schedule, label: 'Time'),
+  _TabItem(icon: Icons.lock, label: 'Security'),
+];
 
 class SettingsScreen extends StatefulWidget {
   final ApiClient apiClient;
@@ -53,6 +81,14 @@ class _SettingsScreenState extends State<SettingsScreen>
   late final SettingsService _settingsService;
   late final AppService _appService;
   late final TabController _tabController;
+  /// Drives the permanently-mounted wide sidebar. On a short viewport the ten
+  /// destinations can exceed the available height, so it needs its own scroll
+  /// controller (and a discoverable scrollbar) to reach the lower items (UX-REVIEW #524).
+  final ScrollController _sidebarScrollController = ScrollController();
+  /// Stable identities for the sidebar destinations, so a tab change driven by
+  /// a TabBarView swipe can scroll the newly selected item back into view.
+  final List<GlobalKey> _sidebarItemKeys =
+      List<GlobalKey>.generate(_settingsTabs.length, (_) => GlobalKey());
   final DataCache _cache = DataCache.instance;
   /// Tab bodies are expensive: several start authenticated loads in initState.
   /// Keep a placeholder until the user first selects a destination, then retain
@@ -66,6 +102,28 @@ class _SettingsScreenState extends State<SettingsScreen>
   bool _loading = true;
   bool _sidebarExpanded = true;
   String? _error;
+
+  /// Whether each core list has completed at least one successful load (from
+  /// the backend or from a complete cache). Emptiness is a legitimate loaded
+  /// result — a fresh setup has no providers, agents or apps yet — so it must
+  /// NOT be used as a proxy for "not loaded yet". The old `isNotEmpty` gate in
+  /// `_loadAll` did exactly that: every backend reconnect on an empty-but-loaded
+  /// shell flashed the whole Settings shell back into `SettingsShimmer`,
+  /// unmounting the active tab (and its scroll position, open dialogs and
+  /// in-flight work) for a refresh that changed nothing visible (UX-REVIEW #430).
+  /// Per-resource flags preserve the existing full-cache / partial-cache
+  /// behaviour while treating "loaded as empty" as loaded.
+  bool _providersLoaded = false;
+  bool _agentsLoaded = false;
+  bool _appsLoaded = false;
+  bool get _allListsLoaded => _providersLoaded && _agentsLoaded && _appsLoaded;
+
+  /// The full-screen retry view is shown only when a load failed and not one
+  /// list has anything to show. Shared with [_loadAll]'s decision above so the
+  /// two cannot drift apart.
+  bool get _showingErrorView =>
+      _error != null && _providers.isEmpty && _agents.isEmpty && _apps.isEmpty;
+
   /// Agent handed to a sibling tab when navigating from the Agents tab.
   String? _focusedAgentId;
   /// Bumped on every hand-off so re-selecting the same agent still re-focuses
@@ -112,9 +170,18 @@ class _SettingsScreenState extends State<SettingsScreen>
 
     if (cachedProviders != null || cachedAgents != null || cachedApps != null) {
       setState(() {
-        if (cachedProviders != null) _providers.addAll(cachedProviders);
-        if (cachedAgents != null) _agents.addAll(cachedAgents);
-        if (cachedApps != null) _apps.addAll(cachedApps);
+        if (cachedProviders != null) {
+          _providers.addAll(cachedProviders);
+          _providersLoaded = true;
+        }
+        if (cachedAgents != null) {
+          _agents.addAll(cachedAgents);
+          _agentsLoaded = true;
+        }
+        if (cachedApps != null) {
+          _apps.addAll(cachedApps);
+          _appsLoaded = true;
+        }
         _loading = false;
       });
     }
@@ -127,12 +194,56 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (!mounted || index == _lastTabIndex) return;
     _lastTabIndex = index;
     setState(() => _visitedTabs.add(index));
+    _revealSidebarSelection(index);
+  }
+
+  /// Bring the selected sidebar destination into view when the tab changes.
+  ///
+  /// The TabBarView is swipeable, so selection is not only driven by tapping a
+  /// sidebar item: on a short viewport (a landscape phone, split screen, a small
+  /// desktop window) swiping to Time/Security changed `_tabController.index` and
+  /// recoloured a row that sat below the fold, leaving no visible indication of
+  /// which tab was active and nothing hinting the sidebar scrolled. This is the
+  /// single tab-change hook, so it covers both swipe- and tap-driven changes.
+  /// The compact shell has no sidebar, so the key has no context and we bail out.
+  void _revealSidebarSelection(int index) {
+    if (!mounted || index < 0 || index >= _sidebarItemKeys.length) return;
+    final itemContext = _sidebarItemKeys[index].currentContext;
+    if (itemContext == null) return;
+    final duration = AppMotion.reduceMotion(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 200);
+    Scrollable.ensureVisible(
+      itemContext,
+      duration: duration,
+      curve: Curves.easeOut,
+      alignment: 0.5,
+    );
+  }
+
+  /// The single tab-switch path for every Settings destination — the wide
+  /// sidebar, the compact drawer, and all cross-tab shortcuts.
+  ///
+  /// `TabController.animateTo` always plays the ~300ms page slide, which
+  /// motion-sensitive users have explicitly asked the OS to suppress. Reuse
+  /// the shared [AppMotion] policy so those users get an instant index change
+  /// (which Flutter documents as *not* animating) instead, while everyone else
+  /// keeps the normal transition (UX-REVIEW #344/#352). Routing all call sites
+  /// through here means the preference cannot be missed by a future shortcut.
+  void _goToTab(int index) {
+    if (!mounted) return;
+    if (AppMotion.reduceMotion(context)) {
+      _tabController.index = index;
+    } else {
+      _tabController.animateTo(index);
+    }
   }
 
   @override
   void dispose() {
     widget.backendService.removeListener(_onBackendChanged);
     _tabController.dispose();
+    _sidebarScrollController.dispose();
     super.dispose();
   }
 
@@ -143,7 +254,12 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   Future<void> _loadAll() async {
-    if (_loading == false && _providers.isNotEmpty && _agents.isNotEmpty && _apps.isNotEmpty) {
+    // A reconnect once every list has loaded (including loaded-as-empty)
+    // refreshes quietly in the background, so the active tab, its scroll
+    // position and any open dialog stay mounted. A fresh or only partially
+    // hydrated shell still takes the full, visible load; so does a failed load
+    // retry (UX-REVIEW #430).
+    if (!_loading && _allListsLoaded) {
       _refreshInBackground();
       return;
     }
@@ -165,60 +281,119 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
   }
 
+  /// Quietly refetch all three lists after a reconnect so the active tab, its
+  /// scroll position and any open dialog stay mounted (UX-REVIEW #430).
+  ///
+  /// This used to swallow every failure in `catch (_) {}`. A failed reconnect
+  /// refresh therefore left stale providers/agents/apps on screen with no error,
+  /// retry or announcement (#260) — the user could not tell the data was out of
+  /// date. Keep the existing lists mounted (never set [_error] here, so an empty
+  /// but legitimately loaded shell still stays mounted across reconnects) and
+  /// surface one themed, spoken feedback message instead. Each loader reports
+  /// `false` when it swallowed a failure because it still had rows to show;
+  /// `Future.wait` only throws for the genuine empty-list case (which the
+  /// initial-load/retry path needs to rethrow into `ErrorWithRetry`).
   Future<void> _refreshInBackground() async {
+    var anyFailed = false;
     try {
-      await Future.wait([_loadProviders(), _loadAgents(), _loadApps()]);
-    } catch (_) {}
+      final results = await Future.wait<bool>([
+        _loadProviders(),
+        _loadAgents(),
+        _loadApps(),
+      ]);
+      anyFailed = results.contains(false);
+    } catch (_) {
+      // An empty list's loader rethrows so the initial load can show its retry
+      // view; on the quiet path that is simply a failed refresh.
+      anyFailed = true;
+    }
+    if (anyFailed && mounted) {
+      AppSnackBar.show(
+        context,
+        message: 'Could not refresh settings — showing last known values',
+        kind: AppFeedback.error,
+      );
+    }
   }
 
-  Future<void> _loadProviders() async {
+  /// Returns whether the fetch succeeded. A failure with non-empty cached rows
+  /// is reported as `false` rather than rethrown so [Future.wait] can surface it
+  /// on the quiet refresh path; the empty case still rethrows for the visible
+  /// initial-load/retry view.
+  Future<bool> _loadProviders() async {
     try {
       final providers = await _providerService.getProviders();
       _cache.set('settings:providers', providers, group: 'providers');
-      if (!mounted) return;
-      setState(() => _providers..clear()..addAll(providers));
+      if (!mounted) return true;
+      setState(() {
+        _providers
+          ..clear()
+          ..addAll(providers);
+        _providersLoaded = true;
+      });
+      return true;
     } catch (_) {
-      if (_providers.isEmpty) { rethrow; }
+      if (_providers.isEmpty) rethrow;
+      return false;
     }
   }
 
-  Future<void> _loadAgents() async {
+  Future<bool> _loadAgents() async {
     try {
       final agents = await _agentService.getAgents();
       _cache.set('settings:agents', agents, group: 'agents');
-      if (!mounted) return;
-      setState(() => _agents..clear()..addAll(agents));
+      if (!mounted) return true;
+      setState(() {
+        _agents
+          ..clear()
+          ..addAll(agents);
+        _agentsLoaded = true;
+      });
       _ensureFocusedAgentValid(agents);
+      return true;
     } catch (_) {
-      if (_agents.isEmpty) { rethrow; }
+      if (_agents.isEmpty) rethrow;
+      return false;
     }
   }
 
-  Future<void> _loadApps() async {
+  Future<bool> _loadApps() async {
     try {
       final apps = await _appService.getApps(all: true);
       _cache.set('settings:apps', apps, group: 'apps');
-      if (!mounted) return;
-      setState(() => _apps..clear()..addAll(apps));
+      if (!mounted) return true;
+      setState(() {
+        _apps
+          ..clear()
+          ..addAll(apps);
+        _appsLoaded = true;
+      });
+      return true;
     } catch (_) {
-      if (_apps.isEmpty) { rethrow; }
+      if (_apps.isEmpty) rethrow;
+      return false;
     }
   }
 
+  /// All three shell feedback paths used to hand-roll their SnackBar: success
+  /// hardcoded `Colors.green.shade600`, error used a bare `colorScheme.error`
+  /// background (with the framework's default foreground, no guaranteed
+  /// contrast pair), and the navigation hint was a plain SnackBar. None told
+  /// assistive technology whether the action succeeded or failed, and the green
+  /// failed contrast/ignored dark mode (UX-REVIEW #37 and global #25). Route
+  /// them through the shared [AppSnackBar], which maps each kind onto a
+  /// guaranteed-contrast `ColorScheme` container/foreground pair, prefixes the
+  /// message with a status icon and speaks an explicit `'Success:'` / `'Error:'`
+  /// / `'Info:'` label so the outcome is never conveyed by colour alone. All the
+  /// messages, actions and call sites are unchanged.
   void _showError(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-          content: Text(msg),
-          backgroundColor: Theme.of(context).colorScheme.error),
-    );
+    AppSnackBar.show(context, message: msg, kind: AppFeedback.error);
   }
 
   void _showSuccess(String msg) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), backgroundColor: Colors.green.shade600),
-    );
+    AppSnackBar.show(context, message: msg, kind: AppFeedback.success);
   }
 
   /// An agent action can need a model before any provider/model exists. The old
@@ -230,16 +405,14 @@ class _SettingsScreenState extends State<SettingsScreen>
   void _showNoModelsHint() {
     if (!mounted) return;
     final hasProviders = _providers.isNotEmpty;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(hasProviders
-            ? 'No models configured yet — add models to a provider first.'
-            : 'No models available yet — add a provider first.'),
-        action: SnackBarAction(
-          label: hasProviders ? 'Models' : 'Providers',
-          onPressed: () => _tabController.animateTo(hasProviders ? 2 : 1),
-        ),
-      ),
+    AppSnackBar.show(
+      context,
+      message: hasProviders
+          ? 'No models configured yet — add models to a provider first.'
+          : 'No models available yet — add a provider first.',
+      kind: AppFeedback.info,
+      actionLabel: hasProviders ? 'Models' : 'Providers',
+      onAction: () => _goToTab(hasProviders ? 2 : 1),
     );
   }
 
@@ -282,7 +455,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       _focusedAgentId = agentId;
       _focusToken++;
     });
-    _tabController.animateTo(index);
+    _goToTab(index);
   }
 
   /// Keeps the cross-tab agent hand-off pointing at a real agent.
@@ -315,14 +488,40 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   Future<void> _deleteAgent(String agentId) async {
-    setState(() => _agents.removeWhere((a) => a.agentId == agentId));
+    final idx = _agents.indexWhere((a) => a.agentId == agentId);
+    if (idx < 0) return;
+    final old = _agents[idx];
+    setState(() => _agents.removeAt(idx));
     _ensureFocusedAgentValid(_agents);
     try {
       await _agentService.deleteAgent(agentId);
       _cache.invalidateGroup('agents');
+      // A disconnect can dispose this shell while the DELETE is in flight;
+      // never show feedback through a dead context (UX-REVIEW #360).
+      if (!mounted) return;
       _showSuccess('Agent deleted');
     } catch (e) {
-      _loadAgents();
+      // UX-REVIEW #281: the old failure path called `_loadAgents()` (which
+      // swallows a fetch error when the list is non-empty). When the backend
+      // had committed the delete before the response was lost, that reload
+      // simply confirmed the agent was gone — leaving it permanently missing
+      // with no way to recover it from this screen. Mirror the safe provider-
+      // delete rollback (#407): keep the removed record, re-resolve by id after
+      // the await (a background reload or another delete can replace/shorten
+      // `_agents` in the gap), skip the rollback if a reload already restored
+      // it, and clamp the insertion point so a shorter list cannot throw a
+      // RangeError. Guard `mounted` first.
+      if (!mounted) return;
+      setState(() {
+        final currentIdx = _agents.indexWhere((a) => a.agentId == agentId);
+        if (currentIdx < 0) {
+          _agents.insert(idx.clamp(0, _agents.length), old);
+        }
+      });
+      _ensureFocusedAgentValid(_agents);
+      // Error wording is intentionally left unchanged (the shared friendly-
+      // error migration is the separate, app-wide #210 finding); this fix is
+      // scoped to keeping the deleted record recoverable after a failed write.
       _showError(e.toString());
     }
   }
@@ -423,7 +622,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                           DropdownMenuItem<String>(
                               value: ref,
                               child: Text(ref,
-                                  style: const TextStyle(fontSize: 13))),
+                                  style: Theme.of(ctx).textTheme.bodyMedium)),
                       ],
                       onChanged: (v) =>
                           setDialogState(() => primaryModel = v ?? ''),
@@ -439,40 +638,42 @@ class _SettingsScreenState extends State<SettingsScreen>
                           DropdownMenuItem<String>(
                               value: ref,
                               child: Text(ref,
-                                  style: const TextStyle(fontSize: 13))),
+                                  style: Theme.of(ctx).textTheme.bodyMedium)),
                       ],
                       onChanged: (v) =>
                           setDialogState(() => backupModel = v ?? ''),
                     ),
                   ] else
-                    const Padding(
-                      padding: EdgeInsets.only(top: 12),
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
                       child: Text(
                         'No models available yet — add a provider to link models at creation.',
-                        style: TextStyle(fontSize: 11, color: Colors.grey),
+                        style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                              color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                            ),
                       ),
                     ),
                   SwitchListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Agent can change past actions',
-                        style: TextStyle(fontSize: 13)),
+                    title: Text('Agent can change past actions',
+                        style: Theme.of(ctx).textTheme.bodyMedium),
                     value: canChangePa,
                     onChanged: (v) => setDialogState(() => canChangePa = v),
                   ),
                   SwitchListTile(
                     dense: true,
                     contentPadding: EdgeInsets.zero,
-                    title: const Text('Time tab',
-                        style: TextStyle(fontSize: 13)),
+                    title: Text('Time tab',
+                        style: Theme.of(ctx).textTheme.bodyMedium),
                     value: showTime,
                     onChanged: (v) => setDialogState(() => showTime = v),
                   ),
                   if (error != null) ...[
                     const SizedBox(height: 8),
                     Text('Failed to create agent: $error',
-                        style: TextStyle(
-                            fontSize: 12, color: Theme.of(ctx).colorScheme.error)),
+                        style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(ctx).colorScheme.error)),
                   ],
                 ],
               ),
@@ -534,6 +735,15 @@ class _SettingsScreenState extends State<SettingsScreen>
                         if (ctx.mounted) Navigator.pop(ctx);
                         _showSuccess('Agent $name created');
                       } catch (e) {
+                        // UX-REVIEW #360: a disconnect can dispose this shell
+                        // while the POST is in flight (the Add-Agent dialog can
+                        // be dismissed and the pushed Settings route popped).
+                        // The success path already guards at `if (!mounted)`
+                        // above; the failure path must not roll the optimistic
+                        // row back with `setState` on a disposed State. Mirror
+                        // the `_deleteProvider` guard. The dialog's own state is
+                        // guarded separately by `ctx.mounted` below.
+                        if (!mounted) return;
                         setState(() => _agents.removeWhere((a) => a.agentId == tempId));
                         // Keep the dialog mounted with every value intact so the
                         // user can fix the input and retry without retyping it.
@@ -546,10 +756,14 @@ class _SettingsScreenState extends State<SettingsScreen>
                       }
                     },
               child: saving
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 16,
                       height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2))
+                      // UX-REVIEW #473: honour OS reduce motion for inline
+                      // spinners (static in-progress mark instead of a loop).
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          value: AppMotion.resolvedProgress(ctx, null)))
                   : const Text('Create'),
             ),
           ],
@@ -706,8 +920,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                 if (error != null) ...[
                   const SizedBox(height: 8),
                   Text('Failed to save: $error',
-                      style: TextStyle(
-                          fontSize: 12, color: Theme.of(ctx).colorScheme.error)),
+                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(ctx).colorScheme.error)),
                 ],
               ],
             ),
@@ -743,10 +957,14 @@ class _SettingsScreenState extends State<SettingsScreen>
                       }
                     },
               child: saving
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 16,
                       height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2))
+                      // UX-REVIEW #473: honour OS reduce motion for inline
+                      // spinners (static in-progress mark instead of a loop).
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          value: AppMotion.resolvedProgress(ctx, null)))
                   : const Text('Save'),
             ),
           ],
@@ -791,8 +1009,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                 if (error != null) ...[
                   const SizedBox(height: 8),
                   Text('Failed to save: $error',
-                      style: TextStyle(
-                          fontSize: 12, color: Theme.of(ctx).colorScheme.error)),
+                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(ctx).colorScheme.error)),
                 ],
               ],
             ),
@@ -825,10 +1043,14 @@ class _SettingsScreenState extends State<SettingsScreen>
                       }
                     },
               child: saving
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 16,
                       height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2))
+                      // UX-REVIEW #473: honour OS reduce motion for inline
+                      // spinners (static in-progress mark instead of a loop).
+                      child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          value: AppMotion.resolvedProgress(ctx, null)))
                   : const Text('Save'),
             ),
           ],
@@ -865,7 +1087,8 @@ class _SettingsScreenState extends State<SettingsScreen>
             ListTile(
               dense: true,
               leading: const Icon(Icons.link_off, size: 18),
-              title: const Text('None (unlink)', style: TextStyle(fontSize: 14)),
+              title: Text('None (unlink)',
+                  style: Theme.of(ctx).textTheme.bodyMedium),
               selected: false,
               onTap: () async {
                 Navigator.pop(ctx);
@@ -882,7 +1105,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                 itemCount: modelRefs.length,
                 itemBuilder: (ctx, i) => ListTile(
                   dense: true,
-                  title: Text(modelRefs[i], style: const TextStyle(fontSize: 14)),
+                  title: Text(modelRefs[i],
+                      style: Theme.of(ctx).textTheme.bodyMedium),
                   selected: current == modelRefs[i],
                   onTap: () async {
                     Navigator.pop(ctx);
@@ -927,12 +1151,20 @@ class _SettingsScreenState extends State<SettingsScreen>
                   if (lastUpdated != null)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 8),
-                      child: Text('Last updated: $lastUpdated',
-                          style: const TextStyle(fontSize: 11, color: Colors.grey)),
+                      child: Text(
+                        'Last updated: $lastUpdated',
+                        // Theme tokens, not raw literals: muted metadata must
+                        // resolve from the ambient ColorScheme so it keeps
+                        // contrast in dark mode and scales with the OS text
+                        // setting (UX-REVIEW theme-token adoption / #24/#74).
+                        style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
                     ),
                   Text(
                     contextText.isEmpty ? 'No context available' : contextText,
-                    style: const TextStyle(fontSize: 13),
+                    style: Theme.of(ctx).textTheme.bodyMedium,
                   ),
                   // The Context dialog is an agent-data view just like the
                   // Runtime dialog and the Apps/Notes/Diary/Alarms tabs, all of
@@ -943,8 +1175,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                   const SizedBox(height: 12),
                   const Divider(height: 1),
                   const SizedBox(height: 4),
-                  const Text('Go to agent data',
-                      style: TextStyle(fontSize: 12, color: Colors.grey)),
+                  Text('Go to agent data',
+                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                      )),
                   AgentSectionNav(
                     agentId: agent.agentId,
                     current: 'context',
@@ -1017,7 +1251,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     const SizedBox(height: 12),
                     _runtimeSection('Latest Diary', [
                       Text(runtime.latestDiary!,
-                          style: const TextStyle(fontSize: 12)),
+                          style: Theme.of(ctx).textTheme.bodySmall),
                     ]),
                   ],
                   // GET /agents/{id}/runtime returns the agent's notes as full
@@ -1031,8 +1265,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                   const SizedBox(height: 12),
                   _runtimeSection('Notes (${runtime.notes.length})', [
                     if (runtime.notes.isEmpty)
-                      const Text('None',
-                          style: TextStyle(fontSize: 12, color: Colors.grey))
+                      Text('None',
+                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                          ))
                     else
                       ...runtime.notes.map((note) => Padding(
                             padding: const EdgeInsets.only(bottom: 6),
@@ -1043,16 +1279,20 @@ class _SettingsScreenState extends State<SettingsScreen>
                                   note.title.isEmpty
                                       ? '(untitled)'
                                       : note.title,
-                                  style: const TextStyle(
-                                      fontSize: 12, fontWeight: FontWeight.w600),
+                                  style: Theme.of(ctx).textTheme.bodySmall
+                                      ?.copyWith(fontWeight: FontWeight.w600),
                                 ),
                                 if (note.content.isNotEmpty)
                                   Text(note.content,
-                                      style: const TextStyle(fontSize: 11)),
+                                      style: Theme.of(ctx).textTheme.bodySmall),
                                 if ((note.createdAt ?? '').isNotEmpty)
                                   Text(note.createdAt!,
-                                      style: const TextStyle(
-                                          fontSize: 10, color: Colors.grey)),
+                                      style: Theme.of(ctx).textTheme.bodySmall
+                                          ?.copyWith(
+                                    color: Theme.of(ctx)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                  )),
                               ],
                             ),
                           )),
@@ -1060,8 +1300,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                   const SizedBox(height: 12),
                   _runtimeSection('Alarms (${alarms.length})', [
                     if (alarms.isEmpty)
-                      const Text('None',
-                          style: TextStyle(fontSize: 12, color: Colors.grey))
+                      Text('None',
+                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                          ))
                     else
                       ...alarms.map((alarm) => Padding(
                             padding: const EdgeInsets.only(bottom: 6),
@@ -1072,15 +1314,19 @@ class _SettingsScreenState extends State<SettingsScreen>
                                   alarm.message.isEmpty
                                       ? '(no message)'
                                       : alarm.message,
-                                  style: const TextStyle(
-                                      fontSize: 12, fontWeight: FontWeight.w600),
+                                  style: Theme.of(ctx).textTheme.bodySmall
+                                      ?.copyWith(fontWeight: FontWeight.w600),
                                 ),
                                 Text(
                                   '${alarm.alarmTime}'
                                   '  ·  ${alarm.timeType}'
                                   '${alarm.triggered ? '  · triggered' : ''}',
-                                  style: const TextStyle(
-                                      fontSize: 11, color: Colors.grey),
+                                  style: Theme.of(ctx).textTheme.bodySmall
+                                      ?.copyWith(
+                                    color: Theme.of(ctx)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                  ),
                                 ),
                               ],
                             ),
@@ -1090,8 +1336,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                   _runtimeSection(
                       'Recent Actions (${runtime.recentActions.length})', [
                     if (runtime.recentActions.isEmpty)
-                      const Text('None',
-                          style: TextStyle(fontSize: 12, color: Colors.grey))
+                      Text('None',
+                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                          ))
                     else
                       ...runtime.recentActions.map((a) => Padding(
                             padding: const EdgeInsets.only(bottom: 6),
@@ -1108,8 +1356,12 @@ class _SettingsScreenState extends State<SettingsScreen>
                                 Text(
                                   '${a.role.isEmpty ? '?' : a.role}'
                                   '  ${a.createdAt ?? ''}',
-                                  style: const TextStyle(
-                                      fontSize: 11, color: Colors.grey),
+                                  style: Theme.of(ctx).textTheme.bodySmall
+                                      ?.copyWith(
+                                    color: Theme.of(ctx)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                  ),
                                 ),
                                 const SizedBox(height: 2),
                                 // Read the backend's text defensively, just like
@@ -1124,7 +1376,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                                   a.summary.isNotEmpty
                                       ? a.summary
                                       : a.content,
-                                  style: const TextStyle(fontSize: 12),
+                                  style: Theme.of(ctx).textTheme.bodySmall,
                                 ),
                               ],
                             ),
@@ -1133,14 +1385,16 @@ class _SettingsScreenState extends State<SettingsScreen>
                   const SizedBox(height: 12),
                   _runtimeSection('Open Tabs (${runtime.openTabs.length})', [
                     if (runtime.openTabs.isEmpty)
-                      const Text('None',
-                          style: TextStyle(fontSize: 12, color: Colors.grey))
+                      Text('None',
+                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                            color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                          ))
                     else
                       ...runtime.openTabs.map((t) => Padding(
                             padding: const EdgeInsets.only(bottom: 4),
                             child: Text(
                               _runtimeOpenTabLabel(t),
-                              style: const TextStyle(fontSize: 12),
+                              style: Theme.of(ctx).textTheme.bodySmall,
                             ),
                           )),
                   ]),
@@ -1152,8 +1406,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                   const SizedBox(height: 12),
                   const Divider(height: 1),
                   const SizedBox(height: 4),
-                  const Text('Go to agent data',
-                      style: TextStyle(fontSize: 12, color: Colors.grey)),
+                  Text('Go to agent data',
+                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                      )),
                   AgentSectionNav(
                     agentId: agent.agentId,
                     current: 'runtime',
@@ -1335,8 +1591,8 @@ class _SettingsScreenState extends State<SettingsScreen>
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(title,
-            style: const TextStyle(
-                fontWeight: FontWeight.bold, fontSize: 13)),
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                fontWeight: FontWeight.bold)),
         const SizedBox(height: 6),
         ...children,
       ],
@@ -1344,16 +1600,39 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   Widget _runtimeRow(String label, String value) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Text(label,
-              style: const TextStyle(
-                  fontWeight: FontWeight.w600, fontSize: 12)),
-          Text(value, style: const TextStyle(fontSize: 12)),
-        ],
+    // These were the last two raw `fontSize: 12` literals left in the Settings
+    // shell — sibling detail rows and the dialogs around them already inherit
+    // the app's single AppTypography scale, so a pinned 12px ignores the OS
+    // text-size setting and drifts from every other row (UX-REVIEW #74/#322).
+    // `bodySmall` is the same 12sp token, so the change is value-for-value and
+    // cannot shift the dialog layout. Keep the label's emphasis via a token
+    // copyWith, as the surrounding themed rows do.
+    //
+    // The two sibling `Text`s were also announced as disconnected nodes ("Notes",
+    // then "3"). Fold them into one coherent "$label: $value" phrase — the same
+    // contract the shared `DetailRow` (pass 15) gives every other detail row —
+    // with the visuals excluded so the phrase is not spoken twice. This is a
+    // semantics-only wrapper: the widget tree and layout are unchanged.
+    final textTheme = Theme.of(context).textTheme;
+    return Semantics(
+      container: true,
+      label: '$label: $value',
+      child: ExcludeSemantics(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 2),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                label,
+                style: textTheme.bodySmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              Text(value, style: textTheme.bodySmall),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -1406,9 +1685,27 @@ class _SettingsScreenState extends State<SettingsScreen>
     try {
       await _providerService.deleteProvider(name);
       _cache.invalidateGroup('providers');
+      // A disconnect can dispose this shell while the DELETE is in flight;
+      // do not show a SnackBar through a dead context (UX-REVIEW #360).
+      if (!mounted) return;
       _showSuccess('$name deleted');
     } catch (e) {
-      setState(() => _providers.insert(idx, old));
+      // UX-REVIEW #407/#360: `idx` was captured before the await, but a
+      // background reload (`_onBackendChanged` → `_loadAll` →
+      // `_refreshInBackground`) or another delete can replace/shorten
+      // `_providers` in the meantime. Writing `old` back to that stale index
+      // corrupts a different row or throws a RangeError if the list shrank.
+      // Re-resolve by name, skip the rollback if a reload already restored the
+      // provider, and clamp the insertion point so a shorter list cannot make
+      // `insert` throw. A disconnect mid-request must not setState on a
+      // disposed State either, so guard `mounted` first.
+      if (!mounted) return;
+      setState(() {
+        final currentIdx = _providers.indexWhere((p) => p.name == name);
+        if (currentIdx < 0) {
+          _providers.insert(idx.clamp(0, _providers.length), old);
+        }
+      });
       _showError(e.toString());
     }
   }
@@ -1661,34 +1958,76 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Settings'),
-      ),
-      body: Row(
-        children: [
-          _buildSidebar(),
-          Expanded(
-            child: _loading
-                ? const SettingsShimmer()
-                : _error != null && _providers.isEmpty && _agents.isEmpty && _apps.isEmpty
-                    ? ErrorWithRetry(message: _error!, onRetry: _loadAll)
-                    : TabBarView(
-                        controller: _tabController,
-                        children: [
-                          for (int i = 0; i < 10; i++)
-                            if (_visitedTabs.contains(i))
-                              _KeepAliveTab(
-                                key: ValueKey(i),
-                                child: _buildTab(i),
-                              )
-                            else
-                              const SizedBox.shrink(),
-                        ],
-                      ),
-          ),
-        ],
-      ),
+    // The old shell was a Row with a fixed 200px sidebar at every width, so on
+    // a phone the active tab was squeezed into a sliver. Keep that layout where
+    // there is room, but below the compact breakpoint move the very same ten
+    // destinations into a drawer and give the tab body the full viewport. Both
+    // surfaces share [_settingsTabs] and drive the same TabController, so
+    // navigation behaviour is identical whichever one the width picks.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < _compactNavBreakpoint;
+        final content = _buildBody();
+        return Scaffold(
+          appBar: AppBar(title: const Text('Settings')),
+          // Scaffold supplies the labelled hamburger button when a drawer is
+          // present; the drawer's own destinations are full-width, 56dp tiles
+          // with text labels and spoken "Tab N of 10" semantics.
+          drawer: compact
+              ? _SettingsNavigationDrawer(
+                  selectedIndex: _tabController.index,
+                  onDestinationSelected: (index) =>
+                      _goToTab(index),
+                )
+              : null,
+          body: compact
+              ? content
+              : Row(
+                  children: [
+                    _buildSidebar(),
+                    Expanded(child: content),
+                  ],
+                ),
+        );
+      },
+    );
+  }
+
+  /// The tab body is identical on both layouts; only its surrounding
+  /// navigation changes. Kept separate so the breakpoint cannot differentiate
+  /// loading/error/visited-tab behaviour between phone and desktop.
+  Widget _buildBody() {
+    final body = _loading
+        ? const SettingsShimmer()
+        : _showingErrorView
+            ? ErrorWithRetry(message: _error!, onRetry: _loadAll)
+            : TabBarView(
+                controller: _tabController,
+                children: [
+                  for (int i = 0; i < 10; i++)
+                    if (_visitedTabs.contains(i))
+                      _KeepAliveTab(
+                        key: ValueKey(i),
+                        child: _buildTab(i),
+                      )
+                    else
+                      const SizedBox.shrink(),
+                ],
+              );
+    // The shimmer's "Loading settings…" live region unmounts the moment the
+    // three lists resolve, leaving screen-reader users with no indication of
+    // the outcome (UX-REVIEW #469). Keep one persistent, layout-inert live
+    // region beside the swapped body and change only its message on resolution.
+    // While loading it is deliberately empty so it does not duplicate the
+    // shimmer's own announcement or claim success prematurely. Its 1x1 sibling
+    // leaves the resolved tab content's controls fully discoverable/operable.
+    return StateAnnouncer(
+      message: _loading
+          ? ''
+          : _error != null
+              ? 'Failed to load settings'
+              : 'Settings loaded',
+      child: body,
     );
   }
 
@@ -1699,7 +2038,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           settingsService: _settingsService,
           settingsVersion: _settingsVersion,
           onDisconnect: widget.onDisconnect,
-          onOpenSecurity: () => _tabController.animateTo(9),
+          onOpenSecurity: () => _goToTab(9),
         ),
         1 => ProvidersTab(
           providers: _providers,
@@ -1717,7 +2056,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           onReload: _loadProviders,
           onManageModels: _manageModels,
           onToggleActive: _toggleModelActive,
-          onOpenProviders: () => _tabController.animateTo(1),
+          onOpenProviders: () => _goToTab(1),
         ),
         3 => AgentsTab(
           agents: _agents,
@@ -1741,7 +2080,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           initialAgentId: _focusedAgentId,
           focusToken: _focusToken,
           onOpenAgentSection: _openAgentSection,
-          onOpenAgents: () => _tabController.animateTo(3),
+          onOpenAgents: () => _goToTab(3),
         ),
         5 => NotesTab(
           apiClient: widget.apiClient,
@@ -1749,7 +2088,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           initialAgentId: _focusedAgentId,
           focusToken: _focusToken,
           onOpenAgentSection: _openAgentSection,
-          onOpenAgents: () => _tabController.animateTo(3),
+          onOpenAgents: () => _goToTab(3),
         ),
         6 => DiaryTab(
           apiClient: widget.apiClient,
@@ -1757,7 +2096,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           initialAgentId: _focusedAgentId,
           focusToken: _focusToken,
           onOpenAgentSection: _openAgentSection,
-          onOpenAgents: () => _tabController.animateTo(3),
+          onOpenAgents: () => _goToTab(3),
         ),
         7 => AlarmsTab(
           apiClient: widget.apiClient,
@@ -1765,8 +2104,8 @@ class _SettingsScreenState extends State<SettingsScreen>
           initialAgentId: _focusedAgentId,
           focusToken: _focusToken,
           onOpenAgentSection: _openAgentSection,
-          onOpenAgents: () => _tabController.animateTo(3),
-          onOpenTime: () => _tabController.animateTo(8),
+          onOpenAgents: () => _goToTab(3),
+          onOpenTime: () => _goToTab(8),
           clockVersion: _clockVersion,
         ),
         8 => TimeTab(
@@ -1774,7 +2113,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           onClockChanged: () {
             if (mounted) setState(() => _clockVersion++);
           },
-          onOpenAlarms: () => _tabController.animateTo(7),
+          onOpenAlarms: () => _goToTab(7),
         ),
         9 => SecurityTab(
           settingsService: _settingsService,
@@ -1788,41 +2127,58 @@ class _SettingsScreenState extends State<SettingsScreen>
       };
 
   Widget _buildSidebar() {
-    const tabItems = <_TabItem>[
-      _TabItem(icon: Icons.info_outline, label: 'Connection'),
-      _TabItem(icon: Icons.cloud, label: 'Providers'),
-      _TabItem(icon: Icons.smart_toy, label: 'Models'),
-      _TabItem(icon: Icons.person, label: 'Agents'),
-      _TabItem(icon: Icons.apps, label: 'Apps'),
-      _TabItem(icon: Icons.note, label: 'Notes'),
-      _TabItem(icon: Icons.book, label: 'Diary'),
-      _TabItem(icon: Icons.alarm, label: 'Alarms'),
-      _TabItem(icon: Icons.schedule, label: 'Time'),
-      _TabItem(icon: Icons.lock, label: 'Security'),
-    ];
     final theme = Theme.of(context);
+    // The 200ms width/chevron animations used to run unconditionally, so a
+    // user who asked the OS to reduce motion still got a slide and a spin on
+    // every collapse. Reuse the shared policy (the same one [_goToTab] uses
+    // for tab switches) so both become instant under that preference, while
+    // everyone else keeps the existing transition unchanged (UX-REVIEW #344).
+    final motionDuration = AppMotion.reduceMotion(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 200);
     return Material(
       elevation: 1,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
+        duration: motionDuration,
         width: _sidebarExpanded ? 200 : 56,
         color: theme.colorScheme.surfaceContainerLow,
         child: Column(
           children: [
+            // The collapse affordance used to be a bare 44px InkWell with no
+            // accessible name: screen readers announced an unnamed tap target
+            // and the 44px height missed the 48dp minimum (UX-REVIEW #38/#67).
+            // Mirror the shared widgets' pattern — one labelled, tappable
+            // Semantics node with the visual icon + Tooltip excluded so the
+            // action is spoken exactly once, and AppSpacing.tapTarget for the
+            // hit area. The label flips with state so assistive tech knows what
+            // the next tap will do.
             SizedBox(
-              height: 44,
-              child: InkWell(
+              height: AppSpacing.tapTarget,
+              child: Semantics(
+                container: true,
+                button: true,
+                label: _sidebarExpanded ? 'Collapse sidebar' : 'Expand sidebar',
                 onTap: () =>
                     setState(() => _sidebarExpanded = !_sidebarExpanded),
-                child: Container(
-                  alignment: Alignment.center,
-                  child: AnimatedRotation(
-                    duration: const Duration(milliseconds: 200),
-                    turns: _sidebarExpanded ? 0.0 : 0.5,
-                    child: Icon(
-                      Icons.chevron_left,
-                      size: 22,
-                      color: theme.colorScheme.onSurfaceVariant,
+                child: ExcludeSemantics(
+                  child: Tooltip(
+                    message:
+                        _sidebarExpanded ? 'Collapse sidebar' : 'Expand sidebar',
+                    child: InkWell(
+                      onTap: () =>
+                          setState(() => _sidebarExpanded = !_sidebarExpanded),
+                      child: Container(
+                        alignment: Alignment.center,
+                        child: AnimatedRotation(
+                          duration: motionDuration,
+                          turns: _sidebarExpanded ? 0.0 : 0.5,
+                          child: Icon(
+                            Icons.chevron_left,
+                            size: 22,
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -1830,23 +2186,72 @@ class _SettingsScreenState extends State<SettingsScreen>
             ),
             const Divider(height: 1),
             Expanded(
-              child: ListView(
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                children: [
-                  for (int i = 0; i < tabItems.length; i++)
-                    _SidebarItem(
-                      icon: tabItems[i].icon,
-                      label: tabItems[i].label,
-                      selected: _tabController.index == i,
-                      expanded: _sidebarExpanded,
-                      onTap: () => _tabController.animateTo(i),
-                    ),
-                ],
+              // A scrollbar makes the overflow discoverable on a short viewport;
+              // the controller is shared so [Scrollable.ensureVisible] can act on
+              // it when a swipe-driven tab change selects a below-the-fold item
+              // (UX-REVIEW #524).
+              child: Scrollbar(
+                controller: _sidebarScrollController,
+                child: SingleChildScrollView(
+                  controller: _sidebarScrollController,
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  // A Column (rather than a lazy ListView) keeps all ten items
+                  // mounted, so _revealSidebarSelection can always find the
+                  // selected item's context with its GlobalKey even when it is
+                  // far below the fold (#524).
+                  child: Column(
+                    children: [
+                      for (int i = 0; i < _settingsTabs.length; i++)
+                        _SidebarItem(
+                          key: _sidebarItemKeys[i],
+                          icon: _settingsTabs[i].icon,
+                          label: _settingsTabs[i].label,
+                          selected: _tabController.index == i,
+                          expanded: _sidebarExpanded,
+                          onTap: () => _goToTab(i),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Compact-width navigation for the Settings shell: the same ten destinations
+/// as the wide sidebar, in a modal drawer. Material 3 gives each destination a
+/// 56dp (>= 48dp) tile, a visible text label, and a spoken "Tab N of 10,
+/// selected" announcement, while [Scaffold] wires the AppBar hamburger button.
+class _SettingsNavigationDrawer extends StatelessWidget {
+  final int selectedIndex;
+  final ValueChanged<int> onDestinationSelected;
+
+  const _SettingsNavigationDrawer({
+    required this.selectedIndex,
+    required this.onDestinationSelected,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return NavigationDrawer(
+      selectedIndex: selectedIndex,
+      onDestinationSelected: (index) {
+        // Close the modal route before animating the underlying TabBarView;
+        // using this widget's own context keeps the pop scoped to the drawer.
+        Navigator.of(context).pop();
+        onDestinationSelected(index);
+      },
+      children: [
+        for (final tab in _settingsTabs)
+          NavigationDrawerDestination(
+            icon: Icon(tab.icon),
+            label: Text(tab.label),
+          ),
+      ],
     );
   }
 }
@@ -2020,166 +2425,190 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
     final stats = _stats;
     return AlertDialog(
       title: const Text('Fleet Runtime Overview'),
-      content: SizedBox(
-        width: double.maxFinite,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Row(
-              children: [
-                const Text('Stats window', style: TextStyle(fontSize: 12)),
-                const SizedBox(width: 12),
-                DropdownButton<String>(
-                  value: _customOpen || !_fleetStatPeriods.contains(_period)
-                      ? customStatsPeriod
-                      : _period,
-                  items: [
-                    for (final period in _fleetStatPeriods)
-                      DropdownMenuItem(value: period, child: Text(period)),
-                    const DropdownMenuItem(
-                      value: customStatsPeriod,
-                      child: Text('Custom…'),
-                    ),
-                  ],
-                  onChanged: _changePeriod,
-                ),
-                if (_loadingStats) ...[
+      // UX-REVIEW: the stats reload was silent to assistive technology —
+      // a window/compare change left the previous window's numbers on screen
+      // behind a bare spinner, and nothing announced when fresh data arrived
+      // (the same live-region class as #446/#403/#469/#478).
+      content: StateAnnouncer(
+        message: _loadingStats
+            ? 'Loading statistics…'
+            : 'Statistics for $_period loaded',
+        child: SizedBox(
+          width: double.maxFinite,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Text('Stats window',
+                      style: Theme.of(context).textTheme.bodySmall),
                   const SizedBox(width: 12),
-                  const SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                ],
-              ],
-            ),
-            // The by-agent routers accept a comma-separated `periods` list and
-            // return every window in one response. This toggle exposes that
-            // capability instead of forcing one dialog per window (the global
-            // stats dialog already offers the same comparison).
-            Row(
-              children: [
-                SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: Checkbox(
-                    value: _compare,
-                    onChanged: _toggleCompare,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                const Text('Compare all periods',
-                    style: TextStyle(fontSize: 11)),
-              ],
-            ),
-            if (_customOpen)
-              Padding(
-                padding: const EdgeInsets.only(top: 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: _customPeriodCtrl,
-                        decoration: InputDecoration(
-                          labelText: 'Window (e.g. 6h, 30d, 0.5h, all)',
-                          errorText: _customError,
-                          isDense: true,
-                        ),
-                        onSubmitted: (_) => _applyCustomPeriod(),
+                  DropdownButton<String>(
+                    value: _customOpen || !_fleetStatPeriods.contains(_period)
+                        ? customStatsPeriod
+                        : _period,
+                    items: [
+                      for (final period in _fleetStatPeriods)
+                        DropdownMenuItem(value: period, child: Text(period)),
+                      const DropdownMenuItem(
+                        value: customStatsPeriod,
+                        child: Text('Custom…'),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton(
-                      onPressed: _applyCustomPeriod,
-                      child: const Text('Apply'),
+                    ],
+                    onChanged: _changePeriod,
+                  ),
+                  if (_loadingStats) ...[
+                    const SizedBox(width: 12),
+                    SizedBox(
+                      width: 14,
+                      height: 14,
+                      // UX-REVIEW #473: honour OS reduce motion for inline
+                      // spinners (static in-progress mark instead of a loop).
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        value: AppMotion.resolvedProgress(context, null),
+                      ),
                     ),
                   ],
-                ),
+                ],
               ),
-            const SizedBox(height: 8),
-            if (widget.runtimes.isEmpty)
-              const Text('No agents configured')
-            else
-              Flexible(
-                child: ListView.builder(
-                  shrinkWrap: true,
-                  itemCount: widget.runtimes.length,
-                  itemBuilder: (ctx, i) {
-                    final r = widget.runtimes[i];
-                    final agentId = r.agent.agentId;
-                    // Compare mode reads every window from the single per-agent
-                    // response; normal mode reads only the selected window.
-                    // Agents with no recorded runs in a window are absent from
-                    // it, so each row shows an explicit "no data" rather than a
-                    // misleading 0.
-                    final statLines = <String>[
-                      if (_compare)
-                        for (final p in _fleetStatPeriods) ...[
-                          _timingLine(p, stats?.timingByPeriod[agentId]?[p]),
-                          _tokenLine(p, stats?.tokensByPeriod[agentId]?[p]),
-                        ]
-                      else ...[
-                        _timingLine(_period, stats?.timing[agentId]),
-                        _tokenLine(_period, stats?.tokens[agentId]),
-                      ],
-                    ];
-                    // GET /agents/runtime returns `latest_diary` (the most
-                    // recent entry's content, truncated to 200 chars by the
-                    // router) alongside each agent's diary count. The per-agent
-                    // Runtime dialog already renders it as "Latest Diary", but
-                    // this fleet-wide view dropped it and showed only the count
-                    // — leaving a real backend field with no surface here. Show
-                    // a compact snippet on the row; the full text (and the
-                    // dedicated Diary tab) stays one tap away via onSelectAgent.
-                    final latestDiary = r.latestDiary;
-                    final diaryLine = latestDiary != null &&
-                            latestDiary.trim().isNotEmpty
-                        ? 'Diary: ${latestDiary.length > 120 ? '${latestDiary.substring(0, 120)}…' : latestDiary}'
-                        : null;
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 6),
-                      child: ListTile(
-                        dense: true,
-                        // Match the Agents tab's three-state status display:
-                        // idle is sleeping (woken by an alarm), not running.
-                        leading: Icon(
-                          switch (r.agent.status) {
-                            'paused' => Icons.pause_circle,
-                            'idle' => Icons.nightlight_round,
-                            _ => Icons.play_circle,
-                          },
-                          size: 20,
-                          color: switch (r.agent.status) {
-                            'paused' => Colors.red,
-                            'idle' => Colors.orange,
-                            _ => Colors.green,
-                          },
+              // The by-agent routers accept a comma-separated `periods` list and
+              // return every window in one response. This toggle exposes that
+              // capability instead of forcing one dialog per window (the global
+              // stats dialog already offers the same comparison).
+              // This used to be an 18x18 `Checkbox` with
+              // `materialTapTargetSize: shrinkWrap` and a disconnected sibling
+              // `Text`: an 18dp hit area (far below the 48dp minimum) whose
+              // semantics node was an unnamed "checkbox". The shared
+              // [SettingsCheckbox] keeps the default padded >=48dp target and
+              // `MergeSemantics` folds the visible label into the checkbox's own
+              // actionable node, so it is spoken as "Compare all periods,
+              // checkbox" and tapping the label toggles it too.
+              SettingsCheckbox(
+                label: 'Compare all periods',
+                value: _compare,
+                onChanged: _toggleCompare,
+              ),
+              if (_customOpen)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _customPeriodCtrl,
+                          decoration: InputDecoration(
+                            labelText: 'Window (e.g. 6h, 30d, 0.5h, all)',
+                            errorText: _customError,
+                            isDense: true,
+                          ),
+                          onSubmitted: (_) => _applyCustomPeriod(),
                         ),
-                        title: Text(
-                          r.agent.name,
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        subtitle: Text(
-                          [
-                            'CW ${r.contextWindow}  ·  Notes ${r.notesCount}  ·  '
-                            'Diary ${r.diaryCount}  ·  Alarms '
-                            '${widget.alarmCounts[r.agent.agentId] ?? r.alarmsCount}',
-                            'Apps ${r.enabledAppsCount}/${r.installedAppsCount} enabled  ·  '
-                            'Tabs ${r.openTabs.length}  ·  Actions ${r.recentActions.length}',
-                            ?diaryLine,
-                            ...statLines,
-                          ].join('\n'),
-                          style: const TextStyle(fontSize: 11),
-                        ),
-                        isThreeLine: true,
-                        onTap: () => widget.onSelectAgent(r.agent),
                       ),
-                    );
-                  },
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        onPressed: _applyCustomPeriod,
+                        child: const Text('Apply'),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-          ],
+              const SizedBox(height: 8),
+              if (widget.runtimes.isEmpty)
+                const Text('No agents configured')
+              else
+                Flexible(
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: widget.runtimes.length,
+                    itemBuilder: (ctx, i) {
+                      final r = widget.runtimes[i];
+                      final agentId = r.agent.agentId;
+                      // Compare mode reads every window from the single per-agent
+                      // response; normal mode reads only the selected window.
+                      // Agents with no recorded runs in a window are absent from
+                      // it, so each row shows an explicit "no data" rather than a
+                      // misleading 0.
+                      final statLines = <String>[
+                        if (_compare)
+                          for (final p in _fleetStatPeriods) ...[
+                            _timingLine(p, stats?.timingByPeriod[agentId]?[p]),
+                            _tokenLine(p, stats?.tokensByPeriod[agentId]?[p]),
+                          ]
+                        else ...[
+                          _timingLine(_period, stats?.timing[agentId]),
+                          _tokenLine(_period, stats?.tokens[agentId]),
+                        ],
+                      ];
+                      // GET /agents/runtime returns `latest_diary` (the most
+                      // recent entry's content, truncated to 200 chars by the
+                      // router) alongside each agent's diary count. The per-agent
+                      // Runtime dialog already renders it as "Latest Diary", but
+                      // this fleet-wide view dropped it and showed only the count
+                      // — leaving a real backend field with no surface here. Show
+                      // a compact snippet on the row; the full text (and the
+                      // dedicated Diary tab) stays one tap away via onSelectAgent.
+                      final latestDiary = r.latestDiary;
+                      final diaryLine = latestDiary != null &&
+                              latestDiary.trim().isNotEmpty
+                          ? 'Diary: ${latestDiary.length > 120 ? '${latestDiary.substring(0, 120)}…' : latestDiary}'
+                          : null;
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 6),
+                        child: ListTile(
+                          dense: true,
+                          // Match the Agents tab's three-state status display:
+                          // idle is sleeping (woken by an alarm), not running.
+                          //
+                          // This glyph used to carry the agent's status by colour
+                          // alone (`Colors.red`/`orange`/`green`), which ignored
+                          // dark mode, failed contrast on some schemes and was
+                          // invisible to assistive technology (UX-REVIEW #26 /
+                          // the colour-only-status family). The shared [AppIcon]
+                          // resolves the colour from the ambient [ColorScheme]
+                          // through a semantic [StatusTone] (guaranteed contrast
+                          // in light and dark), excludes the decorative glyph
+                          // from the semantics tree and speaks one labelled
+                          // "Status: <label>" node so state is never colour-only.
+                          leading: AppIcon(
+                            switch (r.agent.status) {
+                              'paused' => Icons.pause_circle,
+                              'idle' => Icons.nightlight_round,
+                              _ => Icons.play_circle,
+                            },
+                            tone: switch (r.agent.status) {
+                              'paused' => StatusTone.danger,
+                              'idle' => StatusTone.warning,
+                              _ => StatusTone.success,
+                            },
+                            semanticLabel:
+                                'Status: ${AppDisplayLabel.status(r.agent.status)}',
+                          ),
+                          title: Text(
+                            r.agent.name,
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: Text(
+                            [
+                              'CW ${r.contextWindow}  ·  Notes ${r.notesCount}  ·  '
+                              'Diary ${r.diaryCount}  ·  Alarms '
+                              '${widget.alarmCounts[r.agent.agentId] ?? r.alarmsCount}',
+                              'Apps ${r.enabledAppsCount}/${r.installedAppsCount} enabled  ·  '
+                              'Tabs ${r.openTabs.length}  ·  Actions ${r.recentActions.length}',
+                              ?diaryLine,
+                              ...statLines,
+                            ].join('\n'),
+                            style: Theme.of(ctx).textTheme.bodySmall,
+                          ),
+                          isThreeLine: true,
+                          onTap: () => widget.onSelectAgent(r.agent),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
       actions: [
@@ -2198,7 +2627,7 @@ class _TabItem {
   const _TabItem({required this.icon, required this.label});
 }
 
-class _SidebarItem extends StatelessWidget {
+class _SidebarItem extends StatefulWidget {
   final IconData icon;
   final String label;
   final bool selected;
@@ -2206,6 +2635,7 @@ class _SidebarItem extends StatelessWidget {
   final VoidCallback onTap;
 
   const _SidebarItem({
+    super.key,
     required this.icon,
     required this.label,
     required this.selected,
@@ -2214,47 +2644,123 @@ class _SidebarItem extends StatelessWidget {
   });
 
   @override
+  State<_SidebarItem> createState() => _SidebarItemState();
+}
+
+class _SidebarItemState extends State<_SidebarItem> {
+  /// The single focusable node for this destination (UX-REVIEW #303). It is
+  /// owned by the [InkWell] so Flutter paints the focus highlight on it (see
+  /// `InkResponse.handleFocusUpdate`) and keyboard traversal sees exactly one
+  /// stop per destination. Created here so it is stable across rebuilds and
+  /// disposed with the item; the stable GlobalKeys in [_sidebarItemKeys] keep
+  /// the item mounted across ordinary tab-change rebuilds.
+  late final FocusNode _focusNode;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode = FocusNode();
+  }
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  /// Single activation path for pointer, touch and keyboard. Requesting focus
+  /// on pointer activation keeps the visual focus ring in sync with the
+  /// selected tab, so a mouse user who then switches to the keyboard continues
+  /// from the destination they were on.
+  void _activate() {
+    if (!_focusNode.hasFocus) _focusNode.requestFocus();
+    widget.onTap();
+  }
+
+  /// Flutter binds Enter/Space to `ActivateIntent`, which the [InkWell] already
+  /// routes to [onTap]. Only the TV / switch-access "select" key needs forwarding
+  /// here. The wrapper is intentionally not focusable, so this handler never
+  /// creates a second Tab stop beside the InkWell's visible focus node, and
+  /// Enter/Space are not counted twice.
+  KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.select) {
+      _activate();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final foreground = widget.selected
+        ? theme.colorScheme.onPrimaryContainer
+        : theme.colorScheme.onSurfaceVariant;
+    // A destination used to be ~40dp tall (10px padding + a 20px icon), with
+    // its name only as a sibling `Text` and its selected state conveyed by the
+    // container colour alone — screen readers announced an unnamed button and
+    // could not tell which tab was active (UX-REVIEW #38/#77, and #67 for the
+    // sibling collapse toggle). Follow the shared widgets' pattern: one
+    // labelled, tappable Semantics node carrying `selected`, with the visual
+    // icon/label and Tooltip excluded so nothing is announced twice. The
+    // Container's min-height guarantees a 48dp target in both expanded and
+    // icon-only (collapsed) states. The InkWell owns the one focus node
+    // (UX-REVIEW #303) so a keyboard user can Tab to the destination and see
+    // the focus ring; the non-focusable outer Focus only forwards the
+    // "select" key and does not add a second, ring-less Tab stop.
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-      child: Material(
-        color:
-            selected ? theme.colorScheme.primaryContainer : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(vertical: 10),
-            child: expanded
-                ? Row(
-                    children: [
-                      const SizedBox(width: 12),
-                      Icon(icon,
-                          size: 20,
-                          color: selected
-                              ? theme.colorScheme.onPrimaryContainer
-                              : theme.colorScheme.onSurfaceVariant),
-                      const SizedBox(width: 12),
-                      Text(
-                        label,
-                        style: TextStyle(
-                          fontSize: 13,
-                          color: selected
-                              ? theme.colorScheme.onPrimaryContainer
-                              : theme.colorScheme.onSurfaceVariant,
-                        ),
-                      ),
-                    ],
-                  )
-                : Center(
-                    child: Icon(icon,
-                        size: 20,
-                        color: selected
-                            ? theme.colorScheme.onPrimaryContainer
-                            : theme.colorScheme.onSurfaceVariant),
+      child: Focus(
+        debugLabel: 'Settings tab ${widget.label}',
+        canRequestFocus: false,
+        onKeyEvent: _onKeyEvent,
+        child: Semantics(
+          container: true,
+          button: true,
+          selected: widget.selected,
+          label: widget.label,
+          onTap: _activate,
+          child: ExcludeSemantics(
+            child: Tooltip(
+              message: widget.label,
+              child: Material(
+                color: widget.selected
+                    ? theme.colorScheme.primaryContainer
+                    : Colors.transparent,
+                borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                child: InkWell(
+                  focusNode: _focusNode,
+                  borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
+                  onTap: _activate,
+                  child: Container(
+                    constraints:
+                        const BoxConstraints(minHeight: AppSpacing.tapTarget),
+                    alignment: Alignment.center,
+                    padding:
+                        const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
+                    child: widget.expanded
+                        ? Row(
+                            children: [
+                              const SizedBox(width: AppSpacing.sm),
+                              Icon(widget.icon, size: 20, color: foreground),
+                              const SizedBox(width: AppSpacing.sm),
+                              // Deliberately left as a bare Text: the label
+                              // overflow at large text scaling / mid-animation
+                              // is tracked separately as UX-REVIEW #363, and its
+                              // tripwire lives in a test owned by another loop.
+                              Text(
+                                widget.label,
+                                style:
+                                    TextStyle(fontSize: 13, color: foreground),
+                              ),
+                            ],
+                          )
+                        : Icon(widget.icon, size: 20, color: foreground),
                   ),
+                ),
+              ),
+            ),
           ),
         ),
       ),
