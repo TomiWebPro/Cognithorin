@@ -12,11 +12,13 @@ import 'package:http/http.dart' as http;
 import '../helpers/fake_http.dart';
 
 /// A hermetic test for the read-only Agent World observer. Every request is
-/// served by [FakeHttp], so the two endpoint panes are exercised through the
-/// real typed service methods ([AppService.getAgentTabs] /
-/// [RuntimeService.getAgentContextTyped]) and therefore through [ApiClient] —
-/// no URI, token or decryption logic is re-implemented by the screen (issue
-/// #359), and no plaintext credential ever crosses the wire (issue #360).
+/// served by [FakeHttp], so each pane is exercised through the real typed
+/// service methods ([AppService.getAgentTabs],
+/// [RuntimeService.getAgentContextTyped], [RuntimeService.getAgentRuntime],
+/// [NotesService.getNotes] and [DiaryService.getDiary]) and therefore through
+/// [ApiClient] — no URI, token or decryption logic is re-implemented by the
+/// screen (issue #359), and no plaintext credential ever crosses the wire
+/// (issue #360).
 
 AgentRecord _agent(String id, String name) =>
     AgentRecord(agentId: id, name: name);
@@ -117,6 +119,41 @@ void main() {
       'agent_id': 'b2',
       'alarms': <dynamic>[],
     });
+
+    // The composed Memory pane reads both of the agent's memory tiers through
+    // their own typed services. Serve them for both agents so a successful
+    // memory load never masquerades as an unrelated pane's failure.
+    fake.jsonGet('/agents/a1/notes', <String, dynamic>{
+      'agent_id': 'a1',
+      'notes': <dynamic>[
+        <String, dynamic>{
+          'note_id': 'n1',
+          'title': 'Deploy checklist',
+          'content': 'Verify staging before release',
+          'interaction_count': 2,
+          'max_interactions': 10,
+          'updated_at': '2026-11-25T10:30:45Z',
+        },
+      ],
+    });
+    fake.jsonGet('/agents/a1/diary', <String, dynamic>{
+      'agent_id': 'a1',
+      'entries': <dynamic>[
+        <String, dynamic>{
+          'date': '2026-11-25',
+          'content': 'Deployed to staging',
+          'created_at': '2026-11-25T09:00:00Z',
+        },
+      ],
+    });
+    fake.jsonGet('/agents/b2/notes', <String, dynamic>{
+      'agent_id': 'b2',
+      'notes': <dynamic>[],
+    });
+    fake.jsonGet('/agents/b2/diary', <String, dynamic>{
+      'agent_id': 'b2',
+      'entries': <dynamic>[],
+    });
   });
 
   Future<void> start(
@@ -162,23 +199,36 @@ void main() {
       expect(find.textContaining('Apps: 3 of 4 enabled'), findsOneWidget);
       expect(find.text('Reviewed the deploy checklist'), findsOneWidget);
 
+      // Memory is composed from the agent's two real memory tiers, not from
+      // the runtime snapshot's counts or invented rows.
+      expect(find.text('Memory'), findsOneWidget);
+      expect(find.text('Deploy checklist'), findsOneWidget);
+      expect(find.text('Deployed to staging'), findsOneWidget);
+
       // Only the selected agent's panes were fetched; the other agent's were
-      // not. The status pane reads the runtime + alarms endpoints via the
-      // typed RuntimeService, never a hand-rolled request.
+      // not. Each pane reads its own endpoint via a typed service, never a
+      // hand-rolled request.
       expect(fake.callCount('GET', '/agents/a1/tabs'), 1);
       expect(fake.callCount('GET', '/agents/a1/context'), 1);
       expect(fake.callCount('GET', '/agents/a1/runtime'), 1);
       expect(fake.wasCalled('GET', '/agents/a1/alarms'), isTrue);
+      expect(fake.callCount('GET', '/agents/a1/notes'), 1);
+      expect(fake.callCount('GET', '/agents/a1/diary'), 1);
       expect(fake.wasCalled('GET', '/agents/b2/tabs'), isFalse);
       expect(fake.wasCalled('GET', '/agents/b2/context'), isFalse);
       expect(fake.wasCalled('GET', '/agents/b2/runtime'), isFalse);
+      expect(fake.wasCalled('GET', '/agents/b2/notes'), isFalse);
+      expect(fake.wasCalled('GET', '/agents/b2/diary'), isFalse);
 
-      // Both reads went through ApiClient: bearer header present, no request
+      // Every read went through ApiClient: bearer header present, no request
       // body, no mutating verb and no credential field on the wire.
-      final reads = fake.requests.where(
-        (r) => r.url.path == '/agents/a1/tabs' || r.url.path == '/agents/a1/context',
-      );
-      expect(reads.length, 2);
+      final reads = fake.requests.where((r) => <String>[
+            '/agents/a1/tabs',
+            '/agents/a1/context',
+            '/agents/a1/notes',
+            '/agents/a1/diary',
+          ].contains(r.url.path));
+      expect(reads.length, 4);
       for (final request in reads) {
         expect(request.method, 'GET');
         expect(request.headers['Authorization'], 'Bearer test-jwt');
@@ -401,6 +451,43 @@ void main() {
       expect(find.bySemanticsLabel(RegExp('Status: idle')), findsOneWidget);
       expect(find.bySemanticsLabel(RegExp('Status: active')), findsNothing);
       expect(find.textContaining('Notes: 99'), findsNothing);
+    });
+  });
+
+  testWidgets('memory tiers fail and retry independently through their typed services',
+      (tester) async {
+    var notesShouldFail = true;
+    fake.handle('GET', '/agents/a1/notes', (_) async => notesShouldFail
+        ? FakeHttp.json(500, {'detail': 'notes down'})
+        : FakeHttp.json(200, <String, dynamic>{
+            'notes': <dynamic>[
+              <String, dynamic>{
+                'note_id': 'n9',
+                'title': 'Recovered note',
+                'content': 'Back online',
+              },
+            ],
+          }));
+
+    await withFakeHttp(fake, () async {
+      await start(tester);
+
+      // The diary tier succeeded on its own; one failed tier does not blank
+      // the other and does not add a second error to the world.
+      expect(find.textContaining('notes down'), findsOneWidget);
+      expect(find.text('Deployed to staging'), findsOneWidget);
+      expect(find.byType(ErrorWithRetry), findsOneWidget);
+
+      notesShouldFail = false;
+      await tester.ensureVisible(find.text('Retry'));
+      await tester.tap(find.text('Retry'));
+      await pumpSettled(tester);
+
+      expect(find.text('Recovered note'), findsOneWidget);
+      expect(find.text('Deployed to staging'), findsOneWidget);
+      expect(find.byType(ErrorWithRetry), findsNothing);
+      expect(fake.callCount('GET', '/agents/a1/notes'), 2);
+      expect(fake.callCount('GET', '/agents/a1/diary'), 1);
     });
   });
 }

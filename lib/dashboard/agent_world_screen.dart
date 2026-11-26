@@ -6,9 +6,12 @@ import '../reuseable_widgets/error_with_retry.dart';
 import '../reuseable_widgets/loading_indicator.dart';
 import '../services/api_service/api_client.dart';
 import '../services/api_service/app_service.dart';
+import '../services/api_service/diary_service.dart';
 import '../services/api_service/models.dart';
+import '../services/api_service/note_service.dart';
 import '../services/api_service/runtime_service.dart';
 import '../theme/theme.dart';
+import '../world/memory_pane.dart';
 import '../world/world_status_pane.dart';
 import 'friendly_error.dart';
 
@@ -22,6 +25,10 @@ import 'friendly_error.dart';
 ///   excerpts ([WorldStatusPane]); panes with no backend API — live inference,
 ///   replayable history, approvals — are shown there as explicitly unavailable
 ///   rather than silently omitted;
+/// * memory: persisted notes (`GET /agents/{agent_id}/notes`) and diary entries
+///   (`GET /agents/{agent_id}/diary`) from the agent's two memory tiers
+///   ([MemoryPane]). Past actions stay in the status pane as the backend's
+///   truncated excerpts instead of being shown twice as separate records;
 /// * open tabs (`GET /agents/{agent_id}/tabs`) and persisted rebuilt context
 ///   (`GET /agents/{agent_id}/context`), side by side.
 ///
@@ -30,9 +37,10 @@ import 'friendly_error.dart';
 /// and adding them here would turn an observation surface into a second source
 /// of truth. Nothing fabricates a live run or an event stream.
 ///
-/// Every backend read goes through the typed service layer ([AppService] and
-/// [RuntimeService]), both of which are backed by [ApiClient]. No URI, token
-/// or encryption handling is duplicated in this widget (issue #359).
+/// Every backend read goes through the typed service layer ([AppService],
+/// [RuntimeService], [NotesService] and [DiaryService]), all backed by
+/// [ApiClient]. No URI, token or encryption handling is duplicated in this
+/// widget (issue #359).
 class AgentWorldScreen extends StatefulWidget {
   final ApiClient apiClient;
   final List<AgentRecord> agents;
@@ -52,23 +60,33 @@ class AgentWorldScreen extends StatefulWidget {
 class _AgentWorldScreenState extends State<AgentWorldScreen> {
   late final AppService _appService = AppService(widget.apiClient);
   late final RuntimeService _runtimeService = RuntimeService(widget.apiClient);
+  late final NotesService _notesService = NotesService(widget.apiClient);
+  late final DiaryService _diaryService = DiaryService(widget.apiClient);
 
   String? _agentId;
   List<TabRecord> _tabs = <TabRecord>[];
   AgentContext? _context;
   AgentRuntime? _runtime;
+  List<NoteRecord> _notes = <NoteRecord>[];
+  List<DiaryEntry> _diary = <DiaryEntry>[];
   bool _tabsLoading = false;
   bool _contextLoading = false;
   bool _runtimeLoading = false;
+  bool _notesLoading = false;
+  bool _diaryLoading = false;
   String? _tabsError;
   String? _contextError;
   String? _runtimeError;
+  String? _notesError;
+  String? _diaryError;
   // A slow response for a previously selected agent must not overwrite the
   // freshly loaded pane after the user switches agents (or taps Retry). Each
   // pane owns a generation so one failing pane cannot reset the other's guard.
   int _tabsGeneration = 0;
   int _contextGeneration = 0;
   int _runtimeGeneration = 0;
+  int _notesGeneration = 0;
+  int _diaryGeneration = 0;
 
   @override
   void initState() {
@@ -124,15 +142,23 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     _tabsGeneration++;
     _contextGeneration++;
     _runtimeGeneration++;
+    _notesGeneration++;
+    _diaryGeneration++;
     _tabs = <TabRecord>[];
     _context = null;
     _runtime = null;
+    _notes = <NoteRecord>[];
+    _diary = <DiaryEntry>[];
     _tabsError = null;
     _contextError = null;
     _runtimeError = null;
+    _notesError = null;
+    _diaryError = null;
     _tabsLoading = false;
     _contextLoading = false;
     _runtimeLoading = false;
+    _notesLoading = false;
+    _diaryLoading = false;
   }
 
   void _selectAgent(String id) {
@@ -149,6 +175,8 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     _loadTabs();
     _loadContext();
     _loadRuntime();
+    _loadNotes();
+    _loadDiary();
   }
 
   Future<void> _loadTabs() async {
@@ -234,6 +262,64 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     }
   }
 
+  /// Reads the agent's persisted notes through [NotesService]
+  /// (`GET /agents/{id}/notes`). Its own generation guard keeps a slow response
+  /// from a previous agent from overwriting the newly selected one.
+  Future<void> _loadNotes() async {
+    final agentId = _agentId;
+    if (agentId == null) return;
+    final generation = ++_notesGeneration;
+    if (mounted) {
+      setState(() {
+        _notesLoading = true;
+        _notesError = null;
+      });
+    }
+    try {
+      final notes = await _notesService.getNotes(agentId);
+      if (!mounted || generation != _notesGeneration) return;
+      setState(() {
+        _notes = notes;
+        _notesLoading = false;
+      });
+    } catch (e) {
+      if (!mounted || generation != _notesGeneration) return;
+      setState(() {
+        _notesError = friendlyFetchError(e);
+        _notesLoading = false;
+      });
+    }
+  }
+
+  /// Reads the agent's diary entries through [DiaryService]
+  /// (`GET /agents/{id}/diary`). Independent of notes so one failing tier can
+  /// be retried without discarding the other.
+  Future<void> _loadDiary() async {
+    final agentId = _agentId;
+    if (agentId == null) return;
+    final generation = ++_diaryGeneration;
+    if (mounted) {
+      setState(() {
+        _diaryLoading = true;
+        _diaryError = null;
+      });
+    }
+    try {
+      final diary = await _diaryService.getDiary(agentId);
+      if (!mounted || generation != _diaryGeneration) return;
+      setState(() {
+        _diary = diary;
+        _diaryLoading = false;
+      });
+    } catch (e) {
+      if (!mounted || generation != _diaryGeneration) return;
+      setState(() {
+        _diaryError = friendlyFetchError(e);
+        _diaryLoading = false;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -288,6 +374,17 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
                   loading: _runtimeLoading,
                   error: _runtimeError,
                   onRetry: _loadRuntime,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                MemoryPane(
+                  notes: _notes,
+                  notesLoading: _notesLoading,
+                  notesError: _notesError,
+                  onRetryNotes: _loadNotes,
+                  diary: _diary,
+                  diaryLoading: _diaryLoading,
+                  diaryError: _diaryError,
+                  onRetryDiary: _loadDiary,
                 ),
                 const SizedBox(height: AppSpacing.md),
                 LayoutBuilder(
