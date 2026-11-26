@@ -153,6 +153,24 @@ class _SettingsScreenState extends State<SettingsScreen>
     setState(() => _visitedTabs.add(index));
   }
 
+  /// The single tab-switch path for every Settings destination — the wide
+  /// sidebar, the compact drawer, and all cross-tab shortcuts.
+  ///
+  /// `TabController.animateTo` always plays the ~300ms page slide, which
+  /// motion-sensitive users have explicitly asked the OS to suppress. Reuse
+  /// the shared [AppMotion] policy so those users get an instant index change
+  /// (which Flutter documents as *not* animating) instead, while everyone else
+  /// keeps the normal transition (UX-REVIEW #344/#352). Routing all call sites
+  /// through here means the preference cannot be missed by a future shortcut.
+  void _goToTab(int index) {
+    if (!mounted) return;
+    if (AppMotion.reduceMotion(context)) {
+      _tabController.index = index;
+    } else {
+      _tabController.animateTo(index);
+    }
+  }
+
   @override
   void dispose() {
     widget.backendService.removeListener(_onBackendChanged);
@@ -266,7 +284,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           : 'No models available yet — add a provider first.',
       kind: AppFeedback.info,
       actionLabel: hasProviders ? 'Models' : 'Providers',
-      onAction: () => _tabController.animateTo(hasProviders ? 2 : 1),
+      onAction: () => _goToTab(hasProviders ? 2 : 1),
     );
   }
 
@@ -309,7 +327,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       _focusedAgentId = agentId;
       _focusToken++;
     });
-    _tabController.animateTo(index);
+    _goToTab(index);
   }
 
   /// Keeps the cross-tab agent hand-off pointing at a real agent.
@@ -1707,7 +1725,7 @@ class _SettingsScreenState extends State<SettingsScreen>
               ? _SettingsNavigationDrawer(
                   selectedIndex: _tabController.index,
                   onDestinationSelected: (index) =>
-                      _tabController.animateTo(index),
+                      _goToTab(index),
                 )
               : null,
           body: compact
@@ -1768,7 +1786,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           settingsService: _settingsService,
           settingsVersion: _settingsVersion,
           onDisconnect: widget.onDisconnect,
-          onOpenSecurity: () => _tabController.animateTo(9),
+          onOpenSecurity: () => _goToTab(9),
         ),
         1 => ProvidersTab(
           providers: _providers,
@@ -1786,7 +1804,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           onReload: _loadProviders,
           onManageModels: _manageModels,
           onToggleActive: _toggleModelActive,
-          onOpenProviders: () => _tabController.animateTo(1),
+          onOpenProviders: () => _goToTab(1),
         ),
         3 => AgentsTab(
           agents: _agents,
@@ -1810,7 +1828,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           initialAgentId: _focusedAgentId,
           focusToken: _focusToken,
           onOpenAgentSection: _openAgentSection,
-          onOpenAgents: () => _tabController.animateTo(3),
+          onOpenAgents: () => _goToTab(3),
         ),
         5 => NotesTab(
           apiClient: widget.apiClient,
@@ -1818,7 +1836,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           initialAgentId: _focusedAgentId,
           focusToken: _focusToken,
           onOpenAgentSection: _openAgentSection,
-          onOpenAgents: () => _tabController.animateTo(3),
+          onOpenAgents: () => _goToTab(3),
         ),
         6 => DiaryTab(
           apiClient: widget.apiClient,
@@ -1826,7 +1844,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           initialAgentId: _focusedAgentId,
           focusToken: _focusToken,
           onOpenAgentSection: _openAgentSection,
-          onOpenAgents: () => _tabController.animateTo(3),
+          onOpenAgents: () => _goToTab(3),
         ),
         7 => AlarmsTab(
           apiClient: widget.apiClient,
@@ -1834,8 +1852,8 @@ class _SettingsScreenState extends State<SettingsScreen>
           initialAgentId: _focusedAgentId,
           focusToken: _focusToken,
           onOpenAgentSection: _openAgentSection,
-          onOpenAgents: () => _tabController.animateTo(3),
-          onOpenTime: () => _tabController.animateTo(8),
+          onOpenAgents: () => _goToTab(3),
+          onOpenTime: () => _goToTab(8),
           clockVersion: _clockVersion,
         ),
         8 => TimeTab(
@@ -1843,7 +1861,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           onClockChanged: () {
             if (mounted) setState(() => _clockVersion++);
           },
-          onOpenAlarms: () => _tabController.animateTo(7),
+          onOpenAlarms: () => _goToTab(7),
         ),
         9 => SecurityTab(
           settingsService: _settingsService,
@@ -1858,10 +1876,18 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   Widget _buildSidebar() {
     final theme = Theme.of(context);
+    // The 200ms width/chevron animations used to run unconditionally, so a
+    // user who asked the OS to reduce motion still got a slide and a spin on
+    // every collapse. Reuse the shared policy (the same one [_goToTab] uses
+    // for tab switches) so both become instant under that preference, while
+    // everyone else keeps the existing transition unchanged (UX-REVIEW #344).
+    final motionDuration = AppMotion.reduceMotion(context)
+        ? Duration.zero
+        : const Duration(milliseconds: 200);
     return Material(
       elevation: 1,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
+        duration: motionDuration,
         width: _sidebarExpanded ? 200 : 56,
         color: theme.colorScheme.surfaceContainerLow,
         child: Column(
@@ -1892,7 +1918,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       child: Container(
                         alignment: Alignment.center,
                         child: AnimatedRotation(
-                          duration: const Duration(milliseconds: 200),
+                          duration: motionDuration,
                           turns: _sidebarExpanded ? 0.0 : 0.5,
                           child: Icon(
                             Icons.chevron_left,
@@ -1917,7 +1943,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       label: _settingsTabs[i].label,
                       selected: _tabController.index == i,
                       expanded: _sidebarExpanded,
-                      onTap: () => _tabController.animateTo(i),
+                      onTap: () => _goToTab(i),
                     ),
                 ],
               ),
