@@ -17,6 +17,7 @@ class AgentCard extends StatelessWidget {
   final void Function(String agentId, String newStatus) onStatusChange;
   final VoidCallback onTap;
   final VoidCallback? onViewContext;
+
   /// Whether this agent's status-change request is still in flight. The card
   /// shows the optimistic status immediately, so without a busy affordance the
   /// tap looks finished before the backend has confirmed it (and a second tap
@@ -119,239 +120,267 @@ class AgentCard extends StatelessWidget {
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      a.name,
-                      // Agent names come from the backend and are unbounded.
-                      // `Expanded` constrains the width, but a single
-                      // unbreakable name (no spaces) still overflows its box
-                      // at narrow widths or large OS text-scaling — the same
-                      // RenderFlex crash the ID line below and the detail
-                      // dialog title already guard against. Ellipsise so the
-                      // card can never overflow; the full name stays visible
-                      // in the detail dialog opened by tapping the card.
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          // UX-REVIEW #90: the detail tap target used to be one `InkWell`
+          // wrapping the *whole* card, so its semantics node also contained the
+          // "View agent context" and "Change status" buttons. Screen readers
+          // heard one oversized button whose label folded in every card value,
+          // with two more buttons nested inside it. Scope the tap to the header
+          // (name + status chip) only: the card still opens details from its
+          // title, but the icon actions become independent siblings in the
+          // semantics tree. Keeping the chip inside the header also keeps its
+          // own "Status: ..." node, so status remains spoken on its own.
+          Semantics(
+            container: true,
+            explicitChildNodes: true,
+            button: true,
+            label: 'Agent ${a.name}, ${statusLabel(a.status)}',
+            onTap: onTap,
+            child: InkWell(
+              onTap: onTap,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: ExcludeSemantics(
+                        child: Text(
+                          a.name,
+                          // Agent names come from the backend and are unbounded.
+                          // `Expanded` constrains the width, but a single
+                          // unbreakable name (no spaces) still overflows its box
+                          // at narrow widths or large OS text-scaling — the same
+                          // RenderFlex crash the ID line below and the detail
+                          // dialog title already guard against. Ellipsise so the
+                          // card can never overflow; the full name stays visible
+                          // in the detail dialog opened by tapping the card.
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.titleMedium?.copyWith(
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                  // The status used to be a bare coloured dot + a chip whose
-                  // text was drawn in the same colour as its own 0.12-alpha
-                  // tint — unreadable in dark mode and invisible to screen
-                  // readers. The shared [StatusChip] fixes all of that in one
-                  // place: a guaranteed-contrast `on*Container` foreground on
-                  // a `*Container` fill, a single labelled `Semantics` node
-                  // that speaks "Status: <label>" (so state is never colour-
-                  // only), and themed typography/spacing. `statusLabel` still
-                  // returns the raw backend value for unknown statuses, so an
-                  // unbreakable drift token is bounded to one ellipsised line
-                  // via the max width + the chip's own `Flexible`/ellipsis.
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 120),
-                    child: StatusChip(
-                      label: statusLabel(a.status),
-                      tone: statusTone,
-                      showDot: true,
-                      semanticLabel: 'Status: ${statusLabel(a.status)}',
+                    // The status used to be a bare coloured dot + a chip whose
+                    // text was drawn in the same colour as its own 0.12-alpha
+                    // tint — unreadable in dark mode and invisible to screen
+                    // readers. The shared [StatusChip] fixes all of that in one
+                    // place: a guaranteed-contrast `on*Container` foreground on
+                    // a `*Container` fill, a single labelled `Semantics` node
+                    // that speaks "Status: <label>" (so state is never colour-
+                    // only), and themed typography/spacing. `statusLabel` still
+                    // returns the raw backend value for unknown statuses, so an
+                    // unbreakable drift token is bounded to one ellipsised line
+                    // via the max width + the chip's own `Flexible`/ellipsis.
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 120),
+                      child: StatusChip(
+                        label: statusLabel(a.status),
+                        tone: statusTone,
+                        showDot: true,
+                        semanticLabel: 'Status: ${statusLabel(a.status)}',
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              // The agent id is an unbreakable UUID with no spaces. A bare
-              // `Text` in this Column cannot wrap it, so at narrow widths or
-              // large OS text-scaling it overflows the card with a RenderFlex
-              // error — the same crash the detail dialog's `_detailRow` and
-              // the `modelRef` line below already guard against. Bound it to
-              // one line and ellipsise; the full id stays visible in the
-              // detail dialog opened by tapping the card.
-              Text(
-                'ID: ${a.agentId}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+                  ],
                 ),
               ),
-              if (a.modelRef != null) ...[
-                const SizedBox(height: 2),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // The agent id is an unbreakable UUID with no spaces. A bare
+                // `Text` in this Column cannot wrap it, so at narrow widths or
+                // large OS text-scaling it overflows the card with a RenderFlex
+                // error — the same crash the detail dialog's `_detailRow` and
+                // the `modelRef` line below already guard against. Bound it to
+                // one line and ellipsise; the full id stays visible in the
+                // detail dialog opened by tapping the card.
                 Text(
-                  // Humanise the backend's internal `provider::model` key so
-                  // the primary connected card reads `openai — gpt-4o-mini`
-                  // instead of leaking the delimiter (UX-REVIEW #523).
-                  modelRefLabel(a.modelRef),
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: theme.colorScheme.primary,
-                    fontSize: 12,
-                  ),
+                  'ID: ${a.agentId}',
+                  maxLines: 1,
                   overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                if (a.modelRef != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    // Humanise the backend's internal `provider::model` key so
+                    // the primary connected card reads `openai — gpt-4o-mini`
+                    // instead of leaking the delimiter (UX-REVIEW #523).
+                    modelRefLabel(a.modelRef),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.primary,
+                      fontSize: 12,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+                const Divider(height: 20),
+                // Every value here comes from the backend: the note/diary/alarm
+                // and app counts can grow large, and contextWindow can be a
+                // long number. A single Row of fixed-width chips plus a trailing
+                // label has no width bound, so at narrow widths or large OS
+                // text-scaling it overflows with a RenderFlex error — the same
+                // crash already guarded against in the connect card and the
+                // dashboard/stats detail rows. Flow the chips onto a second line
+                // instead of overflowing so every count stays visible.
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    // These used to be hand-rolled `Row`s of a decorative icon and
+                    // a bare count `Text` (#245/#274): assistive tech announced
+                    // four context-free numbers ("3", "5", "2", "1/4") and never
+                    // the icon's meaning. The shared [MetricChip] gives each one
+                    // a single labelled semantics node ("Notes: 3", etc.) with
+                    // the visuals excluded, themes the glyph/number from the
+                    // ambient scheme, and ellipsises an over-long count so the
+                    // Wrap can never overflow at large OS text-scaling.
+                    MetricChip(
+                      icon: Icons.note,
+                      value: '${runtime.notesCount}',
+                      semanticLabel: 'Notes: ${runtime.notesCount}',
+                    ),
+                    MetricChip(
+                      icon: Icons.book,
+                      value: '${runtime.diaryCount}',
+                      semanticLabel: 'Diary entries: ${runtime.diaryCount}',
+                    ),
+                    MetricChip(
+                      icon: Icons.alarm,
+                      value: '${runtime.alarmsCount}',
+                      semanticLabel: 'Alarms: ${runtime.alarmsCount}',
+                    ),
+                    MetricChip(
+                      icon: Icons.apps,
+                      value:
+                          '${runtime.enabledAppsCount}/${runtime.installedAppsCount}',
+                      semanticLabel:
+                          'Apps enabled: ${runtime.enabledAppsCount} of ${runtime.installedAppsCount}',
+                    ),
+                    Text(
+                      'CW: ${a.contextWindow}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.outline,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ),
+                // Both counts come from the backend and decide whether the
+                // agent can actually do anything. The chip above shows them as
+                // "enabled/installed", but a `0/N` pair is easy to skim past —
+                // the old warning only covered the `0/0` case, so an agent with
+                // apps installed but all of them disabled (`0/N`, N > 0) gave
+                // no explanation for why it never executed commands.
+                //
+                // Both dead-ends used to render a hand-rolled amber container:
+                // `Colors.amber.shade800` text on a 0.15-alpha amber tint ignored
+                // dark mode and failed contrast, the raw `fontSize: 12` ignored
+                // the text theme and OS text-scaling, the warning glyph leaked
+                // into the semantics tree, and — because it was not a live
+                // region — a warning that appeared after a background refresh
+                // was never announced (UX-REVIEW #31/#310). The shared
+                // [StatusBanner] resolves guaranteed-contrast `on*Container` /
+                // `*Container` roles from the ambient scheme, speaks the message
+                // once with a "Warning:" tone prefix, and uses `textTheme` /
+                // [AppSpacing] tokens, so the state is never colour-only.
+                if (appsWarning != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: AppSpacing.xs),
+                    child: StatusBanner(
+                      message: appsWarning,
+                      tone: StatusTone.warning,
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    if (onViewContext != null)
+                      IconButton(
+                        icon: const Icon(Icons.visibility_outlined),
+                        tooltip: 'View agent context',
+                        onPressed: onViewContext,
+                      ),
+                    // While the request is pending, replace the status control
+                    // with a compact spinner. The status chip already shows the
+                    // optimistic value, so the spinner is what tells the user
+                    // the change is not confirmed yet and another tap is ignored.
+                    if (isBusy)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 14),
+                        child: SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      )
+                    // A menu of all three real statuses replaces the old binary
+                    // pause/resume IconButton. That button could only express
+                    // paused/active, so an `idle` agent was told it could be
+                    // paused and one tap silently overwrote idle with `paused` —
+                    // a state the card could never restore. The menu shows the
+                    // current status (checkmark) and lets any status, including
+                    // Idle, be selected directly.
+                    else
+                      PopupMenuButton<String>(
+                        tooltip: 'Change status (${statusLabel(a.status)})',
+                        // Derive the glyph colour from the same theme tone as the
+                        // chip instead of a hardcoded `Colors.green/red/orange`
+                        // that ignored dark mode (#212).
+                        icon: Icon(
+                          _statusIcon(a.status),
+                          color: statusTone.style(theme.colorScheme).dot,
+                        ),
+                        onSelected: (status) =>
+                            onStatusChange(a.agentId, status),
+                        itemBuilder: (ctx) => [
+                          for (final status in _statuses)
+                            PopupMenuItem<String>(
+                              value: status,
+                              child: Row(
+                                // Menu items are measured with unbounded width
+                                // (IntrinsicWidth), so no Expanded here — keep
+                                // every child intrinsically sized.
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    _statusIcon(status),
+                                    size: 18,
+                                    color: _statusTone(
+                                      status,
+                                    ).style(theme.colorScheme).dot,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(statusLabel(status)),
+                                  if (a.status == status) ...[
+                                    const SizedBox(width: 8),
+                                    Icon(
+                                      Icons.check,
+                                      size: 18,
+                                      color: theme.colorScheme.primary,
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                  ],
                 ),
               ],
-              const Divider(height: 20),
-              // Every value here comes from the backend: the note/diary/alarm
-              // and app counts can grow large, and contextWindow can be a
-              // long number. A single Row of fixed-width chips plus a trailing
-              // label has no width bound, so at narrow widths or large OS
-              // text-scaling it overflows with a RenderFlex error — the same
-              // crash already guarded against in the connect card and the
-              // dashboard/stats detail rows. Flow the chips onto a second line
-              // instead of overflowing so every count stays visible.
-              Wrap(
-                spacing: 12,
-                runSpacing: 4,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                children: [
-                  // These used to be hand-rolled `Row`s of a decorative icon and
-                  // a bare count `Text` (#245/#274): assistive tech announced
-                  // four context-free numbers ("3", "5", "2", "1/4") and never
-                  // the icon's meaning. The shared [MetricChip] gives each one
-                  // a single labelled semantics node ("Notes: 3", etc.) with
-                  // the visuals excluded, themes the glyph/number from the
-                  // ambient scheme, and ellipsises an over-long count so the
-                  // Wrap can never overflow at large OS text-scaling.
-                  MetricChip(
-                    icon: Icons.note,
-                    value: '${runtime.notesCount}',
-                    semanticLabel: 'Notes: ${runtime.notesCount}',
-                  ),
-                  MetricChip(
-                    icon: Icons.book,
-                    value: '${runtime.diaryCount}',
-                    semanticLabel: 'Diary entries: ${runtime.diaryCount}',
-                  ),
-                  MetricChip(
-                    icon: Icons.alarm,
-                    value: '${runtime.alarmsCount}',
-                    semanticLabel: 'Alarms: ${runtime.alarmsCount}',
-                  ),
-                  MetricChip(
-                    icon: Icons.apps,
-                    value: '${runtime.enabledAppsCount}/${runtime.installedAppsCount}',
-                    semanticLabel: 'Apps enabled: ${runtime.enabledAppsCount} of ${runtime.installedAppsCount}',
-                  ),
-                  Text(
-                    'CW: ${a.contextWindow}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.outline,
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
-              ),
-              // Both counts come from the backend and decide whether the
-              // agent can actually do anything. The chip above shows them as
-              // "enabled/installed", but a `0/N` pair is easy to skim past —
-              // the old warning only covered the `0/0` case, so an agent with
-              // apps installed but all of them disabled (`0/N`, N > 0) gave
-              // no explanation for why it never executed commands.
-              //
-              // Both dead-ends used to render a hand-rolled amber container:
-              // `Colors.amber.shade800` text on a 0.15-alpha amber tint ignored
-              // dark mode and failed contrast, the raw `fontSize: 12` ignored
-              // the text theme and OS text-scaling, the warning glyph leaked
-              // into the semantics tree, and — because it was not a live
-              // region — a warning that appeared after a background refresh
-              // was never announced (UX-REVIEW #31/#310). The shared
-              // [StatusBanner] resolves guaranteed-contrast `on*Container` /
-              // `*Container` roles from the ambient scheme, speaks the message
-              // once with a "Warning:" tone prefix, and uses `textTheme` /
-              // [AppSpacing] tokens, so the state is never colour-only.
-              if (appsWarning != null)
-                Padding(
-                  padding: const EdgeInsets.only(top: AppSpacing.xs),
-                  child: StatusBanner(
-                    message: appsWarning,
-                    tone: StatusTone.warning,
-                  ),
-                ),
-              const SizedBox(height: 8),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                children: [
-                  if (onViewContext != null)
-                    IconButton(
-                      icon: const Icon(Icons.visibility_outlined),
-                      tooltip: 'View agent context',
-                      onPressed: onViewContext,
-                    ),
-                  // While the request is pending, replace the status control
-                  // with a compact spinner. The status chip already shows the
-                  // optimistic value, so the spinner is what tells the user
-                  // the change is not confirmed yet and another tap is ignored.
-                  if (isBusy)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 14),
-                      child: SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    )
-                  // A menu of all three real statuses replaces the old binary
-                  // pause/resume IconButton. That button could only express
-                  // paused/active, so an `idle` agent was told it could be
-                  // paused and one tap silently overwrote idle with `paused` —
-                  // a state the card could never restore. The menu shows the
-                  // current status (checkmark) and lets any status, including
-                  // Idle, be selected directly.
-                  else
-                    PopupMenuButton<String>(
-                      tooltip: 'Change status (${statusLabel(a.status)})',
-                      // Derive the glyph colour from the same theme tone as the
-                      // chip instead of a hardcoded `Colors.green/red/orange`
-                      // that ignored dark mode (#212).
-                      icon: Icon(
-                        _statusIcon(a.status),
-                        color: statusTone.style(theme.colorScheme).dot,
-                      ),
-                      onSelected: (status) => onStatusChange(a.agentId, status),
-                      itemBuilder: (ctx) => [
-                        for (final status in _statuses)
-                          PopupMenuItem<String>(
-                            value: status,
-                            child: Row(
-                              // Menu items are measured with unbounded width
-                              // (IntrinsicWidth), so no Expanded here — keep
-                              // every child intrinsically sized.
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  _statusIcon(status),
-                                  size: 18,
-                                  color: _statusTone(status)
-                                      .style(theme.colorScheme)
-                                      .dot,
-                                ),
-                                const SizedBox(width: 8),
-                                Text(statusLabel(status)),
-                                if (a.status == status) ...[
-                                  const SizedBox(width: 8),
-                                  Icon(
-                                    Icons.check,
-                                    size: 18,
-                                    color: theme.colorScheme.primary,
-                                  ),
-                                ],
-                              ],
-                            ),
-                          ),
-                      ],
-                    ),
-                ],
-              ),
-            ],
+            ),
           ),
-        ),
+        ],
       ),
     );
   }
