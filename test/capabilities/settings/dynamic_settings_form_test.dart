@@ -168,6 +168,71 @@ void main() {
     expect(received!.toPayload()['values']['enabled'], isTrue);
   });
 
+  testWidgets('a programmatic value change is reflected in the visible text',
+      (tester) async {
+    configureView(tester);
+    final controller = SettingsFormController.fromDescriptor(fieldJson: _fields());
+    await tester.pumpWidget(_form(controller));
+
+    TextFormField maxRows() => tester.widget<TextFormField>(find.descendant(
+        of: _input('max_rows'), matching: find.byType(TextFormField)));
+
+    // Defaults render once at construction. A caller may later change a value
+    // programmatically — merging a resolved read, applying a policy update or
+    // resolving a conflict — and the box must follow the typed state. Otherwise
+    // the user sees 20 while the snapshot (and the PUT) carries 30.
+    expect(maxRows().controller!.text, '20');
+    controller.setValue('max_rows', 30);
+    await tester.pump();
+
+    expect(controller.value('max_rows'), 30);
+    expect(maxRows().controller!.text, '30');
+
+    // A programmatic reset returns to the original value on screen too.
+    controller.setValue('max_rows', 20);
+    await tester.pump();
+    expect(maxRows().controller!.text, '20');
+  });
+
+  testWidgets('a partial value being typed is not clobbered by notifications',
+      (tester) async {
+    configureView(tester);
+    final controller = SettingsFormController.fromDescriptor(fieldJson: _fields());
+    await tester.pumpWidget(_form(controller));
+
+    final input = find.descendant(
+        of: _input('extra'), matching: find.byType(EditableText));
+    // Every keystroke notifies the controller. Syncing typed values back into
+    // the box on those notifications would replace the in-progress text with
+    // the codec's re-encoding (or erase it while the JSON is still invalid),
+    // so user-originated edits must leave the editor alone.
+    const partial = '{"a":';
+    await tester.enterText(input, partial);
+    await tester.pump();
+
+    expect(controller.value('extra'), isNull);
+    expect(tester.widget<EditableText>(input).controller.text, partial);
+  });
+
+  testWidgets('an unrelated programmatic change keeps invalid input being typed',
+      (tester) async {
+    configureView(tester);
+    final controller = SettingsFormController.fromDescriptor(fieldJson: _fields());
+    await tester.pumpWidget(_form(controller));
+
+    // Invalid text has no typed value to mirror. A programmatic change to a
+    // different field (merging a conflict, for example) must not erase it.
+    final maxRows = find.descendant(
+        of: _input('max_rows'), matching: find.byType(EditableText));
+    await tester.enterText(maxRows, 'abc');
+    await tester.pump();
+    controller.setValue('mode', 'basic');
+    await tester.pump();
+
+    expect(tester.widget<EditableText>(maxRows).controller.text, 'abc');
+    expect(controller.value('max_rows'), isNull);
+  });
+
   testWidgets('visible_when and required_when react to field changes',
       (tester) async {
     configureView(tester);

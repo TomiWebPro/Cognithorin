@@ -44,8 +44,17 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
   final _formKey = GlobalKey<FormState>();
   final _textControllers = <String, TextEditingController>{};
   final _obscured = <String, bool>{};
+  final _lastKnownValues = <String, Object?>{};
   bool _busy = false;
   String? _submitError;
+
+  /// True while an edit is being forwarded from an input to the controller.
+  /// The text box is the source of truth during a keystroke: re-encoding the
+  /// just-typed value back into it would replace partial input (a half-typed
+  /// JSON document becomes invalid and would be erased, a trailing comma on a
+  /// list would disappear, and the caret would jump). Only changes that did
+  /// not originate in this form are mirrored into the editors.
+  bool _applyingUiEdit = false;
 
   SettingsFormController get _c => widget.controller;
 
@@ -60,6 +69,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
         );
       }
       if (spec.isSecret) _obscured[spec.key] = true;
+      _lastKnownValues[spec.key] = _c.value(spec.key);
     }
   }
 
@@ -73,7 +83,50 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
   }
 
   void _onControllerChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    // Remember what changed in this notification before folding it into the
+    // baseline, so a change to one field never rewrites another field the user
+    // is still correcting (invalid text has no typed value to mirror).
+    final changed = <String>{};
+    for (final spec in _c.fields) {
+      final value = _c.value(spec.key);
+      if (!_sameValue(value, _lastKnownValues[spec.key])) {
+        changed.add(spec.key);
+      }
+      _lastKnownValues[spec.key] = value;
+    }
+    if (!_applyingUiEdit) _syncTextControllers(changed);
+    setState(() {});
+  }
+
+  /// Forward a user edit to the controller without treating it as an external
+  /// value change. See [_applyingUiEdit].
+  void _runUiEdit(void Function() edit) {
+    _applyingUiEdit = true;
+    try {
+      edit();
+    } finally {
+      _applyingUiEdit = false;
+    }
+  }
+
+  /// Keep the visible text equal to the typed state the form submits. The
+  /// controller is a public ChangeNotifier, so a caller may replace a value
+  /// after the form was built (merge a resolved read, apply a policy update,
+  /// resolve a conflict). Text controllers are seeded only in initState, so
+  /// without this the user would see the old value while [SettingsSnapshot]
+  /// carried the new one — a silent divergence between the form and its result.
+  /// Secrets are skipped: their editor is always empty and only explicit user
+  /// input is ever written back to the backend.
+  void _syncTextControllers(Set<String> changedKeys) {
+    for (final key in changedKeys) {
+      final spec = _c.spec(key);
+      if (spec == null || !_isTextual(spec)) continue;
+      final controller = _textControllers[key];
+      if (controller == null) continue;
+      final encoded = SettingsValueCodec.encode(spec, _c.value(key));
+      if (controller.text != encoded) controller.text = encoded;
+    }
   }
 
   List<SettingsFieldSpec> get _orderedFields {
@@ -321,7 +374,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
       value: _c.value(spec.key) == true,
       onChanged: _c.isReadOnly(spec.key)
           ? null
-          : (value) => _c.setValue(spec.key, value ?? false),
+          : (value) => _runUiEdit(() => _c.setValue(spec.key, value ?? false)),
     );
   }
 
@@ -353,7 +406,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
       ),
       onChanged: _c.isReadOnly(spec.key)
           ? null
-          : (value) => _c.setValue(spec.key, value),
+          : (value) => _runUiEdit(() => _c.setValue(spec.key, value)),
     );
   }
 
@@ -378,10 +431,10 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
               TextButton(
                 onPressed: _c.isReadOnly(spec.key)
                     ? null
-                    : () {
+                    : () => _runUiEdit(() {
                         controller.clear();
                         _c.clearSecret(spec.key);
-                      },
+                      }),
                 child: const Text('Clear'),
               ),
           ],
@@ -391,7 +444,8 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
           obscureText: hidden,
           readOnly: _c.isReadOnly(spec.key),
           validator: (value) => _c.validateSecret(spec.key, value ?? ''),
-          onChanged: (value) => _c.setSecretValue(spec.key, value),
+          onChanged: (value) =>
+              _runUiEdit(() => _c.setSecretValue(spec.key, value)),
           decoration: _decoration(spec).copyWith(
             suffixIcon: IconButton(
               icon: Icon(hidden ? Icons.visibility : Icons.visibility_off,
@@ -419,7 +473,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
           : (spec.multiline ? 3 : 1),
       keyboardType: _keyboardType(spec),
       validator: (value) => _c.validateText(spec.key, value ?? ''),
-      onChanged: (value) => _c.setText(spec.key, value),
+      onChanged: (value) => _runUiEdit(() => _c.setText(spec.key, value)),
       decoration: _decoration(spec).copyWith(
         helperText: structured
             ? (spec.type == SettingsFieldType.object
