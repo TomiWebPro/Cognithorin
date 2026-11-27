@@ -53,6 +53,12 @@ jobs:
         # redirected to a throwaway directory; no live server or credentials
         # are needed in CI.
         run: flutter test test/contracts/openapi_route_coverage_test.dart --reporter expanded
+      - name: Live service route coverage
+        # Re-derives routes from the real lib/services sources (not just the
+        # snapshot) and fails if a service calls a route the backend baseline
+        # does not contain. Catches drift introduced after the baseline was
+        # recorded, with no live backend needed in CI.
+        run: flutter test test/contracts/frontend_service_routes_test.dart --reporter expanded
       - name: No-app-ID guard unit tests
         run: flutter test test/contracts/no_app_id_guard_test.dart --reporter expanded
       - name: Descriptor fixture contract
