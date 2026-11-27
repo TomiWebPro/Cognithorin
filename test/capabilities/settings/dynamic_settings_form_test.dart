@@ -1,0 +1,476 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:cognithor_frontend/capabilities/settings/dynamic_settings_form.dart';
+import 'package:cognithor_frontend/capabilities/settings/settings_schema.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+List<dynamic> _fields() {
+  final fixture = jsonDecode(File(
+          'test/capabilities/settings/fixtures/plugin_v2_dynamic.json')
+      .readAsStringSync()) as Map<String, dynamic>;
+  return (fixture['installation_settings'] as Map<String, dynamic>)['fields']
+      as List<dynamic>;
+}
+
+List<dynamic> _resolvedFields() {
+  final fixture = jsonDecode(File(
+          'test/capabilities/settings/fixtures/settings_secret.json')
+      .readAsStringSync()) as Map<String, dynamic>;
+  return fixture['fields'] as List<dynamic>;
+}
+
+List<dynamic> _resolvedSettingFields() {
+  final fixture = jsonDecode(File(
+          'test/capabilities/settings/fixtures/settings_resolved.json')
+      .readAsStringSync()) as Map<String, dynamic>;
+  return fixture['fields'] as List<dynamic>;
+}
+
+List<dynamic> _groupedFields() {
+  final fixture = jsonDecode(File(
+          'test/capabilities/settings/fixtures/plugin_v2_grouped.json')
+      .readAsStringSync()) as Map<String, dynamic>;
+  return (fixture['installation_settings'] as Map<String, dynamic>)['fields']
+      as List<dynamic>;
+}
+
+Widget _form(SettingsFormController controller,
+        {Future<void> Function(SettingsSnapshot)? onSubmit}) =>
+    MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: DynamicSettingsForm(
+            controller: controller,
+            onSubmit: onSubmit,
+          ),
+        ),
+      ),
+    );
+
+Finder _input(String key) => find.byKey(ValueKey('dynamic-setting-$key'));
+Finder _field(String key) => find.byKey(ValueKey('dynamic-field-$key'));
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  // The descriptor renders a dozen fields; use a tall surface so the submit
+  // button is hit-testable without scrolling in every test.
+  void configureView(WidgetTester tester) {
+    tester.view.physicalSize = const Size(1200, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+  }
+
+  testWidgets('renders descriptor fields with apply timing and masked secrets',
+      (tester) async {
+    configureView(tester);
+    final controller = SettingsFormController.fromDescriptor(
+      fieldJson: _fields(),
+      resolvedFields: _resolvedFields(),
+    );
+    // smtp_password is conditionally visible only when external mail is on.
+    controller.setValue('allow_external', true);
+    await tester.pumpWidget(_form(controller));
+
+    expect(_field('max_rows'), findsOneWidget);
+    expect(_field('mode'), findsOneWidget);
+    expect(_field('hosts'), findsOneWidget);
+    expect(find.text('Applies next turn'), findsWidgets);
+    expect(find.text('Restart required'), findsWidgets);
+
+    // A secret that the backend reported as set is shown as a badge only; its
+    // text box is empty and obscured, and the leaked value never appears.
+    expect(find.text('Set'), findsOneWidget);
+    final secret = tester.widget<TextFormField>(
+      find.descendant(of: _input('smtp_password'), matching: find.byType(TextFormField)),
+    );
+    expect(secret.controller!.text, isEmpty);
+    final editable = tester.widget<EditableText>(
+      find.descendant(of: _input('smtp_password'), matching: find.byType(EditableText)),
+    );
+    expect(editable.obscureText, isTrue);
+    expect(find.textContaining('MUST-NEVER-BE-SHOWN'), findsNothing);
+    expect(find.textContaining('LEAK-THIS-MUST-NOT'), findsNothing);
+  });
+
+  testWidgets('visible_when and required_when react to field changes',
+      (tester) async {
+    configureView(tester);
+    final controller = SettingsFormController.fromDescriptor(fieldJson: _fields());
+    await tester.pumpWidget(_form(controller));
+
+    expect(_field('smtp_password'), findsNothing);
+    expect(find.text('Batch size *'), findsNothing);
+
+    await tester.tap(find.descendant(
+        of: _input('allow_external'), matching: find.byType(Checkbox)));
+    await tester.pump();
+
+    expect(_field('smtp_password'), findsOneWidget);
+    expect(controller.isRequired('batch_size'), isTrue);
+    expect(find.descendant(
+        of: _field('batch_size'), matching: find.text('Batch size *')),
+        findsOneWidget);
+  });
+
+  testWidgets('shows inline error and blocks submit on invalid input',
+      (tester) async {
+    configureView(tester);
+    var submitted = false;
+    final controller = SettingsFormController.fromDescriptor(fieldJson: _fields());
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      submitted = true;
+    }));
+
+    await tester.enterText(
+      find.descendant(of: _input('max_rows'), matching: find.byType(EditableText)),
+      'abc',
+    );
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Enter a whole number'), findsOneWidget);
+    expect(submitted, isFalse);
+    expect(controller.hasChanges, isTrue);
+  });
+
+  testWidgets('stale enum value is normalised and never written back',
+      (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final controller = SettingsFormController.fromDescriptor(
+      fieldJson: _fields(),
+      values: {'mode': 'removed_choice'},
+    );
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      received = snapshot;
+    }));
+
+    final dropdown = tester.widget<DropdownButtonFormField<Object?>>(
+      find.descendant(
+          of: _input('mode'),
+          matching: find.byType(DropdownButtonFormField<Object?>)),
+    );
+    expect(dropdown.initialValue, 'extended');
+
+    // Satisfy the other required field so only enum validity can block submit.
+    await tester.enterText(
+      find.descendant(of: _input('endpoint'), matching: find.byType(EditableText)),
+      'https://example.com',
+    );
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(received, isNotNull);
+    expect(received!.values['mode'], 'extended');
+    expect(find.text('Choose a valid option'), findsNothing);
+  });
+
+  testWidgets('enum validator blocks submit for an out-of-schema value',
+      (tester) async {
+    configureView(tester);
+    var submitted = false;
+    final controller = SettingsFormController.fromDescriptor(fieldJson: _fields());
+    // A caller may still put a value outside the descriptor into state (e.g.
+    // an older cached config). The dropdown cannot display it, so the inline
+    // validator — not the normalised display — must guard the save.
+    controller.setValue('mode', 'removed_choice');
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      submitted = true;
+    }));
+
+    await tester.enterText(
+      find.descendant(of: _input('endpoint'), matching: find.byType(EditableText)),
+      'https://example.com',
+    );
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Choose a valid option'), findsOneWidget);
+    expect(submitted, isFalse);
+  });
+
+  testWidgets('submission returns typed values, secret writes and clears dirty',
+      (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final controller = SettingsFormController.fromDescriptor(fieldJson: _fields());
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      received = snapshot;
+    }));
+
+    await tester.enterText(
+      find.descendant(of: _input('max_rows'), matching: find.byType(EditableText)),
+      '30',
+    );
+    await tester.enterText(
+      find.descendant(of: _input('endpoint'), matching: find.byType(EditableText)),
+      'https://example.com',
+    );
+    await tester.enterText(
+      find.descendant(of: _input('api_key'), matching: find.byType(EditableText)),
+      'new-key',
+    );
+    expect(find.text('Unsaved changes'), findsOneWidget);
+
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(received, isNotNull);
+    final snapshot = received!;
+    expect(snapshot.values['max_rows'], 30);
+    expect(snapshot.dirtyKeys, containsAll(['max_rows', 'endpoint', 'api_key']));
+    expect(snapshot.secretWrites, {'api_key': 'new-key'});
+    expect(snapshot.isDirty, isTrue);
+    // markSaved folds the write into is_set and clears the dirty banner.
+    expect(controller.isSecretSet('api_key'), isTrue);
+    expect(find.text('Unsaved changes'), findsNothing);
+    expect(controller.hasChanges, isFalse);
+  });
+
+  testWidgets('enabled_when disables a field and preserves its value',
+      (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final controller = SettingsFormController.fromDescriptor(fieldJson: _fields());
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      received = snapshot;
+    }));
+
+    await tester.enterText(
+      find.descendant(of: _input('endpoint'), matching: find.byType(EditableText)),
+      'https://example.com',
+    );
+    await tester.enterText(
+      find.descendant(of: _input('batch_size'), matching: find.byType(EditableText)),
+      '10',
+    );
+    await tester.pump();
+    bool batchReadOnly() => tester.widget<EditableText>(
+          find.descendant(
+              of: _input('batch_size'), matching: find.byType(EditableText)),
+        ).readOnly;
+    expect(batchReadOnly(), isFalse);
+
+    // The descriptor disables batch_size whenever mode is unrestricted.
+    await tester.tap(find.descendant(
+        of: _input('mode'),
+        matching: find.byType(DropdownButtonFormField<Object?>)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Unrestricted').last);
+    await tester.pumpAndSettle();
+
+    expect(controller.isEnabled('batch_size'), isFalse);
+    expect(batchReadOnly(), isTrue);
+    expect(find.text('Disabled by current settings'), findsOneWidget);
+    expect(controller.value('batch_size'), 10);
+
+    // The preserved value is still submitted, never silently dropped.
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    expect(received, isNotNull);
+    expect(received!.values['batch_size'], 10);
+  });
+
+  testWidgets('erasing a secret box submits no secret write', (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final controller = SettingsFormController.fromDescriptor(fieldJson: [
+      {'key': 'token', 'type': 'password', 'label': 'Token'},
+    ]);
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      received = snapshot;
+    }));
+
+    final input = find.descendant(
+        of: _input('token'), matching: find.byType(EditableText));
+    await tester.enterText(input, 'typed');
+    await tester.pump();
+    expect(controller.isDirty('token'), isTrue);
+    expect(find.text('Unsaved changes'), findsOneWidget);
+
+    await tester.enterText(input, '');
+    await tester.pump();
+    expect(controller.isDirty('token'), isFalse);
+    expect(find.text('Unsaved changes'), findsNothing);
+
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(received, isNotNull);
+    expect(received!.secretWrites, isEmpty);
+    expect(controller.isSecretSet('token'), isFalse);
+  });
+
+  testWidgets('unknown field type is preserved read-only, not coerced',
+      (tester) async {
+    configureView(tester);
+    final controller = SettingsFormController.fromDescriptor(fieldJson: [
+      {'key': 'mystery', 'type': 'vector', 'default': {'x': 1}},
+    ]);
+    await tester.pumpWidget(_form(controller));
+
+    expect(find.textContaining('Unsupported field type'), findsOneWidget);
+    expect(find.textContaining('{"x":1}'), findsOneWidget);
+  });
+
+  testWidgets('renders backend-resolved flags without ever showing a secret value',
+      (tester) async {
+    configureView(tester);
+    final controller = SettingsFormController.fromDescriptor(
+      fieldJson: _fields(),
+      values: {
+        'max_rows': 20,
+        'mode': 'extended',
+        'endpoint': 'https://example.com',
+      },
+      resolvedFields: _resolvedSettingFields(),
+    );
+    // The descriptor would reveal this field; the resolved read hides it.
+    controller.setValue('allow_external', true);
+    await tester.pumpWidget(_form(controller));
+
+    expect(_field('smtp_password'), findsNothing);
+    expect(find.textContaining('MUST-NEVER-PREFILL-OR-RENDER'), findsNothing);
+    expect(find.text('Source: Global policy'), findsOneWidget);
+    expect(find.text('Source: Manifest default'), findsOneWidget);
+    expect(find.text('Locked: policy locks the mode'), findsOneWidget);
+    expect(
+      find.descendant(
+          of: _field('mode'), matching: find.text('Saved value needs attention')),
+      findsOneWidget,
+    );
+    // Resolved apply timing (restart) wins over the descriptor's next_turn.
+    expect(
+      find.descendant(
+          of: _field('mode'), matching: find.text('Restart required')),
+      findsOneWidget,
+    );
+
+    // Policy-locked choices cannot be changed locally.
+    final dropdown = tester.widget<DropdownButtonFormField<Object?>>(
+      find.descendant(
+          of: _input('mode'), matching: find.byType(DropdownButtonFormField<Object?>)),
+    );
+    expect(dropdown.onChanged, isNull);
+    expect(controller.isDirty('mode'), isFalse);
+    expect(controller.isDirty('endpoint'), isFalse);
+    expect(controller.isDirty('allow_external'), isTrue);
+  });
+
+  testWidgets('groups descriptor fields under sections, ungrouped first',
+      (tester) async {
+    configureView(tester);
+    final controller =
+        SettingsFormController.fromDescriptor(fieldJson: _groupedFields());
+    await tester.pumpWidget(_form(controller));
+
+    expect(_field('label'), findsOneWidget);
+    final networkHeader =
+        find.byKey(const ValueKey('dynamic-group-network_access'));
+    final credentialsHeader =
+        find.byKey(const ValueKey('dynamic-group-credentials'));
+    expect(networkHeader, findsOneWidget);
+    expect(credentialsHeader, findsOneWidget);
+    expect(find.text('Network access'), findsOneWidget);
+    expect(find.text('Credentials'), findsOneWidget);
+
+    // Ungrouped fields precede named sections; each header precedes its fields.
+    final labelY = tester.getCenter(_field('label')).dy;
+    final networkY = tester.getCenter(networkHeader).dy;
+    final hostY = tester.getCenter(_field('host')).dy;
+    final portY = tester.getCenter(_field('port')).dy;
+    expect(labelY, lessThan(networkY));
+    expect(networkY, lessThan(hostY));
+    expect(hostY, lessThan(portY));
+  });
+
+  testWidgets('backend-preserved fields are reported read-only', (tester) async {
+    configureView(tester);
+    // Without unknown_fields there is nothing to explain.
+    await tester.pumpWidget(
+        _form(SettingsFormController.fromDescriptor(fieldJson: _fields())));
+    expect(find.byKey(const ValueKey('dynamic-preserved-fields')), findsNothing);
+
+    final read = jsonDecode(File(
+            'test/capabilities/settings/fixtures/settings_resolved.json')
+        .readAsStringSync()) as Map<String, dynamic>;
+    final controller = SettingsFormController.fromDescriptor(
+      fieldJson: _fields(),
+      unknownFields: SettingsFormController.unknownFieldsFromRead(read),
+    );
+    await tester.pumpWidget(_form(controller));
+
+    expect(find.byKey(const ValueKey('dynamic-preserved-fields')), findsOneWidget);
+    expect(find.textContaining('legacy_flag'), findsOneWidget);
+    expect(find.textContaining('not editable'), findsOneWidget);
+    // Preserved keys are not rendered as editable fields and never enter state.
+    expect(_field('legacy_flag'), findsNothing);
+    expect(controller.value('legacy_flag'), isNull);
+  });
+
+  testWidgets('submission carries expected_revision from the resolved read',
+      (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final read = jsonDecode(File(
+            'test/capabilities/settings/fixtures/settings_resolved.json')
+        .readAsStringSync()) as Map<String, dynamic>;
+    final controller = SettingsFormController.fromDescriptor(
+      fieldJson: _fields(),
+      values: {
+        'max_rows': 20,
+        'mode': 'extended',
+        'endpoint': 'https://example.com',
+      },
+      resolvedFields: read['fields'] as List<dynamic>,
+      configRevision: SettingsFormController.configRevisionFromRead(read),
+    );
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      received = snapshot;
+    }));
+
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(received, isNotNull);
+    expect(received!.expectedRevision, 9);
+    expect(received!.toPayload()['expected_revision'], 9);
+  });
+
+  testWidgets('a group with no visible fields renders no empty header',
+      (tester) async {
+    configureView(tester);
+    final controller =
+        SettingsFormController.fromDescriptor(fieldJson: _groupedFields());
+    await tester.pumpWidget(_form(controller));
+
+    // legacy_flag is hidden by its visible_when, so its whole section is absent.
+    expect(find.byKey(const ValueKey('dynamic-group-legacy')), findsNothing);
+
+    await tester.enterText(
+      find.descendant(of: _field('label'), matching: find.byType(EditableText)),
+      'show',
+    );
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('dynamic-group-legacy')), findsOneWidget);
+    expect(_field('legacy_flag'), findsOneWidget);
+  });
+}

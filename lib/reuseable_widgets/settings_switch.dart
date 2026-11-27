@@ -119,7 +119,19 @@ class SettingsSwitch extends StatelessWidget {
       // thumb is claimed by the Switch's own recognizer (the real onChanged
       // below); a tap anywhere else is claimed by this InkWell. Exactly one
       // of them fires, so a tap never toggles twice.
+      //
+      // The row must NOT be a second keyboard Tab stop. `Switch` builds its
+      // own `FocusableActionDetector` focus node, so a focusable `InkWell`
+      // here gave one logical control two Tab stops: Enter on the row toggled
+      // it on, Tab then landed on the inner thumb (same control), and a
+      // second Enter silently toggled it back off (WCAG 2.4.3 focus order).
+      // `canRequestFocus: false` leaves the switch's focus node as the single
+      // keyboard stop — it paints the focus ring and handles Enter/Space via
+      // `ActivateIntent` — while the whole row stays pointer-tappable.
+      // Mirrors the single-visible-focus-stop fix for the Settings sidebar
+      // (UX-REVIEW #303 regression).
       child: InkWell(
+        canRequestFocus: false,
         onTap: enabled ? () => onChanged!(!value) : null,
         child: Padding(
           padding: padding,

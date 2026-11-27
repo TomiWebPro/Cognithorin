@@ -1,0 +1,12 @@
+{
+  "app_id": "legacy_app",
+  "manifest": {
+    "config_schema": [
+      {"name": "op", "type": "string", "default": "inbox", "enum": ["send", "inbox"]},
+      {"name": "retries", "type": "integer", "default": 3},
+      {"name": "enabled", "type": "boolean", "default": true},
+      {"name": 42, "type": "string", "label": 99, "enum": "not-a-list"},
+      "not-even-a-map"
+    ]
+  }
+}

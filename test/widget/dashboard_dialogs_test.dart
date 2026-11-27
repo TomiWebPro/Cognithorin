@@ -6,6 +6,8 @@
 /// stubbed with harmless empty responses so no assertion depends on a 404.
 library;
 
+import 'dart:ui' show SemanticsRole;
+
 import 'package:cognithor_frontend/dashboard/dashboard_screen.dart';
 import 'package:cognithor_frontend/reuseable_widgets/error_with_retry.dart';
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
@@ -152,6 +154,37 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
     });
 
+    // UX-REVIEW #172: the dialog was unnamed to assistive tech and its
+    // decorative `person` glyph leaked into the semantics tree as a stray
+    // graphic beside the already-spoken agent name.
+    testWidgets('names the dialog for the agent and excludes the header glyph',
+        (tester) async {
+      fake.jsonGet('/agents/runtime', <dynamic>[runtimeJson()]);
+
+      await startDashboard(tester);
+      await tester.tap(find.text('Alpha'));
+      await pumpSettled(tester);
+
+      final dialog = find.byType(AlertDialog);
+      expect(tester.widget<AlertDialog>(dialog).semanticLabel,
+          'Agent Alpha details');
+
+      final glyph = find.descendant(
+        of: dialog,
+        matching: find.byIcon(Icons.person),
+      );
+      expect(glyph, findsOneWidget);
+      expect(
+        find.ancestor(
+          of: glyph,
+          matching: find.byWidgetPredicate(
+            (w) => w is ExcludeSemantics && w.excluding,
+          ),
+        ),
+        findsOneWidget,
+      );
+    });
+
     testWidgets('omits optional model, backup and diary rows when absent',
         (tester) async {
       fake.jsonGet('/agents/runtime', <dynamic>[runtimeJson()]);
@@ -191,6 +224,45 @@ void main() {
       await tester.tap(find.byIcon(Icons.visibility_outlined));
       await pumpSettled(tester);
     }
+
+    // UX-REVIEW #302/#309: a bare `Dialog` announced no route name and its
+    // decorative `visibility` glyph was read out as a stray graphic.
+    testWidgets('names the dialog route and excludes the header glyph',
+        (tester) async {
+      fake.jsonGet('/agents/runtime', <dynamic>[runtimeJson()]);
+      fake.jsonGet('/agents/a1/context', {'context': 'hello'});
+
+      await withFakeHttp(fake, () => openContextInZone(tester));
+
+      final namedRoute = find.byWidgetPredicate(
+        (w) =>
+            w is Semantics &&
+            w.properties.namesRoute == true &&
+            w.properties.label == 'Context — Alpha',
+      );
+      expect(namedRoute, findsOneWidget);
+      expect(tester.widget<Semantics>(namedRoute).properties.role,
+          SemanticsRole.dialog);
+      expect(
+        find.descendant(of: namedRoute, matching: find.byType(Dialog)),
+        findsOneWidget,
+      );
+
+      final glyph = find.descendant(
+        of: namedRoute,
+        matching: find.byIcon(Icons.visibility),
+      );
+      expect(glyph, findsOneWidget);
+      expect(
+        find.ancestor(
+          of: glyph,
+          matching: find.byWidgetPredicate(
+            (w) => w is ExcludeSemantics && w.excluding,
+          ),
+        ),
+        findsOneWidget,
+      );
+    });
 
     testWidgets('an empty context string renders the empty state',
         (tester) async {

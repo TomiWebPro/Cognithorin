@@ -210,6 +210,29 @@ abstract final class AppErrorMessage {
     return _stripTypeLabel(text);
   }
 
+  /// Friendly wording for a failed user action (a Settings create/update/delete,
+  /// or an agent-data dialog load) — UX-REVIEW #210.
+  ///
+  /// [friendly] deliberately collapses any text carrying a 4xx/5xx number —
+  /// including `ApiException(500): <backend detail>` — to the generic status
+  /// message. That is right for a transport failure, but a backend rejection is
+  /// authored detail the user needs ("Name already exists", a validation
+  /// reason), so the data screens' `friendlyFetchError` already preserves it.
+  /// Use this entry point at action call sites to follow the same rule: keep a
+  /// backend exception's own status/detail verbatim, and run every *other*
+  /// throwable through [friendly] so a raw `TimeoutException after ...`,
+  /// `SocketException: ...`, `FormatException` or Dart `TypeError` never reaches
+  /// a SnackBar verbatim. A human-authored message passed as a String is also
+  /// friendlified (its type label, if any, is stripped by [friendly]).
+  static String friendlyActionError(Object? error) {
+    final text = error?.toString().trim() ?? '';
+    if (text.startsWith('ApiException(') ||
+        text.startsWith('ApiIntegrityException(')) {
+      return text;
+    }
+    return friendly(error);
+  }
+
   static bool _containsAny(String value, List<String> needles) {
     for (final needle in needles) {
       if (value.contains(needle)) return true;
