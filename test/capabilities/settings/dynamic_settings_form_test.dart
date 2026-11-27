@@ -100,6 +100,14 @@ List<dynamic> _secretDefaultFields() {
       as List<dynamic>;
 }
 
+List<dynamic> _bareOptionFields() {
+  final fixture = jsonDecode(File(
+          'test/capabilities/settings/fixtures/plugin_v2_bare_options.json')
+      .readAsStringSync()) as Map<String, dynamic>;
+  return (fixture['installation_settings'] as Map<String, dynamic>)['fields']
+      as List<dynamic>;
+}
+
 Map<String, dynamic> _lockedFixture() => jsonDecode(File(
         'test/capabilities/settings/fixtures/plugin_v2_locked.json')
     .readAsStringSync()) as Map<String, dynamic>;
@@ -692,6 +700,37 @@ void main() {
 
     expect(find.text('Choose a valid option'), findsOneWidget);
     expect(submitted, isFalse);
+  });
+
+  testWidgets('bare enum options stay a constrained choice, not free text',
+      (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final controller =
+        SettingsFormController.fromDescriptor(fieldJson: _bareOptionFields());
+    // A cached value outside the descriptor must be blocked by the inline
+    // validator even though the dropdown itself can only show declared options.
+    controller.setValue('mode', 'removed_choice');
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      received = snapshot;
+    }));
+
+    final dropdown = tester.widget<DropdownButtonFormField<Object?>>(
+      find.descendant(
+          of: _input('mode'),
+          matching: find.byType(DropdownButtonFormField<Object?>)),
+    );
+    // The dropdown can only show a declared choice, so it falls back to the
+    // first one. That display normalisation must not hide the invalid state.
+    expect(dropdown.initialValue, 'basic');
+
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Choose a valid option'), findsOneWidget);
+    expect(received, isNull);
   });
 
   testWidgets('backend field errors surface inline on an enum field',

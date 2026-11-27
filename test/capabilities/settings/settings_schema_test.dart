@@ -92,6 +92,21 @@ void main() {
       expect(hosts.apply, SettingsApplyTiming.restart);
     });
 
+    test('bare enum options are a constrained choice, not free text', () {
+      final fields = (_fixture('plugin_v2_bare_options.json')
+              ['installation_settings'] as Map<String, dynamic>)['fields']
+          as List<dynamic>;
+      final mode = SettingsFieldSpec.fromJson(fields.single);
+
+      expect(mode.type, SettingsFieldType.enumType);
+      expect(mode.options.map((o) => o.value),
+          ['basic', 'extended', 'unrestricted']);
+      expect(mode.options.map((o) => o.label),
+          ['basic', 'extended', 'unrestricted']);
+      expect(SettingsValidator.validate(mode, 'extended'), isNull);
+      expect(SettingsValidator.validate(mode, 'bogus'), 'Choose a valid option');
+    });
+
     test('adapts v1 config_schema names/enum and tolerates malformed entries', () {
       final schema = _fixture('plugin_v1_config_schema.json');
       final manifest = schema['manifest'] as Map<String, dynamic>;

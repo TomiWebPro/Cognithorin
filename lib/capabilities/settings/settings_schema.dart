@@ -313,22 +313,46 @@ class SettingsFieldSpec {
 
   static List<SettingsEnumOption> _parseOptions(Map<String, dynamic> map) {
     final raw = map['options'];
-    if (raw is List && raw.isNotEmpty) {
-      final options = <SettingsEnumOption>[];
-      for (final entry in raw) {
-        final entryMap = _stringKeyedMap(entry);
-        if (entryMap.isEmpty) continue;
-        options.add(SettingsEnumOption(
-          entryMap['value'],
-          _coerceString(entryMap['label'], _coerceString(entryMap['value'], '')),
-        ));
-      }
-      if (options.isNotEmpty) return options;
+    // v2 descriptors normally send `{value, label}` objects, but the same
+    // unvalidated wire that can echo a scalar where a list was expected can
+    // also send a plain `options: ["basic", "extended"]` list (the v1 `enum`
+    // spelling), or a single bare option. Dropping those entries would leave
+    // the field with no options, so the renderer would fall back to a free-text
+    // box and write an unconstrained value into an enum field. Treat every
+    // non-null bare entry as its own value with its own text as the label,
+    // preserving its declared JSON type (mirroring the canonical FieldSchema
+    // parser). A `null` entry or an empty map is not a choice and is skipped.
+    final entries = raw is List
+        ? raw
+        : (raw == null || raw is Map ? const <Object?>[] : [raw]);
+    final options = <SettingsEnumOption>[];
+    if (raw is Map) {
+      options.addAll(_optionFromMap(_stringKeyedMap(raw)));
     }
+    for (final entry in entries) {
+      final entryMap = _stringKeyedMap(entry);
+      if (entryMap.isNotEmpty) {
+        options.addAll(_optionFromMap(entryMap));
+      } else if (entry != null) {
+        options.add(SettingsEnumOption(entry, entry.toString()));
+      }
+    }
+    if (options.isNotEmpty) return options;
     // v1 manifests carry a plain `enum` list, which may itself be malformed.
     return _stringList(map['enum'])
         .map((value) => SettingsEnumOption(value, value))
         .toList();
+  }
+
+  static Iterable<SettingsEnumOption> _optionFromMap(
+      Map<String, dynamic> entryMap) {
+    if (!entryMap.containsKey('value')) return const <SettingsEnumOption>[];
+    return [
+      SettingsEnumOption(
+        entryMap['value'],
+        _coerceString(entryMap['label'], _coerceString(entryMap['value'], '')),
+      ),
+    ];
   }
 }
 

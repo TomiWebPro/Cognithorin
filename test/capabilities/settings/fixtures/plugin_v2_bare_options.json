@@ -1,0 +1,19 @@
+{
+  "schema_version": 2,
+  "plugin": {
+    "id": "example_bare_options",
+    "name": "Descriptor with bare enum options"
+  },
+  "installation_settings": {
+    "fields": [
+      {
+        "key": "mode",
+        "type": "enum",
+        "label": "Mode",
+        "options": ["basic", "extended", "unrestricted"],
+        "default": "extended",
+        "apply": "next_turn"
+      }
+    ]
+  }
+}
