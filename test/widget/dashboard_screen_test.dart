@@ -127,9 +127,7 @@ void main() {
       expect(find.byType(DashboardShimmer), findsNothing);
       expect(find.text('No agents configured'), findsOneWidget);
       expect(
-        find.text(
-          'Open Settings, choose the Agents tab, then create an agent to get started',
-        ),
+        find.text('Create agents in Settings to get started'),
         findsOneWidget,
       );
       expect(find.widgetWithText(FilledButton, 'Open Settings'), findsOneWidget);

@@ -1,5 +1,9 @@
+import 'dart:convert';
+
 import 'package:cognithor_frontend/capabilities/browser/capability_lifecycle.dart';
 import 'package:cognithor_frontend/capabilities/browser/capability_state_badge.dart';
+import 'package:cognithor_frontend/capabilities/browser/config_readiness.dart';
+import 'package:cognithor_frontend/capabilities/browser/config_readiness_notice.dart';
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
 import 'package:cognithor_frontend/services/api_service/app_service.dart';
 import 'package:cognithor_frontend/services/api_service/models.dart';
@@ -79,6 +83,14 @@ void main() {
         matching: find.byType(CapabilityStateBadge),
       );
 
+  Finder enabledNotices() => find.descendant(
+        of: find.ancestor(
+          of: find.text('Enabled Apps'),
+          matching: find.byType(Card),
+        ),
+        matching: find.byType(ConfigReadinessNotice),
+      );
+
   group('AppsTab enabled-apps lifecycle states', () {
     testWidgets('a healthy enabled app needs no anomaly badge', (tester) async {
       service.apps = [app()];
@@ -121,6 +133,76 @@ void main() {
       final badge = tester.widget<CapabilityStateBadge>(enabledBadges());
       expect(badge.lifecycle.state, CapabilityLifecycleState.unavailable);
       expect(badge.lifecycle.reason, contains('source is missing'));
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('AppsTab enabled-apps needs-configuration', () {
+    AppRecord appWithSchema() => AppRecord(
+          appId: 'weather',
+          name: 'Weather',
+          manifest: jsonEncode({
+            'config_schema': [
+              {'name': 'api_key', 'type': 'string', 'required': true},
+            ],
+          }),
+        );
+
+    AgentAppRecord installedWithConfig(String? config) => AgentAppRecord(
+          agentId: 'a1',
+          appId: 'weather',
+          isEnabled: true,
+          config: config,
+        );
+
+    testWidgets('an enabled app missing a required setting is flagged in the '
+        'live-world card without echoing values', (tester) async {
+      service.apps = [appWithSchema()];
+      service.enabled = [installedWithConfig(null)];
+
+      await pumpApps(tester);
+
+      expect(enabledNotices(), findsOneWidget);
+      expect(find.text('Needs configuration: api_key'), findsOneWidget);
+      final tooltip = tester.widget<Tooltip>(
+        find.descendant(
+          of: enabledNotices(),
+          matching: find.byType(Tooltip),
+        ),
+      );
+      expect(tooltip.message, contains(ConfigReadiness.missingConfigNotice));
+      expect(tooltip.message, isNot(contains('api_key=')));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('an enabled app with the required setting stored needs no '
+        'notice', (tester) async {
+      service.apps = [appWithSchema()];
+      service.enabled = [
+        installedWithConfig(jsonEncode({'api_key': 'top-secret-value'})),
+      ];
+
+      await pumpApps(tester);
+
+      expect(enabledNotices(), findsNothing);
+      expect(find.textContaining('Needs configuration'), findsNothing);
+      // The stored value is never rendered anywhere in the card.
+      expect(find.textContaining('top-secret-value'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('an enabled installation with no registry source makes no '
+        'readiness guess', (tester) async {
+      // No catalog row for 'weather': the source was unregistered while its
+      // enabled installation remained. With no manifest there is no schema to
+      // read, so the card must not claim the config is complete or missing.
+      service.apps = [AppRecord(appId: 'notes', name: 'Notes')];
+      service.enabled = [installedWithConfig(null)];
+
+      await pumpApps(tester);
+
+      expect(enabledNotices(), findsNothing);
+      expect(find.textContaining('Needs configuration'), findsNothing);
       expect(tester.takeException(), isNull);
     });
   });
