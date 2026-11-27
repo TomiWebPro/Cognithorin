@@ -468,6 +468,50 @@ void main() {
     });
   });
 
+  group('stringified enum values adopt the declared option type', () {
+    List<dynamic> enumFields() => [
+      {
+        'key': 'priority',
+        'type': 'enum',
+        'default': 1,
+        'options': [
+          {'value': 1, 'label': 'Low'},
+          {'value': 2, 'label': 'Normal'},
+        ],
+      },
+      {
+        'key': 'tls',
+        'type': 'enum',
+        'default': false,
+        'options': [
+          {'value': true, 'label': 'On'},
+          {'value': false, 'label': 'Off'},
+        ],
+      },
+    ];
+
+    test('cached stringified option values stay typed at intake', () {
+      final c = SettingsFormController.fromDescriptor(
+        fieldJson: enumFields(),
+        values: {'priority': '2', 'tls': 'true'},
+      );
+      expect(c.value('priority'), 2);
+      expect(c.value('priority'), isA<int>());
+      expect(c.value('tls'), true);
+      expect(c.value('tls'), isA<bool>());
+      // A canonical option is not an edit: no spurious dirty flag or write.
+      expect(c.hasChanges, isFalse);
+      expect(c.snapshot.toPayload()['values'], {'priority': 2, 'tls': true});
+    });
+
+    test('a programmatic stringified edit adopts the option type', () {
+      final c = SettingsFormController.fromDescriptor(fieldJson: enumFields());
+      c.setValue('priority', '2');
+      expect(c.value('priority'), 2);
+      expect(c.snapshot.dirtyValues['priority'], 2);
+    });
+  });
+
   group('SettingsFormController (dirty + secret semantics)', () {
     test('applies defaults, tracks dirty state and returns to clean', () {
       final c = SettingsFormController.fromDescriptor(fieldJson: _v2Fields);

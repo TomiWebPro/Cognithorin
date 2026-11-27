@@ -930,23 +930,56 @@ class SettingsFormController extends ChangeNotifier {
   static List<String> unknownFieldsFromRead(dynamic resolvedRead) =>
       _stringList(_stringKeyedMap(resolvedRead)['unknown_fields']);
 
-  /// Keep enum state inside the descriptor's current option set. A value saved
-  /// under an older manifest may no longer be offered by the resolved schema;
-  /// leaving it in form state means the dropdown shows a valid choice while a
-  /// save writes the stale one straight back (the old dialog normalised the
-  /// stored value, not just the display). Prefer the manifest default when it
-  /// is still valid, otherwise the first option. This is local drift repair for
-  /// the editable form; the backend stays authoritative on migration and flags
-  /// a stored value it cannot honour as `valid: false`.
+  /// Find the option a value denotes, treating a stringified scalar as the
+  /// option's declared JSON type. An option value carries the type the backend
+  /// expects, but a cached config or resolved read can serialise it as text
+  /// (`"2"` for an int option, `"true"` for a bool one). `_valuesEqual`
+  /// deliberately treats those as the same choice, so keeping the String would
+  /// both send the wrong JSON type and crash the renderer (its dropdown items
+  /// hold the canonical type). Adopt the option's value when it matches; leave
+  /// genuinely unknown values untouched so the inline validator can still
+  /// reject them instead of silently coercing them to a different choice.
+  static SettingsEnumOption? _matchingEnumOption(
+      SettingsFieldSpec spec, Object? value) {
+    for (final option in spec.options) {
+      if (_valuesEqual(option.value, value)) return option;
+      if (value is! String) continue;
+      final text = value.trim().toLowerCase();
+      if (option.value is num) {
+        final parsed = num.tryParse(text);
+        if (parsed != null && _valuesEqual(parsed, option.value)) return option;
+      } else if (option.value is bool) {
+        if ((text == 'true' && option.value == true) ||
+            (text == 'false' && option.value == false)) {
+          return option;
+        }
+      }
+    }
+    return null;
+  }
+
+  static Object? _canonicalEnumValue(SettingsFieldSpec spec, Object? value) =>
+      _matchingEnumOption(spec, value)?.value ?? value;
+
+  /// Keep enum state inside the descriptor's current option set and at the
+  /// option's declared type. A value saved under an older manifest may no longer
+  /// be offered by the resolved schema; leaving it in form state means the
+  /// dropdown shows a valid choice while a save writes the stale one straight
+  /// back (the old dialog normalised the stored value, not just the display).
+  /// Prefer the manifest default when it is still valid, otherwise the first
+  /// option. This is local drift repair for the editable form; the backend stays
+  /// authoritative on migration and flags a stored value it cannot honour as
+  /// `valid: false`.
   static Object? _normalizeEnum(SettingsFieldSpec spec, Object? value) {
     if (spec.type != SettingsFieldType.enumType || spec.options.isEmpty) {
       return value;
     }
-    if (spec.options.any((o) => _valuesEqual(o.value, value))) return value;
+    final match = _matchingEnumOption(spec, value);
+    if (match != null) return match.value;
     final fallback = spec.defaultValue;
-    if (fallback != null &&
-        spec.options.any((o) => _valuesEqual(o.value, fallback))) {
-      return fallback;
+    if (fallback != null) {
+      final defaultMatch = _matchingEnumOption(spec, fallback);
+      if (defaultMatch != null) return defaultMatch.value;
     }
     return spec.options.first.value;
   }
@@ -1205,7 +1238,9 @@ class SettingsFormController extends ChangeNotifier {
     // seed a boolean or number from a cached config or a resolved read after
     // the form was built. Typed state must never hold a stringified value.
     final typed = _normalizeNumeric(
-        spec, _normalizeJson(spec, _normalizeBoolean(spec, value)));
+        spec,
+        _normalizeJson(
+            spec, _normalizeBoolean(spec, _canonicalEnumValue(spec, value))));
     _values[key] = typed;
     _syncDirty(key, typed, _initial[key]);
     notifyListeners();

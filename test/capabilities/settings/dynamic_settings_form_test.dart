@@ -417,6 +417,47 @@ void main() {
     expect(submitted, isFalse);
   });
 
+  testWidgets('stringified enum option values render and submit typed',
+      (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final controller = SettingsFormController.fromDescriptor(
+      fieldJson: [
+        {
+          'key': 'priority',
+          'type': 'enum',
+          'default': 1,
+          'options': [
+            {'value': 1, 'label': 'Low'},
+            {'value': 2, 'label': 'Normal'},
+          ],
+        },
+      ],
+      values: {'priority': '2'}, // cached config serialised the option as text
+    );
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      received = snapshot;
+    }));
+
+    // The dropdown's items hold ints; a String initialValue is not one of them.
+    final dropdown = tester.widget<DropdownButtonFormField<Object?>>(
+      find.descendant(
+          of: _input('priority'),
+          matching: find.byType(DropdownButtonFormField<Object?>)),
+    );
+    expect(dropdown.initialValue, 2);
+    expect(dropdown.initialValue, isA<int>());
+
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(received, isNotNull);
+    expect(received!.toPayload()['values']['priority'], 2);
+    expect(received!.toPayload()['values']['priority'], isA<int>());
+  });
+
   testWidgets('submission returns typed values, secret writes and clears dirty',
       (tester) async {
     configureView(tester);
