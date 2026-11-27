@@ -413,6 +413,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _load();
   }
 
+  Widget _headerAction({
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback onPressed,
+  }) {
+    return IconButton(
+      icon: Icon(icon),
+      tooltip: tooltip,
+      onPressed: onPressed,
+      style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
+    );
+  }
+
   void _showAgentDetail(AgentRuntime runtime) {
     final a = runtime.agent;
     showDialog(
@@ -520,18 +533,24 @@ class _DashboardScreenState extends State<DashboardScreen> {
         // header is optically symmetric at narrow widths.
         actionsPadding: const EdgeInsets.only(right: 6),
         actions: [
-          IconButton(
-            icon: const Icon(Icons.bar_chart),
+          // The three header actions used a 40 px pitch with their hit boxes
+          // touching, so at 390 px a tap 18 px right of the gear glyph landed
+          // on Disconnect instead of doing nothing (VUX6-10). Give each icon a
+          // 44 px minimum target and keep the destructive action physically
+          // apart from the frequently-used Settings button.
+          _headerAction(
+            icon: Icons.bar_chart,
             tooltip: 'Token Stats',
             onPressed: _openStats,
           ),
-          IconButton(
-            icon: const Icon(Icons.settings),
+          _headerAction(
+            icon: Icons.settings,
             tooltip: 'Settings',
             onPressed: _openSettings,
           ),
-          IconButton(
-            icon: const Icon(Icons.link_off),
+          const SizedBox(width: 16),
+          _headerAction(
+            icon: Icons.link_off,
             tooltip: 'Disconnect',
             onPressed: _confirmDisconnect,
           ),

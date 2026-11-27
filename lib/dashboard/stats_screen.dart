@@ -703,8 +703,14 @@ class _StatsScreenState extends State<StatsScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          // `Colors.grey` (#9E9E9E) on the card surface measured 2.33:1 —
+          // below the 4.5:1 text minimum and visibly paler than the adjacent
+          // Input/Output labels (VUX6-08). Use the theme's muted token, which
+          // is contrast-checked against the surface.
           Text(label,
-              style: const TextStyle(fontSize: 13, color: Colors.grey)),
+              style: TextStyle(
+                  fontSize: 13,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant)),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
