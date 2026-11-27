@@ -555,21 +555,242 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     )
                   : RefreshIndicator(
                       onRefresh: _refresh,
-                      child: ListView.builder(
-                        padding: const EdgeInsets.only(top: 8, bottom: 24),
-                        itemCount: _runtimes.length,
-                        itemBuilder: (context, index) {
-                          final r = _runtimes[index];
-                          return AgentCard(
-                            runtime: r,
-                            onStatusChange: _setAgentStatus,
-                            onTap: () => _openAgentWorld(r),
-                            onViewContext: () => _viewContext(r),
-                            isBusy: _busyAgentIds.contains(r.agent.agentId),
-                          );
-                        },
+                      // A short fleet (one card ends at y≈298) used to leave
+                      // ~600 px of bare gradient under it. Build the cards as a
+                      // single centered column constrained to at least the
+                      // viewport height — the same pattern as the empty state
+                      // above — so a sparse fleet reads as a deliberate page
+                      // with its footer next step, not a list that ran out.
+                      // Longer fleets simply take their natural height and
+                      // scroll; pull-to-refresh still works because the view is
+                      // always scrollable.
+                      child: LayoutBuilder(
+                        builder: (context, constraints) => SingleChildScrollView(
+                          physics: const AlwaysScrollableScrollPhysics(),
+                          child: ConstrainedBox(
+                            constraints:
+                                BoxConstraints(minHeight: constraints.maxHeight),
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                for (final r in _runtimes)
+                                  AgentCard(
+                                    runtime: r,
+                                    onStatusChange: _setAgentStatus,
+                                    onTap: () => _openAgentWorld(r),
+                                    onViewContext: () => _viewContext(r),
+                                    isBusy: _busyAgentIds
+                                        .contains(r.agent.agentId),
+                                  ),
+                                _FleetFooter(
+                                  runtimes: _runtimes,
+                                  onOpenSettings: _openSettings,
+                                  onRefresh: _refresh,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
                       ),
                     ),
+    );
+  }
+}
+
+/// Closing panel for the dashboard list.
+///
+/// A fleet of one agent left most of the page as a bare gradient with no next
+/// step (VUX9-06). This follows the Agent World empty-state pattern — icon,
+/// title, one explanatory sentence, actions — and summarizes the statuses
+/// already present in the fetched snapshot. It deliberately adds no new
+/// backend call and no live claim: the numbers are the same ones rendered on
+/// the cards above.
+class _FleetFooter extends StatelessWidget {
+  final List<AgentRuntime> runtimes;
+  final VoidCallback onOpenSettings;
+  final Future<void> Function() onRefresh;
+
+  const _FleetFooter({
+    required this.runtimes,
+    required this.onOpenSettings,
+    required this.onRefresh,
+  });
+
+  int _count(String status) =>
+      runtimes.where((r) => r.agent.status == status).length;
+
+  Color _dot(String status) {
+    switch (status) {
+      case 'active':
+        return Colors.green;
+      case 'paused':
+        return Colors.red;
+      case 'idle':
+        return Colors.orange;
+      default:
+        return Colors.grey;
+    }
+  }
+
+  Widget _statusCount(ThemeData theme, String status, String label) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          width: 8,
+          height: 8,
+          decoration: BoxDecoration(
+            color: _dot(status),
+            shape: BoxShape.circle,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: '${_count(status)} ',
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              TextSpan(text: label),
+            ],
+          ),
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+            fontSize: 12,
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+
+    final header = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          width: 40,
+          height: 40,
+          decoration: BoxDecoration(
+            color: theme.colorScheme.primary.withValues(alpha: 0.10),
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Icon(
+            Icons.travel_explore,
+            size: 22,
+            color: theme.colorScheme.primary,
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                runtimes.length == 1
+                    ? '1 agent on this backend'
+                    : '${runtimes.length} agents on this backend',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 4),
+              // Cap the measure at wide widths: uncapped, the sentence ran the
+              // full ~1,300 px card as one line and was hard to track back to
+              // the next one, unlike the Agent World's ~920 px reading column.
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 680),
+                child: Text(
+                  'Select a card to open its Agent World: current status, '
+                  'open tabs, rebuilt context, memory, time and alarms, '
+                  'capability state, and action history. Install apps for '
+                  'an agent in Settings ▸ Apps.',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    height: 1.4,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
+    // Same fleet counts the cards above show, aggregated. Zero values stay
+    // visible so the three real backend states are always enumerated rather
+    // than only the non-zero ones.
+    final counts = Wrap(
+      spacing: 16,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        _statusCount(theme, 'active', 'active'),
+        _statusCount(theme, 'paused', 'paused'),
+        _statusCount(theme, 'idle', 'idle'),
+      ],
+    );
+
+    final actions = Wrap(
+      spacing: 4,
+      runSpacing: 0,
+      children: [
+        TextButton.icon(
+          onPressed: onOpenSettings,
+          icon: const Icon(Icons.settings, size: 18),
+          label: const Text('Open Settings'),
+        ),
+        TextButton.icon(
+          onPressed: onRefresh,
+          icon: const Icon(Icons.refresh, size: 18),
+          label: const Text('Refresh list'),
+        ),
+      ],
+    );
+
+    return Card(
+      margin: const EdgeInsets.fromLTRB(16, 6, 16, 16),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            // Wide screens keep the explanation on a readable column and move
+            // the summary/actions beside it instead of leaving the right half
+            // of the card empty.
+            if (constraints.maxWidth >= 720) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(child: header),
+                  const SizedBox(width: 24),
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      counts,
+                      const SizedBox(height: 4),
+                      actions,
+                    ],
+                  ),
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                header,
+                const SizedBox(height: 12),
+                counts,
+                const SizedBox(height: 4),
+                actions,
+              ],
+            );
+          },
+        ),
+      ),
     );
   }
 }
