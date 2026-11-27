@@ -44,6 +44,14 @@ List<dynamic> _typeFields() {
       as List<dynamic>;
 }
 
+List<dynamic> _numericConstraintFields() {
+  final fixture = jsonDecode(File(
+          'test/capabilities/settings/fixtures/plugin_v2_numeric_constraints.json')
+      .readAsStringSync()) as Map<String, dynamic>;
+  return (fixture['installation_settings'] as Map<String, dynamic>)['fields']
+      as List<dynamic>;
+}
+
 List<dynamic> _stringyFields() {
   final fixture = jsonDecode(File(
           'test/capabilities/settings/fixtures/plugin_v2_stringy_flags.json')
@@ -1309,5 +1317,82 @@ void main() {
     expect(payload['values'], {'endpoint': 'https://changed.example.com'});
     expect(payload['values'], isNot(contains('max_rows')));
     expect(payload, isNot(contains('secrets')));
+  });
+
+  testWidgets('step and decimals violations surface inline and block submit',
+      (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final controller = SettingsFormController.fromDescriptor(
+        fieldJson: _numericConstraintFields());
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      received = snapshot;
+    }));
+
+    Future<void> submit() async {
+      await tester.ensureVisible(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+    }
+
+    // Descriptor defaults are on-grid, so an untouched form saves cleanly.
+    await submit();
+    expect(received, isNotNull);
+    expect((received!.toPayload()['values'] as Map)['batch'], 5);
+
+    received = null;
+    await tester.enterText(
+      find.descendant(of: _input('batch'), matching: find.byType(EditableText)),
+      '7',
+    );
+    await tester.enterText(
+      find.descendant(of: _input('ratio'), matching: find.byType(EditableText)),
+      '0.3',
+    );
+    await tester.enterText(
+      find.descendant(of: _input('precision'), matching: find.byType(EditableText)),
+      '0.125',
+    );
+    await submit();
+
+    expect(
+        find.descendant(
+            of: _field('batch'), matching: find.text('Must be a multiple of 5')),
+        findsOneWidget);
+    expect(
+        find.descendant(
+            of: _field('ratio'),
+            matching: find.text('Must be a multiple of 0.25')),
+        findsOneWidget);
+    expect(
+        find.descendant(
+            of: _field('precision'),
+            matching: find.text('Use at most 2 decimal places')),
+        findsOneWidget);
+    expect(received, isNull);
+
+    // On-grid corrections clear every inline reason and let the save through.
+    await tester.enterText(
+      find.descendant(of: _input('batch'), matching: find.byType(EditableText)),
+      '10',
+    );
+    await tester.enterText(
+      find.descendant(of: _input('ratio'), matching: find.byType(EditableText)),
+      '0.75',
+    );
+    await tester.enterText(
+      find.descendant(of: _input('precision'), matching: find.byType(EditableText)),
+      '0.12',
+    );
+    await submit();
+
+    expect(received, isNotNull);
+    final payload = received!.toPayload()['values'] as Map<String, dynamic>;
+    expect(payload['batch'], 10);
+    expect(payload['batch'], isA<int>());
+    expect(payload['ratio'], 0.75);
+    expect(payload['precision'], 0.12);
+    expect(find.text('Must be a multiple of 5'), findsNothing);
   });
 }

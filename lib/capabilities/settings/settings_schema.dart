@@ -148,7 +148,12 @@ class SettingsFieldSpec {
   final int? minItems;
   final int? maxItems;
   final String? pattern;
-  final int? step;
+
+  /// Increment a numeric value must sit on. A `num` (not an `int`) because a
+  /// `number` descriptor may declare a fractional step such as `0.25`.
+  final num? step;
+
+  /// Maximum number of decimal places a `number` value may carry.
   final int? decimals;
   final bool multiline;
   final SettingsCondition? visibleWhen;
@@ -222,7 +227,7 @@ class SettingsFieldSpec {
       minItems: _coerceInt(map['min_items']),
       maxItems: _coerceInt(map['max_items']),
       pattern: map['pattern'] is String ? map['pattern'] as String : null,
-      step: _coerceInt(map['step']),
+      step: _coerceDouble(map['step']),
       decimals: _coerceInt(map['decimals']),
       multiline: _coerceBool(map['multiline']),
       visibleWhen: SettingsCondition.fromField(map['visible_when']),
@@ -647,6 +652,34 @@ class SettingsValidator {
       }
       if (spec.max != null && value > spec.max!) {
         return 'Must be at most ${_formatNum(spec.max!)}';
+      }
+      // CAPABILITY_PLUGIN_API.md §5.1 declares `step` for integer/number and
+      // `decimals` for number. Enforce them with the same defensiveness as
+      // min/max: the backend stays authoritative, but an obviously off-grid
+      // value must not be persisted. A malformed declaration (zero, negative
+      // or non-finite step; out-of-range decimals) is ignored rather than
+      // becoming a fabricated constraint that blocks every save.
+      if ((spec.type == SettingsFieldType.integer ||
+              spec.type == SettingsFieldType.number) &&
+          spec.step != null &&
+          spec.step!.isFinite &&
+          spec.step! > 0) {
+        // Steps are anchored at min when one is declared, matching the
+        // number-input convention: min=1/step=5 allows 1, 6, 11... not 5.
+        final base = spec.min != null && spec.min!.isFinite ? spec.min! : 0;
+        if (!_isOnStep(value, spec.step!, base)) {
+          return base == 0
+              ? 'Must be a multiple of ${_formatNum(spec.step!)}'
+              : 'Must start at ${_formatNum(base)} and increase in steps of '
+                  '${_formatNum(spec.step!)}';
+        }
+      }
+      if (spec.type == SettingsFieldType.number &&
+          spec.decimals != null &&
+          spec.decimals! >= 0 &&
+          spec.decimals! <= _maxConstrainedDecimals &&
+          _exceedsDecimals(value, spec.decimals!)) {
+        return 'Use at most ${spec.decimals} decimal places';
       }
     }
 
@@ -1571,5 +1604,41 @@ bool _valuesEqual(Object? a, Object? b) {
   return a.toString() == b.toString();
 }
 
+/// Above this many decimal places a descriptor's `decimals` is treated as
+/// malformed: scaling by 10^n would overflow for ordinary values, and the host
+/// cannot explain so fine a constraint. Ignoring it is safer than blocking all
+/// saves with a fabricated limit.
+const int _maxConstrainedDecimals = 12;
+
+/// Whether [value] lies on the grid `base, base + step, base + 2*step, ...`.
+/// A tolerance absorbs binary floating-point noise (0.3 / 0.1 is not exactly
+/// 3) without accepting a genuinely off-grid value such as 0.35.
+bool _isOnStep(num value, num step, num base) {
+  final steps = (value - base) / step;
+  if (!steps.isFinite) return false;
+  final relative = steps.abs() * 1e-15;
+  final tolerance = relative > 1e-9 ? relative : 1e-9;
+  return (steps - steps.round()).abs() <= tolerance;
+}
+
+/// Whether [value] carries more than [decimals] digits after the point.
+/// Scaling and rounding avoids string formatting a double, which can expose
+/// binary noise (`0.1 + 0.2` -> `0.30000000000000004`) as a false violation.
+bool _exceedsDecimals(num value, int decimals) {
+  final scaled = value.toDouble() * _pow10(decimals);
+  if (!scaled.isFinite) return false; // cannot judge; do not block a save
+  final relative = scaled.abs() * 1e-15;
+  final tolerance = relative > 1e-9 ? relative : 1e-9;
+  return (scaled - scaled.round()).abs() > tolerance;
+}
+
+double _pow10(int exponent) {
+  var result = 1.0;
+  for (var i = 0; i < exponent; i++) {
+    result *= 10;
+  }
+  return result;
+}
+
 String _formatNum(num value) =>
-    value is int ? value.toString() : value.toStringAsFixed(0);
+    value == value.round() ? value.round().toString() : value.toString();

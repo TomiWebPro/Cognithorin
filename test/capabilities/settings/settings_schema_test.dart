@@ -44,6 +44,14 @@ SettingsFieldSpec _typeSpec(String key) => SettingsFieldSpec.fromJson(
       _typeFields.firstWhere((f) => (f as Map)['key'] == key),
     );
 
+List<dynamic> get _numericConstraints =>
+    (_fixture('plugin_v2_numeric_constraints.json')['installation_settings']
+        as Map<String, dynamic>)['fields'] as List<dynamic>;
+
+SettingsFieldSpec _constraintSpec(String key) =>
+    SettingsFieldSpec.fromJson(_numericConstraints
+        .firstWhere((f) => (f as Map)['key'] == key));
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -326,6 +334,86 @@ void main() {
       c.setValue('payload', {'x': true});
       expect(c.value('payload'), '{"x":true}');
       expect(c.snapshot.values['payload'], '{"x":true}');
+    });
+  });
+
+  group('descriptor step and decimals constraints', () {
+    test('fractional steps are parsed as numbers, not truncated to ints', () {
+      expect(_constraintSpec('batch').step, 5);
+      expect(_constraintSpec('ratio').step, 0.25);
+      expect(_constraintSpec('ratio').step, isA<num>());
+      expect(_constraintSpec('ratio').decimals, 2);
+    });
+
+    test('step rejects off-grid values and accepts multiples', () {
+      // A zero-anchored step is a plain multiple check.
+      expect(SettingsValidator.validate(_constraintSpec('batch'), 7),
+          'Must be a multiple of 5');
+      expect(SettingsValidator.validate(_constraintSpec('batch'), 10), isNull);
+      // Floating-point noise must not reject a legitimate fractional grid.
+      expect(SettingsValidator.validate(_constraintSpec('ratio'), 0.75), isNull);
+      expect(SettingsValidator.validate(_constraintSpec('ratio'), 0.3),
+          'Must be a multiple of 0.25');
+      // With a declared min, steps are anchored there (the number-input
+      // convention): 1, 6, 11... for min=1/step=5. 5 is below that grid even
+      // though it is a multiple of 5.
+      expect(SettingsValidator.validate(_constraintSpec('offset'), 5),
+          'Must start at 1 and increase in steps of 5');
+      expect(SettingsValidator.validate(_constraintSpec('offset'), 6), isNull);
+    });
+
+    test('decimals caps fractional precision on number fields', () {
+      expect(SettingsValidator.validate(_constraintSpec('precision'), 0.125),
+          'Use at most 2 decimal places');
+      expect(SettingsValidator.validate(_constraintSpec('precision'), 0.12),
+          isNull);
+      expect(SettingsValidator.validate(_constraintSpec('precision'), 1), isNull);
+      final whole = SettingsFieldSpec.fromJson({
+        'key': 'count', 'type': 'number', 'decimals': 0,
+      });
+      expect(SettingsValidator.validate(whole, 1.5),
+          'Use at most 0 decimal places');
+      expect(SettingsValidator.validate(whole, 2), isNull);
+    });
+
+    test('malformed steps and decimals never block ordinary values', () {
+      final badStep = _constraintSpec('bad_step');
+      final badDecimals = _constraintSpec('bad_decimals');
+      expect(badStep.step, 0);
+      expect(SettingsValidator.validate(badStep, 3), isNull);
+      expect(() => SettingsValidator.validate(badDecimals, 0.125),
+          returnsNormally);
+      expect(SettingsValidator.validate(badDecimals, 0.125), isNull);
+
+      final hostile = SettingsFieldSpec.fromJson({
+        'key': 'hostile',
+        'type': 'number',
+        'step': 'not-a-number',
+        'decimals': -4,
+      });
+      expect(hostile.step, isNull);
+      expect(SettingsValidator.validate(hostile, 0.3), isNull);
+    });
+
+    test('controller validates step and decimals through the text path', () {
+      final c = SettingsFormController.fromDescriptor(fieldJson: _numericConstraints);
+      // Descriptor defaults are all on-grid; an untouched form is submittable.
+      for (final spec in _numericConstraints) {
+        final key = (spec as Map)['key'] as String;
+        expect(c.validateText(key, SettingsValueCodec.encode(c.spec(key)!, c.value(key))),
+            isNull,
+            reason: 'default for $key must satisfy its own constraints');
+      }
+      expect(c.validateText('batch', '7'), 'Must be a multiple of 5');
+      expect(c.validateText('ratio', '0.3'), 'Must be a multiple of 0.25');
+      expect(c.validateText('precision', '0.125'), 'Use at most 2 decimal places');
+
+      c.setText('batch', '10');
+      c.setText('ratio', '0.75');
+      c.setText('precision', '0.12');
+      expect(c.validateText('batch', '10'), isNull);
+      expect(c.validateText('ratio', '0.75'), isNull);
+      expect(c.validateText('precision', '0.12'), isNull);
     });
   });
 
