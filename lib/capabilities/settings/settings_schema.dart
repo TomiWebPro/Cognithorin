@@ -1076,6 +1076,22 @@ class SettingsFormController extends ChangeNotifier {
     return shapeMatches ? decoded : value;
   }
 
+  /// `string_list`/`host_list` fields are edited as comma-separated text but the
+  /// backend expects a JSON array. A manifest default or a resolved config can
+  /// arrive as `"a, b"` text; leaving it a String makes [SettingsSnapshot.values]
+  /// hold the wrong JSON type and writes a scalar to an array field on save —
+  /// even though the text box looks correct. Fold the same split the text codec
+  /// uses into typed state at every intake point. Text that is not a list is
+  /// never fabricated: the field's own validator reports incompatible shapes.
+  static Object? _normalizeStringList(SettingsFieldSpec spec, Object? value) {
+    if (!spec.isStringList || value is! String) return value;
+    return value
+        .split(',')
+        .map((e) => e.trim())
+        .where((e) => e.isNotEmpty)
+        .toList();
+  }
+
   /// Normalise the value a form starts from. A JSON manifest may serialise an
   /// integer default as `20.0`; leaving that double in typed state would show
   /// `20.0` in the text box and then fail the field's own integer codec, so the
@@ -1083,7 +1099,8 @@ class SettingsFormController extends ChangeNotifier {
   static Object? _normalizeInitial(SettingsFieldSpec spec, Object? value) {
     final normalized = _normalizeNumeric(spec, _normalizeJson(spec,
         _normalizeStructured(spec,
-            _normalizeBoolean(spec, _normalizeEnum(spec, value)))));
+            _normalizeStringList(
+                spec, _normalizeBoolean(spec, _normalizeEnum(spec, value))))));
     if (spec.type == SettingsFieldType.integer) {
       final whole = _wholeInt(normalized);
       if (whole != null) return whole;
@@ -1299,8 +1316,11 @@ class SettingsFormController extends ChangeNotifier {
     final typed = _normalizeNumeric(
         spec,
         _normalizeJson(spec,
-            _normalizeStructured(
-                spec, _normalizeBoolean(spec, _canonicalEnumValue(spec, value)))));
+            _normalizeStructured(spec,
+                _normalizeStringList(
+                    spec,
+                    _normalizeBoolean(
+                        spec, _canonicalEnumValue(spec, value))))));
     _values[key] = typed;
     _syncDirty(key, typed, _initial[key]);
     notifyListeners();

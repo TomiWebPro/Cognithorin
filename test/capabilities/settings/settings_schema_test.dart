@@ -29,6 +29,10 @@ List<dynamic> get _stringyStructuredFields =>
     (_fixture('plugin_v2_stringy_structured.json')['installation_settings']
         as Map<String, dynamic>)['fields'] as List<dynamic>;
 
+List<dynamic> get _stringyListFields =>
+    (_fixture('plugin_v2_stringy_lists.json')['installation_settings']
+        as Map<String, dynamic>)['fields'] as List<dynamic>;
+
 List<dynamic> get _lockedFields => (_fixture('plugin_v2_locked.json')
         ['installation_settings'] as Map<String, dynamic>)['fields'] as List<dynamic>;
 
@@ -602,6 +606,34 @@ void main() {
       c.setValue('priority', '2');
       expect(c.value('priority'), 2);
       expect(c.snapshot.dirtyValues['priority'], 2);
+    });
+  });
+
+  group('stringified list values adopt the declared list type', () {
+    test('manifest defaults and resolved-read values normalise to typed lists', () {
+      final controller = SettingsFormController.fromDescriptor(
+        fieldJson: _stringyListFields,
+        // A resolved read can echo the same comma text for a stored value.
+        values: const {'hosts': 'localhost, example.com'},
+      );
+      expect(controller.value('tags'), ['alpha', 'beta']);
+      expect(controller.value('hosts'), ['localhost', 'example.com']);
+      // Normalisation at intake makes these clean initial values, not edits.
+      expect(controller.hasChanges, isFalse);
+      expect(controller.snapshot.toPayload()['values'], {
+        'tags': ['alpha', 'beta'],
+        'hosts': ['localhost', 'example.com'],
+      });
+    });
+
+    test('a programmatic stringified list edit adopts the declared type', () {
+      final controller = SettingsFormController(
+        fields: _stringyListFields.map(SettingsFieldSpec.fromJson).toList(),
+      );
+      controller.setValue('tags', 'a, b');
+      expect(controller.value('tags'), ['a', 'b']);
+      expect(controller.isDirty('tags'), isTrue);
+      expect(controller.snapshot.dirtyValues['tags'], ['a', 'b']);
     });
   });
 

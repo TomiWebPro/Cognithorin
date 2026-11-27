@@ -68,6 +68,14 @@ List<dynamic> _stringyStructuredFields() {
       as List<dynamic>;
 }
 
+List<dynamic> _stringyListFields() {
+  final fixture = jsonDecode(File(
+          'test/capabilities/settings/fixtures/plugin_v2_stringy_lists.json')
+      .readAsStringSync()) as Map<String, dynamic>;
+  return (fixture['installation_settings'] as Map<String, dynamic>)['fields']
+      as List<dynamic>;
+}
+
 Map<String, dynamic> _lockedFixture() => jsonDecode(File(
         'test/capabilities/settings/fixtures/plugin_v2_locked.json')
     .readAsStringSync()) as Map<String, dynamic>;
@@ -300,6 +308,40 @@ void main() {
     expect(payload['exclude_dirs'], isA<List>());
     expect(payload['exclude_dirs'], ['.git', '__pycache__']);
     expect(jsonEncode(payload), isNot(contains('"headers":"{')));
+  });
+
+  testWidgets('stringified list defaults render and submit typed arrays',
+      (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final controller = SettingsFormController.fromDescriptor(
+        fieldJson: _stringyListFields());
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      received = snapshot;
+    }));
+
+    TextFormField input(String key) => tester.widget<TextFormField>(
+          find.descendant(
+              of: _input(key), matching: find.byType(TextFormField)),
+        );
+    // Boxes show the manifest's comma text, but typed state already holds the
+    // declared arrays so an untouched field cannot submit a scalar to a field
+    // the backend declared as a list.
+    expect(input('tags').controller!.text, 'alpha, beta');
+    expect(input('hosts').controller!.text, 'localhost, example.com');
+    expect(controller.value('tags'), ['alpha', 'beta']);
+    expect(controller.value('hosts'), ['localhost', 'example.com']);
+    expect(controller.hasChanges, isFalse);
+
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(received, isNotNull);
+    final payload = received!.toPayload()['values'] as Map<String, dynamic>;
+    expect(payload['tags'], ['alpha', 'beta']);
+    expect(payload['hosts'], ['localhost', 'example.com']);
   });
 
   testWidgets('a programmatic value change is reflected in the visible text',
