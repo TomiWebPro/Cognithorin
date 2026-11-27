@@ -895,6 +895,38 @@ void main() {
       expect(snapshot.toPayload(), isNot(contains('secrets')));
       expect(snapshot.toPayload()['values'], {'normal': 'changed'});
     });
+
+    test('an unknown field type is read-only and never written back', () {
+      // A newer descriptor type is rendered as read-only JSON with an
+      // unsupported badge. The client cannot interpret it, so it must not echo
+      // the value back in a PUT: an atomic rejection of that field would block
+      // every other field's save, and re-serialising a type it does not know
+      // risks corrupting backend-owned data.
+      final c = SettingsFormController.fromDescriptor(
+        fieldJson: [
+          {'key': 'normal', 'type': 'string', 'default': 'ok'},
+          {
+            'key': 'mystery',
+            'type': 'vector',
+            'default': {'x': 1},
+            'apply': 'immediate', // even an editable timing cannot make it writable
+          },
+        ],
+      );
+
+      expect(c.spec('mystery')!.type, SettingsFieldType.unknown);
+      expect(c.isReadOnly('mystery'), isTrue);
+      // The value is still kept for the read-only "value preserved" display.
+      expect(c.value('mystery'), {'x': 1});
+      c.setValue('mystery', 'fabricated');
+      expect(c.value('mystery'), {'x': 1});
+      expect(c.hasChanges, isFalse);
+
+      c.setValue('normal', 'changed');
+      final payload = c.snapshot.toPayload();
+      expect(payload['values'], {'normal': 'changed'});
+      expect(payload['values'], isNot(contains('mystery')));
+    });
   });
 
   group('preserved unknown fields', () {

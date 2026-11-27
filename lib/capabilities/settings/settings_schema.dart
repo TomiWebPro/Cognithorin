@@ -251,7 +251,13 @@ class SettingsFieldSpec {
       type == SettingsFieldType.number ||
       type == SettingsFieldType.duration;
 
-  bool get isReadOnly => apply == SettingsApplyTiming.never || locked;
+  /// A descriptor type this host does not understand. It is rendered as
+  /// read-only JSON with an unsupported badge, never edited, and never written
+  /// back: the client cannot safely re-serialise a type it cannot interpret.
+  bool get isUnsupported => type == SettingsFieldType.unknown;
+
+  bool get isReadOnly =>
+      apply == SettingsApplyTiming.never || locked || isUnsupported;
 
   static List<SettingsEnumOption> _parseOptions(Map<String, dynamic> map) {
     final raw = map['options'];
@@ -1155,7 +1161,12 @@ class SettingsFormController extends ChangeNotifier {
   bool isBackendOwned(String key) =>
       isLocked(key) ||
       resolved[key]?.source == 'derived' ||
-      applyTiming(key) == SettingsApplyTiming.never;
+      applyTiming(key) == SettingsApplyTiming.never ||
+      // An unknown type is shown as preserved, read-only JSON. Even when its
+      // descriptor says `apply: immediate`, the host cannot interpret the value
+      // or safely re-serialise it, so an edit must not reach the PUT: an atomic
+      // rejection of that one field would block every other field's save.
+      (_byKey[key]?.isUnsupported ?? false);
 
   bool isReadOnly(String key) => isBackendOwned(key) || !isEnabled(key);
 

@@ -610,6 +610,50 @@ void main() {
     expect(find.textContaining('{"x":1}'), findsOneWidget);
   });
 
+  testWidgets('unknown field type stays read-only and never reaches a submit payload',
+      (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final controller = SettingsFormController.fromDescriptor(fieldJson: [
+      {
+        'key': 'mystery',
+        'type': 'vector',
+        'default': {'x': 1},
+        // Even an editable timing cannot make an uninterpretable type writable.
+        'apply': 'immediate',
+      },
+      {'key': 'label', 'type': 'string', 'default': 'ok'},
+    ]);
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      received = snapshot;
+    }));
+
+    // The unsupported value is explained and kept for inspection, but there is
+    // no editor and no write-back for a type the host cannot re-serialise.
+    expect(find.textContaining('Unsupported field type (unknown)'), findsOneWidget);
+    expect(find.textContaining('{"x":1}'), findsOneWidget);
+    expect(
+        find.descendant(
+            of: _input('mystery'), matching: find.byType(EditableText)),
+        findsNothing);
+    expect(controller.isReadOnly('mystery'), isTrue);
+
+    await tester.enterText(
+      find.descendant(of: _input('label'), matching: find.byType(EditableText)),
+      'changed',
+    );
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(received, isNotNull);
+    final payload = received!.toPayload()['values'] as Map;
+    expect(payload, containsPair('label', 'changed'));
+    expect(payload, isNot(contains('mystery')));
+    expect(controller.value('mystery'), {'x': 1});
+  });
+
   testWidgets('renders backend-resolved flags without ever showing a secret value',
       (tester) async {
     configureView(tester);
