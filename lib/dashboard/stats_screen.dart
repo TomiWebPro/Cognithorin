@@ -323,23 +323,20 @@ class _StatsScreenState extends State<StatsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Six fixed-width (52 + 8) chips total 360px. The real period
-            // selector is a horizontal scroll view, so it never overflows, but
-            // this skeleton Row has no such scroll: on 360-393dp devices the
-            // available width (screen - 32px padding) is narrower than 360px,
-            // so the Row overflowed with a RenderFlex error while the initial
-            // stats load was showing. Let each placeholder flex and shrink to
-            // fit (width defaults to infinity inside the Expanded) so the
-            // shimmer mirrors the six period chips without ever overflowing —
-            // the same Expanded/flex guard used by DashboardShimmer's rows.
-            Row(
+            // Mirror the wrapped period chips exactly: six fixed-width (52px)
+            // placeholders with the same 8px spacing, wrapping onto a second
+            // line when the screen is narrow. A Row of Expanded placeholders
+            // used to squeeze all six into one line, which no longer matches
+            // the real selector and could not represent its wrap.
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: List.generate(
                 6,
-                (_) => const Expanded(
-                  child: Padding(
-                    padding: EdgeInsets.only(right: 8),
-                    child: ShimmerWidget(height: 32, borderRadius: 16),
-                  ),
+                (_) => const ShimmerWidget(
+                  height: 32,
+                  width: 52,
+                  borderRadius: 16,
                 ),
               ),
             ),
@@ -405,27 +402,29 @@ class _StatsScreenState extends State<StatsScreen> {
 
   Widget _periodSelector() {
     final theme = Theme.of(context);
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: _allPeriods.map((p) {
-          final selected = p == _selectedPeriod;
-          return Padding(
-            padding: const EdgeInsets.only(right: 8),
-            child: FilterChip(
-              label: Text(p.toUpperCase(),
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
-                  )),
-              selected: selected,
-              onSelected: (_) => _selectPeriod(p),
-              selectedColor: theme.colorScheme.primaryContainer,
-              checkmarkColor: theme.colorScheme.onPrimaryContainer,
-            ),
-          );
-        }).toList(),
-      ),
+    // All six periods must be reachable at every width. The old horizontal
+    // SingleChildScrollView kept them on one row, so at 390 px the last chip
+    // (`ALL`) was clipped by the viewport edge — with no scrollbar, fade or
+    // other hint that the row could be dragged, it read as a missing period
+    // rather than a scrollable one. Let the chips wrap onto a second line
+    // instead, so every period is visible without a hidden gesture.
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: _allPeriods.map((p) {
+        final selected = p == _selectedPeriod;
+        return FilterChip(
+          label: Text(p.toUpperCase(),
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+              )),
+          selected: selected,
+          onSelected: (_) => _selectPeriod(p),
+          selectedColor: theme.colorScheme.primaryContainer,
+          checkmarkColor: theme.colorScheme.onPrimaryContainer,
+        );
+      }).toList(),
     );
   }
 

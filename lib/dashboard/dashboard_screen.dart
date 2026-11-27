@@ -513,6 +513,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Cognithor'),
+        // The title sits at the default 16 px inset, but an AppBar's trailing
+        // IconButton only insets its 24 px glyph by 12 px inside its 48 px
+        // target, so the last action read as 10 px from the edge at 390 px —
+        // visibly tighter than the left gutter. Nudge the actions in so the
+        // header is optically symmetric at narrow widths.
+        actionsPadding: const EdgeInsets.only(right: 6),
         actions: [
           IconButton(
             icon: const Icon(Icons.bar_chart),
