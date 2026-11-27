@@ -815,6 +815,34 @@ void main() {
       expect(c.snapshot.secretWrites, isEmpty);
     });
 
+    test('resolved secret timestamps are carried verbatim, never fabricated', () {
+      final resolved = _fixture('settings_secret.json');
+      final c = SettingsFormController.fromDescriptor(
+        fieldJson: _v2Fields,
+        resolvedFields: resolved['fields'] as List<dynamic>,
+      );
+
+      // CAPABILITY_PLUGIN_API.md §7.1 uses `last_changed_at`;
+      // ACHIEVING_VISION.md §11 uses `updated_at`. Both spellings are accepted
+      // and echoed exactly — the client never reformats a backend-owned date.
+      expect(c.lastChangedAt('smtp_password'), '2026-11-26T10:00:00Z');
+      expect(c.lastChangedAt('api_key'), '2026-11-20T08:30:00Z');
+      // A field the read did not timestamp gets no invented date.
+      expect(c.lastChangedAt('max_rows'), isNull);
+
+      // A malformed (non-string) timestamp is ignored rather than coerced.
+      final parsed = SettingsResolvedField.fromJson({
+        'key': 'smtp_password',
+        'is_set': true,
+        'last_changed_at': 1732610400,
+      });
+      expect(parsed.lastChangedAt, isNull);
+
+      // The timestamp is display metadata only: it never enters a PUT payload.
+      final payload = jsonEncode(c.snapshot.toPayload());
+      expect(payload, isNot(contains('2026-11-26T10:00:00Z')));
+    });
+
     test('secret set/clear produce explicit write-only payload and fold on save',
         () {
       final c = SettingsFormController.fromDescriptor(fieldJson: _v2Fields);

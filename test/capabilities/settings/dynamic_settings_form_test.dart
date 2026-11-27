@@ -171,6 +171,31 @@ void main() {
     expect(find.textContaining('LEAK-THIS-MUST-NOT'), findsNothing);
   });
 
+  testWidgets('a set secret shows its backend timestamp without the value',
+      (tester) async {
+    configureView(tester);
+    final controller = SettingsFormController.fromDescriptor(
+      fieldJson: _fields(),
+      resolvedFields: _resolvedFields(),
+    );
+    // smtp_password is conditionally visible only when external mail is on.
+    controller.setValue('allow_external', true);
+    await tester.pumpWidget(_form(controller));
+
+    // is_set plus a verbatim backend timestamp is the only honest answer to
+    // "set, and when — including by another device?" (ACHIEVING_VISION.md §11).
+    // Both resolved spellings are rendered; neither secret's value is shown.
+    expect(find.text('Set'), findsOneWidget);
+    expect(find.text('Changed: 2026-11-26T10:00:00Z'), findsOneWidget);
+    expect(find.text('Changed: 2026-11-20T08:30:00Z'), findsOneWidget);
+    expect(find.textContaining('MUST-NEVER-BE-SHOWN'), findsNothing);
+    expect(find.textContaining('LEAK-THIS-MUST-NOT'), findsNothing);
+
+    // Display metadata must not leak into the write payload either.
+    expect(jsonEncode(controller.snapshot.toPayload()),
+        isNot(contains('2026-11-26T10:00:00Z')));
+  });
+
   testWidgets('whole-number integer default renders and saves as typed int',
       (tester) async {
     configureView(tester);

@@ -312,6 +312,20 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
                     fontSize: 11, color: Theme.of(context).colorScheme.outline),
               ),
             ),
+          // A write-only secret never returns its value, so the backend's
+          // timestamp plus is_set is the only honest answer to "set, and when?"
+          // — including when another device set it (ACHIEVING_VISION.md §11,
+          // CAPABILITY_PLUGIN_API.md §7.1). Echo it verbatim; never reformat or
+          // invent a date, and never pull a secret value into this text.
+          if (_c.lastChangedAt(spec.key) case final String changedAt)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'Changed: $changedAt',
+                style: TextStyle(
+                    fontSize: 11, color: Theme.of(context).colorScheme.outline),
+              ),
+            ),
           // Deprecation is backend-declared state about a still-effective value
           // (CAPABILITY_PLUGIN_API.md §5/§12), not a local decision. Report both
           // declarations verbatim on the exact field so the user can explain why

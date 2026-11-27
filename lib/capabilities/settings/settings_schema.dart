@@ -754,6 +754,15 @@ class SettingsResolvedField {
   final SettingsApplyTiming? apply;
   final bool? isSet;
 
+  /// When the backend last changed this value, carried verbatim from the
+  /// resolved field (`last_changed_at` in CAPABILITY_PLUGIN_API.md §7.1,
+  /// `updated_at` in ACHIEVING_VISION.md §11). A write-only secret never
+  /// returns its value, so this timestamp plus `is_set` is the only honest way
+  /// to answer "was it set, and when — including by another device?". It is
+  /// backend-owned metadata: the client never invents, reformats or writes it
+  /// back, so a schema that omits it stays unaffected.
+  final String? lastChangedAt;
+
   /// Field-level reasons a stored value needs attention, taken verbatim from
   /// the backend's `problems` (or `warnings`) list. CAPABILITY_PLUGIN_API.md
   /// §7.1 sends the reason for `valid: false` here; dropping it would leave an
@@ -772,6 +781,7 @@ class SettingsResolvedField {
     this.valid,
     this.apply,
     this.isSet,
+    this.lastChangedAt,
     this.problems = const <String>[],
   });
 
@@ -789,6 +799,12 @@ class SettingsResolvedField {
       valid: map.containsKey('valid') ? _coerceBool(map['valid']) : null,
       apply: map.containsKey('apply') ? parseApplyTiming(map['apply']) : null,
       isSet: map.containsKey('is_set') ? _coerceBool(map['is_set']) : null,
+      // Prefer the resolved-field key from §7.1; §11's `updated_at` wording is
+      // accepted as a fallback. A non-string value is ignored rather than
+      // coerced into a fabricated date (mirrors the agent settings schema).
+      lastChangedAt: (map['last_changed_at'] ?? map['updated_at']) is String
+          ? (map['last_changed_at'] ?? map['updated_at']) as String
+          : null,
       problems: _parseFieldProblems(map['problems'] ?? map['warnings']),
     );
   }
@@ -1259,6 +1275,12 @@ class SettingsFormController extends ChangeNotifier {
   Map<String, Object?> get currentValues => Map.unmodifiable(_values);
 
   bool isSecretSet(String key) => _secretSet[key] ?? false;
+
+  /// Backend-owned timestamp for a resolved value, verbatim. For a secret this
+  /// is the only "when was it set" evidence the client has — the value itself
+  /// never crosses the wire. A field the read did not timestamp stays null; no
+  /// date is fabricated locally.
+  String? lastChangedAt(String key) => resolved[key]?.lastChangedAt;
 
   /// The text currently typed into a secret field (never a backend value).
   String? secretDraft(String key) => _secretEdits[key]?.value;
