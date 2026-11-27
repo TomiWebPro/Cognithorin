@@ -330,6 +330,18 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
                     fontSize: 11, color: Theme.of(context).colorScheme.error),
               ),
             ),
+          // A descriptor may declare the locking layer(s) without prose. Name
+          // them so a policy-locked value explains who locked it instead of
+          // showing an inert control with no reason (VISION principle 10).
+          if (spec.lockedBy.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'Locked by: ${spec.lockedBy.join(', ')}',
+                style: TextStyle(
+                    fontSize: 11, color: Theme.of(context).colorScheme.error),
+              ),
+            ),
           if (_c.isDisabledByCondition(spec.key))
             Padding(
               padding: const EdgeInsets.only(bottom: 4),

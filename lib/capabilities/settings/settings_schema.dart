@@ -156,6 +156,13 @@ class SettingsFieldSpec {
   final SettingsCondition? enabledWhen;
   final bool locked;
   final String? lockedReason;
+
+  /// Policy layer names that locked this field (`locked_by` in the v2 field
+  /// descriptor, CAPABILITY_PLUGIN_API.md §5). A non-empty list is a declared
+  /// policy lock: the client must not edit the field or write it back, even if
+  /// a resolved read has not echoed its `locked` flag yet. Safety policy may
+  /// tighten a value but must never be silently loosened by the client.
+  final List<String> lockedBy;
   final bool deprecated;
 
   const SettingsFieldSpec({
@@ -186,6 +193,7 @@ class SettingsFieldSpec {
     this.enabledWhen,
     this.locked = false,
     this.lockedReason,
+    this.lockedBy = const [],
     this.deprecated = false,
   });
 
@@ -224,6 +232,7 @@ class SettingsFieldSpec {
       lockedReason: map['locked_reason'] is String
           ? map['locked_reason'] as String
           : null,
+      lockedBy: _lockLayers(map['locked_by']),
       deprecated: _coerceBool(map['deprecated']),
     );
   }
@@ -256,8 +265,24 @@ class SettingsFieldSpec {
   /// back: the client cannot safely re-serialise a type it cannot interpret.
   bool get isUnsupported => type == SettingsFieldType.unknown;
 
-  bool get isReadOnly =>
-      apply == SettingsApplyTiming.never || locked || isUnsupported;
+  bool get isReadOnly => apply == SettingsApplyTiming.never ||
+      locked ||
+      lockedBy.isNotEmpty ||
+      isUnsupported;
+
+  /// `locked_by` names the backend layers that locked a value. Only non-empty
+  /// strings count as declared layers: a scalar or a malformed list entry is
+  /// not a policy declaration and must never become a fabricated reason to
+  /// lock (or unlock) a field. Mirrors the agent-settings schema's parser so
+  /// both settings surfaces read the same descriptor key the same way.
+  static List<String> _lockLayers(dynamic raw) {
+    if (raw is! List) return const [];
+    final layers = <String>[];
+    for (final entry in raw) {
+      if (entry is String && entry.isNotEmpty) layers.add(entry);
+    }
+    return List<String>.unmodifiable(layers);
+  }
 
   static List<SettingsEnumOption> _parseOptions(Map<String, dynamic> map) {
     final raw = map['options'];
@@ -1191,8 +1216,15 @@ class SettingsFormController extends ChangeNotifier {
   SettingsApplyTiming applyTiming(String key) =>
       resolved[key]?.apply ?? _byKey[key]?.apply ?? SettingsApplyTiming.unknown;
 
-  bool isLocked(String key) =>
-      resolved[key]?.locked ?? _byKey[key]?.locked ?? false;
+  bool isLocked(String key) {
+    // A resolved read may add a lock the descriptor did not declare. It may not
+    // silently loosen one the descriptor declared: policy may tighten a value
+    // but never loosen it, so `locked_by` is a floor the client keeps even when
+    // a resolved flag says otherwise.
+    if (resolved[key]?.locked == true) return true;
+    final spec = _byKey[key];
+    return spec?.locked == true || (spec?.lockedBy.isNotEmpty ?? false);
+  }
 
   /// A field is enabled when its descriptor has no `enabled_when` condition or
   /// that condition currently holds. Like visibility/requiredness this is the
@@ -1340,7 +1372,11 @@ class SettingsFormController extends ChangeNotifier {
     // the whole form and block every save. Its preserved value is still
     // submitted and the backend remains authoritative on what actually applies.
     // Server errors are returned above and still block: all-or-nothing saving.
-    if (isDisabledByCondition(key)) return null;
+    // A backend-owned field (policy lock such as `locked_by`, derived value,
+    // immutable timing, unknown type) cannot be corrected by the user, so its
+    // local constraints must not fail the whole form. Its value is still kept
+    // and the backend remains authoritative on what actually applies.
+    if (isBackendOwned(key) || isDisabledByCondition(key)) return null;
     final decoded = SettingsValueCodec.decode(spec, text);
     if (decoded.error != null) return decoded.error;
     return SettingsValidator.validate(
@@ -1357,9 +1393,10 @@ class SettingsFormController extends ChangeNotifier {
     if (spec == null || !isVisible(key)) return null;
     final server = _serverErrors[key];
     if (server != null) return server;
-    // As with text fields, a secret disabled by `enabled_when` is not editable,
-    // so a `required_when` must not let it block the entire form.
-    if (isDisabledByCondition(key)) return null;
+    // As with text fields, a secret the user cannot edit — disabled by
+    // `enabled_when` or owned by a policy lock / derived source / immutable
+    // timing — must not let a `required_when` block the entire form.
+    if (isBackendOwned(key) || isDisabledByCondition(key)) return null;
     if (text.trim().isEmpty) {
       // Requiredness is about the value the write will leave behind, not the
       // flag from the original read: clicking Clear queues a null write, so a

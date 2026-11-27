@@ -29,6 +29,13 @@ List<dynamic> get _stringyStructuredFields =>
     (_fixture('plugin_v2_stringy_structured.json')['installation_settings']
         as Map<String, dynamic>)['fields'] as List<dynamic>;
 
+List<dynamic> get _lockedFields => (_fixture('plugin_v2_locked.json')
+        ['installation_settings'] as Map<String, dynamic>)['fields'] as List<dynamic>;
+
+List<dynamic> get _lockedResolved =>
+    (_fixture('plugin_v2_locked.json')['resolved'] as Map<String, dynamic>)['fields']
+        as List<dynamic>;
+
 SettingsFieldSpec _typeSpec(String key) => SettingsFieldSpec.fromJson(
       _typeFields.firstWhere((f) => (f as Map)['key'] == key),
     );
@@ -97,6 +104,30 @@ void main() {
       expect(applyTimingLabel(spec.apply), 'Timing unknown');
       expect(applyTimingLabel(SettingsApplyTiming.nextTurn), 'Applies next turn');
       expect(applyTimingLabel(SettingsApplyTiming.restart), 'Restart required');
+    });
+
+    test('descriptor policy lock layers are parsed defensively', () {
+      final fields = _lockedFields.map(SettingsFieldSpec.fromJson).toList();
+      expect(fields.firstWhere((f) => f.key == 'max_rows').lockedBy,
+          ['global_policy']);
+      expect(fields.firstWhere((f) => f.key == 'endpoint').lockedBy, isEmpty);
+
+      // Only non-empty strings are declared layers. A scalar is not a list of
+      // layers; malformed entries are skipped, never fabricated into a lock.
+      final mixed = SettingsFieldSpec.fromJson({
+        'key': 'mixed',
+        'type': 'string',
+        'locked_by': [7, '', 'global_policy', null, {'layer': 'x'}],
+      });
+      expect(mixed.lockedBy, ['global_policy']);
+      expect(mixed.isReadOnly, isTrue);
+      final scalar = SettingsFieldSpec.fromJson({
+        'key': 'scalar',
+        'type': 'string',
+        'locked_by': 'global_policy',
+      });
+      expect(scalar.lockedBy, isEmpty);
+      expect(scalar.isReadOnly, isFalse);
     });
   });
 
@@ -1064,6 +1095,71 @@ void main() {
       final payload = c.snapshot.toPayload();
       expect(payload['values'], {'normal': 'changed'});
       expect(payload['values'], isNot(contains('mystery')));
+    });
+  });
+
+  group('descriptor-declared policy locks (locked_by)', () {
+    test('a locked_by field is read-only and never written back', () {
+      // The v2 field descriptor declares `locked_by` (CAPABILITY_PLUGIN_API.md
+      // §5) without an explicit `locked` flag. A resolved read echoing
+      // `locked: false` must not silently loosen that declaration: policy may
+      // tighten a value but never loosen it.
+      final c = SettingsFormController.fromDescriptor(
+        fieldJson: _lockedFields,
+        resolvedFields: _lockedResolved,
+        values: {'endpoint': 'https://example.com'},
+      );
+
+      final locked = c.spec('max_rows')!;
+      expect(locked.lockedBy, ['global_policy']);
+      expect(c.isLocked('max_rows'), isTrue);
+      expect(c.isBackendOwned('max_rows'), isTrue);
+      expect(c.isReadOnly('max_rows'), isTrue);
+      c.setValue('max_rows', 50);
+      c.setText('max_rows', '50');
+      expect(c.value('max_rows'), 20);
+      expect(c.hasChanges, isFalse);
+
+      // A policy-locked secret is write-only in both directions: no local edit
+      // or clear, and no `secrets` entry on the wire.
+      expect(c.isSecretSet('smtp_password'), isTrue);
+      expect(c.isLocked('smtp_password'), isTrue);
+      c.setSecretValue('smtp_password', 'loosened');
+      c.clearSecret('smtp_password');
+      expect(c.secretDraft('smtp_password'), isNull);
+      expect(c.hasSecretClear('smtp_password'), isFalse);
+
+      c.setValue('endpoint', 'https://changed.example.com');
+      final payload = c.snapshot.toPayload();
+      expect(payload['values'], {'endpoint': 'https://changed.example.com'});
+      expect(payload['values'], isNot(contains('max_rows')));
+      expect(payload, isNot(contains('secrets')));
+    });
+
+    test('an uneditable policy-locked field cannot block a valid submit', () {
+      // A required field the user cannot correct must not fail the whole
+      // all-or-nothing form; the backend stays authoritative on its value.
+      final c = SettingsFormController.fromDescriptor(
+        fieldJson: [
+          {'key': 'normal', 'type': 'string', 'default': 'ok'},
+          {
+            'key': 'policy_only',
+            'type': 'string',
+            'required': true,
+            'locked_by': ['global_policy'],
+          },
+          {
+            'key': 'policy_secret',
+            'type': 'secret',
+            'required': true,
+            'locked_by': ['global_policy'],
+          },
+        ],
+      );
+
+      expect(c.validateText('policy_only', ''), isNull);
+      expect(c.validateSecret('policy_secret', ''), isNull);
+      expect(c.validateText('normal', 'ok'), isNull);
     });
   });
 

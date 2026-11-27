@@ -68,6 +68,18 @@ List<dynamic> _stringyStructuredFields() {
       as List<dynamic>;
 }
 
+Map<String, dynamic> _lockedFixture() => jsonDecode(File(
+        'test/capabilities/settings/fixtures/plugin_v2_locked.json')
+    .readAsStringSync()) as Map<String, dynamic>;
+
+List<dynamic> _lockedFields() =>
+    (_lockedFixture()['installation_settings'] as Map<String, dynamic>)['fields']
+        as List<dynamic>;
+
+List<dynamic> _lockedResolved() =>
+    (_lockedFixture()['resolved'] as Map<String, dynamic>)['fields']
+        as List<dynamic>;
+
 Widget _form(SettingsFormController controller,
         {Future<void> Function(SettingsSnapshot)? onSubmit}) =>
     MaterialApp(
@@ -1205,5 +1217,55 @@ void main() {
     expect(received!.toPayload()['values']['max_rows'], 30);
     expect(controller.hasChanges, isFalse);
     expect(find.textContaining('Changed on server:'), findsNothing);
+  });
+
+  testWidgets('descriptor policy locks are explained, read-only and never submitted',
+      (tester) async {
+    configureView(tester);
+    final controller = SettingsFormController.fromDescriptor(
+      fieldJson: _lockedFields(),
+      resolvedFields: _lockedResolved(),
+    );
+    SettingsSnapshot? submitted;
+    await tester.pumpWidget(_form(controller, onSubmit: (s) async {
+      submitted = s;
+    }));
+
+    // Both locked fields name the policy layer that locked them, so the user
+    // can answer "why is this inert / who locked it" without guessing.
+    expect(
+      find.descendant(
+          of: _field('max_rows'), matching: find.text('Locked by: global_policy')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+          of: _field('smtp_password'),
+          matching: find.text('Locked by: global_policy')),
+      findsOneWidget,
+    );
+
+    // The controls are inert: a `locked_by` declaration cannot be edited away.
+    TextField inputFor(String key) => tester.widget<TextField>(
+          find.descendant(of: _input(key), matching: find.byType(TextField)),
+        );
+    expect(inputFor('max_rows').readOnly, isTrue);
+    expect(inputFor('smtp_password').readOnly, isTrue);
+
+    // The editable field still saves; neither the locked value nor the locked
+    // secret reaches the PUT.
+    await tester.enterText(
+      find.descendant(
+          of: _input('endpoint'), matching: find.byType(TextFormField)),
+      'https://changed.example.com',
+    );
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(submitted, isNotNull);
+    final payload = submitted!.toPayload();
+    expect(payload['values'], {'endpoint': 'https://changed.example.com'});
+    expect(payload['values'], isNot(contains('max_rows')));
+    expect(payload, isNot(contains('secrets')));
   });
 }
