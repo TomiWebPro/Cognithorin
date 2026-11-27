@@ -321,6 +321,23 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
                     fontSize: 11, color: Theme.of(context).colorScheme.error),
               ),
             ),
+          // A resolved read sends the exact reason in `problems`/`warnings`.
+          // Dropping it leaves an invalid stored value as a dead end: the user
+          // cannot tell what to fix. Render the backend messages verbatim on
+          // the exact field (the agent settings surface does the same). Never
+          // invent a reason or change editability — the backend revalidates on
+          // write, so these explain rather than block. Only an invalid field
+          // shows them: a stale problem list on a now-valid field is noise.
+          if (needsAttention)
+            for (final problem in _c.fieldProblems(spec.key))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(
+                  'Problem: $problem',
+                  style: TextStyle(
+                      fontSize: 11, color: Theme.of(context).colorScheme.error),
+                ),
+              ),
           if (locked && lockedReason != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 4),

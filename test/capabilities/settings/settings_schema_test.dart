@@ -1096,6 +1096,71 @@ void main() {
     });
   });
 
+  group('resolved field problems (backend-owned reasons)', () {
+    test('problems and warnings are parsed verbatim, unknown shapes skipped', () {
+      final read = _fixture('settings_problems.json');
+      final fields = (read['fields'] as List<dynamic>)
+          .map(SettingsResolvedField.fromJson)
+          .toList();
+
+      final endpoint = fields.firstWhere((f) => f.key == 'endpoint');
+      expect(endpoint.valid, isFalse);
+      expect(endpoint.problems, [
+        'Endpoint must use https.',
+        'Host is blocked by policy.',
+        'unexplained_code',
+      ]);
+      // A scalar `problems` is not a list of reasons: never fabricate one.
+      expect(fields.firstWhere((f) => f.key == 'max_rows').problems, isEmpty);
+      // `warnings` is the alternate key the contract allows.
+      expect(fields.firstWhere((f) => f.key == 'mode').problems, [
+        'Mode is no longer supported by this plugin version.',
+      ]);
+      // Unknown shapes and non-map entries are skipped, not turned into text.
+      expect(
+          SettingsResolvedField.fromJson({
+            'key': 'x',
+            'problems': [
+              {'message': 7},
+              {'code': 5},
+              const [],
+              'ok',
+            ],
+          }).problems,
+          ['ok']);
+    });
+
+    test('reasons explain without blocking a save or leaking a secret', () {
+      final read = _fixture('settings_problems.json');
+      final c = SettingsFormController.fromDescriptor(
+        fieldJson: _v2Fields,
+        resolvedFields: read['fields'] as List<dynamic>,
+        configRevision: SettingsFormController.configRevisionFromRead(read),
+      );
+
+      expect(c.fieldProblems('endpoint'), [
+        'Endpoint must use https.',
+        'Host is blocked by policy.',
+        'unexplained_code',
+      ]);
+      expect(c.fieldProblems('mode'), [
+        'Mode is no longer supported by this plugin version.',
+      ]);
+      expect(c.fieldProblems('max_rows'), isEmpty);
+
+      // A read-time problem is an explanation, not a write rejection: an
+      // editable field can still be corrected and saved; the backend revalidates.
+      expect(c.isBackendOwned('endpoint'), isFalse);
+      expect(c.validateText('endpoint', 'https://fixed.example.com'), isNull);
+
+      // A secret is never prefilled, and problem text cannot carry it onto the
+      // wire even when the backend attached a problem list to the field.
+      expect(c.value('smtp_password'), isNull);
+      expect(jsonEncode(c.snapshot.toPayload()),
+          isNot(contains('SECRET-PROBLEM-MUST-NOT-RENDER')));
+    });
+  });
+
   group('backend-owned values are never written back', () {
     test('toPayload omits locked, derived and never-apply fields', () {
       final c = SettingsFormController.fromDescriptor(

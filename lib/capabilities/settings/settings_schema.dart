@@ -732,6 +732,14 @@ class SettingsResolvedField {
   final SettingsApplyTiming? apply;
   final bool? isSet;
 
+  /// Field-level reasons a stored value needs attention, taken verbatim from
+  /// the backend's `problems` (or `warnings`) list. CAPABILITY_PLUGIN_API.md
+  /// §7.1 sends the reason for `valid: false` here; dropping it would leave an
+  /// invalid setting as a dead end with no explanation. This mirrors the agent
+  /// settings resolved field so both settings surfaces read the same contract
+  /// the same way.
+  final List<String> problems;
+
   const SettingsResolvedField({
     required this.key,
     this.source,
@@ -742,6 +750,7 @@ class SettingsResolvedField {
     this.valid,
     this.apply,
     this.isSet,
+    this.problems = const <String>[],
   });
 
   factory SettingsResolvedField.fromJson(dynamic raw) {
@@ -758,6 +767,7 @@ class SettingsResolvedField {
       valid: map.containsKey('valid') ? _coerceBool(map['valid']) : null,
       apply: map.containsKey('apply') ? parseApplyTiming(map['apply']) : null,
       isSet: map.containsKey('is_set') ? _coerceBool(map['is_set']) : null,
+      problems: _parseFieldProblems(map['problems'] ?? map['warnings']),
     );
   }
 }
@@ -1262,6 +1272,15 @@ class SettingsFormController extends ChangeNotifier {
   /// `false` means the backend flagged the stored value as needing attention.
   bool? isValid(String key) => resolved[key]?.valid;
 
+  /// Backend reasons a stored value needs attention, verbatim. These explain a
+  /// read-time problem; they are deliberately not merged into
+  /// [SettingsSaveException] errors, so they inform without blocking a save —
+  /// the backend revalidates on write and stays authoritative. Editability is
+  /// unchanged: an otherwise writable invalid field stays writable so the user
+  /// can fix it (same rule as the agent settings surface).
+  List<String> fieldProblems(String key) =>
+      resolved[key]?.problems ?? const <String>[];
+
   /// Apply timing from the resolved read when present, descriptor otherwise.
   SettingsApplyTiming applyTiming(String key) =>
       resolved[key]?.apply ?? _byKey[key]?.apply ?? SettingsApplyTiming.unknown;
@@ -1526,6 +1545,35 @@ class SettingsFormController extends ChangeNotifier {
 /// A value that `jsonEncode` cannot serialise (it throws rather than emitting
 /// `null`), so it must never enter a settings PUT payload.
 bool _isUnsendable(Object? value) => value is num && !value.isFinite;
+
+/// Field-level validation messages on a resolved settings field. The backend
+/// sends either plain strings or `{code, message}` entries in `problems` (or
+/// `warnings`); both are carried through verbatim, and unknown shapes are
+/// skipped rather than turned into a fabricated reason. Mirrors the parser used
+/// by the agent settings surface so the two read the same contract alike.
+List<String> _parseFieldProblems(Object? raw) {
+  if (raw is! List) return const <String>[];
+  final problems = <String>[];
+  for (final entry in raw) {
+    final String? text;
+    if (entry is String) {
+      text = entry;
+    } else if (entry is Map) {
+      final map = _stringKeyedMap(entry);
+      final message = map['message'];
+      final code = map['code'];
+      text = message is String
+          ? message
+          : code is String
+              ? code
+              : null;
+    } else {
+      text = null;
+    }
+    if (text != null && text.isNotEmpty) problems.add(text);
+  }
+  return List<String>.unmodifiable(problems);
+}
 
 Map<String, dynamic> _stringKeyedMap(dynamic raw) {
   if (raw is! Map) return const {};

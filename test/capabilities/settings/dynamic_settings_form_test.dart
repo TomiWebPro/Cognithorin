@@ -1395,4 +1395,47 @@ void main() {
     expect(payload['precision'], 0.12);
     expect(find.text('Must be a multiple of 5'), findsNothing);
   });
+
+  testWidgets('backend problems render inline on the exact invalid field',
+      (tester) async {
+    configureView(tester);
+    final read = jsonDecode(File(
+            'test/capabilities/settings/fixtures/settings_problems.json')
+        .readAsStringSync()) as Map<String, dynamic>;
+    final controller = SettingsFormController.fromDescriptor(
+      fieldJson: _fields(),
+      resolvedFields: read['fields'] as List<dynamic>,
+    );
+    await tester.pumpWidget(_form(controller));
+
+    // The backend's reasons arrive on a resolved read, not a rejected write.
+    // They must reach the exact field so an invalid stored value is explainable
+    // instead of a dead end (VISION principle 10).
+    expect(
+      find.descendant(
+          of: _field('endpoint'),
+          matching: find.text('Problem: Endpoint must use https.')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+          of: _field('endpoint'),
+          matching: find.text('Problem: Host is blocked by policy.')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+          of: _field('mode'),
+          matching: find.text(
+              'Problem: Mode is no longer supported by this plugin version.')),
+      findsOneWidget,
+    );
+    // A reason stays on its own field; no stale text on a valid one, and a
+    // secret field never renders a problem (or any leaked value) while valid.
+    expect(
+        find.descendant(
+            of: _field('max_rows'), matching: find.textContaining('Problem:')),
+        findsNothing);
+    expect(find.textContaining('SECRET-PROBLEM-MUST-NOT-RENDER'), findsNothing);
+  });
 }
