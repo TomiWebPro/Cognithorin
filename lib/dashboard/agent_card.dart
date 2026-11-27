@@ -250,8 +250,22 @@ class AgentCard extends StatelessWidget {
                 ),
               const SizedBox(height: 8),
               Row(
-                mainAxisAlignment: MainAxisAlignment.end,
                 children: [
+                  // Tapping the card body already opens the Agent World, but
+                  // that gesture was invisible: the only controls at the card's
+                  // edge were two unlabeled icon dots (Context and status), so a
+                  // user could not tell that the card itself was the world's
+                  // entry point. Name the action in the card's own footer.
+                  Expanded(
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: onTap,
+                        icon: const Icon(Icons.arrow_forward, size: 18),
+                        label: const Text('Open world'),
+                      ),
+                    ),
+                  ),
                   if (onViewContext != null)
                     IconButton(
                       icon: const Icon(Icons.visibility_outlined),

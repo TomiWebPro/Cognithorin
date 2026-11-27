@@ -136,6 +136,7 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
                   )
                 : const Icon(Icons.refresh),
             tooltip: 'Refresh agent world',
+            style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
             onPressed: _refreshing ? null : _refresh,
           ),
         ],
@@ -244,11 +245,25 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
           // The honest limitation: this client has no event stream yet. Saying
           // so is better than a spinner that suggests a live lane is loading,
           // and much better than fabricating deltas the backend never sent.
+          // The old copy told desktop users to "pull to refresh", but this
+          // screen is a mouse-wheel list with no pull gesture on desktop: the
+          // only working refresh is the icon at the top right. Name the
+          // affordance that actually exists, and give the card its own button
+          // so the action is not discoverable only by hovering a small glyph.
           _Note(
             'This client shows the latest backend snapshot and does not yet '
-            'connect to a live inference/tool event stream. Pull to refresh to '
-            'load the newest state. Reasoning is never fabricated when the '
-            'provider does not expose it.',
+            'connect to a live inference/tool event stream. Use Refresh now '
+            'below (or the refresh icon above) to load the newest state. '
+            'Reasoning is never fabricated when the provider does not expose it.',
+          ),
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton.icon(
+              onPressed: _refreshing ? null : _refresh,
+              icon: const Icon(Icons.refresh, size: 18),
+              label: const Text('Refresh now'),
+            ),
           ),
         ],
       ),
@@ -703,19 +718,24 @@ class _FactRow extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            label,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
+          // A fixed label column keeps each value next to its label. The old
+          // `Expanded` + end-aligned value pushed the two ends of a 920 px card
+          // apart (~850 px of empty space between "Agent ID" and "Flp2V1"), so
+          // the rows read as unrelated fragments instead of a label/value pair.
+          SizedBox(
+            width: 150,
+            child: Text(
+              label,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
             ),
           ),
           const SizedBox(width: 12),
           Expanded(
             child: Text(
               value,
-              textAlign: TextAlign.end,
               style: theme.textTheme.bodySmall,
-              overflow: TextOverflow.ellipsis,
             ),
           ),
         ],
