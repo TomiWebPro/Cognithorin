@@ -154,6 +154,37 @@ void main() {
       expect(cond({'all': const []}).evaluate(ctx({})), isFalse);
     });
 
+    test('not never turns an unknown field or op into a silent true', () {
+      final c = ctx({'mode': 'basic'});
+      // A missing field is a descriptor error. Inverted, its plain `false`
+      // would otherwise reveal a field the backend never resolved.
+      expect(
+          cond({'not': {'field': 'missing', 'op': 'eq', 'value': 1}})
+              .evaluate(c),
+          isFalse);
+      // The same holds for an operator this client cannot explain and for a
+      // malformed/absent child, including under a compound node.
+      expect(
+          cond({'not': {'field': 'mode', 'op': 'future_op', 'value': 'x'}})
+              .evaluate(c),
+          isFalse);
+      expect(cond({'not': 'garbage'}).evaluate(c), isFalse);
+      expect(cond({'not': {}}).evaluate(c), isFalse);
+      expect(
+          cond({
+            'all': [
+              {'state': 'enabled'},
+              {'not': {'field': 'missing', 'op': 'exists'}},
+            ]
+          }).evaluate(ctx({}, states: {'enabled'})),
+          isFalse);
+      // A genuinely false, explainable condition still inverts normally.
+      expect(
+          cond({'not': {'field': 'mode', 'op': 'eq', 'value': 'extended'}})
+              .evaluate(c),
+          isTrue);
+    });
+
     test('recursion is capped so a hostile descriptor cannot blow the stack', () {
       Map<String, dynamic> nested(Map<String, dynamic> leaf, int depth) {
         var node = leaf;
@@ -485,6 +516,34 @@ void main() {
       c.setValue('allow_external', false);
       expect(c.isVisible('smtp_password'), isFalse);
       expect(c.validateText('smtp_password', ''), isNull);
+    });
+
+    test('a visible_when with an unknown leaf under not stays hidden', () {
+      final unknown = SettingsFormController.fromDescriptor(fieldJson: [
+        {'key': 'mode', 'type': 'string', 'default': 'basic'},
+        {
+          'key': 'future',
+          'type': 'string',
+          'visible_when': {
+            'not': {'field': 'mode', 'op': 'future_op', 'value': 'x'},
+          },
+        },
+      ]);
+      expect(unknown.isVisible('future'), isFalse);
+
+      // A known-false condition under not still reveals the field, so the
+      // guard does not break legitimate conditional visibility.
+      final known = SettingsFormController.fromDescriptor(fieldJson: [
+        {'key': 'mode', 'type': 'string', 'default': 'basic'},
+        {
+          'key': 'shown',
+          'type': 'string',
+          'visible_when': {
+            'not': {'field': 'mode', 'op': 'eq', 'value': 'extended'},
+          },
+        },
+      ]);
+      expect(known.isVisible('shown'), isTrue);
     });
 
     test('enabled_when disables a field without dropping its value', () {

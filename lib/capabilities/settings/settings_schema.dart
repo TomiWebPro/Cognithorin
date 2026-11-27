@@ -317,6 +317,13 @@ class SettingsCondition {
 
   static const int _maxDepth = 8;
 
+  /// The operators this evaluator understands (including the accepted aliases
+  /// used by [_applyOp]). Anything else is a newer descriptor the host cannot
+  /// explain, so it must not influence visibility or requiredness.
+  static const Set<String> _knownOps = {
+    'eq', 'neq', 'ne', 'in', 'not_in', 'notin', 'exists', 'matches', 'gt', 'lt',
+  };
+
   /// An absent/malformed condition means "no condition", not an empty one that
   /// would evaluate to false and hide the field permanently.
   static SettingsCondition? fromField(dynamic raw) =>
@@ -324,6 +331,12 @@ class SettingsCondition {
 
   bool evaluate(SettingsEvalContext context, [int depth = 0]) {
     if (depth > _maxDepth || raw.isEmpty) return false;
+    // `not` inverts its child. Without this pre-flight check an unknown field
+    // reference or operator (which [_applyOp] reports as false) would be
+    // inverted into a silent `true` and reveal or require a field the backend
+    // never resolved — the exact failure the condition contract forbids.
+    // Only a whole tree we can explain is allowed to drive the form.
+    if (!_isEvaluable(raw, context)) return false;
 
     final all = raw['all'];
     if (all is List) {
@@ -361,6 +374,40 @@ class SettingsCondition {
         context.values[key],
         raw['value'],
       );
+    }
+    return false;
+  }
+
+  /// Whether every branch of [node] is something this evaluator can explain:
+  /// a state/permission check, or a known operator against a field present in
+  /// [context]. Compound nodes recurse with the same depth cap as [evaluate].
+  ///
+  /// This is deliberately separate from evaluation so `not` cannot turn an
+  /// unknown leaf's `false` into a `true` that silently shows a field. `any`
+  /// still needs only one explainable branch, matching its normal semantics.
+  static bool _isEvaluable(Object? node, SettingsEvalContext context,
+      [int depth = 0]) {
+    if (depth > _maxDepth || node is! Map) return false;
+    final map = _stringKeyedMap(node);
+    if (map.isEmpty) return false;
+
+    final all = map['all'];
+    if (all is List) {
+      return all.isNotEmpty &&
+          all.every((c) => _isEvaluable(c, context, depth + 1));
+    }
+    final any = map['any'];
+    if (any is List) {
+      return any.isNotEmpty &&
+          any.any((c) => _isEvaluable(c, context, depth + 1));
+    }
+    if (map.containsKey('not')) {
+      return _isEvaluable(map['not'], context, depth + 1);
+    }
+    if (map.containsKey('state') || map.containsKey('permission')) return true;
+    if (map.containsKey('field')) {
+      return context.values.containsKey(map['field'].toString()) &&
+          _knownOps.contains(_coerceString(map['op'], '').toLowerCase());
     }
     return false;
   }

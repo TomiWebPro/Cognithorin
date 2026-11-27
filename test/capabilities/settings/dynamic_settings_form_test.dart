@@ -188,6 +188,28 @@ void main() {
         findsOneWidget);
   });
 
+  testWidgets('an unexplainable visible_when never reveals a field',
+      (tester) async {
+    configureView(tester);
+    final controller = SettingsFormController.fromDescriptor(fieldJson: [
+      {'key': 'mode', 'type': 'string', 'default': 'basic'},
+      {
+        'key': 'future',
+        'type': 'string',
+        'label': 'Future setting',
+        // A newer operator is a descriptor error. Inverted, it must not
+        // silently reveal a field the backend never resolved.
+        'visible_when': {
+          'not': {'field': 'mode', 'op': 'future_op', 'value': 'x'},
+        },
+      },
+    ]);
+    await tester.pumpWidget(_form(controller));
+
+    expect(_field('future'), findsNothing);
+    expect(_field('mode'), findsOneWidget);
+  });
+
   testWidgets('shows inline error and blocks submit on invalid input',
       (tester) async {
     configureView(tester);
