@@ -414,49 +414,47 @@ class _DashboardScreenState extends State<DashboardScreen> {
     _load();
   }
 
-  Widget _headerAction({
+  /// Labelled header actions.
+  ///
+  /// The three icon buttons had 44 px targets but no visible labels: Token
+  /// Stats, Settings and Disconnect were only distinguishable by tooltip,
+  /// which a touch user never sees (VUX10-09). Labels are used at every width
+  /// now: on desktop the glyph-only row sat far from the title and read as
+  /// decoration (VUX11-09). Each control is a text+icon button with a ≥44 px
+  /// tap target.
+  Widget _headerButton({
     required IconData icon,
-    required String tooltip,
+    required String label,
     required VoidCallback onPressed,
   }) {
-    return IconButton(
-      icon: Icon(icon),
-      tooltip: tooltip,
+    return TextButton.icon(
       onPressed: onPressed,
-      style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
+      icon: Icon(icon, size: 18),
+      label: Text(label),
+      style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
     );
   }
 
-  /// Labelled version of the header actions for narrow widths.
-  ///
-  /// Below ~600 px the three icon buttons had 44 px targets but no visible
-  /// labels: Token Stats, Settings and Disconnect were only distinguishable by
-  /// tooltip, which a touch user never sees (VUX10-09). Keep the compact icon
-  /// row on wide screens and move the same actions into a second, labelled
-  /// row here so every control says what it does while staying ≥44 px tall.
   Widget _narrowHeaderActions() {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          TextButton.icon(
+          _headerButton(
+            icon: Icons.bar_chart,
+            label: 'Stats',
             onPressed: _openStats,
-            icon: const Icon(Icons.bar_chart, size: 18),
-            label: const Text('Stats'),
-            style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
           ),
-          TextButton.icon(
+          _headerButton(
+            icon: Icons.settings,
+            label: 'Settings',
             onPressed: _openSettings,
-            icon: const Icon(Icons.settings, size: 18),
-            label: const Text('Settings'),
-            style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
           ),
-          TextButton.icon(
+          _headerButton(
+            icon: Icons.link_off,
+            label: 'Disconnect',
             onPressed: _confirmDisconnect,
-            icon: const Icon(Icons.link_off, size: 18),
-            label: const Text('Disconnect'),
-            style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
           ),
         ],
       ),
@@ -502,26 +500,22 @@ class _DashboardScreenState extends State<DashboardScreen> {
         actions: narrowHeader
             ? null
             : [
-                // The three header actions used a 40 px pitch with their hit
-                // boxes touching, so at 390 px a tap 18 px right of the gear
-                // glyph landed on Disconnect instead of doing nothing
-                // (VUX6-10). Give each icon a 44 px minimum target and keep
-                // the destructive action physically apart from the
-                // frequently-used Settings button.
-                _headerAction(
+                // Keep visible labels on desktop too (VUX11-09) and keep the
+                // destructive action physically apart from Settings (VUX6-10).
+                _headerButton(
                   icon: Icons.bar_chart,
-                  tooltip: 'Token Stats',
+                  label: 'Stats',
                   onPressed: _openStats,
                 ),
-                _headerAction(
+                _headerButton(
                   icon: Icons.settings,
-                  tooltip: 'Settings',
+                  label: 'Settings',
                   onPressed: _openSettings,
                 ),
-                const SizedBox(width: 16),
-                _headerAction(
+                const SizedBox(width: 12),
+                _headerButton(
                   icon: Icons.link_off,
-                  tooltip: 'Disconnect',
+                  label: 'Disconnect',
                   onPressed: _confirmDisconnect,
                 ),
               ],
@@ -613,32 +607,57 @@ class _DashboardScreenState extends State<DashboardScreen> {
                       // pull-to-refresh works because the view is always
                       // scrollable.
                       child: LayoutBuilder(
-                        builder: (context, constraints) => SingleChildScrollView(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          child: ConstrainedBox(
-                            constraints:
-                                BoxConstraints(minHeight: constraints.maxHeight),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.start,
-                              children: [
-                                for (final r in _runtimes)
-                                  AgentCard(
-                                    runtime: r,
-                                    onStatusChange: _setAgentStatus,
-                                    onTap: () => _openAgentWorld(r),
-                                    onViewContext: () => _viewContext(r),
-                                    isBusy: _busyAgentIds
-                                        .contains(r.agent.agentId),
-                                  ),
-                                _FleetFooter(
-                                  runtimes: _runtimes,
-                                  onOpenSettings: _openSettings,
-                                  onRefresh: _refresh,
-                                ),
-                              ],
+                        builder: (context, constraints) {
+                          final cards = <Widget>[
+                            for (final r in _runtimes)
+                              AgentCard(
+                                runtime: r,
+                                onStatusChange: _setAgentStatus,
+                                onTap: () => _openAgentWorld(r),
+                                onViewContext: () => _viewContext(r),
+                                isBusy:
+                                    _busyAgentIds.contains(r.agent.agentId),
+                              ),
+                          ];
+                          final footer = _FleetFooter(
+                            runtimes: _runtimes,
+                            onOpenSettings: _openSettings,
+                            onRefresh: _refresh,
+                          );
+                          // Top-align the cards so a sparse fleet does not
+                          // start below a dead band (findings-visual #6), but
+                          // let the footer sit on the viewport floor instead of
+                          // ending ~500 px above it at 1440×900 (VUX11-07).
+                          // Only a short fleet on a wide screen has that floor
+                          // space; count-gated so a long fleet never pays for
+                          // IntrinsicHeight, and narrow keeps the footer next
+                          // to the cards (it already ends near the bottom).
+                          final closeFloor =
+                              constraints.maxWidth >= 900 &&
+                                  _runtimes.length <= 3;
+                          return SingleChildScrollView(
+                            physics: const AlwaysScrollableScrollPhysics(),
+                            child: ConstrainedBox(
+                              constraints: BoxConstraints(
+                                  minHeight: constraints.maxHeight),
+                              child: closeFloor
+                                  ? IntrinsicHeight(
+                                      child: Column(
+                                        children: [
+                                          ...cards,
+                                          const Spacer(),
+                                          footer,
+                                        ],
+                                      ),
+                                    )
+                                  : Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.start,
+                                      children: [...cards, footer],
+                                    ),
                             ),
-                          ),
-                        ),
+                          );
+                        },
                       ),
                     ),
     );
