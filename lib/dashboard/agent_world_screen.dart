@@ -176,6 +176,8 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
                     const SizedBox(height: 12),
                     _scheduleCard(theme),
                     const SizedBox(height: 12),
+                    _unexposedCard(theme),
+                    const SizedBox(height: 12),
                     _capabilitiesCard(theme),
                     const SizedBox(height: 12),
                     _historyCard(theme),
@@ -512,6 +514,70 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     );
   }
 
+  /// Panes the vision requires that this backend does not expose yet.
+  ///
+  /// The world used to jump from Time and schedule straight to Capabilities, so
+  /// mailbox, tasks, confirmations, tool-call detail and errors had no presence
+  /// at all and the screen looked complete when it was not. VISION.md principle
+  /// 2 says every unseen state is "visible or explicitly marked unavailable",
+  /// so each pane is listed with a literal "Not exposed" badge and the reason,
+  /// and the card says plainly that the absence is in the API, not the agent.
+  Widget _unexposedCard(ThemeData theme) {
+    return _WorldSection(
+      icon: Icons.visibility_off_outlined,
+      title: 'Not exposed by this backend',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const _UnexposedRow(
+            icon: Icons.inbox_outlined,
+            title: 'Mailbox',
+            detail:
+                'No message or thread endpoint exists, so user and agent '
+                'messages can be neither listed nor sent from this client.',
+          ),
+          const _UnexposedRow(
+            icon: Icons.checklist_outlined,
+            title: 'Tasks and progress',
+            detail:
+                'The backend exposes no task list, so progress is not shown '
+                'here rather than being invented.',
+          ),
+          const _UnexposedRow(
+            icon: Icons.fact_check_outlined,
+            title: 'Confirmations',
+            detail:
+                'No confirmation gate is exposed, so a dangerous tool request '
+                'cannot be approved or denied from this screen.',
+          ),
+          const _UnexposedRow(
+            icon: Icons.build_outlined,
+            title: 'Tool-call detail',
+            detail:
+                'History below carries past-action summaries only; tool '
+                'parameters, results, retries and errors are not returned.',
+          ),
+          const _UnexposedRow(
+            icon: Icons.error_outline,
+            title: 'Errors',
+            detail:
+                'Runtime errors are neither streamed nor listed by an '
+                'endpoint, so none can be shown for this agent.',
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'These panes are missing from the backend contract, not empty for '
+            'this agent. They will appear once the API exposes them.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              height: 1.4,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _capabilitiesCard(ThemeData theme) {
     final total = _runtime.installedAppsCount;
     final enabled = _runtime.enabledAppsCount;
@@ -824,6 +890,78 @@ class _Note extends StatelessWidget {
       style: theme.textTheme.bodySmall?.copyWith(
         color: theme.colorScheme.onSurfaceVariant,
         height: 1.4,
+      ),
+    );
+  }
+}
+
+/// One vision-required pane the backend does not expose, labelled as such.
+class _UnexposedRow extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String detail;
+
+  const _UnexposedRow({
+    required this.icon,
+    required this.title,
+    required this.detail,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 20, color: theme.colorScheme.outline),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // `Wrap` keeps the badge beside the title on desktop and lets it
+                // drop to its own line at 390 px instead of squeezing the name.
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    Text(
+                      title,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 8, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: theme.colorScheme.surfaceContainerHighest,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Text(
+                        'Not exposed',
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  detail,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
