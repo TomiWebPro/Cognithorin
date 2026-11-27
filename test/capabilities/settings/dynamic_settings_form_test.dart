@@ -768,6 +768,37 @@ void main() {
     expect(submitted, isFalse);
   });
 
+  testWidgets('non-finite number input surfaces inline and blocks submit',
+      (tester) async {
+    configureView(tester);
+    var submitted = false;
+    final controller = SettingsFormController.fromDescriptor(fieldJson: [
+      // No min/max: the only reason this is invalid is that it is not a
+      // finite number, which jsonEncode cannot serialise for the settings PUT.
+      {'key': 'budget', 'type': 'number', 'default': 2.5},
+    ]);
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      submitted = true;
+    }));
+
+    await tester.enterText(
+      find.descendant(of: _input('budget'), matching: find.byType(EditableText)),
+      'Infinity',
+    );
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Enter a number'), findsOneWidget);
+    expect(submitted, isFalse);
+    // The rejected draft stays in the box for correction; no unsendable value
+    // is emitted to the caller.
+    final editable = tester.widget<EditableText>(find.descendant(
+        of: _input('budget'), matching: find.byType(EditableText)));
+    expect(editable.controller.text, 'Infinity');
+  });
+
   testWidgets('backend field errors appear inline on the exact fields',
       (tester) async {
     configureView(tester);

@@ -325,6 +325,54 @@ void main() {
     });
   });
 
+  group('non-finite numbers never reach a settings payload', () {
+    SettingsFieldSpec numeric(String type) => SettingsFieldSpec.fromJson({
+          'key': 'budget',
+          'type': type,
+          // No min/max: a constraint would reject infinity by accident. The
+          // field must be invalid because the value is not a finite number.
+        });
+
+    for (final type in ['number', 'duration']) {
+      test('$type decode rejects every non-finite spelling', () {
+        final spec = numeric(type);
+        for (final text in ['Infinity', '-Infinity', 'NaN', '1e999', '-1e999']) {
+          final decoded = SettingsValueCodec.decode(spec, text);
+          expect(decoded.error, 'Enter a number', reason: 'input: $text');
+          expect(decoded.value, isNull, reason: 'input: $text');
+        }
+        // Ordinary values and a plain overflowing-but-finite number still pass.
+        expect(SettingsValueCodec.decode(spec, '2.5').error, isNull);
+        expect(SettingsValueCodec.decode(spec, '1e38').error, isNull);
+      });
+
+      test('$type validator rejects non-finite values from any source', () {
+        final spec = numeric(type);
+        for (final value in [double.infinity, double.negativeInfinity, double.nan]) {
+          expect(SettingsValidator.validate(spec, value), 'Enter a number',
+              reason: 'value: $value');
+        }
+        expect(SettingsValidator.validate(spec, 2.5), isNull);
+      });
+
+      test('$type controller blocks non-finite text and keeps the payload JSON-safe', () {
+        final c = SettingsFormController.fromDescriptor(fieldJson: [
+          {'key': 'budget', 'type': type, 'default': 2.5},
+        ]);
+        expect(c.validateText('budget', 'Infinity'), 'Enter a number');
+        expect(c.validateText('budget', 'NaN'), 'Enter a number');
+
+        // A programmatic value (e.g. merged from a resolved read) is guarded
+        // too: jsonEncode of a non-finite double throws, so submitting it would
+        // crash the typed service before any request is sent.
+        c.setValue('budget', double.infinity);
+        expect(SettingsValidator.validate(c.spec('budget')!, c.value('budget')),
+            'Enter a number');
+        expect(() => jsonEncode(c.snapshot.toPayload()), returnsNormally);
+      });
+    }
+  });
+
   group('stringified boolean flags stay typed across the pipeline', () {
     test('manifest string defaults normalise to bool, not a String', () {
       final c = SettingsFormController.fromDescriptor(fieldJson: _stringyFields);

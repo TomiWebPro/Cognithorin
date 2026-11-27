@@ -496,9 +496,15 @@ class SettingsValueCodec {
       case SettingsFieldType.number:
       case SettingsFieldType.duration:
         final value = double.tryParse(trimmed);
-        return value == null
-            ? (value: null, error: 'Enter a number')
-            : (value: value, error: null);
+        // `double.tryParse` accepts `Infinity`, `NaN` and overflow such as
+        // `1e999`. None of those is a usable setting value: `jsonEncode`
+        // throws on them, so a submit would crash in the typed service before
+        // the backend ever saw a request. Treat them as parse errors, the same
+        // way the integer branch rejects non-finite values via `_wholeInt`.
+        if (value == null || !value.isFinite) {
+          return (value: null, error: 'Enter a number');
+        }
+        return (value: value, error: null);
       case SettingsFieldType.boolean:
         // A checkbox is not text-edited by the renderer, but callers may feed
         // text in. Normalise here too so decode/validate/setText agree with
@@ -568,7 +574,10 @@ class SettingsValidator {
         break;
       case SettingsFieldType.number:
       case SettingsFieldType.duration:
-        if (value is! num) return 'Enter a number';
+        // A programmatic value (merged resolved read, cached config) can reach
+        // the validator without passing through the text codec. Guard here too
+        // so an unsendable double cannot enter a snapshot or a payload.
+        if (value is! num || !value.isFinite) return 'Enter a number';
         break;
       case SettingsFieldType.boolean:
         if (value is! bool) return 'Expected a checkbox value';
@@ -859,7 +868,12 @@ class SettingsSnapshot {
         if (expectedRevision != null) 'expected_revision': expectedRevision,
         'values': {
           for (final entry in values.entries)
-            if (writableKeys.contains(entry.key)) entry.key: entry.value,
+            // Last line of defence: a non-finite double cannot be jsonEncoded,
+            // and may have been merged in programmatically after validation.
+            // Omitting a key means "unchanged", never the "clear" a null would
+            // mean, so dropping it is the safe outcome.
+            if (writableKeys.contains(entry.key) && !_isUnsendable(entry.value))
+              entry.key: entry.value,
         },
         if (secretWrites.isNotEmpty) 'secrets': secretWrites,
       };
@@ -1318,6 +1332,10 @@ class SettingsFormController extends ChangeNotifier {
 // ---------------------------------------------------------------------------
 // Defensive wire helpers
 // ---------------------------------------------------------------------------
+
+/// A value that `jsonEncode` cannot serialise (it throws rather than emitting
+/// `null`), so it must never enter a settings PUT payload.
+bool _isUnsendable(Object? value) => value is num && !value.isFinite;
 
 Map<String, dynamic> _stringKeyedMap(dynamic raw) {
   if (raw is! Map) return const {};
