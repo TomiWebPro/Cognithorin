@@ -48,6 +48,13 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
   bool _busy = false;
   String? _submitError;
 
+  /// Whether a submit has run validation at least once. A FormField caches the
+  /// error text its validator returned; `didChange` does not clear it and a
+  /// rebuilt validator closure is ignored unless `forceErrorText` changed. The
+  /// form therefore revalidates on edits only after the first submit: before
+  /// that, stay passive so typing does not surface errors on untouched fields.
+  bool _hasValidated = false;
+
   /// True while an edit is being forwarded from an input to the controller.
   /// The text box is the source of truth during a keystroke: re-encoding the
   /// just-typed value back into it would replace partial input (a half-typed
@@ -97,6 +104,12 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
     }
     if (!_applyingUiEdit) _syncTextControllers(changed);
     setState(() {});
+    // A corrected value removes the controller's local/server error, and
+    // setValue/setSecretValue clear a stale backend rejection. The FormField
+    // still holds the error text from the last validate(), so refresh it now
+    // instead of leaving a message on a field this form already accepts.
+    // All-or-nothing fields that are still invalid keep their own messages.
+    if (_hasValidated) _formKey.currentState?.validate();
   }
 
   /// Forward a user edit to the controller without treating it as an external
@@ -605,6 +618,10 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
       a == b || (a != null && b != null && a.toString() == b.toString());
 
   Future<void> _submit() async {
+    // Any submit attempt — including one rejected by local validation — has
+    // shown the user inline feedback, so later edits must keep every field's
+    // message in step with the controller (see _onControllerChanged).
+    _hasValidated = true;
     if (!_formKey.currentState!.validate()) return;
     setState(() {
       _busy = true;

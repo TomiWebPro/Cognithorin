@@ -552,6 +552,88 @@ void main() {
     expect(controller.hasChanges, isTrue);
   });
 
+  testWidgets('a corrected field clears its inline error without a second submit',
+      (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final controller = SettingsFormController.fromDescriptor(fieldJson: _fields());
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      received = snapshot;
+    }));
+
+    final maxRows = find.descendant(
+        of: _input('max_rows'), matching: find.byType(EditableText));
+    await tester.enterText(maxRows, 'abc');
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    // The rejected value is shown inline and nothing was submitted.
+    expect(find.text('Enter a whole number'), findsOneWidget);
+    expect(received, isNull);
+
+    // Correcting the field makes the controller's validation null again. The
+    // inline message must clear on this edit, without a second submit: a form
+    // that keeps showing "Enter a whole number" against a field it has already
+    // accepted is not honestly showing inline errors.
+    await tester.enterText(maxRows, '30');
+    await tester.pumpAndSettle();
+
+    expect(controller.validateText('max_rows', '30'), isNull);
+    expect(find.text('Enter a whole number'), findsNothing);
+  });
+
+  testWidgets('editing a backend-rejected field clears its inline reason at once',
+      (tester) async {
+    configureView(tester);
+    var attempts = 0;
+    final controller = SettingsFormController.fromDescriptor(fieldJson: _fields());
+    controller.setValue('endpoint', 'https://example.com');
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      attempts++;
+      if (attempts == 1) {
+        throw SettingsSaveException.fromResponse({
+          'detail': {
+            'code': 'settings_invalid',
+            'fields': [
+              {'key': 'max_rows', 'message': 'Max rows must be at most 10.'},
+            ],
+          },
+        });
+      }
+    }));
+
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+          of: _field('max_rows'),
+          matching: find.text('Max rows must be at most 10.')),
+      findsOneWidget,
+    );
+
+    // setValue drops the controller's stale backend reason. The FormField must
+    // drop its cached error text too, or the user keeps seeing a rejection for
+    // a value they have already corrected.
+    await tester.enterText(
+      find.descendant(of: _input('max_rows'), matching: find.byType(EditableText)),
+      '5',
+    );
+    await tester.pumpAndSettle();
+
+    expect(controller.serverError('max_rows'), isNull);
+    expect(
+      find.descendant(
+          of: _field('max_rows'),
+          matching: find.text('Max rows must be at most 10.')),
+      findsNothing,
+    );
+  });
+
   testWidgets('stale enum value is normalised and never written back',
       (tester) async {
     configureView(tester);
