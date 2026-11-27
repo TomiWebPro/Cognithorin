@@ -10,13 +10,17 @@ import '../theme/theme.dart';
 ///
 /// It renders the backend's own aggregate snapshot from
 /// `GET /agents/{agent_id}/runtime` (parsed into [AgentRuntime] by the typed
-/// [RuntimeService]). The backend has **no** run/event stream, no per-tab
-/// interface API and no approval API, so this pane never invents an active run,
-/// inference deltas or confirmation gates: where that data would appear, it
-/// shows an explicit unavailable notice instead (vision: "never hide agent
-/// state" — an absent capability is itself visible state). The same rule covers
-/// app-contributed surfaces (mailbox, tasks), tool-call detail and reminders,
-/// for which the backend exposes no route at all.
+/// [RuntimeService]), including the core agent configuration embedded in that
+/// snapshot (backup model, memory/time visibility and the past-action budget).
+/// Those fields are shown as backend facts — visibility describes what the
+/// agent sees in its rebuilt context, not a limit on this observer.
+/// The backend has **no** run/event stream, no per-tab interface API and no
+/// approval API, so this pane never invents an active run, inference deltas or
+/// confirmation gates: where that data would appear, it shows an explicit
+/// unavailable notice instead (vision: "never hide agent state" — an absent
+/// capability is itself visible state). The same rule covers app-contributed
+/// surfaces (mailbox, tasks), tool-call detail and reminders, for which the
+/// backend exposes no route at all.
 ///
 /// There are no controls here: no run/execute button, no tab open/close and no
 /// settings edit. Every read travels through the typed service layer backed by
@@ -100,6 +104,11 @@ class WorldStatusPane extends StatelessWidget {
                 const SizedBox(height: AppSpacing.sm),
                 _CountsRow(runtime: value),
                 const SizedBox(height: AppSpacing.sm),
+                // Core agent fields from the same backend snapshot: the
+                // vision's model/memory-visibility sections, plus the budget
+                // that caps the past-action excerpts in MemoryPane.
+                _AgentConfiguration(runtime: value),
+                const SizedBox(height: AppSpacing.sm),
                 // Past-action excerpts live in the Memory pane as its third
                 // tier, so the same backend rows are never shown twice. The
                 // missing replayable history is still named below.
@@ -178,6 +187,66 @@ class _CountsRow extends StatelessWidget {
                   label: Text(chip, style: theme.textTheme.labelSmall),
                 ))
             .toList(),
+      ),
+    );
+  }
+}
+
+/// Core agent configuration rendered straight from the backend's own
+/// `vars(agent)` object inside the runtime snapshot — no settings form, no
+/// client-side default and no second fetch. The vision lists identity, model,
+/// context window, memory visibility and status as always-present core
+/// sections; the counts row already carries status and the context window, so
+/// this adds only the fields the snapshot supplies that were not shown yet.
+///
+/// Crucially, the visibility flags describe what the *agent* receives in its
+/// rebuilt context. A hidden flag does not hide the tier from this owner-facing
+/// observer; that distinction is stated in place so a reader cannot mistake a
+/// visibility choice for a missing backend surface.
+class _AgentConfiguration extends StatelessWidget {
+  final AgentRuntime runtime;
+
+  const _AgentConfiguration({required this.runtime});
+
+  static String _visibility(bool shown) => shown ? 'shown' : 'hidden';
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final agent = runtime.agent;
+    final backup = agent.backupModelRef?.trim() ?? '';
+    final visibility = <String>[
+      'Notes: ${_visibility(agent.showNotes)}',
+      'Diary: ${_visibility(agent.showDiary)}',
+      'Time: ${_visibility(agent.showTime)}',
+      'Context window: ${_visibility(agent.showContextWindow)}',
+    ].join('  ·  ');
+    final budget =
+        'Up to ${agent.maxPastActions} excerpts; agent '
+        '${agent.agentCanChangeMaxPastActions ? 'can' : 'cannot'} change the limit';
+    return Semantics(
+      container: true,
+      label: 'Agent configuration from backend snapshot, read only',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Agent configuration', style: theme.textTheme.labelLarge),
+          const SizedBox(height: AppSpacing.xs),
+          Text(
+            'Visibility is what the agent sees in its rebuilt context, not '
+            'what this read-only observer may show.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+          _SnapshotRow(
+            label: 'Backup model',
+            value: backup.isEmpty ? 'Not configured' : backup,
+          ),
+          _SnapshotRow(label: 'Visible to agent', value: visibility),
+          _SnapshotRow(label: 'Past-action budget', value: budget),
+        ],
       ),
     );
   }

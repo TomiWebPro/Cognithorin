@@ -42,6 +42,13 @@ void main() {
           name: 'Alpha',
           status: 'active',
           modelRef: 'gpt-4o',
+          backupModelRef: 'gpt-4o-mini',
+          showNotes: true,
+          showDiary: false,
+          showTime: true,
+          showContextWindow: false,
+          maxPastActions: 12,
+          agentCanChangeMaxPastActions: true,
         ),
         notesCount: 2,
         diaryCount: 3,
@@ -86,6 +93,70 @@ void main() {
     expect(find.byType(Switch), findsNothing);
     expect(find.byType(Checkbox), findsNothing);
     expect(find.byType(ErrorWithRetry), findsNothing);
+  });
+
+  testWidgets('renders the backend core agent configuration read only',
+      (tester) async {
+    await pumpPane(tester, runtime: snapshot());
+
+    expect(find.text('Agent configuration'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(
+          RegExp('Agent configuration from backend snapshot, read only')),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel(RegExp('Backup model: gpt-4o-mini')),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel(RegExp('Visible to agent: Notes: shown  ·  '
+          'Diary: hidden  ·  Time: shown  ·  Context window: hidden')),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel(RegExp('Past-action budget: Up to 12 excerpts; '
+          'agent can change the limit')),
+      findsOneWidget,
+    );
+    expect(
+      find.text('Visibility is what the agent sees in its rebuilt context, '
+          'not what this read-only observer may show.'),
+      findsOneWidget,
+    );
+
+    // Every value came from the snapshot: no form, toggle or control is added
+    // by this section, and the owner-facing memory pane is not suppressed just
+    // because a tier is hidden from the agent.
+    expect(find.byType(IconButton), findsNothing);
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byType(Switch), findsNothing);
+    expect(find.byType(Checkbox), findsNothing);
+  });
+
+  testWidgets('reports unset backup and defaults as backend values',
+      (tester) async {
+    await pumpPane(
+      tester,
+      runtime: AgentRuntime(
+        agent: AgentRecord(agentId: 'a1', name: 'Alpha', status: 'active'),
+      ),
+    );
+
+    expect(
+      find.bySemanticsLabel(RegExp('Backup model: Not configured')),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel(RegExp('Visible to agent: Notes: shown  ·  '
+          'Diary: shown  ·  Time: shown  ·  Context window: shown')),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel(RegExp('Past-action budget: Up to 15 excerpts; '
+          'agent cannot change the limit')),
+      findsOneWidget,
+    );
   });
 
   testWidgets('names every vision pane the backend cannot back', (tester) async {

@@ -71,7 +71,14 @@ void main() {
         'name': 'Alpha',
         'status': 'active',
         'model_ref': 'gpt-4o',
+        'backup_model_ref': 'gpt-4o-mini',
         'context_window': 4096,
+        'max_past_actions': 12,
+        'agent_can_change_max_past_actions': true,
+        'show_notes': true,
+        'show_diary': false,
+        'show_time': true,
+        'show_context_window': false,
       },
       'recent_actions': <dynamic>[
         <String, dynamic>{
@@ -284,6 +291,25 @@ void main() {
       expect(find.textContaining('Notes: 2'), findsOneWidget);
       expect(find.textContaining('Apps: 3 of 4 enabled'), findsOneWidget);
       expect(find.text('Reviewed the deploy checklist'), findsOneWidget);
+
+      // Core agent configuration is read from the same runtime snapshot —
+      // no new endpoint and no client-invented default or toggle. Visibility
+      // describes the agent's context, not this owner-facing observer.
+      expect(find.text('Agent configuration'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp('Backup model: gpt-4o-mini')),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel(RegExp('Visible to agent: Notes: shown  ·  '
+            'Diary: hidden  ·  Time: shown  ·  Context window: hidden')),
+        findsOneWidget,
+      );
+      expect(
+        find.bySemanticsLabel(RegExp('Past-action budget: Up to 12 excerpts; '
+            'agent can change the limit')),
+        findsOneWidget,
+      );
 
       // Memory is composed from the agent's real notes and diary tiers, plus
       // the backend's truncated past-action excerpts from the runtime snapshot.
