@@ -668,6 +668,57 @@ void main() {
     expect(controller.isSecretSet('token'), isFalse);
   });
 
+  testWidgets('clearing a required secret is blocked until a new value is set',
+      (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final controller = SettingsFormController.fromDescriptor(
+      fieldJson: [
+        {'key': 'token', 'type': 'secret', 'label': 'Token', 'required': true},
+      ],
+      // The backend reports a secret as set; only its flag crosses the wire.
+      resolvedFields: [
+        {'key': 'token', 'type': 'secret', 'is_set': true},
+      ],
+    );
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      received = snapshot;
+    }));
+
+    expect(controller.isSecretSet('token'), isTrue);
+    await tester.tap(find.text('Clear'));
+    await tester.pump();
+    expect(controller.hasSecretClear('token'), isTrue);
+
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    // A pending clear unsets the secret, so "already set" can no longer satisfy
+    // requiredness: the write must be blocked inline instead of clearing a
+    // required credential and leaving the capability needing configuration.
+    expect(find.text('Required'), findsOneWidget);
+    expect(received, isNull);
+    expect(controller.snapshot.secretWrites, {'token': null});
+
+    // Setting a new value clears the rejection and lets the save through.
+    await tester.enterText(
+      find.descendant(
+          of: _input('token'), matching: find.byType(EditableText)),
+      'replacement',
+    );
+    await tester.pump();
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(received, isNotNull);
+    expect(received!.secretWrites, {'token': 'replacement'});
+    expect(find.text('Required'), findsNothing);
+  });
+
   testWidgets('structured json default renders valid JSON and saves without retyping',
       (tester) async {
     configureView(tester);

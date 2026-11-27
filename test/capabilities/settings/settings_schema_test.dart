@@ -705,6 +705,38 @@ void main() {
       expect(withSet.isSecretSet('smtp_password'), isTrue);
     });
 
+    test('a pending clear makes a required secret fail validation', () {
+      final c = SettingsFormController.fromDescriptor(
+        fieldJson: [
+          {
+            'key': 'token',
+            'type': 'secret',
+            'label': 'Token',
+            'required': true,
+          },
+        ],
+        // Backend reports the secret as set; no value crosses the wire.
+        resolvedFields: [
+          {'key': 'token', 'type': 'secret', 'is_set': true},
+        ],
+      );
+
+      // Left untouched, the set secret satisfies 'required'.
+      expect(c.validateSecret('token', ''), isNull);
+
+      c.clearSecret('token');
+      expect(c.hasSecretClear('token'), isTrue);
+      expect(c.snapshot.secretWrites, {'token': null});
+      // The write would unset it, so the stale is_set flag cannot satisfy
+      // requiredness any more.
+      expect(c.validateSecret('token', ''), 'Required');
+
+      c.setSecretValue('token', 'replacement');
+      expect(c.hasSecretClear('token'), isFalse);
+      expect(c.validateSecret('token', ''), isNull);
+      expect(c.validateSecret('token', 'replacement'), isNull);
+    });
+
     test('visible_when and required_when are evaluated against current values',
         () {
       final c = SettingsFormController.fromDescriptor(fieldJson: _v2Fields);

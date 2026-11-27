@@ -1361,7 +1361,13 @@ class SettingsFormController extends ChangeNotifier {
     // so a `required_when` must not let it block the entire form.
     if (isDisabledByCondition(key)) return null;
     if (text.trim().isEmpty) {
-      if (isRequired(key) && !isSecretSet(key)) return 'Required';
+      // Requiredness is about the value the write will leave behind, not the
+      // flag from the original read: clicking Clear queues a null write, so a
+      // secret that was set at read time is about to become unset. Treating the
+      // stale is_set as satisfying 'required' would clear a required credential
+      // and leave the capability needing configuration.
+      final remainsSet = isSecretSet(key) && !hasSecretClear(key);
+      if (isRequired(key) && !remainsSet) return 'Required';
       return null;
     }
     return SettingsValidator.validate(spec, text, required: isRequired(key));
