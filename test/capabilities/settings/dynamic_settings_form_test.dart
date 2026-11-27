@@ -545,6 +545,30 @@ void main() {
     expect(_field('mode'), findsOneWidget);
   });
 
+  testWidgets('a malformed operand under not never reveals a secret field',
+      (tester) async {
+    configureView(tester);
+    final controller = SettingsFormController.fromDescriptor(fieldJson: [
+      {'key': 'mode', 'type': 'string', 'default': 'basic'},
+      {
+        'key': 'smtp_password',
+        'type': 'secret',
+        'label': 'SMTP password',
+        // `in` expects a list; the wire sent a scalar. _applyOp's "cannot
+        // interpret" false must not be inverted by `not` into a visible
+        // write-only field the backend never resolved.
+        'visible_when': {
+          'not': {'field': 'mode', 'op': 'in', 'value': 'basic'},
+        },
+      },
+    ]);
+    await tester.pumpWidget(_form(controller));
+
+    expect(controller.isVisible('smtp_password'), isFalse);
+    expect(_field('smtp_password'), findsNothing);
+    expect(_field('mode'), findsOneWidget);
+  });
+
   testWidgets('shows inline error and blocks submit on invalid input',
       (tester) async {
     configureView(tester);

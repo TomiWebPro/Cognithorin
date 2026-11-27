@@ -467,8 +467,15 @@ class SettingsCondition {
   }
 
   /// Whether every branch of [node] is something this evaluator can explain:
-  /// a state/permission check, or a known operator against a field present in
-  /// [context]. Compound nodes recurse with the same depth cap as [evaluate].
+  /// a state/permission check, or a known operator with a decidable operand
+  /// against a field present in [context]. Compound nodes recurse with the same
+  /// depth cap as [evaluate].
+  ///
+  /// "Explainable" means "decidable", not just "recognised": a known operator
+  /// whose operand is malformed (a scalar for `in`, an unparseable regex for
+  /// `matches`, text for `gt`/`lt`) makes [_applyOp] return its plain `false`
+  /// fallback. That is the same non-answer as an unknown field or op, so it
+  /// must be just as non-invertible — see [_operandIsDecidable].
   ///
   /// This is deliberately separate from evaluation so `not` cannot turn an
   /// unknown leaf's `false` into a `true` that silently shows a field. Every
@@ -501,10 +508,56 @@ class SettingsCondition {
     }
     if (map.containsKey('state') || map.containsKey('permission')) return true;
     if (map.containsKey('field')) {
-      return context.values.containsKey(map['field'].toString()) &&
-          _knownOps.contains(_coerceString(map['op'], '').toLowerCase());
+      final key = map['field'].toString();
+      if (!context.values.containsKey(key)) return false;
+      final op = _coerceString(map['op'], '').toLowerCase();
+      return _knownOps.contains(op) &&
+          _operandIsDecidable(op, context.values[key], map['value']);
     }
     return false;
+  }
+
+  /// Whether [_applyOp] can genuinely decide this leaf rather than falling
+  /// through to its "cannot interpret" `false`. The wire is unvalidated: a v1
+  /// manifest or a cached descriptor can send a scalar where `in` expects a
+  /// list, a malformed regex, or text where `gt` expects a number. Each of
+  /// those makes [_applyOp] return false for a reason other than "the
+  /// comparison was false". Under `not` (including double negation and a
+  /// compound tree) that fallback would flip to a silent `true`, revealing or
+  /// requiring a field the backend never resolved — exactly the failure the
+  /// evaluator's pre-flight exists to prevent. A leaf that cannot be decided
+  /// stays unexplainable, so the whole condition stays false.
+  ///
+  /// This mirrors [_applyOp] rather than duplicating its comparisons: only the
+  /// operand shapes that make a real decision are accepted here.
+  static bool _operandIsDecidable(String op, Object? actual, Object? expected) {
+    switch (op) {
+      case 'in':
+      case 'not_in':
+      case 'notin':
+        return expected is List;
+      case 'matches':
+        if (expected == null) return false;
+        try {
+          RegExp(expected.toString());
+          return true;
+        } catch (_) {
+          return false; // malformed pattern never decides a condition
+        }
+      case 'gt':
+      case 'lt':
+        return _compare(actual, expected) != null;
+      default:
+        // eq/neq/ne and exists always reach a real boolean via _valuesEqual.
+        // Guard the equality too: a non-JSON-serialisable map would otherwise
+        // throw inside jsonEncode instead of degrading to an unknown leaf.
+        try {
+          _valuesEqual(actual, expected);
+          return true;
+        } catch (_) {
+          return false;
+        }
+    }
   }
 
   static bool _applyOp(String op, Object? actual, Object? expected) {

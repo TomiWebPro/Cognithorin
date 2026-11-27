@@ -291,6 +291,48 @@ void main() {
       expect(cond({'not': condition}).evaluate(c), isFalse);
     });
 
+    test('a malformed operand under not never becomes a silent true', () {
+      final c = ctx({'mode': 'basic', 'count': 2});
+      final cWithState = ctx({'mode': 'basic', 'count': 2},
+          states: {'enabled'});
+      // These are known operators on an existing field, but the wire sent an
+      // operand _applyOp cannot decide (a scalar where a list is required, an
+      // unparseable regex, text where a number is required). Each returns the
+      // "cannot interpret" false — which `not` must not invert into a true
+      // that reveals or requires a field the backend never resolved.
+      final undecidable = [
+        {'field': 'mode', 'op': 'in', 'value': 'basic'},
+        {'field': 'mode', 'op': 'not_in', 'value': 'basic'},
+        {'field': 'mode', 'op': 'matches', 'value': '[unclosed'},
+        {'field': 'mode', 'op': 'matches'},
+        {'field': 'count', 'op': 'gt', 'value': 'not-a-number'},
+        {'field': 'count', 'op': 'lt', 'value': null},
+      ];
+      for (final leaf in undecidable) {
+        expect(cond(leaf).evaluate(c), isFalse, reason: '$leaf');
+        expect(cond({'not': leaf}).evaluate(c), isFalse,
+            reason: 'not $leaf');
+        expect(cond({'not': {'not': leaf}}).evaluate(c), isFalse,
+            reason: 'double-negated $leaf');
+        expect(
+            cond({
+              'all': [
+                {'state': 'enabled'},
+                {'not': leaf},
+              ]
+            }).evaluate(cWithState),
+            isFalse,
+            reason: 'compound not $leaf');
+      }
+      // A well-formed operand still inverts normally: only undecidable
+      // leaves are suppressed, not genuine false results.
+      expect(
+          cond({
+            'not': {'field': 'mode', 'op': 'in', 'value': ['extended']}
+          }).evaluate(c),
+          isTrue);
+    });
+
     test('recursion is capped so a hostile descriptor cannot blow the stack', () {
       Map<String, dynamic> nested(Map<String, dynamic> leaf, int depth) {
         var node = leaf;
@@ -1077,6 +1119,46 @@ void main() {
         },
       ]);
       expect(known.isVisible('shown'), isTrue);
+    });
+
+    test('a malformed operand under not never reveals a secret or requires it',
+        () {
+      // A known op with an undecidable operand is no more explainable than an
+      // unknown op. Inverted, its fallback false used to become a true that
+      // surfaced a write-only field the backend never resolved.
+      final c = SettingsFormController.fromDescriptor(fieldJson: [
+        {'key': 'mode', 'type': 'string', 'default': 'basic'},
+        {
+          'key': 'smtp_password',
+          'type': 'secret',
+          'visible_when': {
+            'not': {'field': 'mode', 'op': 'in', 'value': 'basic'},
+          },
+        },
+        {
+          'key': 'batch_size',
+          'type': 'integer',
+          'required_when': {
+            'not': {'field': 'mode', 'op': 'gt', 'value': 'not-a-number'},
+          },
+        },
+      ]);
+      expect(c.isVisible('smtp_password'), isFalse);
+      expect(c.isRequired('batch_size'), isFalse);
+      expect(c.validateText('batch_size', ''), isNull);
+
+      // A well-formed operand still drives both conditions normally.
+      final valid = SettingsFormController.fromDescriptor(fieldJson: [
+        {'key': 'mode', 'type': 'string', 'default': 'basic'},
+        {
+          'key': 'smtp_password',
+          'type': 'secret',
+          'visible_when': {
+            'not': {'field': 'mode', 'op': 'in', 'value': ['extended']},
+          },
+        },
+      ]);
+      expect(valid.isVisible('smtp_password'), isTrue);
     });
 
     test('enabled_when disables a field without dropping its value', () {
