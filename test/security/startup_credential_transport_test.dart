@@ -181,6 +181,22 @@ void main() {
       expect(service.token, isNull);
     });
 
+    test('a saved public cleartext backend fails closed without a decision key',
+        () async {
+      await bootWithoutDecisionKey(publicUrl);
+
+      // No visible opt-in can ever authorize a public cleartext host, and an
+      // upgraded install has no recorded decision key at all. Startup restore
+      // must configure the policy to "refuse" rather than fall through to the
+      // permissive programmatic default and silently post the stored password
+      // over plaintext HTTP to a public host (#360).
+      expect(api.allowLocalNetworkCleartextCredentials, isFalse);
+      expect(await restore(publicUrl), isFalse);
+      expect(fake.callCount('POST', '/token'), 0);
+      expect(service.error, contains('Refusing to send credentials'));
+      expect(service.token, isNull);
+    });
+
     test('a saved loopback backend still restores without a decision key',
         () async {
       await bootWithoutDecisionKey(loopbackUrl);

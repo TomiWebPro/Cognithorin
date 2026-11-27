@@ -321,18 +321,25 @@ class BackendConnectionService extends ChangeNotifier {
     if (decision == null) {
       // No decision key exists at all — an install upgraded from a version
       // before the visible opt-in was added, or prefs only partially restored.
-      // A saved cleartext local-network backend has no recorded consent, so
-      // re-posting the stored username/password to it before any screen opens
-      // would silently send a plaintext credential to a non-loopback host
-      // (#360). Fail closed for that target: loopback and HTTPS remain
-      // eligible under [TransportSecurity] whatever the flag says, and
-      // public-cleartext programmatic callers keep the legacy unconfigured
-      // contract (a real app that connected through onboarding always records
-      // a decision on the very first probe, so it never hits this branch).
+      // Any saved cleartext non-loopback backend (LAN *or* public) has no
+      // recorded consent, so re-posting the stored username/password to it
+      // before any screen opens would silently send a plaintext credential to
+      // a non-loopback host (#360). Fail closed for every such target.
+      //
+      // Judge this with the same policy the credential POST uses, with the
+      // opt-in off: [TransportSecurity] allows loopback (and HTTPS, excluded by
+      // the scheme check below) regardless of the flag, but refuses LAN, public
+      // and malformed cleartext targets. Checking only the LAN zone here left a
+      // saved public-cleartext URL unconfigured, so startup fell through to the
+      // permissive programmatic default and posted stored credentials to a
+      // public host with no decision ever recorded.
       final uri = Uri.tryParse(saved);
       if (uri != null &&
           uri.scheme.toLowerCase() == 'http' &&
-          TransportSecurity.hostZone(saved) == NetworkZone.localNetwork) {
+          !TransportSecurity.allowsCredentials(
+            saved,
+            allowLocalNetworkCleartext: false,
+          )) {
         _allowLocalNetworkCleartextCredentials = false;
         _apiClient?.setAllowLocalNetworkCleartextCredentials(false);
       }
