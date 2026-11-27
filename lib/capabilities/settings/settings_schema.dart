@@ -958,7 +958,17 @@ class SettingsSnapshot {
             // and may have been merged in programmatically after validation.
             // Omitting a key means "unchanged", never the "clear" a null would
             // mean, so dropping it is the safe outcome.
-            if (writableKeys.contains(entry.key) && !_isUnsendable(entry.value))
+            //
+            // A null on a *clean* field is the same case: the client simply
+            // never held a value for it (no default, no resolved value). The
+            // settings PUT reads an omitted key as "unchanged" and an explicit
+            // null as "clear" (CAPABILITY_PLUGIN_API.md §7.2), so echoing that
+            // null back could erase a manifest default or a policy value the
+            // client never received. Only a dirty null — the user erasing a
+            // box that had a value — is an intentional clear and is sent.
+            if (writableKeys.contains(entry.key) &&
+                !_isUnsendable(entry.value) &&
+                (entry.value != null || dirtyKeys.contains(entry.key)))
               entry.key: entry.value,
         },
         if (secretWrites.isNotEmpty) 'secrets': secretWrites,

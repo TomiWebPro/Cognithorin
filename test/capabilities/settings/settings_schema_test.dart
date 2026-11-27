@@ -1165,6 +1165,57 @@ void main() {
     });
   });
 
+  group('an untouched value is never written as an explicit clear', () {
+    test('a writable field with no local value is omitted from the payload', () {
+      // CAPABILITY_PLUGIN_API.md §7.2: an omitted key means "unchanged", an
+      // explicit null means "clear". Descriptor fields with no default and no
+      // resolved value hold null locally, but that is *absence of a local
+      // value*, not a request to clear a value the backend may own (a manifest
+      // default or a policy value the client never received). Echoing it back
+      // would either fail the atomic save or silently erase that value.
+      final c = SettingsFormController.fromDescriptor(fieldJson: _v2Fields);
+      expect(c.value('batch_size'), isNull);
+      expect(c.value('endpoint'), isNull);
+      expect(c.hasChanges, isFalse);
+
+      final payload = c.snapshot.toPayload()['values'] as Map<String, dynamic>;
+      expect(payload, isNot(containsPair('batch_size', null)));
+      expect(payload, isNot(containsPair('endpoint', null)));
+      // Fields that do carry a value are still sent, as before.
+      expect(payload['max_rows'], 20);
+      expect(payload['mode'], 'extended');
+    });
+
+    test('an explicit clear of a previously set value is still sent as null', () {
+      // The distinction is dirtiness: the user erasing a box that started with
+      // a value is an intentional clear and must reach the backend.
+      final c = SettingsFormController.fromDescriptor(
+        fieldJson: [
+          {'key': 'note', 'type': 'string', 'default': 'keep'},
+        ],
+      );
+      expect(c.snapshot.toPayload()['values'], {'note': 'keep'});
+
+      c.setText('note', '');
+      expect(c.value('note'), isNull);
+      expect(c.isDirty('note'), isTrue);
+      expect(c.snapshot.toPayload()['values'], containsPair('note', null));
+    });
+
+    test('typing and erasing a field that started empty changes nothing', () {
+      final c = SettingsFormController.fromDescriptor(
+        fieldJson: [
+          {'key': 'note', 'type': 'string'},
+        ],
+      );
+      c.setText('note', 'typed');
+      expect(c.isDirty('note'), isTrue);
+      c.setText('note', '');
+      expect(c.isDirty('note'), isFalse);
+      expect(c.snapshot.toPayload()['values'], isEmpty);
+    });
+  });
+
   group('backend-owned values are never written back', () {
     test('toPayload omits locked, derived and never-apply fields', () {
       final c = SettingsFormController.fromDescriptor(
