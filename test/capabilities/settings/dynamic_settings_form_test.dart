@@ -583,6 +583,42 @@ void main() {
     expect(submitted, isFalse);
   });
 
+  testWidgets('backend field errors surface inline on an enum field',
+      (tester) async {
+    configureView(tester);
+    var attempts = 0;
+    SettingsSnapshot? received;
+    final controller = SettingsFormController.fromDescriptor(fieldJson: _fields());
+    // Satisfy local validation so the only rejection comes from the backend.
+    controller.setValue('endpoint', 'https://example.com');
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      attempts++;
+      if (attempts == 1) {
+        throw SettingsSaveException.fromResponse({
+          'detail': {
+            'code': 'settings_invalid',
+            'fields': [
+              {'key': 'mode', 'message': 'Mode is not allowed by policy.'},
+            ],
+          },
+        });
+      }
+      received = snapshot;
+    }));
+
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(
+        find.descendant(
+            of: _input('mode'),
+            matching: find.text('Mode is not allowed by policy.')),
+        findsOneWidget);
+    expect(received, isNull);
+  });
+
   testWidgets('stringified enum option values render and submit typed',
       (tester) async {
     configureView(tester);

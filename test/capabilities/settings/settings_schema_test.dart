@@ -1060,6 +1060,60 @@ void main() {
       expect(c.serverError('max_rows'), isNull);
     });
 
+    test('typed-value validation gives enums the text path defensiveness', () {
+      final c = SettingsFormController.fromDescriptor(fieldJson: _v2Fields);
+      expect(c.validateValue('mode'), isNull);
+
+      // The backend's reason wins over local validity and is carried verbatim.
+      c.applyServerErrors({'mode': 'Mode is not allowed by policy'});
+      expect(c.validateValue('mode'), 'Mode is not allowed by policy');
+
+      // A corrected choice drops that stale reason, as with a text field.
+      c.setValue('mode', 'unrestricted');
+      expect(c.validateValue('mode'), isNull);
+
+      // The controller value, not the displayed selection, is what gets saved.
+      c.setValue('mode', 'removed_choice');
+      expect(c.validateValue('mode'), 'Choose a valid option');
+    });
+
+    test('typed-value validation cannot fail a form on an uneditable field', () {
+      final c = SettingsFormController.fromDescriptor(fieldJson: [
+        {
+          'key': 'gate',
+          'type': 'boolean',
+          'default': false,
+        },
+        {
+          'key': 'hidden_choice',
+          'type': 'enum',
+          'default': 'basic',
+          'options': [
+            {'value': 'basic', 'label': 'Basic'},
+          ],
+          'visible_when': {'field': 'gate', 'op': 'eq', 'value': true},
+        },
+        {
+          'key': 'policy_choice',
+          'type': 'enum',
+          'default': 'basic',
+          'options': [
+            {'value': 'basic', 'label': 'Basic'},
+          ],
+          'locked_by': ['global_policy'],
+        },
+      ]);
+      c.setValue('hidden_choice', 'removed_choice');
+      expect(c.isVisible('hidden_choice'), isFalse);
+      expect(c.validateValue('hidden_choice'), isNull);
+
+      // A policy lock cannot be corrected locally, so it must not block the
+      // save — but a backend rejection still surfaces on that exact field.
+      expect(c.validateValue('policy_choice'), isNull);
+      c.applyServerErrors({'policy_choice': 'Locked by global policy'});
+      expect(c.validateValue('policy_choice'), 'Locked by global policy');
+    });
+
     test('locked/read-only fields reject local edits', () {
       final c = SettingsFormController.fromDescriptor(fieldJson: [
         {

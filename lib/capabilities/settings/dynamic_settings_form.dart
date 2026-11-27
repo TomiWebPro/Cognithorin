@@ -469,11 +469,10 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
       // Validate the controller value, not just the displayed selection: a
       // stale/out-of-schema value must surface inline and block the save rather
       // than being silently written back after the dropdown normalised itself.
-      validator: (_) => SettingsValidator.validate(
-        spec,
-        _c.value(spec.key),
-        required: _c.isRequired(spec.key),
-      ),
+      // Go through the controller so this field gets the same defensiveness as
+      // every other type — backend rejections surface here, and a field the
+      // user cannot correct does not fail the whole all-or-nothing save.
+      validator: (_) => _c.validateValue(spec.key),
       onChanged: _c.isReadOnly(spec.key)
           ? null
           : (value) => _runUiEdit(() => _c.setValue(spec.key, value)),

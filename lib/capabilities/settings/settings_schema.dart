@@ -1487,6 +1487,29 @@ class SettingsFormController extends ChangeNotifier {
     }
   }
 
+  /// Validate the controller's typed value for a field whose widget normalises
+  /// what the user sees (an `enum` dropdown). [validateText] validates the text
+  /// the user typed; here the stored value is authoritative, because the
+  /// dropdown may display a valid choice while state still holds an
+  /// out-of-schema value that must block the save.
+  ///
+  /// The guards mirror [validateText] so every field type gets the same
+  /// defensiveness: a backend rejection is shown verbatim on the exact field,
+  /// while a hidden, policy-owned or condition-disabled field the user cannot
+  /// correct must not fail the whole all-or-nothing save.
+  String? validateValue(String key) {
+    final spec = _byKey[key];
+    if (spec == null || !isVisible(key)) return null;
+    final server = _serverErrors[key];
+    if (server != null) return server;
+    if (isBackendOwned(key) || isDisabledByCondition(key)) return null;
+    return SettingsValidator.validate(
+      spec,
+      value(key),
+      required: isRequired(key),
+    );
+  }
+
   /// Validate typed text for a field: parse errors first, then constraints.
   String? validateText(String key, String text) {
     final spec = _byKey[key];
