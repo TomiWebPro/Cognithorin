@@ -336,7 +336,7 @@ class _ConnectContentState extends State<ConnectContent> {
         dense: true,
         controlAffinity: ListTileControlAffinity.leading,
         title: const Text(
-          'Allow unencrypted connection to this local backend',
+          lanCleartextOptInLabel,
           style: TextStyle(fontSize: 13),
         ),
         subtitle: const Text(
@@ -2382,6 +2382,12 @@ class _ConnectContentState extends State<ConnectContent> {
     );
   }
 
+  /// Label of the visible cleartext-LAN development opt-in. Shared with the
+  /// refusal guidance below so the banner can name the exact control the user
+  /// must tick, and it cannot drift from the checkbox when either is reworded.
+  static const String lanCleartextOptInLabel =
+      'Allow unencrypted connection to this local backend';
+
   /// Turn a raw connection failure into a short, user-facing message.
   ///
   /// [message] is either an exception's `toString()` (from a throwing listener
@@ -2396,6 +2402,21 @@ class _ConnectContentState extends State<ConnectContent> {
   String _friendlyConnectionError(String? message) {
     if (message == null || message.isEmpty) return 'Connection failed';
     final lower = message.toLowerCase();
+    // #360: the transport guard refuses a plaintext password before a socket is
+    // opened. Its exception text is precise for logs and tests, but on screen
+    // it names the internal zone and — for a public host — tells the user to
+    // enable the "local-network development opt-in", a control this screen
+    // deliberately does NOT render for public targets. Translate it into an
+    // accurate action the user can actually take here. The service keeps the
+    // exact exception in `error`, so no diagnostic is lost.
+    if (lower.contains('refusing to send credentials')) {
+      if (lower.contains('publicnetwork')) {
+        return 'Plain-text sign-in is blocked for this public address. Use an '
+            'HTTPS backend URL, or connect to a local-network backend.';
+      }
+      return 'Plain-text sign-in to this local backend requires the '
+          '"$lanCleartextOptInLabel" option.';
+    }
     if (lower.contains('timeout') || lower.contains('timed out')) {
       return 'The backend did not respond in time. Check the address and try again.';
     }
