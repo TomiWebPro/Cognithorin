@@ -243,6 +243,12 @@ class BackendConnectionService extends ChangeNotifier {
 
   String? get savedUrl => _savedUrl;
   String? get currentUrl => _currentUrl;
+  /// The URL-scoped cleartext decision rehydrated by [loadSavedUrl], exposed so
+  /// the connect screen can show the same visible opt-in state after a restart.
+  /// `null` means no decision was recorded; `''` means a decision was recorded
+  /// but no URL was approved. Neither matches a real target, so callers must
+  /// compare it to the exact URL before treating it as consent.
+  String? get cleartextOptInTarget => _cleartextOptInTarget;
   ConnectionStatus get status => _status;
   BackendInfo? get backendInfo => _backendInfo;
   String? get error => _error;

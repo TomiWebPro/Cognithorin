@@ -372,6 +372,15 @@ class _ConnectContentState extends State<ConnectContent> {
   void initState() {
     super.initState();
     _usernameController.text = 'admin';
+    // The service rehydrates the URL-scoped visible opt-in from SharedPreferences
+    // during startup restore (before this screen is built). Seed this screen's
+    // own copy from that decision so a reconnect to a previously approved LAN
+    // backend keeps its consent. Without this, _syncCredentialTransport saw a
+    // null target on the first probe, flipped both credential paths to "refuse"
+    // and erased the persisted approval — so an approved backend could not
+    // reconnect after a restart. _isLanCleartextOptedIn still compares the exact
+    // URL, so a stale decision for a different backend never inherits consent.
+    _lanCleartextOptInTarget = widget.backendService.cleartextOptInTarget;
     // Seed the existing error banner with the host's cleanly-failed startup
     // restore so setup reopening is explained rather than silent. This runs
     // before saved-URL validation (so a malformed address keeps its more
