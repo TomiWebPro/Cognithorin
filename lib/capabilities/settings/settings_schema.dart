@@ -956,6 +956,25 @@ class SettingsFormController extends ChangeNotifier {
           ? _coerceBool(value)
           : value;
 
+  /// Numeric fields can arrive as JSON strings from a manifest or a resolved
+  /// config (`"20"`), just as boolean flags arrive as `"true"`. Leaving them as
+  /// String would put the wrong JSON type in [SettingsSnapshot.values] and in
+  /// the PUT payload for an integer/number/duration field. Normalise parseable
+  /// strings at every intake point; leave unparseable or non-finite text alone
+  /// so the field's own validator reports it instead of silently coercing a
+  /// fabricated zero.
+  static Object? _normalizeNumeric(SettingsFieldSpec spec, Object? value) {
+    if (!spec.isNumeric || value is! String) return value;
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return value;
+    if (spec.type == SettingsFieldType.integer) {
+      final whole = int.tryParse(trimmed) ?? _wholeInt(double.tryParse(trimmed));
+      return whole ?? value;
+    }
+    final parsed = double.tryParse(trimmed);
+    return parsed != null && parsed.isFinite ? parsed : value;
+  }
+
   /// A `json` field's typed value is its JSON text (what the codec's decode
   /// returns). A descriptor may declare a structured default instead, so fold it
   /// into text at intake; otherwise the value stays a map that the field's own
@@ -972,8 +991,8 @@ class SettingsFormController extends ChangeNotifier {
   /// `20.0` in the text box and then fail the field's own integer codec, so the
   /// form could never be saved without the user retyping the field.
   static Object? _normalizeInitial(SettingsFieldSpec spec, Object? value) {
-    final normalized = _normalizeJson(
-        spec, _normalizeBoolean(spec, _normalizeEnum(spec, value)));
+    final normalized = _normalizeNumeric(spec, _normalizeJson(
+        spec, _normalizeBoolean(spec, _normalizeEnum(spec, value))));
     if (spec.type == SettingsFieldType.integer) {
       final whole = _wholeInt(normalized);
       if (whole != null) return whole;
@@ -1172,9 +1191,10 @@ class SettingsFormController extends ChangeNotifier {
     // their server errors (the save is all-or-nothing until every one is fixed).
     _serverErrors.remove(key);
     // Normalise at every entry point, not just at construction: a caller may
-    // seed a boolean from a cached config or a resolved read after the form was
-    // built. Typed state must never hold a stringified flag.
-    final typed = _normalizeJson(spec, _normalizeBoolean(spec, value));
+    // seed a boolean or number from a cached config or a resolved read after
+    // the form was built. Typed state must never hold a stringified value.
+    final typed = _normalizeNumeric(
+        spec, _normalizeJson(spec, _normalizeBoolean(spec, value)));
     _values[key] = typed;
     _syncDirty(key, typed, _initial[key]);
     notifyListeners();

@@ -21,6 +21,10 @@ List<dynamic> get _typeFields => (_fixture('plugin_v2_types.json')
 List<dynamic> get _stringyFields => (_fixture('plugin_v2_stringy_flags.json')
         ['installation_settings'] as Map<String, dynamic>)['fields'] as List<dynamic>;
 
+List<dynamic> get _stringyNumberFields =>
+    (_fixture('plugin_v2_stringy_numbers.json')['installation_settings']
+        as Map<String, dynamic>)['fields'] as List<dynamic>;
+
 SettingsFieldSpec _typeSpec(String key) => SettingsFieldSpec.fromJson(
       _typeFields.firstWhere((f) => (f as Map)['key'] == key),
     );
@@ -415,6 +419,52 @@ void main() {
       final payload = jsonEncode(c.snapshot.toPayload());
       expect(payload, contains('"enabled":false'));
       expect(payload, isNot(contains('"enabled":"false"')));
+    });
+  });
+
+  group('stringified numeric values stay typed across the pipeline', () {
+    test('manifest string defaults normalise to int/double, not a String', () {
+      final c = SettingsFormController.fromDescriptor(
+          fieldJson: _stringyNumberFields);
+      expect(c.value('retries'), 20);
+      expect(c.value('retries'), isA<int>());
+      // A whole-number double spelled as a string is still an integer.
+      expect(c.value('batch'), 8);
+      expect(c.value('batch'), isA<int>());
+      expect(c.value('ratio'), 0.5);
+      expect(c.value('ratio'), isA<double>());
+      expect(c.value('timeout'), 30.0);
+      expect(c.value('timeout'), isA<double>());
+      expect(c.hasChanges, isFalse);
+
+      final payload = jsonEncode(c.snapshot.toPayload());
+      expect(payload, contains('"retries":20'));
+      expect(payload, isNot(contains('"retries":"20"')));
+    });
+
+    test('unparseable and non-finite strings are kept for inline validation',
+        () {
+      final c = SettingsFormController.fromDescriptor(
+          fieldJson: _stringyNumberFields);
+      // Coercion must never invent a value for text that is not a number: the
+      // field's own validator reports it instead of silently writing a zero.
+      expect(c.value('broken'), 'not-a-number');
+      expect(c.validateText('broken', 'not-a-number'),
+          'Enter a whole number');
+
+      c.setValue('ratio', 'Infinity');
+      expect(c.value('ratio'), 'Infinity');
+      expect(c.isDirty('ratio'), isTrue);
+      expect(c.validateText('ratio', 'Infinity'), 'Enter a number');
+    });
+
+    test('programmatic string values normalise too, not just defaults', () {
+      final c = SettingsFormController.fromDescriptor(
+          fieldJson: _stringyNumberFields);
+      c.setValue('retries', '32');
+      expect(c.value('retries'), 32);
+      expect(c.value('retries'), isA<int>());
+      expect(c.snapshot.dirtyValues['retries'], 32);
     });
   });
 

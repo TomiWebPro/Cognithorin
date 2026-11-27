@@ -52,6 +52,14 @@ List<dynamic> _stringyFields() {
       as List<dynamic>;
 }
 
+List<dynamic> _stringyNumberFields() {
+  final fixture = jsonDecode(File(
+          'test/capabilities/settings/fixtures/plugin_v2_stringy_numbers.json')
+      .readAsStringSync()) as Map<String, dynamic>;
+  return (fixture['installation_settings'] as Map<String, dynamic>)['fields']
+      as List<dynamic>;
+}
+
 Widget _form(SettingsFormController controller,
         {Future<void> Function(SettingsSnapshot)? onSubmit}) =>
     MaterialApp(
@@ -166,6 +174,57 @@ void main() {
     expect(received!.values['enabled'], isTrue);
     expect(received!.values['enabled'], isA<bool>());
     expect(received!.toPayload()['values']['enabled'], isTrue);
+  });
+
+  testWidgets('stringified numeric defaults render and submit typed values',
+      (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final controller = SettingsFormController.fromDescriptor(
+        fieldJson: _stringyNumberFields());
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      received = snapshot;
+    }));
+
+    // The manifest spells numbers as strings. The boxes show the normalised
+    // text and the snapshot carries int/double, never the original String.
+    TextFormField input(String key) => tester.widget<TextFormField>(
+          find.descendant(
+              of: _input(key), matching: find.byType(TextFormField)),
+        );
+    expect(input('retries').controller!.text, '20');
+    expect(input('batch').controller!.text, '8');
+    expect(input('ratio').controller!.text, '0.5');
+    expect(input('timeout').controller!.text, '30.0');
+
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    // The unparseable default is not silently coerced: its validator blocks
+    // the save, so no untyped value can reach a backend settings PUT.
+    expect(find.text('Enter a whole number'), findsOneWidget);
+    expect(received, isNull);
+
+    await tester.enterText(
+      find.descendant(
+          of: _input('broken'), matching: find.byType(EditableText)),
+      '3',
+    );
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(received, isNotNull);
+    expect(received!.values['retries'], isA<int>());
+    expect(received!.values['retries'], 20);
+    expect(received!.values['ratio'], isA<double>());
+    expect(received!.values['ratio'], 0.5);
+    expect(received!.values['timeout'], isA<double>());
+    expect(received!.toPayload()['values']['retries'], 20);
+    expect(jsonEncode(received!.toPayload()), isNot(contains('"retries":"20"')));
   });
 
   testWidgets('a programmatic value change is reflected in the visible text',
