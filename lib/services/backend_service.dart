@@ -341,6 +341,36 @@ class BackendConnectionService extends ChangeNotifier {
     }
   }
 
+  /// Fail closed before a Bearer-JWT probe is sent by this service's *raw*
+  /// `http.get` calls, which bypass `ApiClient`'s authenticated-tier guard.
+  ///
+  /// The staged-login identity check ([tryConnect]) and the 5s health monitor
+  /// ([_checkHealth]) build their own `/users/me` requests because the candidate
+  /// URL can differ from the committed ApiClient base. The JWT is itself a
+  /// credential (and the AES-key source on every authenticated endpoint), so
+  /// sending it over cleartext HTTP to a public host would defeat the login
+  /// guard that created it.
+  ///
+  /// Mirrors `ApiClient._guardAuthenticatedTransport`: it only runs once
+  /// onboarding has configured a transport decision (the opt-in field is
+  /// non-null), so programmatic callers and tests that seed a public URL without
+  /// a decision keep their historical behaviour. Once a decision exists, the
+  /// absolute public-cleartext refusal applies to every raw JWT probe. Loopback
+  /// and HTTPS are always eligible; a cleartext LAN target was already approved
+  /// at the password tier before a JWT could exist, so LAN consent is not
+  /// re-decided here — this tier adds only the public-host "never" rule.
+  void _guardAuthenticatedTransport(String base) {
+    final optIn = _allowLocalNetworkCleartextCredentials;
+    if (optIn == null) return; // Policy not configured by onboarding yet.
+    final url = '$base/users/me';
+    if (!TransportSecurity.allowsCredentials(
+      url,
+      allowLocalNetworkCleartext: true,
+    )) {
+      throw CleartextCredentialsBlocked(url, TransportSecurity.hostZone(url));
+    }
+  }
+
   /// Send a credential-bearing `POST /token` without following redirects.
   ///
   /// [_guardCredentialTransport] authorizes the *initial* URI, but `package:http`
@@ -582,6 +612,11 @@ class BackendConnectionService extends ChangeNotifier {
           return false;
         }
 
+        // The candidate JWT came from the guarded password tier, but this
+        // identity check is a raw `http.get` that bypasses ApiClient's
+        // authenticated transport guard. Apply the same scoped public-cleartext
+        // refusal before putting the Bearer token on the wire.
+        _guardAuthenticatedTransport(base);
         final authResponse = await http
             .get(
               Uri.parse('$base/users/me'),
@@ -771,6 +806,13 @@ class BackendConnectionService extends ChangeNotifier {
       if (_isRecovering) return;
 
       try {
+        // The health monitor's Bearer probe is also a raw `http.get`, outside
+        // ApiClient's guard. Apply the same scoped public-cleartext refusal:
+        // unconfigured programmatic/test callers keep their contract, but once
+        // onboarding configured a decision no JWT may reach a public host over
+        // plain HTTP. The unauthenticated /health GET above carries no credential
+        // and is intentionally left alone.
+        _guardAuthenticatedTransport(probeUrl);
         final authUri = Uri.parse('$_currentUrl/users/me');
         // Capture the JWT this probe is actually sent with. ApiClient.onTokenChanged
         // updates _token on every rotation (recovery, SettingsService.refreshToken,
