@@ -1,0 +1,32 @@
+{
+  "schema_version": 2,
+  "plugin": {"id": "example_mail", "name": "Example Mail"},
+  "installation_settings": {
+    "fields": [
+      {
+        "key": "legacy_mode",
+        "type": "string",
+        "label": "Legacy mode",
+        "default": "basic",
+        "deprecated": true,
+        "replaced_by": "mode",
+        "apply": "next_turn"
+      },
+      {
+        "key": "legacy_note",
+        "type": "string",
+        "label": "Legacy note",
+        "deprecated": "true",
+        "replaced_by": 42,
+        "apply": "immediate"
+      },
+      {
+        "key": "mode",
+        "type": "string",
+        "label": "Mode",
+        "default": "extended",
+        "apply": "next_turn"
+      }
+    ]
+  }
+}

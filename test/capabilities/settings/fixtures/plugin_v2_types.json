@@ -1,0 +1,54 @@
+{
+  "schema_version": 2,
+  "plugin": {
+    "id": "example_types",
+    "name": "All declared field types"
+  },
+  "installation_settings": {
+    "fields": [
+      {
+        "key": "ratio",
+        "type": "number",
+        "label": "Ratio",
+        "default": 0.5,
+        "min": 0,
+        "max": 1,
+        "apply": "immediate"
+      },
+      {
+        "key": "working_dir",
+        "type": "path",
+        "label": "Working directory",
+        "default": "/tmp",
+        "pattern": "^/",
+        "min_length": 2,
+        "apply": "next_turn"
+      },
+      {
+        "key": "cache_dir",
+        "type": "directory",
+        "label": "Cache directory",
+        "required": true,
+        "max_length": 120,
+        "apply": "next_turn"
+      },
+      {
+        "key": "tags",
+        "type": "string_list",
+        "label": "Tags",
+        "default": ["a"],
+        "min_items": 1,
+        "max_items": 3,
+        "apply": "immediate"
+      },
+      {
+        "key": "weights",
+        "type": "array",
+        "label": "Weights",
+        "default": [1, 2],
+        "min_items": 1,
+        "apply": "immediate"
+      }
+    ]
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "schema_version": 2,
+  "plugin": {
+    "id": "example_stringy_numbers",
+    "name": "Manifest with stringified numeric values"
+  },
+  "installation_settings": {
+    "fields": [
+      {
+        "key": "retries",
+        "type": "integer",
+        "label": "Retries",
+        "default": "20",
+        "apply": "immediate"
+      },
+      {
+        "key": "batch",
+        "type": "integer",
+        "label": "Batch size",
+        "default": " 8.0 ",
+        "apply": "immediate"
+      },
+      {
+        "key": "ratio",
+        "type": "number",
+        "label": "Ratio",
+        "default": "0.5",
+        "apply": "immediate"
+      },
+      {
+        "key": "timeout",
+        "type": "duration",
+        "label": "Timeout",
+        "default": "30",
+        "apply": "immediate"
+      },
+      {
+        "key": "broken",
+        "type": "integer",
+        "label": "Broken",
+        "default": "not-a-number",
+        "apply": "immediate"
+      }
+    ]
+  }
+}
