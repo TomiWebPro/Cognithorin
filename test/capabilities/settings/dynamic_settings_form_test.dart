@@ -92,6 +92,14 @@ List<dynamic> _deprecatedFields() {
       as List<dynamic>;
 }
 
+List<dynamic> _secretDefaultFields() {
+  final fixture = jsonDecode(File(
+          'test/capabilities/settings/fixtures/plugin_v2_secret_default.json')
+      .readAsStringSync()) as Map<String, dynamic>;
+  return (fixture['installation_settings'] as Map<String, dynamic>)['fields']
+      as List<dynamic>;
+}
+
 Map<String, dynamic> _lockedFixture() => jsonDecode(File(
         'test/capabilities/settings/fixtures/plugin_v2_locked.json')
     .readAsStringSync()) as Map<String, dynamic>;
@@ -736,6 +744,43 @@ void main() {
     expect(received, isNotNull);
     expect(received!.secretWrites, isEmpty);
     expect(controller.isSecretSet('token'), isFalse);
+  });
+
+  testWidgets(
+      'a secret descriptor default is never prefilled, rendered or submitted',
+      (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final controller = SettingsFormController.fromDescriptor(
+        fieldJson: _secretDefaultFields());
+    // A descriptor may echo a plaintext default for a write-only field. It must
+    // be dropped at the model boundary, not merely ignored by this renderer: a
+    // caller inspecting a spec must never find a credential in it.
+    expect(controller.spec('api_key')!.defaultValue, isNull);
+    expect(controller.spec('smtp_password')!.defaultValue, isNull);
+    await tester.pumpWidget(_form(controller, onSubmit: (s) async {
+      received = s;
+    }));
+
+    for (final key in ['api_key', 'smtp_password']) {
+      final secret = tester.widget<TextFormField>(find.descendant(
+          of: _input(key), matching: find.byType(TextFormField)));
+      expect(secret.controller!.text, isEmpty, reason: key);
+    }
+    expect(find.text('Not set'), findsNWidgets(2));
+    expect(find.textContaining('LEAK-THIS-SECRET-DEFAULT'), findsNothing);
+    expect(find.textContaining('MUST-NEVER-CARRY-THIS-DEFAULT'), findsNothing);
+
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(received, isNotNull);
+    final payload = jsonEncode(received!.toPayload());
+    expect(payload, isNot(contains('LEAK-THIS-SECRET-DEFAULT')));
+    expect(payload, isNot(contains('MUST-NEVER-CARRY-THIS-DEFAULT')));
+    expect(payload, isNot(contains('secrets')));
   });
 
   testWidgets('clearing a required secret is blocked until a new value is set',

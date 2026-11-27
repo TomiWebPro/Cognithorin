@@ -216,18 +216,28 @@ class SettingsFieldSpec {
     // v2 descriptors use `key`; v1 config_schema uses `name`.
     final key = _coerceString(map['key'], '');
     final resolvedKey = key.isEmpty ? _coerceString(map['name'], '') : key;
+    final type = SettingsFieldType.parse(map['type']);
+    // A write-only field is known from three declarations (v1 `password`, v2
+    // `secret`, or a `secret: true` flag on any type). An unvalidated manifest
+    // can echo a plaintext `default` for it; dropping it at this boundary is
+    // defence in depth alongside the controller, which never seeds a secret
+    // from a backend value. The canonical FieldSchema applies the same rule, so
+    // a renderer inspecting a spec must never find a credential in it.
+    final secret = _coerceBool(map['secret']) ||
+        type == SettingsFieldType.secret ||
+        type == SettingsFieldType.password;
     return SettingsFieldSpec(
       key: resolvedKey,
-      type: SettingsFieldType.parse(map['type']),
+      type: type,
       label: _coerceString(map['label'], resolvedKey),
       description: _coerceString(map['description'], ''),
       required: _coerceBool(map['required']),
-      defaultValue: map['default'],
+      defaultValue: secret ? null : map['default'],
       group: map['group'] is String ? map['group'] as String : null,
       order: _coerceInt(map['order']),
       advanced: _coerceBool(map['advanced']),
       apply: parseApplyTiming(map['apply']),
-      secret: _coerceBool(map['secret']),
+      secret: secret,
       options: _parseOptions(map),
       min: _coerceDouble(map['min']),
       max: _coerceDouble(map['max']),

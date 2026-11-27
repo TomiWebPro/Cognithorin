@@ -40,6 +40,10 @@ List<dynamic> get _deprecatedFields =>
     (_fixture('plugin_v2_deprecated.json')['installation_settings']
         as Map<String, dynamic>)['fields'] as List<dynamic>;
 
+List<dynamic> get _secretDefaultFields =>
+    (_fixture('plugin_v2_secret_default.json')['installation_settings']
+        as Map<String, dynamic>)['fields'] as List<dynamic>;
+
 List<dynamic> get _lockedResolved =>
     (_fixture('plugin_v2_locked.json')['resolved'] as Map<String, dynamic>)['fields']
         as List<dynamic>;
@@ -890,6 +894,44 @@ void main() {
       expect(c.hasSecretClear('token'), isFalse);
       expect(c.validateSecret('token', ''), isNull);
       expect(c.validateSecret('token', 'replacement'), isNull);
+    });
+
+    test('a secret descriptor never carries a plaintext default', () {
+      // The backend's unvalidated descriptors can echo a plaintext `default`
+      // on a write-only field (v1 `password`, v2 `secret`, or a `secret: true`
+      // flag on any type). The canonical FieldSchema already refuses to carry
+      // it; the settings-form model must not be the place it leaks back in.
+      final specs = _secretDefaultFields.map(SettingsFieldSpec.fromJson).toList();
+      for (final spec in specs.where((s) => s.isSecret)) {
+        expect(spec.defaultValue, isNull,
+            reason: '${spec.key} is write-only and must not hold a default');
+      }
+      expect(specs.firstWhere((s) => s.key == 'endpoint').defaultValue,
+          'https://example.com');
+
+      final flagged = SettingsFieldSpec.fromJson({
+        'key': 'token',
+        'type': 'string',
+        'secret': true,
+        'default': 'LEAK-THIS-TOO',
+      });
+      expect(flagged.isSecret, isTrue);
+      expect(flagged.defaultValue, isNull);
+    });
+
+    test('no secret default enters values, dirty state or a payload', () {
+      final c =
+          SettingsFormController.fromDescriptor(fieldJson: _secretDefaultFields);
+      expect(c.value('api_key'), isNull);
+      expect(c.value('smtp_password'), isNull);
+      expect(c.isSecretSet('api_key'), isFalse);
+      expect(c.isSecretSet('smtp_password'), isFalse);
+      expect(c.hasChanges, isFalse);
+
+      final payload = jsonEncode(c.snapshot.toPayload());
+      expect(payload, isNot(contains('LEAK-THIS-SECRET-DEFAULT')));
+      expect(payload, isNot(contains('MUST-NEVER-CARRY-THIS-DEFAULT')));
+      expect(payload, isNot(contains('secrets')));
     });
 
     test('visible_when and required_when are evaluated against current values',
