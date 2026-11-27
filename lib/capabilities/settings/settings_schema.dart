@@ -1176,7 +1176,7 @@ class SettingsFormController extends ChangeNotifier {
 
   void setSecretValue(String key, String text) {
     final spec = _byKey[key];
-    if (spec == null || !spec.isSecret) return;
+    if (spec == null || !spec.isSecret || isReadOnly(key)) return;
     _serverErrors.remove(key);
     // A blank box is not a value. Typing and then erasing must restore the
     // "unchanged" state: keep an already-set secret, leave an unset one unset.
@@ -1194,7 +1194,7 @@ class SettingsFormController extends ChangeNotifier {
 
   void clearSecret(String key) {
     final spec = _byKey[key];
-    if (spec == null || !spec.isSecret) return;
+    if (spec == null || !spec.isSecret || isReadOnly(key)) return;
     _serverErrors.remove(key);
     _secretEdits[key] = _SecretEdit.clearEdit;
     _dirty.add(key);
@@ -1270,6 +1270,12 @@ class SettingsFormController extends ChangeNotifier {
   SettingsSnapshot get snapshot {
     final secretWrites = <String, Object?>{};
     for (final entry in _secretEdits.entries) {
+      // Mirror `writableKeys`: a policy-locked, derived or never-apply secret
+      // belongs to the backend. Its edit must not reach the PUT as a `secrets`
+      // entry — that would clear or overwrite a value the client does not own,
+      // silently loosening a policy lock. Secrets are not in `_values`, so the
+      // `values` filter alone cannot protect them.
+      if (isBackendOwned(entry.key)) continue;
       final edit = entry.value;
       secretWrites[entry.key] =
           edit.kind == _SecretEditKind.clear ? null : edit.value;

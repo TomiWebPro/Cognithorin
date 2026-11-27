@@ -754,6 +754,49 @@ void main() {
       expect(c.hasChanges, isFalse);
       expect(c.snapshot.toPayload()['values'], isEmpty);
     });
+
+    test('backend-owned secrets reject edits and never enter secretWrites', () {
+      // `setValue` guards backend-owned fields, but the secret entry points
+      // must too: a policy lock may tighten a secret after other values have
+      // been edited, and a PUT must never carry a write for a field the client
+      // does not own (that would silently loosen or clear a locked secret).
+      final c = SettingsFormController.fromDescriptor(
+        fieldJson: [
+          {'key': 'normal', 'type': 'string', 'default': 'ok'},
+          {
+            'key': 'locked_token',
+            'type': 'secret',
+            'locked': true,
+            'locked_reason': 'global_policy',
+          },
+          {'key': 'derived_token', 'type': 'password'},
+          {'key': 'never_token', 'type': 'secret', 'apply': 'never'},
+        ],
+        resolvedFields: [
+          {'key': 'locked_token', 'is_set': true},
+          {'key': 'derived_token', 'is_set': true, 'source': 'derived'},
+          {'key': 'never_token', 'is_set': true},
+        ],
+      );
+
+      expect(c.isReadOnly('locked_token'), isTrue);
+      expect(c.isReadOnly('derived_token'), isTrue);
+      expect(c.isReadOnly('never_token'), isTrue);
+
+      for (final key in ['locked_token', 'derived_token', 'never_token']) {
+        c.setSecretValue(key, 'loosened');
+        c.clearSecret(key);
+        expect(c.secretDraft(key), isNull, reason: key);
+        expect(c.hasSecretClear(key), isFalse, reason: key);
+      }
+
+      c.setValue('normal', 'changed');
+      final snapshot = c.snapshot;
+      expect(snapshot.secretWrites, isEmpty);
+      expect(snapshot.dirtyKeys, {'normal'});
+      expect(snapshot.toPayload(), isNot(contains('secrets')));
+      expect(snapshot.toPayload()['values'], {'normal': 'changed'});
+    });
   });
 
   group('preserved unknown fields', () {
