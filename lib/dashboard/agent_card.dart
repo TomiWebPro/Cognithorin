@@ -41,6 +41,26 @@ class AgentCard extends StatelessWidget {
     }
   }
 
+  /// Text colour for the status pill. The saturated [Colors.green] used for
+  /// the dot only reaches ~2.3:1 against the pale pill fill, so the label was
+  /// the least readable copy on the card even though it names the agent's
+  /// actual state. Use a darker variant in light mode (and a lighter one in
+  /// dark mode) that stays above the 4.5:1 normal-text threshold while the dot
+  /// keeps the familiar status hue.
+  Color _statusTextColor(String status, Brightness brightness) {
+    final isDark = brightness == Brightness.dark;
+    switch (status) {
+      case 'active':
+        return isDark ? const Color(0xFFA5D6A7) : const Color(0xFF1B5E20);
+      case 'paused':
+        return isDark ? const Color(0xFFEF9A9A) : const Color(0xFFB71C1C);
+      case 'idle':
+        return isDark ? const Color(0xFFFFCC80) : const Color(0xFF8A4B00);
+      default:
+        return isDark ? const Color(0xFFE0E0E0) : const Color(0xFF424242);
+    }
+  }
+
   String _statusLabel(String status) {
     switch (status) {
       case 'active':
@@ -72,6 +92,7 @@ class AgentCard extends StatelessWidget {
     final a = runtime.agent;
     final theme = Theme.of(context);
     final statusColor = _statusColor(a.status);
+    final isDark = theme.brightness == Brightness.dark;
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -114,7 +135,7 @@ class AgentCard extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
-                        color: statusColor,
+                        color: _statusTextColor(a.status, theme.brightness),
                       ),
                     ),
                   ),
@@ -156,41 +177,72 @@ class AgentCard extends StatelessWidget {
               // crash already guarded against in the connect card and the
               // dashboard/stats detail rows. Flow the chips onto a second line
               // instead of overflowing so every count stays visible.
+              // Each count carries its noun. The old row was a set of bare
+              // glyphs plus `1 1 0 0/0`: a reader could not tell whether `1`
+              // meant notes, diary entries, alarms or tabs, so the state was
+              // technically present but not observable. The tooltip keeps the
+              // longer explanation (and the enabled/installed order) available
+              // without widening the row.
               Wrap(
-                spacing: 12,
+                spacing: 14,
                 runSpacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  _miniChip(theme, Icons.note, '${runtime.notesCount}'),
-                  _miniChip(theme, Icons.book, '${runtime.diaryCount}'),
-                  _miniChip(theme, Icons.alarm, '${runtime.alarmsCount}'),
-                  _miniChip(theme, Icons.apps, '${runtime.enabledAppsCount}/${runtime.installedAppsCount}'),
-                  Text(
-                    'CW: ${a.contextWindow}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.outline,
-                      fontSize: 11,
-                    ),
-                  ),
+                  _statChip(theme, Icons.note_outlined, 'Notes',
+                      '${runtime.notesCount}', 'Notes saved for this agent'),
+                  _statChip(theme, Icons.book_outlined, 'Diary',
+                      '${runtime.diaryCount}', 'Diary entries for this agent'),
+                  _statChip(theme, Icons.alarm, 'Alarms',
+                      '${runtime.alarmsCount}', 'Active alarms for this agent'),
+                  _statChip(theme, Icons.apps, 'Apps',
+                      '${runtime.enabledAppsCount}/${runtime.installedAppsCount}',
+                      'Enabled of installed apps for this agent'),
+                  _statChip(theme, Icons.data_usage, 'Context',
+                      '${a.contextWindow}', 'Context window (tokens)'),
                 ],
               ),
               if (runtime.installedAppsCount == 0)
+                // Warning palette is explicit rather than a light transparent
+                // amber: the previous `amber` text on a 15 % amber fill was
+                // 1.94:1, the weakest copy on the screen, on the one line that
+                // says the agent cannot run commands. These pairs measure
+                // ~6.8:1 (light) / ~9.3:1 (dark).
                 Container(
                   margin: const EdgeInsets.only(top: 8),
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                   decoration: BoxDecoration(
-                    color: Colors.amber.withValues(alpha: 0.15),
+                    color: isDark ? const Color(0xFF3A2E12) : const Color(0xFFFFF4D6),
                     borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: Colors.amber.withValues(alpha: 0.4)),
+                    border: Border.all(
+                      color: isDark
+                          ? const Color(0xFF8A6D1F)
+                          : const Color(0xFFE0A800),
+                    ),
                   ),
                   child: Row(
                     children: [
-                      Icon(Icons.warning_amber_rounded, size: 16, color: Colors.amber.shade700),
+                      Icon(
+                        Icons.warning_amber_rounded,
+                        size: 16,
+                        color: isDark
+                            ? const Color(0xFFFFD180)
+                            : const Color(0xFF7A4A00),
+                      ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          'No apps installed — agent cannot execute commands',
-                          style: TextStyle(fontSize: 12, color: Colors.amber.shade800),
+                          // Say the scope out loud: Settings ▸ Apps lists the
+                          // backend catalog, not this agent's installations,
+                          // and the old copy read as if the catalog were empty
+                          // too.
+                          'No apps installed for this agent — it cannot execute commands. Install apps in Settings ▸ Apps.',
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.3,
+                            color: isDark
+                                ? const Color(0xFFFFD180)
+                                : const Color(0xFF7A4A00),
+                          ),
                         ),
                       ),
                     ],
@@ -270,20 +322,35 @@ class AgentCard extends StatelessWidget {
     );
   }
 
-  Widget _miniChip(ThemeData theme, IconData icon, String label) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(icon, size: 14, color: theme.colorScheme.onSurfaceVariant),
-        const SizedBox(width: 4),
-        Text(
-          label,
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-            fontWeight: FontWeight.w500,
+  Widget _statChip(ThemeData theme, IconData icon, String noun, String value,
+      String tooltip) {
+    return Tooltip(
+      message: tooltip,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: theme.colorScheme.onSurfaceVariant),
+          const SizedBox(width: 4),
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: '$noun ',
+                  style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+                ),
+                TextSpan(
+                  text: value,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              fontSize: 12,
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

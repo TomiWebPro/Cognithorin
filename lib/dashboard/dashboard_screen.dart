@@ -748,18 +748,42 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                         // the dialog. [_retry] issues a fresh request through
                         // the same provider the error-state Retry uses.
                         ? Center(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text('Context is empty',
-                                    style: Theme.of(context).textTheme.bodyMedium),
-                                const SizedBox(height: 8),
-                                OutlinedButton.icon(
-                                  onPressed: _retry,
-                                  icon: const Icon(Icons.refresh, size: 18),
-                                  label: const Text('Refresh'),
-                                ),
-                              ],
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(Icons.description_outlined,
+                                      size: 40,
+                                      color: Theme.of(context).colorScheme.outline),
+                                  const SizedBox(height: 12),
+                                  Text('No rebuilt context yet',
+                                      style: Theme.of(context).textTheme.titleSmall),
+                                  const SizedBox(height: 6),
+                                  // "Context is empty" with no reason read as a
+                                  // client bug when the agent clearly had notes
+                                  // and past actions. State what the backend
+                                  // actually means: the rebuilt context lives
+                                  // only on the backend and is produced when
+                                  // the agent runs a turn.
+                                  Text(
+                                    'The backend has not rebuilt this agent\'s context yet. '
+                                    'Context is assembled from its tabs, notes and past actions '
+                                    'when the agent runs its next turn.',
+                                    textAlign: TextAlign.center,
+                                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                          height: 1.4,
+                                        ),
+                                  ),
+                                  const SizedBox(height: 12),
+                                  OutlinedButton.icon(
+                                    onPressed: _retry,
+                                    icon: const Icon(Icons.refresh, size: 18),
+                                    label: const Text('Refresh'),
+                                  ),
+                                ],
+                              ),
                             ),
                           )
                         : SingleChildScrollView(
