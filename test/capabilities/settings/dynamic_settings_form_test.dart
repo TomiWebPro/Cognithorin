@@ -1527,4 +1527,43 @@ void main() {
       expect(submitted!.toPayload()['values']['legacy_mode'], 'changed');
     });
   });
+
+  group('keyboard input is not silently rewritten', () {
+    testWidgets('technical text and secret inputs disable autocorrect, '
+        'suggestions and sentence-case capitalisation', (tester) async {
+      configureView(tester);
+      final controller = SettingsFormController.fromDescriptor(
+        fieldJson: [
+          {
+            'key': 'endpoint',
+            'type': 'string',
+            'label': 'Endpoint',
+            'pattern': r'^https://',
+            'required': true,
+          },
+          {'key': 'api_key', 'type': 'secret', 'label': 'API key'},
+        ],
+      );
+      await tester.pumpWidget(_form(controller));
+
+      // A mobile keyboard's default sentence capitalisation would turn
+      // `https://…` into `Https://…` (failing this field's own pattern) and a
+      // typed secret such as `hunter2` into `Hunter2`, silently corrupting a
+      // credential with no hint that the input was altered. Technical settings
+      // and secrets must request byte-for-byte input, exactly like the shared
+      // PasswordField/AppTextField primitives do.
+      for (final key in ['endpoint', 'api_key']) {
+        final editable = tester.widget<EditableText>(find.descendant(
+          of: _input(key),
+          matching: find.byType(EditableText),
+        ));
+        expect(editable.textCapitalization, TextCapitalization.none,
+            reason: '$key must not be sentence-cased by the keyboard');
+        expect(editable.autocorrect, isFalse,
+            reason: '$key must not be autocorrected by the keyboard');
+        expect(editable.enableSuggestions, isFalse,
+            reason: '$key must not offer keyboard suggestions');
+      }
+    });
+  });
 }

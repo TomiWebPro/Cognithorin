@@ -499,6 +499,13 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
           controller: controller,
           obscureText: hidden,
           readOnly: _c.isReadOnly(spec.key),
+          // Secrets must arrive byte-for-byte. The keyboard's default
+          // sentence capitalisation and autocorrect would silently rewrite a
+          // typed credential (`hunter2` -> `Hunter2`) and could leak it into a
+          // learned dictionary — the same defensiveness PasswordField applies.
+          textCapitalization: TextCapitalization.none,
+          autocorrect: false,
+          enableSuggestions: false,
           validator: (value) => _c.validateSecret(spec.key, value ?? ''),
           onChanged: (value) =>
               _runUiEdit(() => _c.setSecretValue(spec.key, value)),
@@ -524,6 +531,14 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
     return TextFormField(
       controller: controller,
       readOnly: _c.isReadOnly(spec.key),
+      // Settings values are technical identifiers — URLs, paths, host lists,
+      // enum keys, JSON. A keyboard's default sentence casing and autocorrect
+      // would rewrite the first character (`https://` -> `Https://`) and fail
+      // the descriptor's own pattern, so request byte-for-byte input like the
+      // shared AppTextField primitive does.
+      textCapitalization: TextCapitalization.none,
+      autocorrect: false,
+      enableSuggestions: false,
       maxLines: structured || spec.type == SettingsFieldType.json
           ? 3
           : (spec.multiline ? 3 : 1),
