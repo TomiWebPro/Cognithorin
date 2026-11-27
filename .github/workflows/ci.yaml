@@ -67,6 +67,13 @@ jobs:
         # secret, conditional field, and an explicit unsupported state for a
         # future descriptor. Mutating a fixture fails loudly.
         run: flutter test test/contracts/descriptor_fixtures_test.dart --reporter expanded
+      - name: Contract harness self-test
+        # Exercises the harness itself end to end against a synthetic backend
+        # and frontend in temp dirs: DB-path redirection, OpenAPI extraction,
+        # route normalisation and drift detection. Needs no live backend,
+        # credentials or FastAPI install; a regression here would silently
+        # break every downstream drift guard.
+        run: python3 -m unittest discover -s tool/tests -p 'test_*.py' -v
       # Refresh the baseline locally after bumping the backend checkout:
       #   python3 tool/contract_baseline.py generate --backend /path/to/Cognithor
       #   python3 tool/contract_baseline.py check --backend /path/to/Cognithor
