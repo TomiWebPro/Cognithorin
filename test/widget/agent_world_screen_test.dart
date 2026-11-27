@@ -575,6 +575,18 @@ void main() {
         find.text('None reported — no live run stream available'),
         findsOneWidget,
       );
+      // App-contributed and tool-observation panes are also absent from the
+      // backend, so the composed world names them rather than dropping them.
+      expect(
+        find.text('App-contributed tasks and progress — unavailable: '
+            'no backend surface API.'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Tool-call detail (parameters, results, errors, '
+            'retries) — unavailable:'),
+        findsOneWidget,
+      );
 
       // Past actions are shown honestly as backend-truncated excerpts, never
       // as a complete replayable history.

@@ -14,7 +14,9 @@ import '../theme/theme.dart';
 /// interface API and no approval API, so this pane never invents an active run,
 /// inference deltas or confirmation gates: where that data would appear, it
 /// shows an explicit unavailable notice instead (vision: "never hide agent
-/// state" — an absent capability is itself visible state).
+/// state" — an absent capability is itself visible state). The same rule covers
+/// app-contributed surfaces (mailbox, tasks), tool-call detail and reminders,
+/// for which the backend exposes no route at all.
 ///
 /// There are no controls here: no run/execute button, no tab open/close and no
 /// settings edit. Every read travels through the typed service layer backed by
@@ -194,6 +196,17 @@ class _UnavailablePanes extends StatelessWidget {
       'Live inference lane — unavailable: the backend has no event stream.',
       'Replayable event history — unavailable: the backend has no event stream.',
       'Approvals / confirmations — unavailable: no backend approval API.',
+      // App-contributed and tool-observation panes from the vision have no
+      // backend route at all: no /surfaces, /messages, /tasks or tool-history
+      // endpoint exists, and the catalog exposes no per-app surface descriptor.
+      // Name them explicitly rather than letting them vanish from the world.
+      'Communication / mailbox surfaces from enabled capabilities — '
+      'unavailable: no backend surface API.',
+      'App-contributed tasks and progress — unavailable: no backend surface API.',
+      'Tool-call detail (parameters, results, errors, retries) — unavailable: '
+      'no backend tool-history or event API.',
+      'Reminders and scheduled work beyond alarms — unavailable: no backend '
+      'schedule API.',
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
