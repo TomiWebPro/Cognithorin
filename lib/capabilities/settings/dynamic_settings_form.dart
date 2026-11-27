@@ -44,8 +44,24 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
   final _formKey = GlobalKey<FormState>();
   final _textControllers = <String, TextEditingController>{};
   final _obscured = <String, bool>{};
+  final _lastKnownValues = <String, Object?>{};
   bool _busy = false;
   String? _submitError;
+
+  /// Whether a submit has run validation at least once. A FormField caches the
+  /// error text its validator returned; `didChange` does not clear it and a
+  /// rebuilt validator closure is ignored unless `forceErrorText` changed. The
+  /// form therefore revalidates on edits only after the first submit: before
+  /// that, stay passive so typing does not surface errors on untouched fields.
+  bool _hasValidated = false;
+
+  /// True while an edit is being forwarded from an input to the controller.
+  /// The text box is the source of truth during a keystroke: re-encoding the
+  /// just-typed value back into it would replace partial input (a half-typed
+  /// JSON document becomes invalid and would be erased, a trailing comma on a
+  /// list would disappear, and the caret would jump). Only changes that did
+  /// not originate in this form are mirrored into the editors.
+  bool _applyingUiEdit = false;
 
   SettingsFormController get _c => widget.controller;
 
@@ -60,6 +76,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
         );
       }
       if (spec.isSecret) _obscured[spec.key] = true;
+      _lastKnownValues[spec.key] = _c.value(spec.key);
     }
   }
 
@@ -73,7 +90,56 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
   }
 
   void _onControllerChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    // Remember what changed in this notification before folding it into the
+    // baseline, so a change to one field never rewrites another field the user
+    // is still correcting (invalid text has no typed value to mirror).
+    final changed = <String>{};
+    for (final spec in _c.fields) {
+      final value = _c.value(spec.key);
+      if (!_sameValue(value, _lastKnownValues[spec.key])) {
+        changed.add(spec.key);
+      }
+      _lastKnownValues[spec.key] = value;
+    }
+    if (!_applyingUiEdit) _syncTextControllers(changed);
+    setState(() {});
+    // A corrected value removes the controller's local/server error, and
+    // setValue/setSecretValue clear a stale backend rejection. The FormField
+    // still holds the error text from the last validate(), so refresh it now
+    // instead of leaving a message on a field this form already accepts.
+    // All-or-nothing fields that are still invalid keep their own messages.
+    if (_hasValidated) _formKey.currentState?.validate();
+  }
+
+  /// Forward a user edit to the controller without treating it as an external
+  /// value change. See [_applyingUiEdit].
+  void _runUiEdit(void Function() edit) {
+    _applyingUiEdit = true;
+    try {
+      edit();
+    } finally {
+      _applyingUiEdit = false;
+    }
+  }
+
+  /// Keep the visible text equal to the typed state the form submits. The
+  /// controller is a public ChangeNotifier, so a caller may replace a value
+  /// after the form was built (merge a resolved read, apply a policy update,
+  /// resolve a conflict). Text controllers are seeded only in initState, so
+  /// without this the user would see the old value while [SettingsSnapshot]
+  /// carried the new one — a silent divergence between the form and its result.
+  /// Secrets are skipped: their editor is always empty and only explicit user
+  /// input is ever written back to the backend.
+  void _syncTextControllers(Set<String> changedKeys) {
+    for (final key in changedKeys) {
+      final spec = _c.spec(key);
+      if (spec == null || !_isTextual(spec)) continue;
+      final controller = _textControllers[key];
+      if (controller == null) continue;
+      final encoded = SettingsValueCodec.encode(spec, _c.value(key));
+      if (controller.text != encoded) controller.text = encoded;
+    }
   }
 
   List<SettingsFieldSpec> get _orderedFields {
@@ -120,7 +186,13 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
   }
 
   bool _isTextual(SettingsFieldSpec spec) {
-    if (spec.isSecret || spec.type == SettingsFieldType.boolean) return false;
+    // An unsupported contribution (unknown type, or an enum with no choices)
+    // has no editor and must never be seeded with a text controller — its value
+    // is shown read-only and is never written back.
+    if (spec.isUnsupported || spec.isSecret ||
+        spec.type == SettingsFieldType.boolean) {
+      return false;
+    }
     if (spec.type == SettingsFieldType.enumType && spec.options.isNotEmpty) {
       return false;
     }
@@ -259,6 +331,47 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
                     fontSize: 11, color: Theme.of(context).colorScheme.outline),
               ),
             ),
+          // A write-only secret never returns its value, so the backend's
+          // timestamp plus is_set is the only honest answer to "set, and when?"
+          // — including when another device set it (ACHIEVING_VISION.md §11,
+          // CAPABILITY_PLUGIN_API.md §7.1). Echo it verbatim; never reformat or
+          // invent a date, and never pull a secret value into this text.
+          if (_c.lastChangedAt(spec.key) case final String changedAt)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'Changed: $changedAt',
+                style: TextStyle(
+                    fontSize: 11, color: Theme.of(context).colorScheme.outline),
+              ),
+            ),
+          // Deprecation is backend-declared state about a still-effective value
+          // (CAPABILITY_PLUGIN_API.md §5/§12), not a local decision. Report both
+          // declarations verbatim on the exact field so the user can explain why
+          // a setting is on its way out and which key replaces it. Nothing here
+          // edits, hides or locks the field: only the backend decides when the
+          // value stops applying, so the submission payload is unchanged. The
+          // agent settings surface renders the same two declarations.
+          if (spec.deprecated)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'Deprecated',
+                style: TextStyle(
+                    fontSize: 11,
+                    color: Theme.of(context).colorScheme.tertiary),
+              ),
+            ),
+          if (spec.replacedBy != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'Replaced by: ${spec.replacedBy}',
+                style: TextStyle(
+                    fontSize: 11,
+                    color: Theme.of(context).colorScheme.tertiary),
+              ),
+            ),
           if (needsAttention)
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
@@ -268,11 +381,40 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
                     fontSize: 11, color: Theme.of(context).colorScheme.error),
               ),
             ),
+          // A resolved read sends the exact reason in `problems`/`warnings`.
+          // Dropping it leaves an invalid stored value as a dead end: the user
+          // cannot tell what to fix. Render the backend messages verbatim on
+          // the exact field (the agent settings surface does the same). Never
+          // invent a reason or change editability — the backend revalidates on
+          // write, so these explain rather than block. Only an invalid field
+          // shows them: a stale problem list on a now-valid field is noise.
+          if (needsAttention)
+            for (final problem in _c.fieldProblems(spec.key))
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(
+                  'Problem: $problem',
+                  style: TextStyle(
+                      fontSize: 11, color: Theme.of(context).colorScheme.error),
+                ),
+              ),
           if (locked && lockedReason != null)
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(
                 'Locked: $lockedReason',
+                style: TextStyle(
+                    fontSize: 11, color: Theme.of(context).colorScheme.error),
+              ),
+            ),
+          // A descriptor may declare the locking layer(s) without prose. Name
+          // them so a policy-locked value explains who locked it instead of
+          // showing an inert control with no reason (VISION principle 10).
+          if (spec.lockedBy.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'Locked by: ${spec.lockedBy.join(', ')}',
                 style: TextStyle(
                     fontSize: 11, color: Theme.of(context).colorScheme.error),
               ),
@@ -301,7 +443,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
   }
 
   Widget _buildInputBody(BuildContext context, SettingsFieldSpec spec) {
-    if (spec.type == SettingsFieldType.unknown) {
+    if (spec.isUnsupported) {
       return _unsupportedField(spec);
     }
     if (spec.isSecret) return _secretField(context, spec);
@@ -321,7 +463,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
       value: _c.value(spec.key) == true,
       onChanged: _c.isReadOnly(spec.key)
           ? null
-          : (value) => _c.setValue(spec.key, value ?? false),
+          : (value) => _runUiEdit(() => _c.setValue(spec.key, value ?? false)),
     );
   }
 
@@ -346,20 +488,28 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
       // Validate the controller value, not just the displayed selection: a
       // stale/out-of-schema value must surface inline and block the save rather
       // than being silently written back after the dropdown normalised itself.
-      validator: (_) => SettingsValidator.validate(
-        spec,
-        _c.value(spec.key),
-        required: _c.isRequired(spec.key),
-      ),
+      // Go through the controller so this field gets the same defensiveness as
+      // every other type — backend rejections surface here, and a field the
+      // user cannot correct does not fail the whole all-or-nothing save.
+      validator: (_) => _c.validateValue(spec.key),
       onChanged: _c.isReadOnly(spec.key)
           ? null
-          : (value) => _c.setValue(spec.key, value),
+          : (value) => _runUiEdit(() => _c.setValue(spec.key, value)),
     );
   }
 
   Widget _secretField(BuildContext context, SettingsFieldSpec spec) {
     final hidden = _obscured[spec.key] ?? true;
     final isSet = _c.isSecretSet(spec.key);
+    // The badge below is backend state, which cannot change until the write
+    // succeeds. A queued clear or a typed value is a *pending* change: the
+    // payload the save will send differs from the badge. Show that difference
+    // explicitly instead of leaving the user looking at a "Set" chip while a
+    // null write is staged (VISION: never hide state, and secrets stay honest
+    // about set/clear semantics). Only one of these can be true: typing a new
+    // value replaces a pending clear in the controller.
+    final pendingClear = _c.hasSecretClear(spec.key);
+    final pendingSet = _c.secretDraft(spec.key)?.trim().isNotEmpty ?? false;
     final controller = _textControllers.putIfAbsent(
       spec.key,
       () => TextEditingController(), // always empty — never prefilled
@@ -378,20 +528,39 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
               TextButton(
                 onPressed: _c.isReadOnly(spec.key)
                     ? null
-                    : () {
+                    : () => _runUiEdit(() {
                         controller.clear();
                         _c.clearSecret(spec.key);
-                      },
+                      }),
                 child: const Text('Clear'),
               ),
           ],
         ),
+        if (pendingClear || pendingSet)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Text(
+              pendingClear ? 'Will be cleared on save' : 'Will be set on save',
+              style: TextStyle(
+                fontSize: 11,
+                color: Theme.of(context).colorScheme.tertiary,
+              ),
+            ),
+          ),
         TextFormField(
           controller: controller,
           obscureText: hidden,
           readOnly: _c.isReadOnly(spec.key),
+          // Secrets must arrive byte-for-byte. The keyboard's default
+          // sentence capitalisation and autocorrect would silently rewrite a
+          // typed credential (`hunter2` -> `Hunter2`) and could leak it into a
+          // learned dictionary — the same defensiveness PasswordField applies.
+          textCapitalization: TextCapitalization.none,
+          autocorrect: false,
+          enableSuggestions: false,
           validator: (value) => _c.validateSecret(spec.key, value ?? ''),
-          onChanged: (value) => _c.setSecretValue(spec.key, value),
+          onChanged: (value) =>
+              _runUiEdit(() => _c.setSecretValue(spec.key, value)),
           decoration: _decoration(spec).copyWith(
             suffixIcon: IconButton(
               icon: Icon(hidden ? Icons.visibility : Icons.visibility_off,
@@ -414,12 +583,20 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
     return TextFormField(
       controller: controller,
       readOnly: _c.isReadOnly(spec.key),
+      // Settings values are technical identifiers — URLs, paths, host lists,
+      // enum keys, JSON. A keyboard's default sentence casing and autocorrect
+      // would rewrite the first character (`https://` -> `Https://`) and fail
+      // the descriptor's own pattern, so request byte-for-byte input like the
+      // shared AppTextField primitive does.
+      textCapitalization: TextCapitalization.none,
+      autocorrect: false,
+      enableSuggestions: false,
       maxLines: structured || spec.type == SettingsFieldType.json
           ? 3
           : (spec.multiline ? 3 : 1),
       keyboardType: _keyboardType(spec),
       validator: (value) => _c.validateText(spec.key, value ?? ''),
-      onChanged: (value) => _c.setText(spec.key, value),
+      onChanged: (value) => _runUiEdit(() => _c.setText(spec.key, value)),
       decoration: _decoration(spec).copyWith(
         helperText: structured
             ? (spec.type == SettingsFieldType.object
@@ -451,12 +628,17 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
   }
 
   Widget _unsupportedField(SettingsFieldSpec spec) {
+    // Name the reason so an enum with no options is not mistaken for a newer
+    // type the host has never heard of. Either way the value is preserved and
+    // explained, never silently coerced into an editable string.
+    final reason = spec.type == SettingsFieldType.enumType
+        ? 'Enum has no declared choices'
+        : 'Unsupported field type (${spec.type.name})';
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(8),
         child: Text(
-          'Unsupported field type (${spec.type.name}). Value preserved: '
-          '${jsonEncode(_c.value(spec.key))}',
+          '$reason. Value preserved: ${jsonEncode(_c.value(spec.key))}',
           style: const TextStyle(fontSize: 11),
         ),
       ),
@@ -467,14 +649,45 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
       a == b || (a != null && b != null && a.toString() == b.toString());
 
   Future<void> _submit() async {
+    // Any submit attempt — including one rejected by local validation — has
+    // shown the user inline feedback, so later edits must keep every field's
+    // message in step with the controller (see _onControllerChanged).
+    _hasValidated = true;
     if (!_formKey.currentState!.validate()) return;
     setState(() {
       _busy = true;
       _submitError = null;
     });
     try {
-      await widget.onSubmit!(_c.snapshot);
-      if (mounted) _c.markSaved();
+      // Capture the exact edit set handed to the writer. A value changed while
+      // the request is in flight is not in this snapshot and must stay dirty
+      // after success — markSaved reconciles against it, not current state.
+      final submitted = _c.snapshot;
+      await widget.onSubmit!(submitted);
+      if (mounted) {
+        _c.markSaved(submitted);
+        // FormField caches its errorText; clearing the controller's server
+        // errors alone does not redraw the old inline messages. Revalidate so
+        // a retry that succeeded actually shows a clean form.
+        _formKey.currentState?.validate();
+      }
+    } on SettingsSaveException catch (e) {
+      if (!mounted) return;
+      _c.applyServerErrors(e.fieldErrors);
+      // Applying errors updates controller state, but FormField keeps its old
+      // errorText until validate() runs. Surface the backend's reasons on the
+      // exact fields now instead of leaving only a generic banner.
+      _formKey.currentState?.validate();
+      // A conflict is a form-level failure with no bad field of its own. Show
+      // which fields changed meanwhile rather than a generic rejection: the
+      // caller keeps the draft and can let the user merge/reload, then rebase
+      // the revision explicitly before retrying.
+      final conflict = e is SettingsRevisionConflict ? e : null;
+      final changed = conflict?.changedFields ?? const <String>[];
+      setState(() => _submitError = changed.isEmpty
+          ? e.message
+          : '${e.message}. Changed on server: ${changed.join(', ')}. '
+              'Review before retrying.');
     } catch (e) {
       if (mounted) setState(() => _submitError = e.toString());
     } finally {

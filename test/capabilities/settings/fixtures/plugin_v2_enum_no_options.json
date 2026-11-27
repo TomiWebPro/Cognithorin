@@ -1,0 +1,25 @@
+{
+  "schema_version": 2,
+  "plugin": {
+    "id": "example_no_options",
+    "name": "Descriptor with a choiceless enum"
+  },
+  "installation_settings": {
+    "fields": [
+      {
+        "key": "mode",
+        "type": "enum",
+        "label": "Mode",
+        "default": "basic",
+        "apply": "immediate"
+      },
+      {
+        "key": "endpoint",
+        "type": "string",
+        "label": "Endpoint",
+        "default": "https://example.com",
+        "apply": "immediate"
+      }
+    ]
+  }
+}
