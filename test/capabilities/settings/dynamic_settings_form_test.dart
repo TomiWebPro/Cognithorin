@@ -84,6 +84,14 @@ List<dynamic> _stringyListFields() {
       as List<dynamic>;
 }
 
+List<dynamic> _deprecatedFields() {
+  final fixture = jsonDecode(File(
+          'test/capabilities/settings/fixtures/plugin_v2_deprecated.json')
+      .readAsStringSync()) as Map<String, dynamic>;
+  return (fixture['installation_settings'] as Map<String, dynamic>)['fields']
+      as List<dynamic>;
+}
+
 Map<String, dynamic> _lockedFixture() => jsonDecode(File(
         'test/capabilities/settings/fixtures/plugin_v2_locked.json')
     .readAsStringSync()) as Map<String, dynamic>;
@@ -1437,5 +1445,86 @@ void main() {
             of: _field('max_rows'), matching: find.textContaining('Problem:')),
         findsNothing);
     expect(find.textContaining('SECRET-PROBLEM-MUST-NOT-RENDER'), findsNothing);
+  });
+
+  group('deprecated field declarations', () {
+    testWidgets('deprecation and its replacement render on the exact field',
+        (tester) async {
+      configureView(tester);
+      final controller = SettingsFormController.fromDescriptor(
+          fieldJson: _deprecatedFields());
+      await tester.pumpWidget(_form(controller));
+
+      // The descriptor declares both facts; the form echoes them verbatim on
+      // the field they describe, matching the agent settings surface, so the
+      // user can explain that the value still applies but is on its way out.
+      expect(
+        find.descendant(
+            of: _field('legacy_mode'), matching: find.text('Deprecated')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+            of: _field('legacy_mode'),
+            matching: find.text('Replaced by: mode')),
+        findsOneWidget,
+      );
+      expect(
+          find.descendant(
+              of: _field('mode'), matching: find.text('Deprecated')),
+          findsNothing);
+    });
+
+    testWidgets('a malformed replacement is not fabricated into a key',
+        (tester) async {
+      configureView(tester);
+      final controller = SettingsFormController.fromDescriptor(
+          fieldJson: _deprecatedFields());
+      await tester.pumpWidget(_form(controller));
+
+      // `deprecated: "true"` is still honoured, but `replaced_by: 42` is not a
+      // field key: only the deprecation is shown, never "Replaced by: 42".
+      expect(
+        find.descendant(
+            of: _field('legacy_note'), matching: find.text('Deprecated')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+            of: _field('legacy_note'),
+            matching: find.textContaining('Replaced by:')),
+        findsNothing,
+      );
+    });
+
+    testWidgets('a deprecated field stays editable and its value is submitted',
+        (tester) async {
+      configureView(tester);
+      SettingsSnapshot? submitted;
+      final controller = SettingsFormController.fromDescriptor(
+          fieldJson: _deprecatedFields());
+      await tester.pumpWidget(_form(controller, onSubmit: (s) async {
+        submitted = s;
+      }));
+
+      final input = find.descendant(
+          of: _input('legacy_mode'), matching: find.byType(TextFormField));
+      expect(
+        tester.widget<TextField>(
+          find.descendant(of: _input('legacy_mode'), matching: find.byType(TextField)),
+        ).readOnly,
+        isFalse,
+      );
+      await tester.enterText(input, 'changed');
+      await tester.ensureVisible(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+
+      // Deprecation is a declaration, not a lock or a backend-owned value: the
+      // backend alone decides when the setting stops applying.
+      expect(submitted, isNotNull);
+      expect(submitted!.toPayload()['values']['legacy_mode'], 'changed');
+    });
   });
 }

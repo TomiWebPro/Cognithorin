@@ -170,6 +170,14 @@ class SettingsFieldSpec {
   final List<String> lockedBy;
   final bool deprecated;
 
+  /// The key the descriptor says replaces this one (`replaced_by` in §5 and §12
+  /// of the capability plugin contract). Carried verbatim and never used to
+  /// rewrite or drop the stored value: deprecation is backend-declared state
+  /// about a still-effective field, and only the backend decides when it stops
+  /// applying. A malformed (non-string) declaration is ignored rather than
+  /// turned into a fabricated replacement key.
+  final String? replacedBy;
+
   const SettingsFieldSpec({
     required this.key,
     required this.type,
@@ -200,6 +208,7 @@ class SettingsFieldSpec {
     this.lockedReason,
     this.lockedBy = const [],
     this.deprecated = false,
+    this.replacedBy,
   });
 
   factory SettingsFieldSpec.fromJson(dynamic raw) {
@@ -239,6 +248,9 @@ class SettingsFieldSpec {
           : null,
       lockedBy: _lockLayers(map['locked_by']),
       deprecated: _coerceBool(map['deprecated']),
+      replacedBy: map['replaced_by'] is String
+          ? map['replaced_by'] as String
+          : null,
     );
   }
 

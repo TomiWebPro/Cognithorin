@@ -312,6 +312,33 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
                     fontSize: 11, color: Theme.of(context).colorScheme.outline),
               ),
             ),
+          // Deprecation is backend-declared state about a still-effective value
+          // (CAPABILITY_PLUGIN_API.md §5/§12), not a local decision. Report both
+          // declarations verbatim on the exact field so the user can explain why
+          // a setting is on its way out and which key replaces it. Nothing here
+          // edits, hides or locks the field: only the backend decides when the
+          // value stops applying, so the submission payload is unchanged. The
+          // agent settings surface renders the same two declarations.
+          if (spec.deprecated)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'Deprecated',
+                style: TextStyle(
+                    fontSize: 11,
+                    color: Theme.of(context).colorScheme.tertiary),
+              ),
+            ),
+          if (spec.replacedBy != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'Replaced by: ${spec.replacedBy}',
+                style: TextStyle(
+                    fontSize: 11,
+                    color: Theme.of(context).colorScheme.tertiary),
+              ),
+            ),
           if (needsAttention)
             Padding(
               padding: const EdgeInsets.only(bottom: 4),

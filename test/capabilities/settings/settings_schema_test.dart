@@ -36,6 +36,10 @@ List<dynamic> get _stringyListFields =>
 List<dynamic> get _lockedFields => (_fixture('plugin_v2_locked.json')
         ['installation_settings'] as Map<String, dynamic>)['fields'] as List<dynamic>;
 
+List<dynamic> get _deprecatedFields =>
+    (_fixture('plugin_v2_deprecated.json')['installation_settings']
+        as Map<String, dynamic>)['fields'] as List<dynamic>;
+
 List<dynamic> get _lockedResolved =>
     (_fixture('plugin_v2_locked.json')['resolved'] as Map<String, dynamic>)['fields']
         as List<dynamic>;
@@ -1373,6 +1377,40 @@ void main() {
       expect(c.value('legacy_flag'), isNull);
       expect(c.spec('legacy_flag'), isNull);
       expect(c.snapshot.toPayload()['values'], isNot(contains('legacy_flag')));
+    });
+  });
+
+  group('deprecated field declarations', () {
+    test('deprecated and replaced_by are read verbatim, malformed values ignored',
+        () {
+      final specs = _deprecatedFields.map(SettingsFieldSpec.fromJson).toList();
+      final legacy = specs.firstWhere((f) => f.key == 'legacy_mode');
+      expect(legacy.deprecated, isTrue);
+      expect(legacy.replacedBy, 'mode');
+
+      // The flag arrives as a JSON string, which the shared wire-flag reader
+      // still honours. A non-string replacement is not a key: dropping it is
+      // safer than fabricating "42" as the field that replaces this one.
+      final stringy = specs.firstWhere((f) => f.key == 'legacy_note');
+      expect(stringy.deprecated, isTrue);
+      expect(stringy.replacedBy, isNull);
+
+      // An ordinary field carries neither declaration, so nothing is invented.
+      final current = specs.firstWhere((f) => f.key == 'mode');
+      expect(current.deprecated, isFalse);
+      expect(current.replacedBy, isNull);
+    });
+
+    test('deprecation is informational: the field stays writable and is submitted',
+        () {
+      final c = SettingsFormController.fromDescriptor(fieldJson: _deprecatedFields);
+      expect(c.isReadOnly('legacy_mode'), isFalse);
+      expect(c.isLocked('legacy_mode'), isFalse);
+
+      c.setValue('legacy_mode', 'changed');
+      expect(c.isDirty('legacy_mode'), isTrue);
+      final payload = c.snapshot.toPayload();
+      expect(payload['values']['legacy_mode'], 'changed');
     });
   });
 
