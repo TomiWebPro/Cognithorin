@@ -1926,4 +1926,52 @@ void main() {
       expect(c.configRevision, 7);
     });
   });
+
+  group('empty structured text stays a typed collection', () {
+    test('decode empties to the declared JSON shape, never a null', () {
+      // CAPABILITY_PLUGIN_API.md §7.2: explicit null is a *clear* and is only
+      // meaningful for nullable or secret fields. Emptying a list/object editor
+      // means "an empty list/object", not "clear this field" — the old config
+      // dialog's _parseConfigValue sent [] / {} for exactly this case.
+      expect(SettingsValueCodec.decode(_spec('exclude_dirs'), '').value,
+          isEmpty);
+      expect(SettingsValueCodec.decode(_spec('exclude_dirs'), '').value,
+          isA<List>());
+      expect(SettingsValueCodec.decode(_spec('headers'), '').value, isEmpty);
+      expect(SettingsValueCodec.decode(_spec('headers'), '').value, isA<Map>());
+      expect(SettingsValueCodec.decode(_typeSpec('weights'), '').value,
+          isA<List>());
+      // Comma-separated list types are arrays on the wire too.
+      for (final key in ['hosts', 'tags']) {
+        final spec = key == 'hosts' ? _spec('hosts') : _typeSpec('tags');
+        final decoded = SettingsValueCodec.decode(spec, '');
+        expect(decoded.error, isNull);
+        expect(decoded.value, isA<List>());
+        expect(decoded.value, isEmpty);
+      }
+    });
+
+    test('erasing a list still enforces min_items and writes an empty array',
+        () {
+      final c = SettingsFormController.fromDescriptor(fieldJson: _v2Fields);
+      // min_items is a descriptor constraint on the collection; a blank editor
+      // must not short-circuit it as if the field were simply absent.
+      expect(c.validateText('exclude_dirs', ''), 'Select at least 1 items');
+
+      final cNoMin = SettingsFormController.fromDescriptor(fieldJson: [
+        {
+          'key': 'hosts',
+          'type': 'host_list',
+          'default': ['localhost'],
+        },
+      ]);
+      cNoMin.setText('hosts', '');
+      expect(cNoMin.value('hosts'), isEmpty);
+      expect(cNoMin.value('hosts'), isA<List>());
+      expect(cNoMin.isDirty('hosts'), isTrue);
+      final payload = cNoMin.snapshot.toPayload()['values'] as Map<String, dynamic>;
+      expect(payload['hosts'], isEmpty);
+      expect(payload['hosts'], isA<List>());
+    });
+  });
 }

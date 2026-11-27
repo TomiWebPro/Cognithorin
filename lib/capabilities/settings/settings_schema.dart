@@ -573,7 +573,27 @@ class SettingsValueCodec {
   static ({Object? value, String? error}) decode(
       SettingsFieldSpec spec, String text) {
     final trimmed = text.trim();
-    if (trimmed.isEmpty) return (value: null, error: null);
+    if (trimmed.isEmpty) {
+      // An emptied structured editor means "no items", not "clear the field".
+      // The settings PUT reads an explicit null as a clear and only allows that
+      // for nullable or secret fields (CAPABILITY_PLUGIN_API.md §7.2); the old
+      // config dialog sent [] / {} for exactly this case. Returning null here
+      // also short-circuits min_items validation, so a list that must hold at
+      // least one item could be emptied and saved without an inline error.
+      // Scalar and json fields keep the unchanged/null semantics they have.
+      switch (spec.type) {
+        case SettingsFieldType.list:
+        case SettingsFieldType.array:
+          return (value: <dynamic>[], error: null);
+        case SettingsFieldType.object:
+          return (value: <String, dynamic>{}, error: null);
+        case SettingsFieldType.hostList:
+        case SettingsFieldType.stringList:
+          return (value: <String>[], error: null);
+        default:
+          return (value: null, error: null);
+      }
+    }
     switch (spec.type) {
       case SettingsFieldType.integer:
         // Accept both `20` and JSON's `20.0` when it is a whole number; a

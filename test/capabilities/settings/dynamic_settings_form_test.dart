@@ -1403,6 +1403,61 @@ void main() {
     expect(submitted, isFalse);
   });
 
+  testWidgets('emptying list editors keeps typed arrays, not null clears',
+      (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final controller = SettingsFormController.fromDescriptor(fieldJson: [
+      {
+        'key': 'tags',
+        'type': 'string_list',
+        'default': ['a'],
+        'min_items': 1,
+      },
+      {'key': 'hosts', 'type': 'host_list', 'default': ['localhost']},
+    ]);
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      received = snapshot;
+    }));
+
+    await tester.enterText(
+      find.descendant(of: _input('tags'), matching: find.byType(EditableText)),
+      '',
+    );
+    await tester.enterText(
+      find.descendant(of: _input('hosts'), matching: find.byType(EditableText)),
+      '',
+    );
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    // A blank box is an empty collection, so min_items still applies inline
+    // instead of being silently skipped as an absent value.
+    expect(find.text('Select at least 1 items'), findsOneWidget);
+    expect(received, isNull);
+    expect(controller.value('tags'), isA<List>());
+    expect(controller.value('hosts'), isA<List>());
+    expect(controller.value('hosts'), isEmpty);
+
+    // Fixing the constrained field must not turn the other blank list into an
+    // explicit null write: the settings PUT reads null as "clear", which is not
+    // valid for a non-nullable array field (CAPABILITY_PLUGIN_API.md §7.2).
+    await tester.enterText(
+      find.descendant(of: _input('tags'), matching: find.byType(EditableText)),
+      'a',
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(received, isNotNull);
+    final payload = received!.toPayload()['values'] as Map<String, dynamic>;
+    expect(payload['hosts'], isA<List>());
+    expect(payload['hosts'], isEmpty);
+  });
+
   testWidgets('non-finite number input surfaces inline and blocks submit',
       (tester) async {
     configureView(tester);
