@@ -29,9 +29,10 @@ import 'friendly_error.dart';
 ///   also carries memory counts, alarms and installed-app counts
 ///   ([WorldStatusPane]) — its past-action excerpts are rendered by
 ///   [MemoryPane] instead; panes with no backend API — live inference,
-///   replayable history, approvals, app-contributed mailbox/task surfaces,
-///   tool-call detail and reminders — are shown there as explicitly
-///   unavailable rather than silently omitted;
+///   replayable history, approvals, per-tab interface/content, app-contributed
+///   mailbox/task surfaces, tool-call detail and reminders — are shown there as
+///   explicitly unavailable rather than silently omitted (the Open Tabs pane
+///   lists metadata only; the backend has no tab interface route);
 /// * memory: persisted notes (`GET /agents/{agent_id}/notes`), diary entries
 ///   (`GET /agents/{agent_id}/diary`) and the backend's truncated past-action
 ///   excerpts from the runtime snapshot (`AgentRuntime.recentActions`) — all

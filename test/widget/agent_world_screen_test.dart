@@ -572,6 +572,11 @@ void main() {
         findsOneWidget,
       );
       expect(
+        find.text('Per-tab interface / tab content — unavailable: no backend '
+            'interface API (Open Tabs lists metadata only).'),
+        findsOneWidget,
+      );
+      expect(
         find.text('None reported — no live run stream available'),
         findsOneWidget,
       );

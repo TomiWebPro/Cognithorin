@@ -96,6 +96,8 @@ void main() {
       'Live inference lane — unavailable: the backend has no event stream.',
       'Replayable event history — unavailable: the backend has no event stream.',
       'Approvals / confirmations — unavailable: no backend approval API.',
+      'Per-tab interface / tab content — unavailable: no backend interface '
+          'API (Open Tabs lists metadata only).',
       'Communication / mailbox surfaces from enabled capabilities — '
           'unavailable: no backend surface API.',
       'App-contributed tasks and progress — unavailable: no backend surface API.',

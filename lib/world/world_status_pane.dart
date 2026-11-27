@@ -196,6 +196,12 @@ class _UnavailablePanes extends StatelessWidget {
       'Live inference lane — unavailable: the backend has no event stream.',
       'Replayable event history — unavailable: the backend has no event stream.',
       'Approvals / confirmations — unavailable: no backend approval API.',
+      // The backend has no per-tab interface/content route: GET /tabs is an
+      // informational hint and GET /agents/{id}/tabs returns metadata only.
+      // The Open Tabs pane lists that metadata; the interface a tab renders
+      // cannot be observed, so name it instead of leaving a silent gap.
+      'Per-tab interface / tab content — unavailable: no backend interface '
+      'API (Open Tabs lists metadata only).',
       // App-contributed and tool-observation panes from the vision have no
       // backend route at all: no /surfaces, /messages, /tasks or tool-history
       // endpoint exists, and the catalog exposes no per-app surface descriptor.
