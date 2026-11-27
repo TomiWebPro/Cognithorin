@@ -1,0 +1,902 @@
+import 'package:flutter/material.dart';
+
+import '../services/api_service/api_client.dart';
+import '../services/api_service/models.dart';
+import '../services/api_service/runtime_service.dart';
+
+/// The Agent World: a single surface for everything the backend knows about an
+/// agent.
+///
+/// The dashboard used to open a counter-only dialog that reported facts such as
+/// "Past Actions 15" (a retention *limit*, not a count) and hid every list the
+/// runtime already ships — notes, diary, alarms, tabs, recent actions and the
+/// rebuilt context. Selecting an agent must enter its world (VISION.md
+/// acceptance criteria 1-3, 9), so this screen renders those real backend rows
+/// instead of inventing state, and says honestly which panes the backend does
+/// not expose.
+class AgentWorldScreen extends StatefulWidget {
+  final ApiClient apiClient;
+
+  /// Snapshot the dashboard already holds, painted immediately. It is replaced
+  /// by a fresh `/agents/{id}/runtime` response as soon as that lands, so the
+  /// route never opens on a spinner when the list is already on screen.
+  final AgentRuntime initialRuntime;
+
+  const AgentWorldScreen({
+    super.key,
+    required this.apiClient,
+    required this.initialRuntime,
+  });
+
+  @override
+  State<AgentWorldScreen> createState() => _AgentWorldScreenState();
+}
+
+class _AgentWorldScreenState extends State<AgentWorldScreen> {
+  late final RuntimeService _runtimeService;
+  late AgentRuntime _runtime;
+
+  bool _refreshing = false;
+  String? _runtimeError;
+
+  String? _context;
+  String? _contextUpdatedAt;
+  String? _contextError;
+  bool _contextLoading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _runtimeService = RuntimeService(widget.apiClient);
+    _runtime = widget.initialRuntime;
+    _loadRuntime();
+    _loadContext();
+  }
+
+  Future<void> _loadRuntime() async {
+    if (mounted) setState(() => _runtimeError = null);
+    try {
+      final runtime =
+          await _runtimeService.getAgentRuntime(_runtime.agent.agentId);
+      if (!mounted) return;
+      setState(() {
+        _runtime = runtime;
+        _runtimeError = null;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _runtimeError = e.toString());
+    }
+  }
+
+  Future<void> _loadContext() async {
+    if (mounted) {
+      setState(() {
+        _contextLoading = true;
+        _contextError = null;
+      });
+    }
+    try {
+      final context =
+          await _runtimeService.getAgentContext(_runtime.agent.agentId);
+      if (!mounted) return;
+      setState(() {
+        _context = context['context'] as String? ?? '';
+        _contextUpdatedAt = context['last_updated'] as String?;
+        _contextLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _contextError = e.toString();
+        _contextLoading = false;
+      });
+    }
+  }
+
+  /// Pull-to-refresh and the app-bar action both await fresh runtime + context
+  /// so the indicator covers real requests instead of a cached short-circuit.
+  Future<void> _refresh() async {
+    if (_refreshing) return;
+    setState(() => _refreshing = true);
+    try {
+      await Future.wait([_loadRuntime(), _loadContext()]);
+    } finally {
+      if (mounted) setState(() => _refreshing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final a = _runtime.agent;
+    return Scaffold(
+      appBar: AppBar(
+        titleSpacing: 0,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(a.name, overflow: TextOverflow.ellipsis),
+            Text(
+              'Agent World',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          IconButton(
+            icon: _refreshing
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.refresh),
+            tooltip: 'Refresh agent world',
+            onPressed: _refreshing ? null : _refresh,
+          ),
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: _refresh,
+        child: ListView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+          children: [
+            Center(
+              // Bound the world to a reading column on desktop. The old detail
+              // dialog stretched one label/value row across 1,324 px.
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 920),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_runtimeError != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 12),
+                        child: _InlineError(
+                          message:
+                              'Could not refresh this agent\'s state. Showing the last snapshot.\n$_runtimeError',
+                          onRetry: _loadRuntime,
+                        ),
+                      ),
+                    _overviewCard(theme),
+                    const SizedBox(height: 12),
+                    _liveLaneCard(theme),
+                    const SizedBox(height: 12),
+                    _tabsCard(theme),
+                    const SizedBox(height: 12),
+                    _contextCard(theme),
+                    const SizedBox(height: 12),
+                    _memoryCard(theme),
+                    const SizedBox(height: 12),
+                    _scheduleCard(theme),
+                    const SizedBox(height: 12),
+                    _capabilitiesCard(theme),
+                    const SizedBox(height: 12),
+                    _historyCard(theme),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Sections
+  // ---------------------------------------------------------------------------
+
+  Widget _overviewCard(ThemeData theme) {
+    final a = _runtime.agent;
+    return _WorldSection(
+      icon: Icons.dashboard_outlined,
+      title: 'Overview',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              _StatusPill(status: a.status),
+              if (a.modelRef != null)
+                Chip(
+                  avatar: const Icon(Icons.memory, size: 16),
+                  label: Text(a.modelRef!),
+                  visualDensity: VisualDensity.compact,
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          _FactRow(label: 'Agent ID', value: a.agentId),
+          _FactRow(label: 'Context window', value: '${a.contextWindow} tokens'),
+          _FactRow(
+            label: 'Past action limit',
+            value: '${a.maxPastActions} (retained by the backend)',
+          ),
+          if (a.backupModelRef != null)
+            _FactRow(label: 'Backup model', value: a.backupModelRef!),
+        ],
+      ),
+    );
+  }
+
+  Widget _liveLaneCard(ThemeData theme) {
+    final a = _runtime.agent;
+    return _WorldSection(
+      icon: Icons.sensors,
+      title: 'Current run',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Status: ${_statusLabel(a.status)}',
+            style: theme.textTheme.bodyMedium,
+          ),
+          const SizedBox(height: 6),
+          // The honest limitation: this client has no event stream yet. Saying
+          // so is better than a spinner that suggests a live lane is loading,
+          // and much better than fabricating deltas the backend never sent.
+          _Note(
+            'This client shows the latest backend snapshot and does not yet '
+            'connect to a live inference/tool event stream. Pull to refresh to '
+            'load the newest state. Reasoning is never fabricated when the '
+            'provider does not expose it.',
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _tabsCard(ThemeData theme) {
+    final tabs = _runtime.openTabs;
+    return _WorldSection(
+      icon: Icons.tab,
+      title: 'Open tabs',
+      trailing: Text('${tabs.length}', style: theme.textTheme.labelLarge),
+      child: tabs.isEmpty
+          ? const _EmptyState(
+              icon: Icons.tab_unselected,
+              title: 'No open tabs',
+              hint:
+                  'Tabs appear here after the agent opens an installed app. '
+                  'The rebuilt context is assembled from them on the next turn.',
+            )
+          : Column(
+              children: [
+                for (final tab in tabs)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.web_asset, size: 20),
+                    title: Text(
+                      tab.tabLabel?.isNotEmpty == true
+                          ? tab.tabLabel!
+                          : tab.tabId,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      'app ${tab.appId}'
+                      '${tab.isPersistent ? ' · persistent' : ''}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+            ),
+    );
+  }
+
+  Widget _contextCard(ThemeData theme) {
+    return _WorldSection(
+      icon: Icons.description_outlined,
+      title: 'Rebuilt context',
+      trailing: _contextLoading
+          ? const SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : null,
+      child: _contextLoading
+          ? const _Note('Loading the context the agent last saw…')
+          : _contextError != null
+              ? _InlineError(message: _contextError!, onRetry: _loadContext)
+              : (_context ?? '').isEmpty
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const _EmptyState(
+                          icon: Icons.description_outlined,
+                          title: 'No rebuilt context yet',
+                          hint:
+                              'The backend assembles context from the agent\'s '
+                              'tabs, notes and past actions when it runs its '
+                              'next turn.',
+                        ),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: OutlinedButton.icon(
+                            onPressed: _loadContext,
+                            icon: const Icon(Icons.refresh, size: 18),
+                            label: const Text('Check again'),
+                          ),
+                        ),
+                      ],
+                    )
+                  : Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (_contextUpdatedAt != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Text(
+                              'Last rebuilt ${_humanTime(_contextUpdatedAt)}',
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.surfaceContainerHighest
+                                .withValues(alpha: 0.45),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: SelectableText(
+                            _context!,
+                            style: const TextStyle(fontSize: 13, height: 1.5),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: OutlinedButton.icon(
+                            onPressed: _loadContext,
+                            icon: const Icon(Icons.refresh, size: 18),
+                            label: const Text('Refresh context'),
+                          ),
+                        ),
+                      ],
+                    ),
+    );
+  }
+
+  Widget _memoryCard(ThemeData theme) {
+    final notes = _runtime.notes;
+    return _WorldSection(
+      icon: Icons.psychology_outlined,
+      title: 'Memory',
+      trailing: Text(
+        'Notes ${_runtime.notesCount} · Diary ${_runtime.diaryCount}',
+        style: theme.textTheme.labelMedium?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('Notes', style: theme.textTheme.labelLarge),
+          const SizedBox(height: 4),
+          if (notes.isEmpty)
+            const _EmptyState(
+              icon: Icons.note_outlined,
+              title: 'No notes',
+              hint: 'Notes the agent keeps are listed here.',
+            )
+          else
+            for (final note in notes)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      note.title.isEmpty ? 'Untitled note' : note.title,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      note.content,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        height: 1.4,
+                      ),
+                    ),
+                    if (note.createdAt != null)
+                      Text(
+                        _humanTime(note.createdAt),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: theme.colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+          const Divider(),
+          Text('Latest diary', style: theme.textTheme.labelLarge),
+          const SizedBox(height: 4),
+          if (_runtime.latestDiary == null)
+            const _EmptyState(
+              icon: Icons.book_outlined,
+              title: 'No diary entries',
+              hint: 'The agent writes a diary entry after its turns.',
+            )
+          else
+            Text(
+              _runtime.latestDiary!,
+              style: theme.textTheme.bodyMedium?.copyWith(height: 1.4),
+            ),
+          if (_runtime.notesCount > notes.length)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                'Showing ${notes.length} of ${_runtime.notesCount} notes.',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _scheduleCard(ThemeData theme) {
+    final alarms = _runtime.alarms;
+    return _WorldSection(
+      icon: Icons.alarm,
+      title: 'Time and schedule',
+      trailing: Text('${alarms.length} alarms', style: theme.textTheme.labelMedium),
+      child: alarms.isEmpty
+          ? const _EmptyState(
+              icon: Icons.alarm_off,
+              title: 'No active alarms',
+              hint:
+                  'Agent-time and real-time alarms appear here once they are '
+                  'created for this agent.',
+            )
+          : Column(
+              children: [
+                for (final alarm in alarms)
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      alarm.timeType == 'real'
+                          ? Icons.schedule
+                          : Icons.hourglass_bottom,
+                      size: 20,
+                    ),
+                    title: Text(
+                      alarm.message.isEmpty ? 'Alarm' : alarm.message,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: Text(
+                      '${_humanTime(alarm.alarmTime)} · ${alarm.timeType} time'
+                      '${alarm.triggered ? ' · triggered' : ''}',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+              ],
+            ),
+    );
+  }
+
+  Widget _capabilitiesCard(ThemeData theme) {
+    final total = _runtime.installedAppsCount;
+    final enabled = _runtime.enabledAppsCount;
+    return _WorldSection(
+      icon: Icons.extension_outlined,
+      title: 'Capabilities',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _FactRow(label: 'Installed apps', value: '$total'),
+          _FactRow(label: 'Enabled apps', value: '$enabled'),
+          const SizedBox(height: 6),
+          Text(
+            total == 0
+                ? 'This agent has no apps installed, so it cannot execute app '
+                    'actions. Install and enable apps in Settings ▸ Apps.'
+                : enabled == 0
+                    ? 'Apps are installed but none are enabled, so they are not '
+                        'in the agent\'s context. Enable them in Settings ▸ Apps.'
+                    : 'Enabled apps contribute their tools, tabs and settings to '
+                        'this agent. Inspect or configure them in Settings ▸ Apps.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              height: 1.4,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _historyCard(ThemeData theme) {
+    final actions = _runtime.recentActions;
+    final limit = _runtime.agent.maxPastActions;
+    return _WorldSection(
+      icon: Icons.history,
+      title: 'History',
+      trailing: Text(
+        '${actions.length} of limit $limit',
+        style: theme.textTheme.labelMedium?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+      child: actions.isEmpty
+          ? const _EmptyState(
+              icon: Icons.history_toggle_off,
+              title: 'No recorded actions yet',
+              hint:
+                  'Past actions are written by the agent runtime after a turn '
+                  'and rendered here newest first.',
+            )
+          : Column(
+              children: [
+                for (final action in actions)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          margin: const EdgeInsets.only(top: 2),
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 8, vertical: 2),
+                          decoration: BoxDecoration(
+                            color: theme.colorScheme.secondaryContainer,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            action.role.isEmpty ? 'action' : action.role,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: theme.colorScheme.onSecondaryContainer,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                action.summary.isNotEmpty
+                                    ? action.summary
+                                    : action.content,
+                                style: theme.textTheme.bodyMedium,
+                              ),
+                              if (action.createdAt != null)
+                                Text(
+                                  _humanTime(action.createdAt),
+                                  style: theme.textTheme.labelSmall?.copyWith(
+                                    color: theme.colorScheme.onSurfaceVariant,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Formatting helpers
+  // ---------------------------------------------------------------------------
+
+  /// Render a backend ISO timestamp as readable local time.
+  ///
+  /// The old dialogs printed `2026-11-27T18:12:47.696352+00:00` (raw, with
+  /// microseconds) or wrapped it into five lines at narrow widths. Anything
+  /// unparseable (e.g. agent-time alarm strings) is shown verbatim.
+  static String _humanTime(String? raw) {
+    if (raw == null || raw.isEmpty) return '';
+    final parsed = DateTime.tryParse(raw);
+    if (parsed == null) return raw;
+    final local = parsed.toLocal();
+    const months = [
+      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+    ];
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    return '${months[local.month - 1]} ${local.day}, ${local.year} · $hh:$mm';
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Shared pieces
+// -----------------------------------------------------------------------------
+
+String _statusLabel(String status) {
+  switch (status) {
+    case 'active':
+      return 'Active';
+    case 'paused':
+      return 'Paused';
+    case 'idle':
+      return 'Idle';
+    default:
+      return status;
+  }
+}
+
+class _WorldSection extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final Widget? trailing;
+  final Widget child;
+
+  const _WorldSection({
+    required this.icon,
+    required this.title,
+    required this.child,
+    this.trailing,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Card(
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 20, color: theme.colorScheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: theme.textTheme.titleSmall?.copyWith(
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                ?trailing,
+              ],
+            ),
+            const SizedBox(height: 10),
+            child,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FactRow extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _FactRow({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            label,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              value,
+              textAlign: TextAlign.end,
+              style: theme.textTheme.bodySmall,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _StatusPill extends StatelessWidget {
+  final String status;
+
+  const _StatusPill({required this.status});
+
+  Color _dot(String status) {
+    switch (status) {
+      case 'active':
+        return Colors.green;
+      case 'paused':
+        return Colors.red;
+      case 'idle':
+        return Colors.orange;
+      default:
+        return Colors.grey;
+    }
+  }
+
+  /// Same contrast pair the dashboard card uses: the saturated hue is fine for
+  /// the dot but fails as 12 px text on the pale pill.
+  Color _text(String status, Brightness brightness) {
+    final isDark = brightness == Brightness.dark;
+    switch (status) {
+      case 'active':
+        return isDark ? const Color(0xFFA5D6A7) : const Color(0xFF1B5E20);
+      case 'paused':
+        return isDark ? const Color(0xFFEF9A9A) : const Color(0xFFB71C1C);
+      case 'idle':
+        return isDark ? const Color(0xFFFFCC80) : const Color(0xFF8A4B00);
+      default:
+        return isDark ? const Color(0xFFE0E0E0) : const Color(0xFF424242);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final dot = _dot(status);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: dot.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: dot, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            _statusLabel(status),
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: _text(status, theme.brightness),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Note extends StatelessWidget {
+  final String text;
+
+  const _Note(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Text(
+      text,
+      style: theme.textTheme.bodySmall?.copyWith(
+        color: theme.colorScheme.onSurfaceVariant,
+        height: 1.4,
+      ),
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String hint;
+
+  const _EmptyState({
+    required this.icon,
+    required this.title,
+    required this.hint,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 22, color: theme.colorScheme.outline),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: theme.textTheme.bodyMedium),
+                const SizedBox(height: 2),
+                Text(
+                  hint,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                    height: 1.35,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _InlineError extends StatelessWidget {
+  final String message;
+  final VoidCallback onRetry;
+
+  const _InlineError({required this.message, required this.onRetry});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.errorContainer,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(Icons.error_outline,
+                  size: 18, color: theme.colorScheme.onErrorContainer),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  message,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onErrorContainer,
+                    height: 1.4,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton(
+              onPressed: onRetry,
+              child: const Text('Retry'),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

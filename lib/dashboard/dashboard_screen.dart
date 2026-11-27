@@ -10,6 +10,7 @@ import '../reuseable_widgets/error_with_retry.dart';
 import '../reuseable_widgets/shimmer_widget.dart';
 import '../settings/settings_screen.dart';
 import 'agent_card.dart';
+import 'agent_world_screen.dart';
 import 'stats_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -426,99 +427,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  void _showAgentDetail(AgentRuntime runtime) {
-    final a = runtime.agent;
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            Icon(Icons.person, color: Theme.of(context).colorScheme.primary),
-            const SizedBox(width: 8),
-            // Agent names come from the backend and are unbounded. A bare
-            // `Text` as a Row child has no width bound, so a long name at
-            // narrow widths or large OS text-scaling overflows the dialog with
-            // a RenderFlex error — the same crash `_detailRow` (and the
-            // connect card's `_infoRow`) guard against below. Let the name
-            // flex and ellipsise so the dialog title can never overflow.
-            Expanded(
-              child: Text(
-                a.name,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
+  /// Selecting an agent enters its world. The old counter-only dialog hid the
+  /// runtime lists and reported the past-action *limit* as if it were a count,
+  /// so it was neither inspectable nor honest.
+  Future<void> _openAgentWorld(AgentRuntime runtime) async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (_) => AgentWorldScreen(
+          apiClient: widget.apiClient,
+          initialRuntime: runtime,
         ),
-        content: SizedBox(
-          width: double.maxFinite,
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _detailRow('ID', a.agentId),
-                _detailRow('Status', a.status),
-                _detailRow('Context Window', '${a.contextWindow}'),
-                if (a.modelRef != null) _detailRow('Model', a.modelRef!),
-                if (a.backupModelRef != null) _detailRow('Backup', a.backupModelRef!),
-                _detailRow('Past Actions', '${a.maxPastActions}'),
-                const Divider(),
-                _detailRow('Notes', '${runtime.notesCount}'),
-                _detailRow('Diary Entries', '${runtime.diaryCount}'),
-                _detailRow('Active Alarms', '${runtime.alarmsCount}'),
-                _detailRow('Open Tabs', '${runtime.openTabs.length}'),
-                _detailRow('Installed Apps', '${runtime.installedAppsCount}'),
-                _detailRow('Apps Enabled', '${runtime.enabledAppsCount}'),
-                if (runtime.latestDiary != null) ...[
-                  const Divider(),
-                  Text('Latest Diary',
-                      style: Theme.of(context).textTheme.labelLarge),
-                  const SizedBox(height: 4),
-                  Text(runtime.latestDiary!,
-                      style: Theme.of(context).textTheme.bodySmall),
-                ],
-              ],
-            ),
-          ),
-        ),
-        actions: [
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Close'),
-          ),
-        ],
       ),
     );
-  }
-
-  Widget _detailRow(String label, String value) {
-    // Values here come straight from the backend (agentId is an unbreakable
-    // UUID, modelRef/backupModelRef can be long paths). A bare `Text` as the
-    // second child of a `Row` has no width bound, so at narrow widths or large
-    // OS text-scaling it overflows the detail dialog with a RenderFlex error —
-    // the same crash the connect card's `_infoRow` already guards against.
-    // Let the value flex, right-align it and ellipsise a single unbreakable
-    // token so it soft-wraps/truncates instead of overflowing the dialog.
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(label,
-              style: const TextStyle(fontWeight: FontWeight.w500, fontSize: 13)),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              value,
-              textAlign: TextAlign.end,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 13),
-            ),
-          ),
-        ],
-      ),
-    );
+    // The world can refresh state the dashboard's cached snapshot predates
+    // (e.g. new notes or a status change made elsewhere). Drop the snapshot so
+    // returning to the list fetches again instead of re-rendering old counts;
+    // [_refresh] keeps the list mounted while it waits instead of flashing the
+    // full-page shimmer.
+    _cache.invalidate('dashboard:runtimes');
+    if (mounted) await _refresh();
   }
 
   @override
@@ -635,7 +563,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                           return AgentCard(
                             runtime: r,
                             onStatusChange: _setAgentStatus,
-                            onTap: () => _showAgentDetail(r),
+                            onTap: () => _openAgentWorld(r),
                             onViewContext: () => _viewContext(r),
                             isBusy: _busyAgentIds.contains(r.agent.agentId),
                           );
