@@ -391,8 +391,16 @@ class _StatsScreenState extends State<StatsScreen> {
                       _tokenUsageCard(),
                       const SizedBox(height: 16),
                       _timingCard(),
-                      const SizedBox(height: 16),
-                      _perAgentCard(),
+                      // The per-agent card's only empty state said "No agent
+                      // data for this period" directly under cards already
+                      // reporting zero tokens and zero runs. That stated the
+                      // same fact a third time. When there are no per-agent
+                      // rows, omit the card; the summary above already carries
+                      // the honest zero state (VUX4-13).
+                      if (_agents.isNotEmpty) ...[
+                        const SizedBox(height: 16),
+                        _perAgentCard(),
+                      ],
                       const SizedBox(height: 32),
                     ],
                   ),
@@ -488,13 +496,18 @@ class _StatsScreenState extends State<StatsScreen> {
           ],
         ),
         const SizedBox(height: 4),
-        ClipRRect(
-          borderRadius: BorderRadius.circular(4),
-          child: CustomPaint(
-            size: const Size(double.infinity, 14),
-            painter: _TokenBarPainter(pct: pct, color: color),
+        // A zero value used to draw the full-width 15 %-grey track, which on
+        // this surface measured ~1.1:1 and read as a disabled control while
+        // the value beside it said 0. Draw a track only for real data, so an
+        // empty period shows rows without phantom rails (VUX4-17).
+        if (value > 0)
+          ClipRRect(
+            borderRadius: BorderRadius.circular(4),
+            child: CustomPaint(
+              size: const Size(double.infinity, 14),
+              painter: _TokenBarPainter(pct: pct, color: color),
+            ),
           ),
-        ),
       ],
     );
   }
@@ -513,6 +526,16 @@ class _StatsScreenState extends State<StatsScreen> {
         ),
       );
     }
+    // A zero-run period used to paint the full-width empty track (a 1.1:1
+    // grey strip) over a legend reading 0.0 % four times, so the bar looked
+    // full while the numbers said empty. Collapse the whole bar/legend block
+    // to one explanatory line instead of drawing data that does not exist
+    // (VUX4-17).
+    final hasTiming = timing.generatingPct +
+            timing.harnessPct +
+            timing.waitPct +
+            timing.idlePct >
+        0;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(20),
@@ -525,39 +548,47 @@ class _StatsScreenState extends State<StatsScreen> {
                     .titleMedium
                     ?.copyWith(fontWeight: FontWeight.w600)),
             const SizedBox(height: 16),
-            SizedBox(
-              height: 20,
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: CustomPaint(
-                  size: const Size(double.infinity, 20),
-                  painter: _TimingStackPainter(
-                    genPct: timing.generatingPct / 100,
-                    harnessPct: timing.harnessPct / 100,
-                    waitPct: timing.waitPct / 100,
-                    idlePct: timing.idlePct / 100,
+            if (hasTiming) ...[
+              SizedBox(
+                height: 20,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: CustomPaint(
+                    size: const Size(double.infinity, 20),
+                    painter: _TimingStackPainter(
+                      genPct: timing.generatingPct / 100,
+                      harnessPct: timing.harnessPct / 100,
+                      waitPct: timing.waitPct / 100,
+                      idlePct: timing.idlePct / 100,
+                    ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(height: 16),
-            _timingLegend('Generating', timing.generatingLabel,
-                timing.generatingPct, Colors.blue),
-            _timingLegend('Harness', timing.harnessLabel,
-                timing.harnessPct, Colors.green),
-            _timingLegend('Waiting', timing.waitLabel,
-                timing.waitPct, Colors.orange),
-            // `TimingBreakdown.idleLabel` reports `total - generating - harness`,
-            // which still contains the requested wait time, while `idlePct`
-            // subtracts wait as well. That made this row read as, e.g.,
-            // "Idle 12s 40%" where the 12s already included the wait shown in the
-            // row above — a self-contradictory breakdown. The backend defines
-            // idle as the inter-run gap *minus* waiting (get_idle_breakdown:
-            // idle_ms = total_gap_ms - waiting_ms), so derive the displayed
-            // duration from the same components `idlePct` uses, keeping the
-            // value and the percentage in agreement.
-            _timingLegend('Idle', _idleLabel(timing),
-                timing.idlePct, Colors.grey),
+              const SizedBox(height: 16),
+              _timingLegend('Generating', timing.generatingLabel,
+                  timing.generatingPct, Colors.blue),
+              _timingLegend('Harness', timing.harnessLabel,
+                  timing.harnessPct, Colors.green),
+              _timingLegend('Waiting', timing.waitLabel,
+                  timing.waitPct, Colors.orange),
+              // `TimingBreakdown.idleLabel` reports `total - generating - harness`,
+              // which still contains the requested wait time, while `idlePct`
+              // subtracts wait as well. That made this row read as, e.g.,
+              // "Idle 12s 40%" where the 12s already included the wait shown in the
+              // row above — a self-contradictory breakdown. The backend defines
+              // idle as the inter-run gap *minus* waiting (get_idle_breakdown:
+              // idle_ms = total_gap_ms - waiting_ms), so derive the displayed
+              // duration from the same components `idlePct` uses, keeping the
+              // value and the percentage in agreement.
+              _timingLegend('Idle', _idleLabel(timing),
+                  timing.idlePct, Colors.grey),
+            ] else
+              Text(
+                'No timed activity in this period.',
+                style: TextStyle(
+                    fontSize: 13,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant),
+              ),
             const Divider(height: 24),
             _infoRow('Total Duration', timing.totalLabel),
             _infoRow('Total Runs', '${timing.runs}'),

@@ -689,9 +689,15 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
     return Dialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
+      // Without this the dialog was a full-width Column: the empty state's
+      // expanding Center forced it to ~1543×826 at 1591×908, so three lines of
+      // copy floated in ~85 % empty surface. Bound the sheet to a reading
+      // size; content still scrolls inside the 640 px cap (VUX4-15).
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720, maxHeight: 640),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
           Container(
             padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
             decoration: BoxDecoration(
@@ -719,16 +725,14 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
           Flexible(
             child: _loading
                 ? const Padding(
-                    padding: EdgeInsets.all(40),
-                    child: Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          CircularProgressIndicator(),
-                          SizedBox(height: 16),
-                          Text('Loading context...'),
-                        ],
-                      ),
+                    padding: EdgeInsets.symmetric(vertical: 48),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        CircularProgressIndicator(),
+                        SizedBox(height: 16),
+                        Text('Loading context...'),
+                      ],
                     ),
                   )
                 : _error != null
@@ -753,12 +757,12 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                         // the dialog opened can be picked up without losing
                         // the dialog. [_retry] issues a fresh request through
                         // the same provider the error-state Retry uses.
-                        ? Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(24),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
+                        ? Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 32, vertical: 36),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
                                   Icon(Icons.description_outlined,
                                       size: 40,
                                       color: Theme.of(context).colorScheme.outline),
@@ -790,8 +794,7 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                                   ),
                                 ],
                               ),
-                            ),
-                          )
+                            )
                         : SingleChildScrollView(
                             padding: const EdgeInsets.all(20),
                             child: Column(
@@ -817,6 +820,7 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                           ),
           ),
         ],
+        ),
       ),
     );
   }
