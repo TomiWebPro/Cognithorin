@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import '../reuseable_widgets/empty_state.dart';
@@ -23,6 +25,10 @@ import '../theme/theme.dart';
 ///   read from `GET /apps/{app_id}/config-schema` (`AppService.getAppConfigSchema`)
 ///   by the screen. They are rendered as a read-only projection of the real
 ///   backend schema: no client-side defaults, validation or app-specific form.
+/// * `AgentAppRecord.config` — the config JSON the backend already stores per
+///   installation and returns in the same `GET /agents/{agent_id}/apps` rows.
+///   It is shown verbatim (schema-labelled where possible, secret fields masked)
+///   as stored data, never as a client-invented effective setting.
 ///
 /// The capability API in `CAPABILITY_PLUGIN_API.md` (effective permissions,
 /// working roots, allowed hosts, process/network scope, output limits,
@@ -34,6 +40,75 @@ import '../theme/theme.dart';
 /// There are no controls here: no install, enable, disable, configure or
 /// uninstall action, and nothing is pinned. Every call is a GET made by the
 /// caller; this widget never builds a URI, header or request body.
+/// One decoded key/value pair from an installation's stored config.
+///
+/// The key is the backend's own config key; no label is invented here. A label
+/// is only borrowed when the manifest-declared schema has a field of the same
+/// name (see [_StoredConfig]).
+class StoredConfigEntry {
+  final String key;
+  final Object? value;
+
+  const StoredConfigEntry({required this.key, required this.value});
+}
+
+/// A read-only view of the raw JSON [AgentAppRecord.config] the backend returns
+/// in `GET /agents/{agent_id}/apps`.
+///
+/// This is *stored* configuration, not the vision's resolved "effective
+/// settings" (which would carry source, lock and validation state). Parsing is
+/// deliberately total: absent config stays absent, and a malformed or
+/// non-object payload becomes an explicit error instead of throwing or being
+/// silently dropped. No value is synthesised to make a pane look populated.
+class StoredConfigView {
+  /// `true` when the backend returned a non-empty config string.
+  final bool present;
+
+  /// `null` when the payload decoded to an object; otherwise a short reason.
+  final String? error;
+  final List<StoredConfigEntry> entries;
+
+  const StoredConfigView._({
+    required this.present,
+    required this.error,
+    required this.entries,
+  });
+
+  static const StoredConfigView none = StoredConfigView._(
+    present: false,
+    error: null,
+    entries: <StoredConfigEntry>[],
+  );
+
+  static StoredConfigView parse(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return none;
+    Object? decoded;
+    try {
+      decoded = jsonDecode(raw);
+    } catch (_) {
+      return const StoredConfigView._(
+        present: true,
+        error: 'malformed JSON',
+        entries: <StoredConfigEntry>[],
+      );
+    }
+    if (decoded is! Map) {
+      return const StoredConfigView._(
+        present: true,
+        error: 'not a JSON object',
+        entries: <StoredConfigEntry>[],
+      );
+    }
+    final entries = <StoredConfigEntry>[];
+    decoded.forEach((key, value) {
+      entries.add(StoredConfigEntry(key: key.toString(), value: value));
+    });
+    // Backend JSON object order is not a contract: render deterministically.
+    entries.sort((a, b) => a.key.compareTo(b.key));
+    return StoredConfigView._(present: true, error: null, entries: entries);
+  }
+}
+
 class CapabilitiesPane extends StatelessWidget {
   final List<AgentAppRecord> installedApps;
   final bool installedLoading;
@@ -261,6 +336,9 @@ class _InstalledAppRow extends StatelessWidget {
                 error: schemaError,
                 loading: schemaLoading,
               ),
+            // The installation row already carries the backend's stored config;
+            // show it read-only instead of claiming it is unavailable.
+            _StoredConfig(raw: installation.config, schema: declaredSchema),
           ],
         ),
         isThreeLine: true,
@@ -276,6 +354,13 @@ class _InstalledAppRow extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Bound any backend-supplied value before it reaches the surface, so a long
+/// stored config value cannot turn a read-only row into an unbounded blob.
+String _clampText(Object value, [int max = 80]) {
+  final text = value.toString();
+  return text.length <= max ? text : '${text.substring(0, max)}…';
 }
 
 /// The manifest-declared settings of one installed app, rendered as data.
@@ -296,11 +381,6 @@ class _DeclaredSettings extends StatelessWidget {
     required this.loading,
   });
 
-  static String _clamp(Object value, [int max = 80]) {
-    final text = value.toString();
-    return text.length <= max ? text : '${text.substring(0, max)}…';
-  }
-
   static String labelFor(AppConfigField field) {
     final label = field.label.trim();
     return label.isNotEmpty ? label : field.name;
@@ -311,9 +391,9 @@ class _DeclaredSettings extends StatelessWidget {
     final parts = <String>[field.type];
     if (field.required) parts.add('required');
     final value = field.defaultValue;
-    if (value != null) parts.add('default: ${_clamp(value)}');
+    if (value != null) parts.add('default: ${_clampText(value)}');
     if (field.enumValues.isNotEmpty) {
-      parts.add('options: ${_clamp(field.enumValues.join(', '), 60)}');
+      parts.add('options: ${_clampText(field.enumValues.join(', '), 60)}');
     }
     return '${labelFor(field)} (${parts.join(' · ')})';
   }
@@ -353,6 +433,86 @@ class _DeclaredSettings extends StatelessWidget {
   }
 }
 
+/// The configuration actually stored for one installation, rendered as data.
+///
+/// This is the backend's `config` column from the installation row the screen
+/// already loads — not a second fetch and not a client-side default. Keys are
+/// paired with labels from the manifest-declared schema when one exists, so the
+/// surface stays descriptor-driven with no app-specific identifiers. A field
+/// the descriptor marks `secret` is reported as set/not set only: its value is
+/// never painted, matching the plugin contract's write-only rule.
+class _StoredConfig extends StatelessWidget {
+  final String? raw;
+  final AppConfigSchema? schema;
+
+  const _StoredConfig({required this.raw, required this.schema});
+
+  AppConfigField? _fieldFor(String key) {
+    final fields = schema?.fields;
+    if (fields == null) return null;
+    for (final field in fields) {
+      if (field.name == key) return field;
+    }
+    return null;
+  }
+
+  String _labelFor(String key) {
+    final label = _fieldFor(key)?.label.trim() ?? '';
+    return label.isNotEmpty ? label : key;
+  }
+
+  String _valueFor(StoredConfigEntry entry) {
+    final value = entry.value;
+    final field = _fieldFor(entry.key);
+    final isSecret = field != null && field.type.toLowerCase() == 'secret';
+    if (isSecret) {
+      return value == null ? 'not set' : 'set (value hidden)';
+    }
+    if (value == null) return 'null';
+    return _clampText(value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final style = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final view = StoredConfigView.parse(raw);
+    // A pane without a stored config keeps its previous shape: the surface is
+    // only added when the backend actually returned a non-empty config value.
+    if (!view.present) return const SizedBox.shrink();
+
+    return Semantics(
+      container: true,
+      label: 'Stored configuration, read only',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (view.error != null)
+            Text('Stored config unreadable: ${view.error}.', style: style)
+          else if (view.entries.isEmpty)
+            Text('Stored config: no values saved.', style: style)
+          else ...[
+            Text('Stored config:', style: style),
+            ...view.entries.map(
+              (entry) => Semantics(
+                container: true,
+                label: 'Stored setting ${_labelFor(entry.key)}: '
+                    '${_valueFor(entry)}, read only',
+                child: Text(
+                  '· ${_labelFor(entry.key)}: ${_valueFor(entry)}',
+                  style: style,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 /// The permissions the vision asks for but the current backend cannot expose.
 /// Naming them is required: an omitted permission surface would make the world
 /// look complete when it is not.
@@ -363,11 +523,11 @@ class _PermissionLimits extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final notices = <String>[
-      'Available above: a confirmation requirement, an execution timeout and '
-      'the manifest-declared config fields.',
-      'Effective per-installation config values and permission scopes — '
-      'working roots, allowed hosts, process / network scope and output '
-      'limits — unavailable: no backend permission API.',
+      'Available above: a confirmation requirement, an execution timeout, the '
+      'manifest-declared config fields and this agent\'s stored config values.',
+      'Resolved effective settings (source, lock and validation state, apply '
+      'timing) and permission scopes — working roots, allowed hosts, process / '
+      'network scope and output limits — unavailable: no backend permission API.',
     ];
     return Semantics(
       container: true,

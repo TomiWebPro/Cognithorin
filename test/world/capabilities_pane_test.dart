@@ -256,6 +256,107 @@ void main() {
     expect(find.text('Save'), findsNothing);
   });
 
+  testWidgets('renders stored config values read-only, labelled by schema',
+      (tester) async {
+    await pumpPane(
+      tester,
+      installedApps: <AgentAppRecord>[
+        AgentAppRecord(
+          agentId: 'a1',
+          appId: 'notes',
+          isEnabled: true,
+          // The backend stores config as a JSON string in the installation row.
+          config: '{"max_rows":30,"token":"abc123","legacy_flag":true}',
+        ),
+      ],
+      catalogApps: <AppRecord>[AppRecord(appId: 'notes', name: 'Notes')],
+      declaredSchemas: <String, AppConfigSchema>{
+        'notes': AppConfigSchema(
+          appId: 'notes',
+          fields: <AppConfigField>[
+            AppConfigField(name: 'max_rows', label: 'Max rows', type: 'integer'),
+            AppConfigField(name: 'token', label: 'API token', type: 'secret'),
+          ],
+        ),
+      },
+    );
+
+    // Real backend values are shown verbatim, paired with the declared label.
+    expect(find.textContaining('Stored config:'), findsOneWidget);
+    expect(find.text('· Max rows: 30'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(RegExp('Stored setting Max rows: 30, read only')),
+      findsOneWidget,
+    );
+
+    // The descriptor marks `token` secret: only its set state is exposed, so
+    // no plaintext credential is painted even though the backend returned one.
+    expect(find.text('· API token: set (value hidden)'), findsOneWidget);
+    expect(find.textContaining('abc123'), findsNothing);
+
+    // A config key the descriptor does not declare is still shown honestly by
+    // its raw key — no invented label, no silently dropped value.
+    expect(find.text('· legacy_flag: true'), findsOneWidget);
+
+    // Read-only projection: no field, toggle or save control of any kind.
+    expect(find.byType(TextField), findsNothing);
+    expect(find.byType(Switch), findsNothing);
+    expect(find.byType(Checkbox), findsNothing);
+    expect(find.text('Save'), findsNothing);
+  });
+
+  testWidgets('a malformed or non-object stored config is stated, not faked',
+      (tester) async {
+    await pumpPane(
+      tester,
+      installedApps: <AgentAppRecord>[
+        AgentAppRecord(
+            agentId: 'a1', appId: 'broken', config: '{not json'),
+        AgentAppRecord(
+            agentId: 'a1', appId: 'list', config: '[1,2,3]'),
+        AgentAppRecord(agentId: 'a1', appId: 'empty', config: '{}'),
+      ],
+      catalogApps: <AppRecord>[
+        AppRecord(appId: 'broken', name: 'Broken'),
+        AppRecord(appId: 'list', name: 'List'),
+        AppRecord(appId: 'empty', name: 'Empty'),
+      ],
+    );
+
+    expect(find.textContaining('Stored config unreadable: malformed JSON.'),
+        findsOneWidget);
+    expect(find.textContaining('Stored config unreadable: not a JSON object.'),
+        findsOneWidget);
+    expect(find.text('Stored config: no values saved.'), findsOneWidget);
+    // No value is synthesised for an unreadable payload.
+    expect(find.textContaining('Stored config:'), findsNWidgets(1));
+    expect(find.byType(TextField), findsNothing);
+  });
+
+  testWidgets('an installation without stored config adds no config surface',
+      (tester) async {
+    await pumpPane(
+      tester,
+      installedApps: <AgentAppRecord>[enabled('notes')],
+      catalogApps: <AppRecord>[AppRecord(appId: 'notes', name: 'Notes')],
+    );
+
+    expect(find.textContaining('Stored config'), findsNothing);
+    expect(find.bySemanticsLabel('Stored configuration, read only'),
+        findsNothing);
+  });
+
+  test('StoredConfigView parses absent, malformed and object payloads', () {
+    expect(StoredConfigView.parse(null).present, isFalse);
+    expect(StoredConfigView.parse('  ').present, isFalse);
+    expect(StoredConfigView.parse('{oops').error, 'malformed JSON');
+    expect(StoredConfigView.parse('"text"').error, 'not a JSON object');
+    final view = StoredConfigView.parse('{"b":2,"a":1}');
+    expect(view.error, isNull);
+    expect(view.entries.map((e) => e.key).toList(), <String>['a', 'b']);
+    expect(view.entries.first.value, 1);
+  });
+
   testWidgets('a failed or in-flight schema read is stated, never fabricated',
       (tester) async {
     await pumpPane(

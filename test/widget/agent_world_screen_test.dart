@@ -381,6 +381,41 @@ void main() {
     });
   });
 
+  testWidgets('renders stored config from the real installation snapshot',
+      (tester) async {
+    // The backend already returns each installation's config JSON. Change only
+    // that one snapshot; no endpoint, service or client default is added.
+    fake.jsonGet('/agents/a1/apps', <dynamic>[
+      <String, dynamic>{
+        'id': 1,
+        'agent_id': 'a1',
+        'app_id': 'notes_cap',
+        'is_enabled': true,
+        'config': '{"max_rows":30,"legacy_flag":true}',
+        'installed_at': '2026-11-25T10:30:45Z',
+      },
+    ]);
+
+    await withFakeHttp(fake, () async {
+      await start(tester);
+
+      // Real values reach the surface, labelled by the backend schema where
+      // one exists and by the raw key where the descriptor does not declare it.
+      expect(find.text('· Max rows: 30'), findsOneWidget);
+      expect(find.text('· legacy_flag: true'), findsOneWidget);
+      expect(
+        find.bySemanticsLabel(RegExp('Stored setting Max rows: 30, read only')),
+        findsOneWidget,
+      );
+
+      // One typed installation read, no new endpoint and no mutation.
+      expect(fake.callCount('GET', '/agents/a1/apps'), 1);
+      expect(fake.requests.every((r) => r.method == 'GET'), isTrue);
+      expect(find.byType(TextField), findsNothing);
+      expect(find.byType(Switch), findsNothing);
+    });
+  });
+
   testWidgets('is observation only: no tab or command controls', (tester) async {
     await withFakeHttp(fake, () async {
       await start(tester);
