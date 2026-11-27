@@ -380,7 +380,23 @@ class ApiClient {
   /// path prefix, so callers must be judged by both their own [path] and the
   /// resolved URI path.
   static String _endpointPath(String path) {
-    var clean = path.split(RegExp(r'[?#]')).first;
+    var clean = path;
+    // `Uri.path` decodes percent-escapes of *unreserved* characters (so
+    // `/%74oken` already arrives as `/token`) but keeps reserved ones encoded
+    // (`/token%2F` stays `/token%2F`). The backend decodes the path again when
+    // routing, so such a spelling still reaches the login endpoint. Without
+    // decoding here, _isCredentialPost classified it as an ordinary POST, the
+    // authenticated guard skipped (no JWT installed), and the plain
+    // username/password was posted to whatever host the base URL named — with
+    // no opt-in. Decode for classification only; the actual request URI is left
+    // untouched. Malformed escapes are left as-is so a bad path keeps its
+    // historical (guarded-by-zone) handling rather than throwing here.
+    try {
+      clean = Uri.decodeComponent(clean);
+    } catch (_) {
+      // Keep the original spelling when the escape sequence is invalid.
+    }
+    clean = clean.split(RegExp(r'[?#]')).first;
     // `Uri.parse` normalises '.'/'..' segments but keeps duplicate leading
     // slashes: '//token' stays '//token', not '/token'. Without collapsing them
     // a post() to '//token' was classified as an ordinary (unauthenticated)

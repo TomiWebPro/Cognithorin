@@ -94,4 +94,31 @@ void main() {
     expect(fake.requests, isEmpty,
         reason: 'No plaintext password may reach a public cleartext host');
   });
+
+  test('a percent-encoded endpoint spelling cannot hide a plaintext /token '
+      'POST', () async {
+    // `Uri.path` decodes percent-escapes of unreserved characters (`%74` -> t)
+    // but keeps reserved ones (`%2F` -> slash) encoded. A caller could therefore
+    // spell the login endpoint `/%74oken%2F`: _isCredentialPost saw no /token
+    // endpoint, the authenticated guard skipped (no token installed), and the
+    // plain username/password went to a public cleartext host with no opt-in —
+    // even though the backend decodes the path and treats it as /token/.
+    client.setBaseUrl('http://backend.test:4464');
+
+    await expectLater(
+      () => withFakeHttp(
+        fake,
+        () => client.post('/%74oken%2F', body: {
+          'username': 'admin',
+          'password': 's3cret',
+        }),
+      ),
+      throwsA(
+        isA<CleartextCredentialsBlocked>()
+            .having((e) => e.zone, 'zone', NetworkZone.publicNetwork),
+      ),
+    );
+    expect(fake.requests, isEmpty,
+        reason: 'No plaintext password may reach a public cleartext host');
+  });
 }
