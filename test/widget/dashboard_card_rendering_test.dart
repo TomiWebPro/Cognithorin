@@ -1,5 +1,6 @@
 import 'package:cognithor_frontend/dashboard/agent_card.dart';
 import 'package:cognithor_frontend/dashboard/dashboard_screen.dart';
+import 'package:cognithor_frontend/reuseable_widgets/status_indicator.dart';
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
 import 'package:cognithor_frontend/services/backend_service.dart';
 import 'package:cognithor_frontend/services/cache_service.dart';
@@ -189,35 +190,45 @@ void main() {
       );
     });
 
-    testWidgets('maps the backend status to the dot and badge colors',
+    testWidgets('maps the backend status to themed, labelled tones',
         (tester) async {
-      final cases = <(String, Color)>[
-        ('active', Colors.green),
-        ('paused', Colors.red),
-        ('idle', Colors.orange),
-        ('maintenance', Colors.grey), // unknown status falls through to grey
+      // The card no longer hardcodes green/red/orange/grey: each status maps
+      // to a semantic StatusTone whose on*Container foreground is guaranteed
+      // to contrast on its *Container fill, and the chip announces the status.
+      final cases = <(String, String, StatusTone)>[
+        ('active', 'Active', StatusTone.success),
+        ('paused', 'Paused', StatusTone.danger),
+        ('idle', 'Idle', StatusTone.warning),
+        ('maintenance', 'maintenance', StatusTone.neutral),
       ];
 
-      for (final (status, color) in cases) {
+      for (final (status, label, tone) in cases) {
         await renderDashboard(tester, [
           _runtimeJson(id: 'a1', name: 'Alpha', status: status),
         ]);
 
-        expect(dotColor(tester, 0), color, reason: 'status dot for $status');
-        final label = status == 'maintenance' ? 'maintenance' : status[0].toUpperCase() + status.substring(1);
-        expect(badgeColor(tester, label), color, reason: 'badge for $status');
+        final colors =
+            Theme.of(tester.element(find.byType(AgentCard).first)).colorScheme;
+        expect(dotColor(tester, 0), tone.style(colors).foreground,
+            reason: 'status dot for $status');
+        expect(badgeColor(tester, label), tone.style(colors).foreground,
+            reason: 'badge for $status');
+        expect(find.bySemanticsLabel('Status: $label'), findsOneWidget,
+            reason: 'spoken status for $status');
       }
 
       // The pause/resume affordance is a status menu now: the button shows the
-      // current status icon in the status colour, and the menu reaches all
-      // three backend statuses (active/paused/idle).
+      // current status icon in the theme-derived tone colour, and the menu
+      // reaches all three backend statuses (active/paused/idle).
       await renderDashboard(tester, [
         _runtimeJson(id: 'a1', name: 'Alpha', status: 'paused'),
       ]);
       expect(find.byTooltip('Change status (Paused)'), findsOneWidget);
       expect(
         tester.widget<Icon>(find.byIcon(Icons.pause_circle)).color,
-        Colors.red,
+        StatusTone.danger.style(
+          Theme.of(tester.element(find.byType(AgentCard).first)).colorScheme,
+        ).dot,
       );
 
       await renderDashboard(tester, [
@@ -226,7 +237,9 @@ void main() {
       expect(find.byTooltip('Change status (Active)'), findsOneWidget);
       expect(
         tester.widget<Icon>(find.byIcon(Icons.play_circle_fill)).color,
-        Colors.green,
+        StatusTone.success.style(
+          Theme.of(tester.element(find.byType(AgentCard).first)).colorScheme,
+        ).dot,
       );
     });
   });
