@@ -25,6 +25,10 @@ List<dynamic> get _stringyNumberFields =>
     (_fixture('plugin_v2_stringy_numbers.json')['installation_settings']
         as Map<String, dynamic>)['fields'] as List<dynamic>;
 
+List<dynamic> get _stringyStructuredFields =>
+    (_fixture('plugin_v2_stringy_structured.json')['installation_settings']
+        as Map<String, dynamic>)['fields'] as List<dynamic>;
+
 SettingsFieldSpec _typeSpec(String key) => SettingsFieldSpec.fromJson(
       _typeFields.firstWhere((f) => (f as Map)['key'] == key),
     );
@@ -465,6 +469,64 @@ void main() {
       expect(c.value('retries'), 32);
       expect(c.value('retries'), isA<int>());
       expect(c.snapshot.dirtyValues['retries'], 32);
+    });
+  });
+
+  group('stringified structured values adopt the declared JSON type', () {
+    test('manifest string defaults normalise to List/Map, not a String', () {
+      final c = SettingsFormController.fromDescriptor(
+          fieldJson: _stringyStructuredFields);
+      expect(c.value('headers'), isA<Map>());
+      expect(c.value('headers'), {'Accept': 'application/json'});
+      expect(c.value('exclude_dirs'), isA<List>());
+      expect(c.value('exclude_dirs'), ['.git', '__pycache__']);
+      expect(c.value('aliases'), isA<List>());
+      expect(c.value('aliases'), ['main']);
+      // A canonical decoding is not an edit: no spurious dirty flag or write.
+      expect(c.hasChanges, isFalse);
+
+      final payload = jsonEncode(c.snapshot.toPayload());
+      expect(payload,
+          contains('"headers":{"Accept":"application/json"}'));
+      expect(payload, isNot(contains('"headers":"{\\')));
+      expect(payload, contains('"exclude_dirs":[".git","__pycache__"]'));
+    });
+
+    test('resolved-read string values normalise too, not just defaults', () {
+      final c = SettingsFormController.fromDescriptor(
+        fieldJson: _stringyStructuredFields,
+        values: {'headers': '{"X-Retry": "3"}'},
+      );
+      expect(c.value('headers'), {'X-Retry': '3'});
+      expect(c.value('headers'), isA<Map>());
+      expect(c.snapshot.toPayload()['values']['headers'],
+          {'X-Retry': '3'});
+    });
+
+    test('a programmatic stringified edit adopts the declared type', () {
+      final c = SettingsFormController.fromDescriptor(
+          fieldJson: _stringyStructuredFields);
+      c.setValue('exclude_dirs', '["dist", "build"]');
+      expect(c.value('exclude_dirs'), ['dist', 'build']);
+      expect(c.value('exclude_dirs'), isA<List>());
+      expect(c.snapshot.dirtyValues['exclude_dirs'], ['dist', 'build']);
+    });
+
+    test('malformed or wrong-shape strings are kept for inline validation', () {
+      final c = SettingsFormController.fromDescriptor(
+          fieldJson: _stringyStructuredFields);
+      // Never invent a value or coerce a list into an object: the field's own
+      // validator reports the bad text instead of silently writing it back.
+      expect(c.value('broken_object'), '{oops');
+      expect(c.validateText('broken_object', '{oops'),
+          'Enter a JSON object, e.g. {"key": "value"}');
+      expect(c.value('wrong_shape'), '[1, 2]');
+      expect(c.validateText('wrong_shape', '[1, 2]'),
+          'Enter a JSON object, e.g. {"key": "value"}');
+
+      c.setValue('headers', '{oops');
+      expect(c.value('headers'), '{oops');
+      expect(c.isDirty('headers'), isTrue);
     });
   });
 

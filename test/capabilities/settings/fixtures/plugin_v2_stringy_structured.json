@@ -1,0 +1,46 @@
+{
+  "schema_version": 2,
+  "plugin": {
+    "id": "example_stringy_structured",
+    "name": "Manifest with stringified structured values"
+  },
+  "installation_settings": {
+    "fields": [
+      {
+        "key": "headers",
+        "type": "object",
+        "label": "Headers",
+        "default": "{\"Accept\": \"application/json\"}",
+        "apply": "immediate"
+      },
+      {
+        "key": "exclude_dirs",
+        "type": "array",
+        "label": "Excluded directories",
+        "default": "[ \".git\", \"__pycache__\" ]",
+        "apply": "immediate"
+      },
+      {
+        "key": "aliases",
+        "type": "list",
+        "label": "Aliases",
+        "default": "[\"main\"]",
+        "apply": "immediate"
+      },
+      {
+        "key": "broken_object",
+        "type": "object",
+        "label": "Broken object",
+        "default": "{oops",
+        "apply": "immediate"
+      },
+      {
+        "key": "wrong_shape",
+        "type": "object",
+        "label": "Wrong shape",
+        "default": "[1, 2]",
+        "apply": "immediate"
+      }
+    ]
+  }
+}

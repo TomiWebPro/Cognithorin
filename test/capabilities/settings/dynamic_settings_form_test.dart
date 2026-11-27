@@ -60,6 +60,14 @@ List<dynamic> _stringyNumberFields() {
       as List<dynamic>;
 }
 
+List<dynamic> _stringyStructuredFields() {
+  final fixture = jsonDecode(File(
+          'test/capabilities/settings/fixtures/plugin_v2_stringy_structured.json')
+      .readAsStringSync()) as Map<String, dynamic>;
+  return (fixture['installation_settings'] as Map<String, dynamic>)['fields']
+      as List<dynamic>;
+}
+
 Widget _form(SettingsFormController controller,
         {Future<void> Function(SettingsSnapshot)? onSubmit}) =>
     MaterialApp(
@@ -225,6 +233,61 @@ void main() {
     expect(received!.values['timeout'], isA<double>());
     expect(received!.toPayload()['values']['retries'], 20);
     expect(jsonEncode(received!.toPayload()), isNot(contains('"retries":"20"')));
+  });
+
+  testWidgets('stringified structured defaults render and submit typed JSON',
+      (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final controller = SettingsFormController.fromDescriptor(
+        fieldJson: _stringyStructuredFields());
+    await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+      received = snapshot;
+    }));
+
+    TextFormField input(String key) => tester.widget<TextFormField>(
+          find.descendant(
+              of: _input(key), matching: find.byType(TextFormField)),
+        );
+    // The boxes show the manifest's text, but typed state already holds the
+    // declared List/Map so the PUT cannot submit a string for a structured field.
+    expect(input('headers').controller!.text, '{"Accept":"application/json"}');
+    expect(input('exclude_dirs').controller!.text, '[".git","__pycache__"]');
+    expect(controller.value('headers'), isA<Map>());
+    expect(controller.value('exclude_dirs'), isA<List>());
+
+    // Bad text is never silently coerced: it blocks the save with an inline
+    // reason of its own.
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    expect(find.text('Enter a JSON object, e.g. {"key": "value"}'),
+        findsNWidgets(2));
+    expect(received, isNull);
+
+    await tester.enterText(
+      find.descendant(
+          of: _input('broken_object'), matching: find.byType(EditableText)),
+      '{"ok": true}',
+    );
+    await tester.enterText(
+      find.descendant(
+          of: _input('wrong_shape'), matching: find.byType(EditableText)),
+      '{"ok": true}',
+    );
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(received, isNotNull);
+    final payload = received!.toPayload()['values'] as Map<String, dynamic>;
+    expect(payload['headers'], isA<Map>());
+    expect(payload['headers'], {'Accept': 'application/json'});
+    expect(payload['exclude_dirs'], isA<List>());
+    expect(payload['exclude_dirs'], ['.git', '__pycache__']);
+    expect(jsonEncode(payload), isNot(contains('"headers":"{')));
   });
 
   testWidgets('a programmatic value change is reflected in the visible text',
