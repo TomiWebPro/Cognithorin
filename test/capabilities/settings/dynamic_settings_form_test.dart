@@ -1006,6 +1006,57 @@ void main() {
     expect(find.text('Required'), findsNothing);
   });
 
+  testWidgets('a pending secret clear or set is explicit before save',
+      (tester) async {
+    configureView(tester);
+    SettingsSnapshot? received;
+    final controller = SettingsFormController.fromDescriptor(
+      fieldJson: [
+        {'key': 'token', 'type': 'secret', 'label': 'Token'},
+      ],
+      resolvedFields: [
+        {'key': 'token', 'is_set': true},
+      ],
+    );
+    await tester.pumpWidget(_form(controller, onSubmit: (s) async {
+      received = s;
+    }));
+
+    // The badge is backend state: a set secret is reported as set, never its
+    // value. With no edit there is no pending change to explain.
+    expect(find.text('Set'), findsOneWidget);
+    expect(find.textContaining('Will be'), findsNothing);
+
+    // Clear queues a null write, but the backend state has not changed yet.
+    // Show both facts so the user can see which write the save will send.
+    await tester.tap(find.text('Clear'));
+    await tester.pump();
+    expect(controller.hasSecretClear('token'), isTrue);
+    expect(find.textContaining('Will be cleared on save'), findsOneWidget);
+
+    // Replacing the pending clear with a new value must retire its explanation.
+    await tester.enterText(
+      find.descendant(
+          of: _input('token'), matching: find.byType(EditableText)),
+      'replacement',
+    );
+    await tester.pump();
+    expect(find.textContaining('Will be cleared on save'), findsNothing);
+    expect(find.textContaining('Will be set on save'), findsOneWidget);
+
+    await tester.ensureVisible(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(FilledButton));
+    await tester.pumpAndSettle();
+
+    expect(received, isNotNull);
+    expect(received!.secretWrites, {'token': 'replacement'});
+    // A successful save folds the write into set/unset state and leaves no
+    // pending-change text behind.
+    expect(find.text('Set'), findsOneWidget);
+    expect(find.textContaining('Will be'), findsNothing);
+  });
+
   testWidgets('structured json default renders valid JSON and saves without retyping',
       (tester) async {
     configureView(tester);

@@ -495,6 +495,15 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
   Widget _secretField(BuildContext context, SettingsFieldSpec spec) {
     final hidden = _obscured[spec.key] ?? true;
     final isSet = _c.isSecretSet(spec.key);
+    // The badge below is backend state, which cannot change until the write
+    // succeeds. A queued clear or a typed value is a *pending* change: the
+    // payload the save will send differs from the badge. Show that difference
+    // explicitly instead of leaving the user looking at a "Set" chip while a
+    // null write is staged (VISION: never hide state, and secrets stay honest
+    // about set/clear semantics). Only one of these can be true: typing a new
+    // value replaces a pending clear in the controller.
+    final pendingClear = _c.hasSecretClear(spec.key);
+    final pendingSet = _c.secretDraft(spec.key)?.trim().isNotEmpty ?? false;
     final controller = _textControllers.putIfAbsent(
       spec.key,
       () => TextEditingController(), // always empty — never prefilled
@@ -521,6 +530,17 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
               ),
           ],
         ),
+        if (pendingClear || pendingSet)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Text(
+              pendingClear ? 'Will be cleared on save' : 'Will be set on save',
+              style: TextStyle(
+                fontSize: 11,
+                color: Theme.of(context).colorScheme.tertiary,
+              ),
+            ),
+          ),
         TextFormField(
           controller: controller,
           obscureText: hidden,
