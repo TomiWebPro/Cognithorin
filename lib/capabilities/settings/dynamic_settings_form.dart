@@ -186,7 +186,13 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
   }
 
   bool _isTextual(SettingsFieldSpec spec) {
-    if (spec.isSecret || spec.type == SettingsFieldType.boolean) return false;
+    // An unsupported contribution (unknown type, or an enum with no choices)
+    // has no editor and must never be seeded with a text controller — its value
+    // is shown read-only and is never written back.
+    if (spec.isUnsupported || spec.isSecret ||
+        spec.type == SettingsFieldType.boolean) {
+      return false;
+    }
     if (spec.type == SettingsFieldType.enumType && spec.options.isNotEmpty) {
       return false;
     }
@@ -437,7 +443,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
   }
 
   Widget _buildInputBody(BuildContext context, SettingsFieldSpec spec) {
-    if (spec.type == SettingsFieldType.unknown) {
+    if (spec.isUnsupported) {
       return _unsupportedField(spec);
     }
     if (spec.isSecret) return _secretField(context, spec);
@@ -622,12 +628,17 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
   }
 
   Widget _unsupportedField(SettingsFieldSpec spec) {
+    // Name the reason so an enum with no options is not mistaken for a newer
+    // type the host has never heard of. Either way the value is preserved and
+    // explained, never silently coerced into an editable string.
+    final reason = spec.type == SettingsFieldType.enumType
+        ? 'Enum has no declared choices'
+        : 'Unsupported field type (${spec.type.name})';
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(8),
         child: Text(
-          'Unsupported field type (${spec.type.name}). Value preserved: '
-          '${jsonEncode(_c.value(spec.key))}',
+          '$reason. Value preserved: ${jsonEncode(_c.value(spec.key))}',
           style: const TextStyle(fontSize: 11),
         ),
       ),

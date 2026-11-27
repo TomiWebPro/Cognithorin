@@ -108,6 +108,14 @@ List<dynamic> _bareOptionFields() {
       as List<dynamic>;
 }
 
+List<dynamic> _noOptionEnumFields() {
+  final fixture = jsonDecode(File(
+          'test/capabilities/settings/fixtures/plugin_v2_enum_no_options.json')
+      .readAsStringSync()) as Map<String, dynamic>;
+  return (fixture['installation_settings'] as Map<String, dynamic>)['fields']
+      as List<dynamic>;
+}
+
 Map<String, dynamic> _lockedFixture() => jsonDecode(File(
         'test/capabilities/settings/fixtures/plugin_v2_locked.json')
     .readAsStringSync()) as Map<String, dynamic>;
@@ -1926,6 +1934,59 @@ void main() {
         expect(editable.enableSuggestions, isFalse,
             reason: '$key must not offer keyboard suggestions');
       }
+    });
+  });
+
+  group('a choiceless enum is explained read-only, never a free-text write', () {
+    testWidgets('it renders an unsupported card with no editable input',
+        (tester) async {
+      configureView(tester);
+      final controller =
+          SettingsFormController.fromDescriptor(fieldJson: _noOptionEnumFields());
+      await tester.pumpWidget(_form(controller));
+
+      // A descriptor can declare `type: enum` but no options. There is no
+      // dropdown to render and no constrained choice to validate against, so
+      // the field must degrade to an explained read-only value — not an
+      // ordinary text box that would write an arbitrary string into an enum.
+      expect(
+          find.textContaining('Enum has no declared choices'), findsOneWidget);
+      expect(find.textContaining('"basic"'), findsOneWidget);
+      expect(
+          find.descendant(
+              of: _input('mode'), matching: find.byType(EditableText)),
+          findsNothing);
+      expect(
+          find.descendant(
+              of: _input('mode'),
+              matching: find.byType(DropdownButtonFormField<Object?>)),
+          findsNothing);
+    });
+
+    testWidgets('a submit cannot write it while ordinary fields still save',
+        (tester) async {
+      configureView(tester);
+      SettingsSnapshot? received;
+      final controller =
+          SettingsFormController.fromDescriptor(fieldJson: _noOptionEnumFields());
+      await tester.pumpWidget(_form(controller, onSubmit: (s) async {
+        received = s;
+      }));
+
+      await tester.enterText(
+        find.descendant(
+            of: _input('endpoint'), matching: find.byType(EditableText)),
+        'https://changed.example.com',
+      );
+      await tester.ensureVisible(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+
+      expect(received, isNotNull);
+      final payload = received!.toPayload()['values'] as Map<String, dynamic>;
+      expect(payload, {'endpoint': 'https://changed.example.com'});
+      expect(payload, isNot(contains('mode')));
     });
   });
 }

@@ -44,6 +44,10 @@ List<dynamic> get _secretDefaultFields =>
     (_fixture('plugin_v2_secret_default.json')['installation_settings']
         as Map<String, dynamic>)['fields'] as List<dynamic>;
 
+List<dynamic> get _noOptionEnumFields =>
+    (_fixture('plugin_v2_enum_no_options.json')['installation_settings']
+        as Map<String, dynamic>)['fields'] as List<dynamic>;
+
 List<dynamic> get _lockedResolved =>
     (_fixture('plugin_v2_locked.json')['resolved'] as Map<String, dynamic>)['fields']
         as List<dynamic>;
@@ -1972,6 +1976,48 @@ void main() {
       final payload = cNoMin.snapshot.toPayload()['values'] as Map<String, dynamic>;
       expect(payload['hosts'], isEmpty);
       expect(payload['hosts'], isA<List>());
+    });
+  });
+
+  group('an enum with no declared choices is never written as free text', () {
+    test('it is unsupported, read-only and keeps its value for display', () {
+      final spec = SettingsFieldSpec.fromJson(_noOptionEnumFields.first);
+      expect(spec.type, SettingsFieldType.enumType);
+      expect(spec.options, isEmpty);
+      expect(spec.isUnsupported, isTrue);
+      expect(spec.isReadOnly, isTrue);
+
+      final c =
+          SettingsFormController.fromDescriptor(fieldJson: _noOptionEnumFields);
+      // The stored value is kept for the read-only explanation, never
+      // normalised into a fabricated choice and never dirtied by an edit.
+      expect(c.value('mode'), 'basic');
+      expect(c.isBackendOwned('mode'), isTrue);
+      c.setValue('mode', 'totally-arbitrary');
+      expect(c.value('mode'), 'basic');
+      expect(c.isDirty('mode'), isFalse);
+      // An uneditable field cannot block the form via its own constraints.
+      expect(c.validateText('mode', 'totally-arbitrary'), isNull);
+    });
+
+    test('it never reaches the PUT while ordinary fields still do', () {
+      final c =
+          SettingsFormController.fromDescriptor(fieldJson: _noOptionEnumFields);
+      c.setValue('endpoint', 'https://changed.example.com');
+      final payload = c.snapshot.toPayload()['values'] as Map<String, dynamic>;
+      expect(payload, {'endpoint': 'https://changed.example.com'});
+      expect(payload, isNot(contains('mode')));
+    });
+
+    test('an enum that does declare choices stays an editable dropdown field',
+        () {
+      final spec = SettingsFieldSpec.fromJson(
+          _v2Fields.firstWhere((f) => (f as Map)['key'] == 'mode'));
+      expect(spec.isUnsupported, isFalse);
+      final c = SettingsFormController.fromDescriptor(fieldJson: _v2Fields);
+      expect(c.isReadOnly('mode'), isFalse);
+      c.setValue('mode', 'basic');
+      expect(c.snapshot.toPayload()['values'], containsPair('mode', 'basic'));
     });
   });
 }

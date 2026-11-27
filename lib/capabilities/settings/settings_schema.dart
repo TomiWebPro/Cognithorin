@@ -287,10 +287,16 @@ class SettingsFieldSpec {
       type == SettingsFieldType.number ||
       type == SettingsFieldType.duration;
 
-  /// A descriptor type this host does not understand. It is rendered as
-  /// read-only JSON with an unsupported badge, never edited, and never written
-  /// back: the client cannot safely re-serialise a type it cannot interpret.
-  bool get isUnsupported => type == SettingsFieldType.unknown;
+  /// A descriptor contribution this host cannot render faithfully. Either the
+  /// type itself is unknown, or it is an `enum` with no declared choices: a
+  /// dropdown needs options, and a free-text box would let the client write an
+  /// unconstrained value into a field the backend declared as a constrained
+  /// choice (silently coercing an enum to a string, or failing the atomic save).
+  /// Both degrade to read-only JSON with an unsupported badge — never edited,
+  /// never written back — because the client cannot safely re-serialise a value
+  /// it cannot interpret.
+  bool get isUnsupported => type == SettingsFieldType.unknown ||
+      (type == SettingsFieldType.enumType && options.isEmpty);
 
   bool get isReadOnly => apply == SettingsApplyTiming.never ||
       locked ||
