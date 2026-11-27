@@ -381,6 +381,15 @@ class ApiClient {
   /// resolved URI path.
   static String _endpointPath(String path) {
     var clean = path.split(RegExp(r'[?#]')).first;
+    // `Uri.parse` normalises '.'/'..' segments but keeps duplicate leading
+    // slashes: '//token' stays '//token', not '/token'. Without collapsing them
+    // a post() to '//token' was classified as an ordinary (unauthenticated)
+    // POST, skipped _guardCredentialTransport, and sent the same plain
+    // username/password as /token to whatever host the base URL named — with
+    // no opt-in. Collapse leading duplicate slashes so the endpoint is judged
+    // by its canonical spelling. This only affects classification; the actual
+    // request URI is left untouched.
+    clean = clean.replaceFirst(RegExp(r'^/+'), '/');
     clean = clean.replaceFirst(RegExp(r'/+$'), '');
     return clean.isEmpty ? '/' : clean;
   }

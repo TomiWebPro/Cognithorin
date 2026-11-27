@@ -69,4 +69,29 @@ void main() {
     expect(await postLogin(), {'access_token': 'must-not-happen'});
     expect(fake.callCount('POST', '/token/'), 1);
   });
+
+  test('a leading doubled slash cannot hide a plaintext /token POST', () async {
+    // `Uri.parse` normalises '.'/'..' segments but preserves duplicate leading
+    // slashes, so `//token` reached post() as a *plain* JSON body with no JWT
+    // installed: _isCredentialPost saw no /token endpoint, the authenticated
+    // guard skipped (no token), and the password went to a public cleartext
+    // host with no opt-in. The endpoint spelling must be canonicalised.
+    client.setBaseUrl('http://backend.test:4464');
+
+    await expectLater(
+      () => withFakeHttp(
+        fake,
+        () => client.post('//token', body: {
+          'username': 'admin',
+          'password': 's3cret',
+        }),
+      ),
+      throwsA(
+        isA<CleartextCredentialsBlocked>()
+            .having((e) => e.zone, 'zone', NetworkZone.publicNetwork),
+      ),
+    );
+    expect(fake.requests, isEmpty,
+        reason: 'No plaintext password may reach a public cleartext host');
+  });
 }
