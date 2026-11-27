@@ -26,14 +26,16 @@ import 'friendly_error.dart';
 /// backend can actually back today:
 ///
 /// * world status / run honesty from `GET /agents/{agent_id}/runtime`, which
-///   also carries memory counts, alarms, installed-app counts and past-action
-///   excerpts ([WorldStatusPane]); panes with no backend API — live inference,
+///   also carries memory counts, alarms and installed-app counts
+///   ([WorldStatusPane]) — its past-action excerpts are rendered by
+///   [MemoryPane] instead; panes with no backend API — live inference,
 ///   replayable history, approvals — are shown there as explicitly unavailable
 ///   rather than silently omitted;
-/// * memory: persisted notes (`GET /agents/{agent_id}/notes`) and diary entries
-///   (`GET /agents/{agent_id}/diary`) from the agent's two memory tiers
-///   ([MemoryPane]). Past actions stay in the status pane as the backend's
-///   truncated excerpts instead of being shown twice as separate records;
+/// * memory: persisted notes (`GET /agents/{agent_id}/notes`), diary entries
+///   (`GET /agents/{agent_id}/diary`) and the backend's truncated past-action
+///   excerpts from the runtime snapshot (`AgentRuntime.recentActions`) — all
+///   three tiers are rendered in [MemoryPane] from real backend state, never
+///   as a replayable event history;
 /// * simulated time and alarms: the clock mapping (`GET /time/config`) and the
 ///   agent's owner-scoped alarms (`GET /agents/{agent_id}/alarms`), rendered as
 ///   plain snapshots with no ticking, firing or cancellation ([TimeAlarmsPane]);
@@ -611,6 +613,13 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
                   diaryLoading: _diaryLoading,
                   diaryError: _diaryError,
                   onRetryDiary: _loadDiary,
+                  // Past actions are embedded in the runtime snapshot, which
+                  // World Status also reads. Reuse that one typed read instead
+                  // of inventing a second history fetch or a duplicate row.
+                  pastActions: _runtime?.recentActions ?? <RecentAction>[],
+                  pastActionsLoading: _runtimeLoading,
+                  pastActionsError: _runtimeError,
+                  onRetryPastActions: _loadRuntime,
                 ),
                 const SizedBox(height: AppSpacing.md),
                 TimeAlarmsPane(

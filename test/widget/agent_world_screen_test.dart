@@ -285,11 +285,15 @@ void main() {
       expect(find.textContaining('Apps: 3 of 4 enabled'), findsOneWidget);
       expect(find.text('Reviewed the deploy checklist'), findsOneWidget);
 
-      // Memory is composed from the agent's two real memory tiers, not from
-      // the runtime snapshot's counts or invented rows.
+      // Memory is composed from the agent's real notes and diary tiers, plus
+      // the backend's truncated past-action excerpts from the runtime snapshot.
+      // None of them is invented from the snapshot's counts.
       expect(find.text('Memory'), findsOneWidget);
       expect(find.text('Deploy checklist'), findsOneWidget);
       expect(find.text('Deployed to staging'), findsOneWidget);
+      expect(find.text('Past actions'), findsOneWidget);
+      expect(find.text('Reviewed the deploy checklist'), findsOneWidget);
+      expect(find.textContaining('truncated excerpt'), findsOneWidget);
 
       // Time & Alarms renders the real clock config and the owner-scoped
       // alarms list — no ticking clock, no countdown and no cancel control.
@@ -557,21 +561,32 @@ void main() {
     await withFakeHttp(fake, () async {
       await start(tester);
 
-      // Only the status pane failed; tabs and context are unaffected.
-      expect(find.byType(ErrorWithRetry), findsOneWidget);
-      expect(find.textContaining('runtime down'), findsOneWidget);
+      // One failed runtime read affects both consumers of that snapshot:
+      // World Status and the past-actions memory tier. Tabs, context and the
+      // other memory tiers are unaffected.
+      expect(find.byType(ErrorWithRetry), findsNWidgets(2));
+      expect(find.textContaining('runtime down'), findsNWidgets(2));
       expect(find.text('Shell'), findsOneWidget);
+      expect(find.text('Deployed to staging'), findsOneWidget);
 
       shouldFail = false;
-      await tester.tap(find.text('Retry'));
+      await tester.ensureVisible(find.text('Retry').first);
+      await tester.tap(find.text('Retry').first);
       await pumpSettled(tester);
       expect(find.byType(ErrorWithRetry), findsNothing);
       expect(
         find.bySemanticsLabel(RegExp('Loading world status')),
         findsOneWidget,
       );
+      expect(
+        find.bySemanticsLabel(RegExp('Loading past actions')),
+        findsOneWidget,
+      );
 
-      // Switch agents while the retried a1 snapshot is still in flight.
+      // Switch agents while the retried a1 snapshot is still in flight. The
+      // retry above scrolled the tall composed world, so bring the picker back
+      // into view first.
+      await tester.ensureVisible(find.byType(DropdownButtonFormField<String>));
       await tester.tap(find.byType(DropdownButtonFormField<String>));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.text('Bravo (b2)').last);

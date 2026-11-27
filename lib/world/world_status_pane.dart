@@ -98,8 +98,9 @@ class WorldStatusPane extends StatelessWidget {
                 const SizedBox(height: AppSpacing.sm),
                 _CountsRow(runtime: value),
                 const SizedBox(height: AppSpacing.sm),
-                _RecentActions(actions: value.recentActions),
-                const SizedBox(height: AppSpacing.sm),
+                // Past-action excerpts live in the Memory pane as its third
+                // tier, so the same backend rows are never shown twice. The
+                // missing replayable history is still named below.
                 const _UnavailablePanes(),
               ],
             ],
@@ -176,65 +177,6 @@ class _CountsRow extends StatelessWidget {
                 ))
             .toList(),
       ),
-    );
-  }
-}
-
-/// Past actions the backend chose to embed in the runtime snapshot. The
-/// backend truncates each summary to 200 characters; we surface that honestly
-/// rather than presenting the excerpt as a complete action log.
-class _RecentActions extends StatelessWidget {
-  final List<RecentAction> actions;
-
-  const _RecentActions({required this.actions});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text('Recent actions', style: theme.textTheme.labelLarge),
-        const SizedBox(height: AppSpacing.xs),
-        if (actions.isEmpty)
-          Text(
-            'No recent actions recorded.',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          )
-        else ...[
-          ...actions.take(3).map((action) => Semantics(
-                container: true,
-                label: 'Recent action, role ${action.role}, ${action.summary}, '
-                    'backend-truncated snapshot',
-                child: ListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  leading: ExcludeSemantics(
-                    child: Icon(Icons.history,
-                        size: 18, color: theme.colorScheme.primary),
-                  ),
-                  title: Text(action.summary.isEmpty
-                      ? action.role
-                      : action.summary),
-                  subtitle: Text(
-                    '${action.role}${action.createdAt == null ? '' : '  ·  ${AppTimeFormat.serverTime(action.createdAt)}'}'
-                    '  ·  truncated by backend',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                ),
-              )),
-          Text(
-            'Excerpts only — the backend does not expose a replayable event history.',
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
-      ],
     );
   }
 }

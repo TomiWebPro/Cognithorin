@@ -15,14 +15,18 @@ import '../theme/theme.dart';
 /// never synthesises a memory entry or invents a value the services did not
 /// return.
 ///
-/// Past actions are deliberately *not* repeated here: the backend only embeds
-/// them as 200-character excerpts in the runtime snapshot, which the world
-/// status pane already shows honestly. Duplicating those excerpts would make
-/// the same truncated row look like two independent memory records.
+/// Past actions are the third memory tier. The backend only embeds them as
+/// 200-character excerpts in the runtime snapshot (`AgentRuntime.recentActions`,
+/// from `GET /agents/{agent_id}/runtime` via `RuntimeService`), so this pane
+/// shows those excerpts with their truncation stated in place. It is *not* a
+/// replayable event history: the world status pane keeps the explicit notice
+/// that the backend has no event stream. The screen loads that snapshot once
+/// and passes it here, so the same backend rows are not rendered twice.
 ///
-/// There are no controls: no create/edit/delete note, no diary append and no
-/// persistence toggle. Every read travels through the typed service layer
-/// backed by `ApiClient`; this widget never builds a URI, header or body.
+/// There are no create/edit/delete, diary append, persistence or run controls:
+/// even Retry only re-reads a failed snapshot through the caller's typed
+/// service. Every read travels through the typed service layer backed by
+/// `ApiClient`; this widget never builds a URI, header or body.
 class MemoryPane extends StatelessWidget {
   final List<NoteRecord> notes;
   final bool notesLoading;
@@ -34,6 +38,14 @@ class MemoryPane extends StatelessWidget {
   final String? diaryError;
   final VoidCallback onRetryDiary;
 
+  /// Backend-truncated past-action excerpts from the runtime snapshot the
+  /// screen already loads for World Status. They share its loading/error state
+  /// and retry; no second fetch or invented history is involved.
+  final List<RecentAction> pastActions;
+  final bool pastActionsLoading;
+  final String? pastActionsError;
+  final VoidCallback onRetryPastActions;
+
   const MemoryPane({
     super.key,
     required this.notes,
@@ -44,6 +56,10 @@ class MemoryPane extends StatelessWidget {
     required this.diaryLoading,
     required this.diaryError,
     required this.onRetryDiary,
+    required this.pastActions,
+    required this.pastActionsLoading,
+    required this.pastActionsError,
+    required this.onRetryPastActions,
   });
 
   @override
@@ -69,7 +85,7 @@ class MemoryPane extends StatelessWidget {
                       children: [
                         Text('Memory', style: theme.textTheme.titleSmall),
                         Text(
-                          'Notes and diary — past actions are summarized in World Status',
+                          'Notes, diary and past actions — backend excerpts only',
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
@@ -104,6 +120,19 @@ class MemoryPane extends StatelessWidget {
                 emptyMessage: 'The agent has not written a diary entry yet.',
                 emptyIcon: Icons.menu_book_outlined,
                 rows: diary.map(_DiaryRow.new).toList(growable: false),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              _MemorySection(
+                label: 'Past actions',
+                loading: pastActionsLoading,
+                loadingLabel: 'Loading past actions…',
+                error: pastActionsError,
+                onRetry: onRetryPastActions,
+                isEmpty: pastActions.isEmpty,
+                emptyTitle: 'No past actions',
+                emptyMessage: 'The backend has not reported any past actions.',
+                emptyIcon: Icons.history_outlined,
+                rows: pastActions.map(_PastActionRow.new).toList(growable: false),
               ),
             ],
           ),
@@ -226,6 +255,49 @@ class _DiaryRow extends StatelessWidget {
         subtitle: Text(
           entry.content,
           maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// One backend-truncated past-action excerpt from the runtime snapshot.
+///
+/// The backend caps [RecentAction.content] at 200 characters and exposes no
+/// replayable history route, so the row names that limit instead of presenting
+/// the excerpt as a complete action log. No details/replay control is offered.
+class _PastActionRow extends StatelessWidget {
+  final RecentAction action;
+
+  const _PastActionRow(this.action);
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final summary = action.summary.trim().isEmpty
+        ? (action.role.trim().isEmpty ? 'Action' : action.role)
+        : action.summary;
+    return Semantics(
+      container: true,
+      label: 'Past action, role ${action.role}, $summary, '
+          '${action.content}, backend-truncated excerpt, read only',
+      child: ListTile(
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        leading: ExcludeSemantics(
+          child: Icon(Icons.history_outlined,
+              size: 18, color: theme.colorScheme.primary),
+        ),
+        title: Text(summary, style: theme.textTheme.bodyMedium),
+        subtitle: Text(
+          '${action.role}${action.createdAt == null ? '' : '  ·  ${AppTimeFormat.serverTime(action.createdAt)}'}'
+          '  ·  truncated by backend'
+          '${action.content.trim().isEmpty ? '' : '\n${action.content}'}',
+          maxLines: 4,
           overflow: TextOverflow.ellipsis,
           style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
