@@ -441,8 +441,15 @@ class SettingsCondition {
   /// [context]. Compound nodes recurse with the same depth cap as [evaluate].
   ///
   /// This is deliberately separate from evaluation so `not` cannot turn an
-  /// unknown leaf's `false` into a `true` that silently shows a field. `any`
-  /// still needs only one explainable branch, matching its normal semantics.
+  /// unknown leaf's `false` into a `true` that silently shows a field. Every
+  /// branch of `any` must be explainable too: a tree like
+  /// `not: {any: [unknown field, state: disabled]}` evaluates its `any` to
+  /// false, and inverting that would reveal a field from a condition this host
+  /// cannot explain. Accepting one explainable branch was only safe while the
+  /// result could not be flipped by an unknown one — under `not` (or `not`
+  /// twice) it can, so the whole tree must be understood before it may drive
+  /// visibility or requiredness. A genuinely unexplainable descriptor stays
+  /// hidden instead of being silently promoted by a fallback evaluator.
   static bool _isEvaluable(Object? node, SettingsEvalContext context,
       [int depth = 0]) {
     if (depth > _maxDepth || node is! Map) return false;
@@ -457,7 +464,7 @@ class SettingsCondition {
     final any = map['any'];
     if (any is List) {
       return any.isNotEmpty &&
-          any.any((c) => _isEvaluable(c, context, depth + 1));
+          any.every((c) => _isEvaluable(c, context, depth + 1));
     }
     if (map.containsKey('not')) {
       return _isEvaluable(map['not'], context, depth + 1);

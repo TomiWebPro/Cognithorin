@@ -196,10 +196,20 @@ void main() {
           cond({
             'any': [
               {'permission': 'net.smtp'},
-              {'field': 'missing', 'op': 'exists'},
+              {'state': 'enabled'},
             ]
           }).evaluate(c),
           isTrue);
+      // An unknown branch is a descriptor error, not a silent true: even when
+      // another branch matches, the whole condition stays unexplainable.
+      expect(
+          cond({
+            'any': [
+              {'permission': 'net.smtp'},
+              {'field': 'missing', 'op': 'exists'},
+            ]
+          }).evaluate(c),
+          isFalse);
       expect(cond({'not': {'state': 'disabled'}}).evaluate(c), isTrue);
       expect(cond({'state': ['disabled', 'enabled']}).evaluate(c), isTrue);
     });
@@ -242,6 +252,24 @@ void main() {
           cond({'not': {'field': 'mode', 'op': 'eq', 'value': 'extended'}})
               .evaluate(c),
           isTrue);
+    });
+
+    test('an unknown branch under not/any never reveals a field', () {
+      final c = ctx({'mode': 'basic'});
+      // `any` only needed one explainable branch, so a false state plus an
+      // unknown field left the whole `any` false — which `not` inverted into a
+      // silent true, revealing a field the backend never resolved.
+      final condition = {
+        'not': {
+          'any': [
+            {'field': 'missing', 'op': 'eq', 'value': 1},
+            {'state': 'disabled'},
+          ]
+        }
+      };
+      expect(cond(condition).evaluate(c), isFalse);
+      // Double negation must not make the unexplainable branch explainable.
+      expect(cond({'not': condition}).evaluate(c), isFalse);
     });
 
     test('recursion is capped so a hostile descriptor cannot blow the stack', () {

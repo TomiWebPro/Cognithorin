@@ -500,6 +500,35 @@ void main() {
     expect(_field('mode'), findsOneWidget);
   });
 
+  testWidgets('an unknown branch under not/any never reveals a field',
+      (tester) async {
+    configureView(tester);
+    final controller = SettingsFormController.fromDescriptor(fieldJson: [
+      {'key': 'mode', 'type': 'string', 'default': 'basic'},
+      {
+        'key': 'future',
+        'type': 'string',
+        'label': 'Future setting',
+        // The `any` holds a false state plus a field this host cannot explain.
+        // Inverting the false result must not reveal the field: the evaluator
+        // only drives visibility for a whole tree it can explain.
+        'visible_when': {
+          'not': {
+            'any': [
+              {'field': 'missing', 'op': 'eq', 'value': 1},
+              {'state': 'disabled'},
+            ]
+          }
+        },
+      },
+    ]);
+    await tester.pumpWidget(_form(controller));
+
+    expect(controller.isVisible('future'), isFalse);
+    expect(_field('future'), findsNothing);
+    expect(_field('mode'), findsOneWidget);
+  });
+
   testWidgets('shows inline error and blocks submit on invalid input',
       (tester) async {
     configureView(tester);
