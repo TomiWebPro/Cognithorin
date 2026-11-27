@@ -1717,19 +1717,63 @@ class SettingsFormController extends ChangeNotifier {
     );
   }
 
-  /// Call after a successful save: clear dirty flags, fold secret writes into
-  /// set/unset state, and drop any server errors.
-  void markSaved() {
-    for (final key in _dirty) {
-      final edit = _secretEdits[key];
-      if (edit != null) {
-        _secretSet[key] = edit.kind == _SecretEditKind.setValue;
-      } else {
-        _initial[key] = _values[key];
+  /// Call after a successful save with the exact snapshot handed to the writer.
+  ///
+  /// Only the edits in that snapshot are folded into the saved baseline. A
+  /// value the user changed while the request was in flight was never sent, so
+  /// it must stay dirty — otherwise the form reports "saved" while the backend
+  /// still holds the older value, and a later retry never carries the edit.
+  /// Passing no snapshot keeps the original contract for callers that reconcile
+  /// state by other means: every current edit is treated as saved.
+  void markSaved([SettingsSnapshot? submitted]) {
+    if (submitted == null) {
+      for (final key in _dirty) {
+        final edit = _secretEdits[key];
+        if (edit != null) {
+          _secretSet[key] = edit.kind == _SecretEditKind.setValue;
+        } else {
+          _initial[key] = _values[key];
+        }
       }
+      _secretEdits.clear();
+      _dirty.clear();
+      _serverErrors.clear();
+      notifyListeners();
+      return;
     }
-    _secretEdits.clear();
-    _dirty.clear();
+
+    for (final key in submitted.dirtyKeys) {
+      final spec = _byKey[key];
+      if (spec?.isSecret ?? false) {
+        // A backend-owned secret is filtered out of secretWrites, so nothing
+        // was written for it: leave its draft and dirty flag alone.
+        if (!submitted.secretWrites.containsKey(key)) continue;
+        final savedWrite = submitted.secretWrites[key];
+        // The backend's set/unset state is now known even if a newer draft was
+        // typed on top of it while the write was in flight.
+        _secretSet[key] = savedWrite != null;
+        final pending = _secretEdits[key];
+        // An erased box has no pending edit: "keep the saved value" is already
+        // true once the write succeeds, so that case stays clean too.
+        final stillSubmitted = pending == null ||
+            (savedWrite == null
+                ? pending.kind == _SecretEditKind.clear
+                : pending.kind == _SecretEditKind.setValue &&
+                    pending.value == savedWrite);
+        if (stillSubmitted) {
+          _secretEdits.remove(key);
+          _dirty.remove(key);
+        } else {
+          // A newer set/clear was queued during the request: it is unsaved.
+          _dirty.add(key);
+        }
+        continue;
+      }
+      // Fold the submitted value, not the current one: the user may have
+      // edited this field again after the snapshot was taken.
+      _initial[key] = submitted.values[key];
+      _syncDirty(key, _values[key], _initial[key]);
+    }
     _serverErrors.clear();
     notifyListeners();
   }

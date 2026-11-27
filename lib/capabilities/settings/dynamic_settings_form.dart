@@ -659,9 +659,13 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
       _submitError = null;
     });
     try {
-      await widget.onSubmit!(_c.snapshot);
+      // Capture the exact edit set handed to the writer. A value changed while
+      // the request is in flight is not in this snapshot and must stay dirty
+      // after success — markSaved reconciles against it, not current state.
+      final submitted = _c.snapshot;
+      await widget.onSubmit!(submitted);
       if (mounted) {
-        _c.markSaved();
+        _c.markSaved(submitted);
         // FormField caches its errorText; clearing the controller's server
         // errors alone does not redraw the old inline messages. Revalidate so
         // a retry that succeeded actually shows a clean form.

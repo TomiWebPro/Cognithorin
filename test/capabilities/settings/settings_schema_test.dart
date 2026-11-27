@@ -980,6 +980,46 @@ void main() {
       expect(c.hasChanges, isFalse);
     });
 
+    test('a secret edited during an in-flight save stays dirty after success',
+        () {
+      final c = SettingsFormController.fromDescriptor(fieldJson: _v2Fields);
+
+      c.setSecretValue('api_key', 'first-key');
+      final submitted = c.snapshot; // the write the backend actually receives
+
+      // A newer value is typed while that write is still pending.
+      c.setSecretValue('api_key', 'second-key');
+      c.markSaved(submitted);
+
+      // The backend now holds first-key, so the badge is honestly "Set" — but
+      // second-key was never submitted and must remain a pending write.
+      expect(c.isSecretSet('api_key'), isTrue);
+      expect(c.isDirty('api_key'), isTrue);
+      expect(c.snapshot.secretWrites, {'api_key': 'second-key'});
+
+      // The mirror case: a clear is submitted, then a new value is typed while
+      // the write is pending. The badge follows what the backend saved (unset)
+      // while the newer draft remains an unsaved write.
+      c.clearSecret('api_key');
+      final clearSnapshot = c.snapshot;
+      c.setSecretValue('api_key', 'third-key');
+      c.markSaved(clearSnapshot);
+      expect(c.isSecretSet('api_key'), isFalse);
+      expect(c.isDirty('api_key'), isTrue);
+      expect(c.snapshot.secretWrites, {'api_key': 'third-key'});
+
+      // Erasing the draft mid-request is not a newer write: once the saved
+      // value is on the backend, the form is clean with nothing pending.
+      final erased = SettingsFormController.fromDescriptor(fieldJson: _v2Fields);
+      erased.setSecretValue('api_key', 'saved-key');
+      final erasureSnapshot = erased.snapshot;
+      erased.setSecretValue('api_key', '');
+      erased.markSaved(erasureSnapshot);
+      expect(erased.isSecretSet('api_key'), isTrue);
+      expect(erased.isDirty('api_key'), isFalse);
+      expect(erased.snapshot.secretWrites, isEmpty);
+    });
+
     test('a blank secret box means unchanged, never an empty write', () {
       final c = SettingsFormController.fromDescriptor(fieldJson: _v2Fields);
 

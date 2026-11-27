@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -2011,6 +2012,67 @@ void main() {
       final payload = received!.toPayload()['values'] as Map<String, dynamic>;
       expect(payload, {'endpoint': 'https://changed.example.com'});
       expect(payload, isNot(contains('mode')));
+    });
+  });
+
+  group('editing while a save is in flight', () {
+    testWidgets('an edit made during an in-flight save stays dirty after success',
+        (tester) async {
+      configureView(tester);
+      final gate = Completer<void>();
+      final submissions = <SettingsSnapshot>[];
+      final controller = SettingsFormController.fromDescriptor(fieldJson: _fields());
+      await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+        submissions.add(snapshot);
+        if (submissions.length == 1) await gate.future;
+      }));
+
+      // A valid first submission: max_rows changed, required endpoint filled.
+      await tester.enterText(
+        find.descendant(
+            of: _input('max_rows'), matching: find.byType(EditableText)),
+        '30',
+      );
+      await tester.enterText(
+        find.descendant(
+            of: _input('endpoint'), matching: find.byType(EditableText)),
+        'https://example.com',
+      );
+      await tester.ensureVisible(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(FilledButton));
+      await tester.pump(); // the write is still pending
+
+      // The user keeps working while the request is in flight. This edit was
+      // never in the snapshot the writer received, so a successful save must
+      // not silently mark it as persisted.
+      await tester.enterText(
+        find.descendant(
+            of: _input('extra'), matching: find.byType(EditableText)),
+        '{"b": 2}',
+      );
+      await tester.pump();
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(submissions, hasLength(1));
+      expect(controller.value('max_rows'), 30);
+      expect(controller.isDirty('max_rows'), isFalse);
+      expect(controller.value('extra'), '{"b": 2}');
+      expect(controller.isDirty('extra'), isTrue,
+          reason: 'an edit made after the snapshot was taken was not saved');
+      expect(find.text('Unsaved changes'), findsOneWidget);
+
+      // A second submit persists exactly that edit instead of losing it to the
+      // first save's dirty reset.
+      await tester.ensureVisible(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+
+      expect(submissions, hasLength(2));
+      expect(submissions.last.toPayload()['values']['extra'], '{"b": 2}');
+      expect(controller.hasChanges, isFalse);
     });
   });
 }
