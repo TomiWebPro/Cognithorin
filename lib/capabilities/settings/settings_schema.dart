@@ -1190,21 +1190,36 @@ class SettingsFormController extends ChangeNotifier {
         .toList();
   }
 
-  /// Normalise the value a form starts from. A JSON manifest may serialise an
-  /// integer default as `20.0`; leaving that double in typed state would show
-  /// `20.0` in the text box and then fail the field's own integer codec, so the
-  /// form could never be saved without the user retyping the field.
-  static Object? _normalizeInitial(SettingsFieldSpec spec, Object? value) {
+  /// The single normalisation pipeline for values entering typed form state,
+  /// shared by construction and by programmatic edits (see [setValue]). A JSON
+  /// manifest or a resolved config may serialise an integer as `20.0`; leaving
+  /// that double in typed state would put the wrong JSON type in the settings
+  /// PUT even though the text codec would have produced an `int`.
+  ///
+  /// A genuinely fractional double is left alone so the field's own validator
+  /// reports it instead of silently truncating a value the user never entered.
+  static Object? _normalizeValue(SettingsFieldSpec spec, Object? value,
+      {bool normaliseStaleEnum = true}) {
+    // Construction repairs a stale option to a valid choice; an edit keeps an
+    // out-of-schema value untouched so the enum validator can reject it rather
+    // than silently selecting a different one for the user.
+    final enumHandled = normaliseStaleEnum
+        ? _normalizeEnum(spec, value)
+        : _canonicalEnumValue(spec, value);
     final normalized = _normalizeNumeric(spec, _normalizeJson(spec,
         _normalizeStructured(spec,
             _normalizeStringList(
-                spec, _normalizeBoolean(spec, _normalizeEnum(spec, value))))));
+                spec, _normalizeBoolean(spec, enumHandled)))));
     if (spec.type == SettingsFieldType.integer) {
       final whole = _wholeInt(normalized);
       if (whole != null) return whole;
     }
     return normalized;
   }
+
+  /// Normalise the value a form starts from. See [_normalizeValue].
+  static Object? _normalizeInitial(SettingsFieldSpec spec, Object? value) =>
+      _normalizeValue(spec, value);
 
   SettingsFormController({
     required this.fields,
@@ -1425,15 +1440,10 @@ class SettingsFormController extends ChangeNotifier {
     _serverErrors.remove(key);
     // Normalise at every entry point, not just at construction: a caller may
     // seed a boolean or number from a cached config or a resolved read after
-    // the form was built. Typed state must never hold a stringified value.
-    final typed = _normalizeNumeric(
-        spec,
-        _normalizeJson(spec,
-            _normalizeStructured(spec,
-                _normalizeStringList(
-                    spec,
-                    _normalizeBoolean(
-                        spec, _canonicalEnumValue(spec, value))))));
+    // the form was built. Use the same pipeline as the initial value so a
+    // whole-number double cannot become a double in an integer field's payload
+    // (the text codec already normalises it, but callers set typed values too).
+    final typed = _normalizeValue(spec, value, normaliseStaleEnum: false);
     _values[key] = typed;
     _syncDirty(key, typed, _initial[key]);
     notifyListeners();

@@ -490,6 +490,31 @@ void main() {
       expect(c.snapshot.values['retries'], isA<int>());
       expect(c.snapshot.dirtyValues, {'retries': 30});
     });
+
+    test('a programmatic whole-number double edit stays an int in the payload',
+        () {
+      final c = SettingsFormController.fromDescriptor(fieldJson: [
+        {'key': 'retries', 'type': 'integer', 'default': 1},
+      ]);
+      // A caller merging a resolved config may hand back a JSON-decoded whole
+      // number (manifests serialise integers as 20.0). setValue must apply the
+      // same normalisation the constructor does: an integer field must never
+      // submit a double, even though the text codec already gets this right.
+      c.setValue('retries', 30.0);
+      expect(c.value('retries'), 30);
+      expect(c.value('retries'), isA<int>());
+      expect(c.snapshot.dirtyValues, {'retries': 30});
+      expect(c.snapshot.dirtyValues['retries'], isA<int>());
+      final payload = c.snapshot.toPayload();
+      expect(payload['values']['retries'], 30);
+      expect(payload['values']['retries'], isA<int>());
+
+      // A genuinely fractional value is never truncated into an int. It stays
+      // a double so the field's own validator blocks the atomic save.
+      c.setValue('retries', 30.5);
+      expect(c.value('retries'), 30.5);
+      expect(c.validateValue('retries'), 'Enter a whole number');
+    });
   });
 
   group('non-finite numbers never reach a settings payload', () {
