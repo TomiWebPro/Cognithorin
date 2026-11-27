@@ -427,6 +427,42 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
+  /// Labelled version of the header actions for narrow widths.
+  ///
+  /// Below ~600 px the three icon buttons had 44 px targets but no visible
+  /// labels: Token Stats, Settings and Disconnect were only distinguishable by
+  /// tooltip, which a touch user never sees (VUX10-09). Keep the compact icon
+  /// row on wide screens and move the same actions into a second, labelled
+  /// row here so every control says what it does while staying ≥44 px tall.
+  Widget _narrowHeaderActions() {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          TextButton.icon(
+            onPressed: _openStats,
+            icon: const Icon(Icons.bar_chart, size: 18),
+            label: const Text('Stats'),
+            style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
+          ),
+          TextButton.icon(
+            onPressed: _openSettings,
+            icon: const Icon(Icons.settings, size: 18),
+            label: const Text('Settings'),
+            style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
+          ),
+          TextButton.icon(
+            onPressed: _confirmDisconnect,
+            icon: const Icon(Icons.link_off, size: 18),
+            label: const Text('Disconnect'),
+            style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Selecting an agent enters its world. The old counter-only dialog hid the
   /// runtime lists and reported the past-action *limit* as if it were a count,
   /// so it was neither inspectable nor honest.
@@ -451,6 +487,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // Below this width the three trailing icon buttons become a labelled row:
+    // glyph-only actions are undiscoverable on touch (VUX10-09).
+    final narrowHeader = MediaQuery.sizeOf(context).width < 600;
     return Scaffold(
       appBar: AppBar(
         title: const Text('Cognithor'),
@@ -460,29 +499,38 @@ class _DashboardScreenState extends State<DashboardScreen> {
         // visibly tighter than the left gutter. Nudge the actions in so the
         // header is optically symmetric at narrow widths.
         actionsPadding: const EdgeInsets.only(right: 6),
-        actions: [
-          // The three header actions used a 40 px pitch with their hit boxes
-          // touching, so at 390 px a tap 18 px right of the gear glyph landed
-          // on Disconnect instead of doing nothing (VUX6-10). Give each icon a
-          // 44 px minimum target and keep the destructive action physically
-          // apart from the frequently-used Settings button.
-          _headerAction(
-            icon: Icons.bar_chart,
-            tooltip: 'Token Stats',
-            onPressed: _openStats,
-          ),
-          _headerAction(
-            icon: Icons.settings,
-            tooltip: 'Settings',
-            onPressed: _openSettings,
-          ),
-          const SizedBox(width: 16),
-          _headerAction(
-            icon: Icons.link_off,
-            tooltip: 'Disconnect',
-            onPressed: _confirmDisconnect,
-          ),
-        ],
+        actions: narrowHeader
+            ? null
+            : [
+                // The three header actions used a 40 px pitch with their hit
+                // boxes touching, so at 390 px a tap 18 px right of the gear
+                // glyph landed on Disconnect instead of doing nothing
+                // (VUX6-10). Give each icon a 44 px minimum target and keep
+                // the destructive action physically apart from the
+                // frequently-used Settings button.
+                _headerAction(
+                  icon: Icons.bar_chart,
+                  tooltip: 'Token Stats',
+                  onPressed: _openStats,
+                ),
+                _headerAction(
+                  icon: Icons.settings,
+                  tooltip: 'Settings',
+                  onPressed: _openSettings,
+                ),
+                const SizedBox(width: 16),
+                _headerAction(
+                  icon: Icons.link_off,
+                  tooltip: 'Disconnect',
+                  onPressed: _confirmDisconnect,
+                ),
+              ],
+        bottom: narrowHeader
+            ? PreferredSize(
+                preferredSize: const Size.fromHeight(48),
+                child: _narrowHeaderActions(),
+              )
+            : null,
       ),
       body: _loading
           ? const DashboardShimmer()
@@ -555,15 +603,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     )
                   : RefreshIndicator(
                       onRefresh: _refresh,
-                      // A short fleet (one card ends at y≈298) used to leave
-                      // ~600 px of bare gradient under it. Build the cards as a
-                      // single centered column constrained to at least the
-                      // viewport height — the same pattern as the empty state
-                      // above — so a sparse fleet reads as a deliberate page
-                      // with its footer next step, not a list that ran out.
-                      // Longer fleets simply take their natural height and
-                      // scroll; pull-to-refresh still works because the view is
-                      // always scrollable.
+                      // A sparse fleet was centered to close the empty space
+                      // below it, but that only moved the dead band above the
+                      // first card: at 1591×908 the list began ~285 px below
+                      // the header and read as unfinished (findings-visual #6).
+                      // Start the list directly under the app bar instead; the
+                      // footer still closes the page with its next step. Longer
+                      // fleets simply take their natural height and scroll, and
+                      // pull-to-refresh works because the view is always
+                      // scrollable.
                       child: LayoutBuilder(
                         builder: (context, constraints) => SingleChildScrollView(
                           physics: const AlwaysScrollableScrollPhysics(),
@@ -571,7 +619,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             constraints:
                                 BoxConstraints(minHeight: constraints.maxHeight),
                             child: Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
+                              mainAxisAlignment: MainAxisAlignment.start,
                               children: [
                                 for (final r in _runtimes)
                                   AgentCard(
