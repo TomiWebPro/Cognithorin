@@ -375,6 +375,31 @@ class ApiClient {
         path.startsWith('$_encryptionExcludedPrefix?');
   }
 
+  /// The endpoint a request targets, with query/fragment and trailing slashes
+  /// removed. Endpoint paths are appended to a base that may itself carry a
+  /// path prefix, so callers must be judged by both their own [path] and the
+  /// resolved URI path.
+  static String _endpointPath(String path) {
+    var clean = path.split(RegExp(r'[?#]')).first;
+    clean = clean.replaceFirst(RegExp(r'/+$'), '');
+    return clean.isEmpty ? '/' : clean;
+  }
+
+  /// Whether a POST carries plaintext credentials that need [_guardCredentialTransport].
+  ///
+  /// `post()` sends an encryption-excluded body as **plain JSON** — the same
+  /// username/password shape as `postRaw`/`postForm` — and `/token` is the only
+  /// excluded route that accepts a body. The guard must follow the *endpoint*,
+  /// not one exact string: a trailing slash (`/token/`), an inline query, or a
+  /// base-URL path prefix used to leave the body plain but skip the guard,
+  /// letting a plaintext password reach a public cleartext host with no opt-in.
+  bool _isCredentialPost(String path, Uri uri) {
+    return _endpointPath(path) == '/token' ||
+        _endpointPath(uri.path) == '/token' ||
+        _isEncryptionExcluded(path) ||
+        _isEncryptionExcluded(uri.path);
+  }
+
   Map<String, dynamic> _encryptBody(Map<String, dynamic> body) {
     if (_derivedKey == null) return body;
     final jsonStr = jsonEncode(body);
@@ -650,16 +675,15 @@ class ApiClient {
     // cleartext to any host with no opt-in. Judge the *effective* request path
     // so a path that rewrites the authority is caught by the same guard.
     //
-    // Also judge [path] itself: that is what [_isEncryptionExcluded] consults
-    // when deciding to send this body *plain*. A base URL carrying a path
-    // prefix (e.g. `http://host/api`) makes `uri.path` `/api/token` while the
-    // body is still sent as plaintext credentials — guarding only uri.path
-    // let that password reach a public cleartext host with no opt-in. Both
-    // spellings must fail closed; ordinary paths keep the base URL in the
-    // refusal details (see [_guardCredentialTransport]). The credential tier
-    // also pins `followRedirects = false` below so a 307/308 cannot re-send
-    // the plain password to a host the guard never inspected.
-    final credentialPost = path == '/token' || uri.path == '/token';
+    // Judge the *endpoint*, not one exact string: [_isCredentialPost] also
+    // covers `/token/`, inline query spellings, and any encryption-excluded
+    // path whose body is sent plain. A base URL carrying a path prefix (e.g.
+    // `http://host/api`) is handled by checking both [path] and `uri.path`.
+    // Ordinary paths keep the base URL in the refusal details (see
+    // [_guardCredentialTransport]). The credential tier also pins
+    // `followRedirects = false` below so a 307/308 cannot re-send the plain
+    // password to a host the guard never inspected.
+    final credentialPost = _isCredentialPost(path, uri);
     if (credentialPost) {
       _guardCredentialTransport(path);
     } else {
