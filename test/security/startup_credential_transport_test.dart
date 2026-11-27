@@ -146,6 +146,53 @@ void main() {
     expect(service.error, contains('Refusing to send credentials'));
   });
 
+  group('legacy restore with no recorded transport decision', () {
+    /// Boot like the app host does for an install upgraded from a version
+    /// before the visible opt-in key existed: a saved URL and stored
+    /// credentials, but no `lan_cleartext_optin_target` entry at all. The
+    /// sibling `boot()` helper always writes that key (defaulting to ''), so it
+    /// cannot exercise this state.
+    Future<void> bootWithoutDecisionKey(String savedUrl) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'backend_url': savedUrl,
+      });
+      fake = FakeHttp();
+      fake.jsonGet('', _rootBody);
+      fake.jsonPost('/token', {'access_token': 'restore-jwt'});
+      fake.jsonGet('/users/me', {'username': 'admin'});
+      api = ApiClient();
+      service = _PersistedService();
+      service.setApiClient(api);
+      await service.loadSavedUrl();
+      await service.saveCredentials('admin', 'pw');
+    }
+
+    test('a saved cleartext LAN backend fails closed without recorded consent',
+        () async {
+      await bootWithoutDecisionKey(lanUrl);
+
+      // No visible opt-in was ever given for this (or any) URL, so the
+      // transport policy must be configured to "refuse" before startup
+      // re-posts the stored password to a non-loopback cleartext host.
+      expect(api.allowLocalNetworkCleartextCredentials, isFalse);
+      expect(await restore(lanUrl), isFalse);
+      expect(fake.callCount('POST', '/token'), 0);
+      expect(service.error, contains('Refusing to send credentials'));
+      expect(service.token, isNull);
+    });
+
+    test('a saved loopback backend still restores without a decision key',
+        () async {
+      await bootWithoutDecisionKey(loopbackUrl);
+
+      // Loopback credentials are always eligible; the missing key must not
+      // turn a normal local-dev restore into a failure.
+      expect(await restore(loopbackUrl), isTrue);
+      expect(fake.callCount('POST', '/token'), 1);
+      expect(service.token, 'restore-jwt');
+    });
+  });
+
   testWidgets('ticking the visible opt-in persists consent for that exact URL',
       (tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});

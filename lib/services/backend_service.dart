@@ -313,9 +313,23 @@ class BackendConnectionService extends ChangeNotifier {
     if (saved == null) return;
     final decision = _cleartextOptInTarget;
     if (decision == null) {
-      // No decision was ever recorded by onboarding. Keep the legacy
-      // permissive default for programmatic callers and direct-connect tests;
-      // a real app that connected through onboarding always has this key.
+      // No decision key exists at all — an install upgraded from a version
+      // before the visible opt-in was added, or prefs only partially restored.
+      // A saved cleartext local-network backend has no recorded consent, so
+      // re-posting the stored username/password to it before any screen opens
+      // would silently send a plaintext credential to a non-loopback host
+      // (#360). Fail closed for that target: loopback and HTTPS remain
+      // eligible under [TransportSecurity] whatever the flag says, and
+      // public-cleartext programmatic callers keep the legacy unconfigured
+      // contract (a real app that connected through onboarding always records
+      // a decision on the very first probe, so it never hits this branch).
+      final uri = Uri.tryParse(saved);
+      if (uri != null &&
+          uri.scheme.toLowerCase() == 'http' &&
+          TransportSecurity.hostZone(saved) == NetworkZone.localNetwork) {
+        _allowLocalNetworkCleartextCredentials = false;
+        _apiClient?.setAllowLocalNetworkCleartextCredentials(false);
+      }
       return;
     }
     final approved = decision.isNotEmpty && decision == saved;
