@@ -58,6 +58,13 @@ class _ConnectContentState extends State<ConnectContent> {
   bool _isDetecting = false;
   bool _isLoggingIn = false;
   String? _error;
+  // A neutral notice for an automatic probe that found nothing. The first
+  // paint used to post the auto-detect result through `_error`, so a user who
+  // had not touched anything yet was greeted by a red failure banner — it read
+  // as "something broke" when the honest state is "no backend answered the
+  // automatic scan yet". Explicit attempts (Retry, Test Connection, passkey)
+  // still use `_error`: those are the user's own action failing.
+  String? _notice;
   String? _detectedUrl;
   OnboardingPasskey? _pendingPasskey;
   bool _showPasskeyInput = false;
@@ -149,10 +156,11 @@ class _ConnectContentState extends State<ConnectContent> {
     super.dispose();
   }
 
-  Future<void> _autoDetect() async {
+  Future<void> _autoDetect({bool userInitiated = false}) async {
     setState(() {
       _isDetecting = true;
       _error = null;
+      _notice = null;
       _detectedUrl = null;
       _detectStatus = 'Scanning common ports...';
     });
@@ -171,7 +179,14 @@ class _ConnectContentState extends State<ConnectContent> {
       setState(() {
         _isDetecting = false;
         _detectStatus = '';
-        _error = 'Auto-detection failed: $e';
+        // An automatic (first-paint) probe that throws is still not something
+        // the user did: report it as a neutral notice. Retry is a deliberate
+        // action, so it keeps the red error banner.
+        if (userInitiated) {
+          _error = 'Auto-detection failed: $e';
+        } else {
+          _notice = 'Automatic detection failed: $e';
+        }
       });
       return;
     }
@@ -195,8 +210,13 @@ class _ConnectContentState extends State<ConnectContent> {
     setState(() {
       _isDetecting = false;
       _detectStatus = '';
-      _error =
-          'No backend found on common ports. Enter address manually or scan/paste a passkey.';
+      if (userInitiated) {
+        _error =
+            'No backend found on common ports. Enter address manually or scan/paste a passkey.';
+      } else {
+        _notice =
+            'No backend detected on the usual ports yet — enter its address below, or scan/paste a passkey.';
+      }
     });
   }
 
@@ -215,6 +235,7 @@ class _ConnectContentState extends State<ConnectContent> {
       _hostController.text = uri.host;
       _portController.text = uri.hasPort ? uri.port.toString() : '';
       _error = null;
+      _notice = null;
       setState(() => _pendingPasskey = null);
       _testConnection(url: scanned);
     } else {
@@ -236,6 +257,7 @@ class _ConnectContentState extends State<ConnectContent> {
     _passwordController.text = passkey.password;
     _pendingPasskey = passkey;
     _error = null;
+    _notice = null;
     setState(() {});
     _testConnection();
   }
@@ -307,7 +329,10 @@ class _ConnectContentState extends State<ConnectContent> {
       // with no explanation of why nothing happened. Surface it through the
       // existing error banner (rendered at the top of manual entry, where the
       // passkey field lives), keeping every recovery path reachable.
-      setState(() => _error = 'Enter a passkey to apply.');
+      setState(() {
+        _notice = null;
+        _error = 'Enter a passkey to apply.';
+      });
       return;
     }
 
@@ -316,6 +341,7 @@ class _ConnectContentState extends State<ConnectContent> {
       _processPasskey(passkey);
     } else {
       setState(() {
+        _notice = null;
         _error = 'Invalid passkey format';
       });
     }
@@ -361,7 +387,10 @@ class _ConnectContentState extends State<ConnectContent> {
     if (url == null) {
       final addressError = _validateManualAddress();
       if (addressError != null) {
-        setState(() => _error = addressError);
+        setState(() {
+          _notice = null;
+          _error = addressError;
+        });
         return;
       }
     }
@@ -377,6 +406,7 @@ class _ConnectContentState extends State<ConnectContent> {
       // it through the existing error banner, keeping manual entry, Retry
       // Auto-Detect, camera/file QR and paste-passkey all reachable.
       setState(() {
+        _notice = null;
         _error = 'Enter a backend address (IP / host) or scan/paste a passkey.';
       });
       return;
@@ -385,6 +415,7 @@ class _ConnectContentState extends State<ConnectContent> {
     setState(() {
       _isDetecting = true;
       _error = null;
+      _notice = null;
       _detectStatus = 'Connecting...';
     });
 
@@ -504,6 +535,7 @@ class _ConnectContentState extends State<ConnectContent> {
     setState(() {
       _isLoggingIn = true;
       _error = null;
+      _notice = null;
     });
 
     bool connected;
@@ -692,7 +724,7 @@ class _ConnectContentState extends State<ConnectContent> {
         _infoRow('Name', info.message),
         _infoRow('Version', info.version),
         _infoRow('Status', info.status),
-        _infoRow('Time', info.timestamp),
+        _infoRow('Time', _formatServerTime(info.timestamp)),
         const SizedBox(height: 16),
         // Login failures set `_error`, but this connected view is a different
         // branch from manual entry — without rendering it here a bad login
@@ -738,6 +770,7 @@ class _ConnectContentState extends State<ConnectContent> {
             _detectedUrl = null;
             _pendingPasskey = null;
             _error = null;
+            _notice = null;
             // A login may still be in flight for the card being abandoned. Its
             // identity guard discards the stale result, but the spinner flag is
             // left set — clear it here so a later "Backend Found" card can log
@@ -758,6 +791,7 @@ class _ConnectContentState extends State<ConnectContent> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_notice != null) _noticeBanner(),
         if (_error != null) _errorBanner(),
         Text(
           'Manual Entry',
@@ -814,7 +848,7 @@ class _ConnectContentState extends State<ConnectContent> {
         ),
         const SizedBox(height: 8),
         TextButton.icon(
-          onPressed: _autoDetect,
+          onPressed: () => _autoDetect(userInitiated: true),
           icon: const Icon(Icons.refresh, size: 18),
           label: const Text('Retry Auto-Detect'),
         ),
@@ -891,6 +925,69 @@ class _ConnectContentState extends State<ConnectContent> {
         ],
       ),
     );
+  }
+
+  /// Neutral, informational banner for the automatic probe on first paint.
+  /// Deliberately not an error: nothing has failed from the user's point of
+  /// view, and the recovery paths sit directly below it.
+  Widget _noticeBanner() {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: scheme.secondaryContainer,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.info_outline, size: 18, color: scheme.onSecondaryContainer),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              _notice!,
+              style: TextStyle(
+                fontSize: 13,
+                color: scheme.onSecondaryContainer,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static const _monthNames = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  /// Render the backend's `/` timestamp for a person instead of dropping the
+  /// raw ISO string into the card.
+  ///
+  /// `2026-11-27T16:13:42.134180+00:00` is correct but unreadable and is the
+  /// widest value on an otherwise compact card; microsecond precision also
+  /// invites the reader to think it matters. Show the instant in UTC with a
+  /// minute resolution and an explicit `UTC` label so it stays unambiguous.
+  /// Anything unparseable is shown as-is rather than hidden.
+  String _formatServerTime(String raw) {
+    final parsed = DateTime.tryParse(raw);
+    if (parsed == null) return raw;
+    final time = parsed.toUtc();
+    final month = _monthNames[time.month - 1];
+    final hour = time.hour.toString().padLeft(2, '0');
+    final minute = time.minute.toString().padLeft(2, '0');
+    return '$month ${time.day}, ${time.year} · $hour:$minute UTC';
   }
 
   Widget _infoRow(String label, String value) {
