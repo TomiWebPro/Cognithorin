@@ -6,6 +6,7 @@ import '../services/backend_service.dart';
 import '../services/cache_service.dart';
 import '../reuseable_widgets/error_with_retry.dart';
 import '../reuseable_widgets/shimmer_widget.dart';
+import 'page_app_bar.dart';
 
 class StatsScreen extends StatefulWidget {
   final ApiClient apiClient;
@@ -356,9 +357,10 @@ class _StatsScreenState extends State<StatsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Token Usage Stats'),
-      ),
+      // The default app bar painted the heading after its back button, one
+      // leading-button width right of the period chips and cards below it
+      // (VUX19-10). Put the heading on the page's 16 px content grid instead.
+      appBar: const PageAppBar(title: 'Token Usage Stats'),
       body: _loading
           ? _buildLoading()
           : _error != null
@@ -445,27 +447,50 @@ class _StatsScreenState extends State<StatsScreen> {
   Widget _periodChip(String period, {bool compact = false}) {
     final theme = Theme.of(context);
     final selected = period == _selectedPeriod;
+    final labelStyle = TextStyle(
+      fontSize: 13,
+      fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+    );
     return FilterChip(
-      label: Text(
-        period.toUpperCase(),
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          fontSize: 13,
-          fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
-        ),
-      ),
+      // The selected period used to lose its check mark below 480 px because
+      // the chip's built-in checkmark (~18 px plus its gap) did not fit six
+      // equal columns: the state was then signalled by fill alone at 390 while
+      // the same chip showed `✓ 24H` at 1440 (VUX19-20). Draw a smaller check
+      // inside the label for the compact row so the affordance survives, and
+      // keep the stock checkmark where there is room for it.
+      label: compact
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                if (selected) ...[
+                  Icon(
+                    Icons.check,
+                    size: 12,
+                    color: theme.colorScheme.onPrimaryContainer,
+                  ),
+                  const SizedBox(width: 1),
+                ],
+                Text(
+                  period.toUpperCase(),
+                  textAlign: TextAlign.center,
+                  style: labelStyle,
+                ),
+              ],
+            )
+          : Text(
+              period.toUpperCase(),
+              textAlign: TextAlign.center,
+              style: labelStyle,
+            ),
       selected: selected,
       onSelected: (_) => _selectPeriod(period),
       selectedColor: theme.colorScheme.primaryContainer,
       checkmarkColor: theme.colorScheme.onPrimaryContainer,
-      // Six equal columns leave ~56 px per chip at 390 px. The trailing check
-      // mark alone is ~18 px, so the selected chip would either overflow or
-      // squeeze its label differently from its neighbours; the filled
-      // `selectedColor` still marks the current period unambiguously.
       showCheckmark: !compact,
       labelPadding:
           compact ? const EdgeInsets.symmetric(horizontal: 2) : null,
-      padding: compact ? const EdgeInsets.symmetric(horizontal: 4) : null,
+      padding: compact ? const EdgeInsets.symmetric(horizontal: 2) : null,
     );
   }
 

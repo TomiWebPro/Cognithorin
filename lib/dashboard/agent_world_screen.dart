@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/api_service/api_client.dart';
 import '../services/api_service/models.dart';
 import '../services/api_service/runtime_service.dart';
+import 'page_app_bar.dart';
 
 /// The Agent World: a single surface for everything the backend knows about an
 /// agent.
@@ -127,38 +128,49 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     // column inset.
     final double titleInset =
         columnLeft > kToolbarHeight ? columnLeft - kToolbarHeight : 0;
+    // Narrow screens have no column inset to shift into, so the default app bar
+    // left the title one leading-button width right of the cards it heads
+    // (VUX19-10). There, stack the back/refresh controls above the title so the
+    // title can sit on the same 16 px edge as the cards.
+    final bool stackedHeader = columnLeft <= kToolbarHeight;
+    final Widget refreshAction = IconButton(
+      icon: _refreshing
+          ? const SizedBox(
+              width: 20,
+              height: 20,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            )
+          : const Icon(Icons.refresh),
+      tooltip: 'Refresh agent world',
+      style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
+      onPressed: _refreshing ? null : _refresh,
+    );
     return Scaffold(
-      appBar: AppBar(
-        titleSpacing: titleInset,
-        actionsPadding: EdgeInsets.only(right: columnLeft),
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(a.name, overflow: TextOverflow.ellipsis),
-            Text(
-              'Agent World',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
+      appBar: stackedHeader
+          ? PageAppBar(
+              title: a.name,
+              subtitle: 'Agent World',
+              inset: columnLeft,
+              actions: [refreshAction],
+            )
+          : AppBar(
+              titleSpacing: titleInset,
+              actionsPadding: EdgeInsets.only(right: columnLeft),
+              title: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(a.name, overflow: TextOverflow.ellipsis),
+                  Text(
+                    'Agent World',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                ],
               ),
+              actions: [refreshAction],
             ),
-          ],
-        ),
-        actions: [
-          IconButton(
-            icon: _refreshing
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.refresh),
-            tooltip: 'Refresh agent world',
-            style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
-            onPressed: _refreshing ? null : _refresh,
-          ),
-        ],
-      ),
       body: RefreshIndicator(
         onRefresh: _refresh,
         child: ListView(
