@@ -1127,6 +1127,14 @@ class SettingsFormController extends ChangeNotifier {
   final Map<String, String?> _serverErrors = {};
   final Set<String> _dirty = {};
 
+  /// Monotonic edit counter per field. The form stays editable while a save is
+  /// in flight, so a backend rejection can arrive after the user has already
+  /// corrected that field. Capturing these counters with a snapshot lets
+  /// [applyServerErrors] leave a stale reason off a field the user has changed
+  /// since — otherwise the old reason would block a retry of a value the
+  /// backend never saw.
+  final Map<String, int> _editVersions = {};
+
   /// Backend-resolved flags, keyed by field. Absent entries fall back to the
   /// descriptor and the small local evaluator.
   final Map<String, SettingsResolvedField> resolved;
@@ -1339,6 +1347,7 @@ class SettingsFormController extends ChangeNotifier {
         _byKey = {for (final f in fields) f.key: f},
        resolved = Map.unmodifiable(resolvedFields) {
     for (final field in fields) {
+      _editVersions[field.key] = 0;
       if (field.isSecret) {
         // Never seed a secret value from the backend. Only its set/unset state
         // crosses the wire; the editor always starts empty.
@@ -1418,6 +1427,13 @@ class SettingsFormController extends ChangeNotifier {
   Set<String> get dirtyKeys => Set.unmodifiable(_dirty);
 
   bool get hasChanges => _dirty.isNotEmpty;
+
+  /// Per-field edit counters, captured before a write so a late rejection can
+  /// be matched against the state the user actually submitted.
+  Map<String, int> get editVersions => Map.unmodifiable(_editVersions);
+
+  void _bumpEdit(String key) =>
+      _editVersions[key] = (_editVersions[key] ?? 0) + 1;
 
   String? serverError(String key) => _serverErrors[key];
 
@@ -1547,7 +1563,9 @@ class SettingsFormController extends ChangeNotifier {
     // whole-number double cannot become a double in an integer field's payload
     // (the text codec already normalises it, but callers set typed values too).
     final typed = _normalizeValue(spec, value, normaliseStaleEnum: false);
+    final previous = _values[key];
     _values[key] = typed;
+    if (!_valuesEqual(typed, previous)) _bumpEdit(key);
     _syncDirty(key, typed, _initial[key]);
     notifyListeners();
   }
@@ -1573,7 +1591,13 @@ class SettingsFormController extends ChangeNotifier {
       resetSecret(key);
       return;
     }
+    final previous = _secretEdits[key];
     _secretEdits[key] = _SecretEdit.setEdit(text);
+    if (previous == null ||
+        previous.kind != _SecretEditKind.setValue ||
+        previous.value != text) {
+      _bumpEdit(key);
+    }
     _dirty.add(key);
     notifyListeners();
   }
@@ -1582,7 +1606,9 @@ class SettingsFormController extends ChangeNotifier {
     final spec = _byKey[key];
     if (spec == null || !spec.isSecret || isReadOnly(key)) return;
     _serverErrors.remove(key);
+    final previous = _secretEdits[key];
     _secretEdits[key] = _SecretEdit.clearEdit;
+    if (previous?.kind != _SecretEditKind.clear) _bumpEdit(key);
     _dirty.add(key);
     notifyListeners();
   }
@@ -1595,6 +1621,7 @@ class SettingsFormController extends ChangeNotifier {
     final hadError = _serverErrors.remove(key) != null;
     if (hadEdit || hadError) {
       _dirty.remove(key);
+      _bumpEdit(key);
       notifyListeners();
     }
   }
@@ -1679,10 +1706,27 @@ class SettingsFormController extends ChangeNotifier {
     return SettingsValidator.validate(spec, text, required: isRequired(key));
   }
 
-  void applyServerErrors(Map<String, String> errors) {
+  /// Apply the backend's per-field reasons verbatim.
+  ///
+  /// [submittedVersions] is the [editVersions] map captured with the rejected
+  /// snapshot. A field edited since that snapshot has already been corrected by
+  /// the user: stamping it with the old reason would show an error for a value
+  /// the backend never saw and block the retry. Callers that apply errors
+  /// without a snapshot keep the original, unconditional behaviour.
+  void applyServerErrors(Map<String, String> errors,
+      [Map<String, int>? submittedVersions]) {
+    final accepted = <String, String>{};
+    for (final entry in errors.entries) {
+      if (submittedVersions != null &&
+          (submittedVersions[entry.key] ?? 0) !=
+              (_editVersions[entry.key] ?? 0)) {
+        continue;
+      }
+      accepted[entry.key] = entry.value;
+    }
     _serverErrors
       ..clear()
-      ..addAll(errors);
+      ..addAll(accepted);
     notifyListeners();
   }
 
