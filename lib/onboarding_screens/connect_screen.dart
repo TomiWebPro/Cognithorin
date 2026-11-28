@@ -148,7 +148,7 @@ class _ConnectContentState extends State<ConnectContent> {
     }
 
     if (!mounted) return;
-    await _testConnection(url: widget.initialUrl);
+    await _testConnection(url: widget.initialUrl, automatic: true);
   }
 
   @override
@@ -254,7 +254,7 @@ class _ConnectContentState extends State<ConnectContent> {
       _hostController.text = uri.host;
       _portController.text = uri.hasPort ? uri.port.toString() : '';
       setState(() => _detectStatus = 'Connecting...');
-      await _testConnection(url: detected);
+      await _testConnection(url: detected, automatic: !userInitiated);
       return;
     }
 
@@ -431,7 +431,7 @@ class _ConnectContentState extends State<ConnectContent> {
     return null;
   }
 
-  Future<void> _testConnection({String? url}) async {
+  Future<void> _testConnection({String? url, bool automatic = false}) async {
     // Only the manual/passkey path builds its URL from the editable fields;
     // explicit URLs (auto-detect, saved restore, scanned QR) are already
     // well-formed and must not be blocked by manual-field validation.
@@ -549,9 +549,25 @@ class _ConnectContentState extends State<ConnectContent> {
           widget.apiClient.setToken(widget.backendService.token);
         }
       } else {
-        _error = thrownError != null
+        // An automatic probe (startup restore or auto-detect) is not something
+        // the user just attempted. When the saved credentials are simply stale,
+        // the first paint showed a red "Authentication failed" banner above a
+        // prefilled password before the user touched anything, which reads as a
+        // broken app rather than "sign in again". Keep the same honest
+        // information — the backend is reachable but rejected the stored
+        // sign-in — in the neutral notice banner instead. Explicit attempts
+        // (Test Connection, passkey, Login) keep the red error.
+        final failure = thrownError != null
             ? 'Connection failed: $thrownError'
             : widget.backendService.error ?? 'Connection failed';
+        if (automatic &&
+            creds != null &&
+            widget.backendService.error == 'Authentication failed') {
+          _notice =
+              'This backend rejected the saved sign-in. Enter its username and password below to continue.';
+        } else {
+          _error = failure;
+        }
         // A reachable backend that rejects the stored/prefilled credentials
         // (e.g. a rotated password) used to drop us into manual entry, which
         // has only host/port fields — a dead-end with no way to correct the
@@ -780,6 +796,7 @@ class _ConnectContentState extends State<ConnectContent> {
         // Login failures set `_error`, but this connected view is a different
         // branch from manual entry — without rendering it here a bad login
         // just resets the button and strands the user with no explanation.
+        if (_notice != null) _noticeBanner(),
         if (_error != null) _errorBanner(),
         TextField(
           controller: _usernameController,

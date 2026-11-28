@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../services/api_service/api_client.dart';
 import '../services/api_service/agent_service.dart';
 import '../services/api_service/runtime_service.dart';
@@ -910,9 +911,25 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return Dialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
+    // The dialog is deliberately not barrier-dismissible (a stray tap outside
+    // must not discard loaded context), but Escape is the standard "close this
+    // sheet" key and did nothing: ModalRoute only wires Escape through the
+    // barrier-tap dismissal path, so with barrierDismissible: false the only
+    // way out was the small X. Bind Escape explicitly while keeping the
+    // outside tap inert, and give the shortcut host the initial focus so it
+    // works without clicking the sheet first.
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          Navigator.of(context).maybePop();
+        },
+      },
+      child: Focus(
+        autofocus: true,
+        child: Dialog(
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+          insetPadding:
+              const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
       // Without this the dialog was a full-width Column: the empty state's
       // expanding Center forced it to ~1543×826 at 1591×908, so three lines of
       // copy floated in ~85 % empty surface. Bound the sheet to a reading
@@ -1044,6 +1061,8 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                           ),
           ),
         ],
+        ),
+      ),
         ),
       ),
     );

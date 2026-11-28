@@ -194,11 +194,23 @@ class AgentCard extends StatelessWidget {
                       '${runtime.diaryCount}', 'Diary entries for this agent'),
                   _statChip(theme, Icons.alarm, 'Alarms',
                       '${runtime.alarmsCount}', 'Active alarms for this agent'),
-                  _statChip(theme, Icons.apps, 'Apps',
-                      '${runtime.enabledAppsCount}/${runtime.installedAppsCount}',
-                      'Enabled of installed apps for this agent'),
-                  _statChip(theme, Icons.data_usage, 'Context',
-                      '${a.contextWindow}', 'Context window (tokens)'),
+                  // Apps and Context are both per-agent capacity facts and
+                  // together are narrower than the first three counts. Keeping
+                  // them in one Row makes the wrap happen between the two
+                  // logical groups; ungrouped, `Context 4096` dropped onto a
+                  // line by itself at 390 px and read as an unrelated fact
+                  // (VUX15-09).
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _statChip(theme, Icons.apps, 'Apps',
+                          '${runtime.enabledAppsCount}/${runtime.installedAppsCount}',
+                          'Enabled of installed apps for this agent'),
+                      const SizedBox(width: 14),
+                      _statChip(theme, Icons.data_usage, 'Context',
+                          '${a.contextWindow}', 'Context window (tokens)'),
+                    ],
+                  ),
                 ],
               ),
               if (runtime.installedAppsCount == 0)

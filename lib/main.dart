@@ -291,6 +291,14 @@ class _MyAppState extends State<MyApp> {
           centerTitle: false,
           elevation: 0,
           scrolledUnderElevation: 1,
+          // A scrolling list is clipped exactly at the bar's bottom edge, so on
+          // the world screen a card's rounded top was sheared flat under the bar
+          // with no seam (VUX15-05): it read as a rendering glitch, not as
+          // "there is more content above". A one-pixel bottom edge makes the
+          // boundary deliberate and keeps scrolled-under content legible.
+          shape: Border(
+            bottom: BorderSide(color: Color(0x1F673AB7), width: 1),
+          ),
         ),
         textTheme: const TextTheme(
           titleLarge: TextStyle(fontWeight: FontWeight.w600, letterSpacing: -0.3),
@@ -321,6 +329,9 @@ class _MyAppState extends State<MyApp> {
           centerTitle: false,
           elevation: 0,
           scrolledUnderElevation: 1,
+          shape: Border(
+            bottom: BorderSide(color: Color(0x33B39DDB), width: 1),
+          ),
         ),
         textTheme: const TextTheme(
           titleLarge: TextStyle(fontWeight: FontWeight.w600, letterSpacing: -0.3),
