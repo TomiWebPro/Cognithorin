@@ -144,6 +144,11 @@ class BackendConnectionService extends ChangeNotifier {
   static const _keySavedUrl = 'backend_url';
   static const _keySecureUsername = 'secure_username';
   static const _keySecurePassword = 'secure_password';
+  /// The exact backend URL for which the user ticked the visible cleartext-LAN
+  /// opt-in. Persisted so startup restore can re-apply the same narrowly scoped
+  /// decision *before* it re-posts stored credentials; a URL that does not
+  /// match this one exactly never inherits the consent.
+  static const _keyCleartextOptInTarget = 'lan_cleartext_optin_target';
 
   /// Backend `detail` for a JWT whose `ver` no longer matches the user's
   /// `token_version` — i.e. another session logged in as this user. This is
@@ -238,6 +243,12 @@ class BackendConnectionService extends ChangeNotifier {
 
   String? get savedUrl => _savedUrl;
   String? get currentUrl => _currentUrl;
+  /// The URL-scoped cleartext decision rehydrated by [loadSavedUrl], exposed so
+  /// the connect screen can show the same visible opt-in state after a restart.
+  /// `null` means no decision was recorded; `''` means a decision was recorded
+  /// but no URL was approved. Neither matches a real target, so callers must
+  /// compare it to the exact URL before treating it as consent.
+  String? get cleartextOptInTarget => _cleartextOptInTarget;
   ConnectionStatus get status => _status;
   BackendInfo? get backendInfo => _backendInfo;
   String? get error => _error;
@@ -255,8 +266,169 @@ class BackendConnectionService extends ChangeNotifier {
   static String _normalizeBaseUrl(String url) =>
       url.trim().replaceFirst(RegExp(r'/+$'), '');
 
+  /// Explicit, narrowly scoped development opt-in for sending credentials over
+  /// plain HTTP to a local-network (RFC1918/link-local) backend.
+  ///
+  /// `null` means the onboarding flow has not configured the policy yet; callers
+  /// that drive the service directly (unit tests, programmatic callers) keep
+  /// their historical behaviour. Onboarding sets this before a LAN probe or
+  /// login carries a username/password, so a cleartext local-network target is
+  /// refused until the user deliberately turns the visible opt-in on. Once
+  /// configured, the shared [TransportSecurity] policy also keeps public hosts
+  /// and malformed URLs ineligible regardless of the opt-in value.
+  bool? _allowLocalNetworkCleartextCredentials;
+
+  /// The target the persisted opt-in applies to, if any. Kept in memory as well
+  /// as in SharedPreferences so a restart that hydrates the saved URL can tell
+  /// "the user approved this exact URL" from "an unrelated approval exists".
+  String? _cleartextOptInTarget;
+
+  void setAllowLocalNetworkCleartextCredentials(bool enabled) {
+    _allowLocalNetworkCleartextCredentials = enabled;
+    // Keep the ApiClient's own credential tier (postRaw/AuthService) in step
+    // with the connection layer, so one user decision governs both paths.
+    _apiClient?.setAllowLocalNetworkCleartextCredentials(enabled);
+  }
+
+  /// Persist (or clear) the URL-scoped visible cleartext opt-in.
+  ///
+  /// Called by onboarding whenever the user's decision changes. Startup restore
+  /// rehydrates this through [loadSavedUrl] *before* it posts stored credentials,
+  /// so a backend the user explicitly approved keeps working across restarts
+  /// while every other cleartext target — including all public hosts — stays
+  /// refused. Passing `null` revokes a previous approval for that target.
+  Future<void> saveCleartextOptInTarget(String? target) async {
+    _cleartextOptInTarget = target;
+    final prefs = await SharedPreferences.getInstance();
+    // Always write the key — including the empty string for "no approval".
+    // Its *presence* is what distinguishes a decision actually recorded during
+    // onboarding from a programmatic caller that never configured the policy.
+    await prefs.setString(_keyCleartextOptInTarget, target ?? '');
+  }
+
+  /// Apply the persisted decision to both credential-enforcement points.
+  ///
+  /// Runs from [loadSavedUrl], which the app host calls before its startup
+  /// restore. Leaving the policy unconfigured there would fall through to the
+  /// permissive default for programmatic callers and silently post stored
+  /// credentials to any saved cleartext URL (#360). A saved loopback or HTTPS
+  /// URL is unaffected: [TransportSecurity] allows those regardless of this
+  /// flag, so only non-loopback cleartext targets actually change behaviour.
+  void _restoreCredentialTransportPolicy() {
+    final saved = _savedUrl;
+    if (saved == null) return;
+    final decision = _cleartextOptInTarget;
+    if (decision == null) {
+      // No decision key exists at all — an install upgraded from a version
+      // before the visible opt-in was added, or prefs only partially restored.
+      // Any saved cleartext non-loopback backend (LAN *or* public) has no
+      // recorded consent, so re-posting the stored username/password to it
+      // before any screen opens would silently send a plaintext credential to
+      // a non-loopback host (#360). Fail closed for every such target.
+      //
+      // Judge this with the same policy the credential POST uses, with the
+      // opt-in off: [TransportSecurity] allows loopback (and HTTPS, excluded by
+      // the scheme check below) regardless of the flag, but refuses LAN, public
+      // and malformed cleartext targets. Checking only the LAN zone here left a
+      // saved public-cleartext URL unconfigured, so startup fell through to the
+      // permissive programmatic default and posted stored credentials to a
+      // public host with no decision ever recorded.
+      final uri = Uri.tryParse(saved);
+      if (uri != null &&
+          uri.scheme.toLowerCase() == 'http' &&
+          !TransportSecurity.allowsCredentials(
+            saved,
+            allowLocalNetworkCleartext: false,
+          )) {
+        _allowLocalNetworkCleartextCredentials = false;
+        _apiClient?.setAllowLocalNetworkCleartextCredentials(false);
+      }
+      return;
+    }
+    final approved = decision.isNotEmpty && decision == saved;
+    _allowLocalNetworkCleartextCredentials = approved;
+    _apiClient?.setAllowLocalNetworkCleartextCredentials(approved);
+  }
+
+  /// Fail closed before a plaintext credential is encoded into a request.
+  ///
+  /// Runs in both credential-bearing paths ([_requestToken] and
+  /// [_recoverSession]) because they use a candidate [base] that may differ
+  /// from the committed ApiClient base URL — routing them through
+  /// `ApiClient.postRaw` would guard the wrong target during a retarget.
+  void _guardCredentialTransport(String base) {
+    final optIn = _allowLocalNetworkCleartextCredentials;
+    if (optIn == null) return; // Policy not configured by onboarding yet.
+    final url = '$base/token';
+    if (!TransportSecurity.allowsCredentials(
+      url,
+      allowLocalNetworkCleartext: optIn,
+    )) {
+      throw CleartextCredentialsBlocked(url, TransportSecurity.hostZone(url));
+    }
+  }
+
+  /// Fail closed before a Bearer-JWT probe is sent by this service's *raw*
+  /// `http.get` calls, which bypass `ApiClient`'s authenticated-tier guard.
+  ///
+  /// The staged-login identity check ([tryConnect]) and the 5s health monitor
+  /// ([_checkHealth]) build their own `/users/me` requests because the candidate
+  /// URL can differ from the committed ApiClient base. The JWT is itself a
+  /// credential (and the AES-key source on every authenticated endpoint), so
+  /// sending it over cleartext HTTP to a public host would defeat the login
+  /// guard that created it.
+  ///
+  /// Mirrors `ApiClient._guardAuthenticatedTransport`: it only runs once
+  /// onboarding has configured a transport decision (the opt-in field is
+  /// non-null), so programmatic callers and tests that seed a public URL without
+  /// a decision keep their historical behaviour. Once a decision exists, the
+  /// absolute public-cleartext refusal applies to every raw JWT probe. Loopback
+  /// and HTTPS are always eligible; a cleartext LAN target was already approved
+  /// at the password tier before a JWT could exist, so LAN consent is not
+  /// re-decided here — this tier adds only the public-host "never" rule.
+  void _guardAuthenticatedTransport(String base) {
+    final optIn = _allowLocalNetworkCleartextCredentials;
+    if (optIn == null) return; // Policy not configured by onboarding yet.
+    final url = '$base/users/me';
+    if (!TransportSecurity.allowsCredentials(
+      url,
+      allowLocalNetworkCleartext: true,
+    )) {
+      throw CleartextCredentialsBlocked(url, TransportSecurity.hostZone(url));
+    }
+  }
+
+  /// Send a credential-bearing `POST /token` without following redirects.
+  ///
+  /// [_guardCredentialTransport] authorizes the *initial* URI, but `package:http`
+  /// follows 3xx redirects by default and re-sends the body on 307/308. A
+  /// compromised or on-path backend on a cleartext LAN link could answer the
+  /// login POST with a redirect to a public host the guard never inspected and
+  /// harvest the plaintext username/password. Building the request explicitly
+  /// pins `followRedirects = false`, matching `ApiClient`'s credential tier
+  /// (`postRaw`/`postForm`): a redirect becomes a failed login rather than an
+  /// exfiltration. The body encoding mirrors top-level `http.post`.
+  Future<http.Response> _sendCredentialPost(
+    Uri uri, {
+    required String username,
+    required String password,
+  }) async {
+    final request = http.Request('POST', uri)
+      ..followRedirects = false
+      ..maxRedirects = 0;
+    request.headers['Content-Type'] = 'application/json';
+    request.body = jsonEncode({'username': username, 'password': password});
+    final streamed = await request.send();
+    return http.Response.fromStream(streamed);
+  }
+
   void setApiClient(ApiClient client) {
     _apiClient = client;
+    // A client attached after the user opted in inherits the decision; a
+    // freshly constructed service (or a test that never opts in) stays on the
+    // legacy path rather than silently broadening permissions.
+    final optIn = _allowLocalNetworkCleartextCredentials;
+    if (optIn != null) client.setAllowLocalNetworkCleartextCredentials(optIn);
     // Every JWT rotation that goes through ApiClient.setToken — login, token
     // refresh and session recovery — must also update the cached token used by
     // the health monitor's Bearer probes. In particular, after a refresh the
@@ -331,6 +503,12 @@ class BackendConnectionService extends ChangeNotifier {
   Future<void> loadSavedUrl() async {
     final prefs = await SharedPreferences.getInstance();
     _savedUrl = prefs.getString(_keySavedUrl);
+    _cleartextOptInTarget = prefs.getString(_keyCleartextOptInTarget);
+    // Startup restore calls this before tryConnect with stored credentials.
+    // Configure the policy from the persisted, URL-scoped decision now so an
+    // unapproved cleartext target fails closed instead of inheriting the
+    // "policy not configured yet" permissive default.
+    _restoreCredentialTransportPolicy();
   }
 
   /// Probe a backend root without mutating the live session.
@@ -368,14 +546,16 @@ class BackendConnectionService extends ChangeNotifier {
     String password,
     int generation,
   ) async {
+    // Outside the try: a transport refusal is a deliberate, visible security
+    // decision, not a network failure to be reduced to a generic null token.
+    // No request body is built and no socket is opened on this path.
+    _guardCredentialTransport(base);
     try {
-      final response = await http
-          .post(
-            Uri.parse('$base/token'),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({'username': username, 'password': password}),
-          )
-          .timeout(const Duration(seconds: 5));
+      final response = await _sendCredentialPost(
+        Uri.parse('$base/token'),
+        username: username,
+        password: password,
+      ).timeout(const Duration(seconds: 5));
 
       // A newer explicit session transition owns the shared state now. Never
       // hand this stale token back to its caller for installation.
@@ -459,6 +639,11 @@ class BackendConnectionService extends ChangeNotifier {
           return false;
         }
 
+        // The candidate JWT came from the guarded password tier, but this
+        // identity check is a raw `http.get` that bypasses ApiClient's
+        // authenticated transport guard. Apply the same scoped public-cleartext
+        // refusal before putting the Bearer token on the wire.
+        _guardAuthenticatedTransport(base);
         final authResponse = await http
             .get(
               Uri.parse('$base/users/me'),
@@ -549,7 +734,12 @@ class BackendConnectionService extends ChangeNotifier {
   Future<void> clearSavedUrl() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_keySavedUrl);
+    // The approval belongs to the saved URL; once it is forgotten, keep no
+    // stale consent that a later save of the same address could silently
+    // revive without a fresh visible decision.
+    await prefs.remove(_keyCleartextOptInTarget);
     _savedUrl = null;
+    _cleartextOptInTarget = null;
   }
 
   Timer? _monitorTimer;
@@ -643,6 +833,13 @@ class BackendConnectionService extends ChangeNotifier {
       if (_isRecovering) return;
 
       try {
+        // The health monitor's Bearer probe is also a raw `http.get`, outside
+        // ApiClient's guard. Apply the same scoped public-cleartext refusal:
+        // unconfigured programmatic/test callers keep their contract, but once
+        // onboarding configured a decision no JWT may reach a public host over
+        // plain HTTP. The unauthenticated /health GET above carries no credential
+        // and is intentionally left alone.
+        _guardAuthenticatedTransport(probeUrl);
         final authUri = Uri.parse('$_currentUrl/users/me');
         // Capture the JWT this probe is actually sent with. ApiClient.onTokenChanged
         // updates _token on every rotation (recovery, SettingsService.refreshToken,
@@ -775,11 +972,15 @@ class BackendConnectionService extends ChangeNotifier {
     }
 
     try {
+      // A silent recovery is the easiest place to leak credentials: it runs in
+      // the background with no form on screen. Refuse before building the body
+      // when onboarding configured a policy that forbids this target.
+      _guardCredentialTransport(base);
       final uri = Uri.parse('$base/token');
-      final response = await http.post(
+      final response = await _sendCredentialPost(
         uri,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'username': username, 'password': password}),
+        username: username,
+        password: password,
       ).timeout(const Duration(seconds: 5));
 
       if (generation != _sessionGeneration) return false;
