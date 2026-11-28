@@ -409,30 +409,63 @@ class _StatsScreenState extends State<StatsScreen> {
   }
 
   Widget _periodSelector() {
-    final theme = Theme.of(context);
     // All six periods must be reachable at every width. The old horizontal
     // SingleChildScrollView kept them on one row, so at 390 px the last chip
     // (`ALL`) was clipped by the viewport edge — with no scrollbar, fade or
     // other hint that the row could be dragged, it read as a missing period
-    // rather than a scrollable one. Let the chips wrap onto a second line
-    // instead, so every period is visible without a hidden gesture.
-    return Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: _allPeriods.map((p) {
-        final selected = p == _selectedPeriod;
-        return FilterChip(
-          label: Text(p.toUpperCase(),
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
-              )),
-          selected: selected,
-          onSelected: (_) => _selectPeriod(p),
-          selectedColor: theme.colorScheme.primaryContainer,
-          checkmarkColor: theme.colorScheme.onPrimaryContainer,
+    // rather than a scrollable one. Wrapping onto a second line made every
+    // period visible, but `ALL` then sat alone under a row of five, so the
+    // six-way control read as broken (VUX13-11). Below ~480 px the chips share
+    // one row as equal columns instead; wide screens keep the natural chips.
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth < 480) {
+          return Row(
+            children: [
+              for (var i = 0; i < _allPeriods.length; i++) ...[
+                if (i > 0) const SizedBox(width: 4),
+                Expanded(
+                  child: _periodChip(_allPeriods[i], compact: true),
+                ),
+              ],
+            ],
+          );
+        }
+        return Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final p in _allPeriods) _periodChip(p),
+          ],
         );
-      }).toList(),
+      },
+    );
+  }
+
+  Widget _periodChip(String period, {bool compact = false}) {
+    final theme = Theme.of(context);
+    final selected = period == _selectedPeriod;
+    return FilterChip(
+      label: Text(
+        period.toUpperCase(),
+        textAlign: TextAlign.center,
+        style: TextStyle(
+          fontSize: 13,
+          fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+        ),
+      ),
+      selected: selected,
+      onSelected: (_) => _selectPeriod(period),
+      selectedColor: theme.colorScheme.primaryContainer,
+      checkmarkColor: theme.colorScheme.onPrimaryContainer,
+      // Six equal columns leave ~56 px per chip at 390 px. The trailing check
+      // mark alone is ~18 px, so the selected chip would either overflow or
+      // squeeze its label differently from its neighbours; the filled
+      // `selectedColor` still marks the current period unambiguously.
+      showCheckmark: !compact,
+      labelPadding:
+          compact ? const EdgeInsets.symmetric(horizontal: 2) : null,
+      padding: compact ? const EdgeInsets.symmetric(horizontal: 4) : null,
     );
   }
 
@@ -583,11 +616,29 @@ class _StatsScreenState extends State<StatsScreen> {
               _timingLegend('Idle', _idleLabel(timing),
                   timing.idlePct, Colors.grey),
             ] else
-              Text(
-                'No timed activity in this period.',
-                style: TextStyle(
-                    fontSize: 13,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant),
+              // The empty period's note used to sit directly above the
+              // divider and the totals, so it read as a caption for "Total
+              // Duration / Total Runs" instead of a placeholder where the
+              // breakdown bar would be (VUX13-11). Keep it in the chart's slot
+              // with the same soft fill the world's context block uses, so the
+              // note and the totals below it are visibly separate groups.
+              Container(
+                width: double.infinity,
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+                decoration: BoxDecoration(
+                  color: Theme.of(context)
+                      .colorScheme
+                      .surfaceContainerHighest
+                      .withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  'No timed activity in this period.',
+                  style: TextStyle(
+                      fontSize: 13,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant),
+                ),
               ),
             const Divider(height: 24),
             _infoRow('Total Duration', timing.totalLabel),
