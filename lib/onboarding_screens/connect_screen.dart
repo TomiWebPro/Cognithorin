@@ -72,6 +72,12 @@ class _ConnectContentState extends State<ConnectContent> {
   String? _notice;
   String? _detectedUrl;
   OnboardingPasskey? _pendingPasskey;
+  // Set when the username/password controllers were populated from secure
+  // storage for the automatic reconnect probe. Those values exist only to
+  // complete that hand-off: the manual-entry form has no credential fields, so
+  // reusing them for a later explicit Test Connection would sign in (or fail)
+  // with a password the user cannot see and did not type.
+  bool _credentialsFromStorage = false;
   bool _showPasskeyInput = false;
   String _detectStatus = '';
 
@@ -140,6 +146,7 @@ class _ConnectContentState extends State<ConnectContent> {
       if (creds.$1 != null && creds.$2 != null) {
         _usernameController.text = creds.$1!;
         _passwordController.text = creds.$2!;
+        _credentialsFromStorage = true;
       }
     } catch (_) {
       // Secure storage can fail; continue with an unauthenticated probe so the
@@ -306,6 +313,10 @@ class _ConnectContentState extends State<ConnectContent> {
     _portController.text = passkey.port.toString();
     _usernameController.text = passkey.username;
     _passwordController.text = passkey.password;
+    // A passkey is a credential the user supplied for this attempt, so it is
+    // allowed to complete the probe even though it is not typed into a visible
+    // field.
+    _credentialsFromStorage = false;
     _pendingPasskey = passkey;
     _error = null;
     _notice = null;
@@ -472,7 +483,13 @@ class _ConnectContentState extends State<ConnectContent> {
 
     final username = _usernameController.text.trim();
     final password = _passwordController.text.trim();
-    final creds = username.isNotEmpty && password.isNotEmpty
+    // Stored credentials may only finish the automatic reconnect. An explicit
+    // probe (Test Connection, auto-detect retry, QR URL) must not silently
+    // authenticate with the saved password: the user neither sees nor supplied
+    // it for this address, and a rejection used to paint "Authentication
+    // failed" on a form where nothing had been entered.
+    final canUseCreds = !_credentialsFromStorage || automatic;
+    final creds = canUseCreds && username.isNotEmpty && password.isNotEmpty
         ? (username, password)
         : null;
 
@@ -549,6 +566,15 @@ class _ConnectContentState extends State<ConnectContent> {
           widget.apiClient.setToken(widget.backendService.token);
         }
       } else {
+        // The saved password did not complete the automatic hand-off. Keep the
+        // saved copy in secure storage for the next launch, but drop it from
+        // the controllers: otherwise the "Backend Found" card painted dots the
+        // user had to overwrite and a later Test Connection could resend the
+        // rejected password the form never showed.
+        if (automatic && creds != null) {
+          _credentialsFromStorage = false;
+          _passwordController.text = '';
+        }
         // An automatic probe (startup restore or auto-detect) is not something
         // the user just attempted. When the saved credentials are simply stale,
         // the first paint showed a red "Authentication failed" banner above a
