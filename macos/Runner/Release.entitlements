@@ -4,5 +4,11 @@
 <dict>
 	<key>com.apple.security.app-sandbox</key>
 	<true/>
+	<!-- The sandboxed release app is a network client: it must be able to open
+	     outbound connections to the configured Cognithor backend. Without this
+	     entitlement the connection fails at the OS boundary even when the URL
+	     and credentials are valid (the macOS counterpart of Android INTERNET). -->
+	<key>com.apple.security.network.client</key>
+	<true/>
 </dict>
 </plist>

@@ -32,6 +32,157 @@ class ApiIntegrityException extends ApiException {
   String toString() => 'ApiIntegrityException($statusCode): $message';
 }
 
+/// Where a backend URL lives, for the purpose of deciding whether credentials
+/// may travel to it over an unencrypted (HTTP) connection.
+///
+/// Hostnames are classified conservatively: only literal loopback addresses,
+/// `localhost`/`*.localhost` names, and literal private/link-local IP ranges
+/// count as local. A DNS name such as `backend.test` can resolve anywhere, so
+/// it is [publicNetwork] even when it happens to point at a machine on the LAN.
+enum NetworkZone { loopback, localNetwork, publicNetwork, invalid }
+
+/// Transport policy for credential-bearing requests (`POST /token`).
+///
+/// Implements the vision's "Safe by default" rule at the transport boundary:
+/// credentials never leave the device over cleartext HTTP unless the target is
+/// loopback, or the caller has made an explicit, narrowly scoped local-network
+/// development opt-in. Public hosts are *never* eligible for cleartext
+/// credentials — the opt-in is scoped to loopback/LAN and cannot be widened
+/// into a general "allow plaintext on the internet" switch. HTTPS is always
+/// allowed. Classification is pure string parsing (no `dart:io`), so the same
+/// policy holds on web.
+class TransportSecurity {
+  TransportSecurity._();
+
+  /// The network zone of [url]'s host, independent of its scheme.
+  static NetworkZone hostZone(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.host.isEmpty) return NetworkZone.invalid;
+    return _zoneOfHost(uri.host.toLowerCase());
+  }
+
+  /// Whether credentials may be sent to [url] over its configured scheme.
+  ///
+  /// [allowLocalNetworkCleartext] is the explicit development opt-in. It only
+  /// extends permission to RFC1918/link-local IP targets; it deliberately has
+  /// no effect on public hosts or on malformed URLs.
+  static bool allowsCredentials(
+    String url, {
+    bool allowLocalNetworkCleartext = false,
+  }) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.host.isEmpty) return false;
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme == 'https') return true;
+    if (scheme != 'http') return false;
+    switch (_zoneOfHost(uri.host.toLowerCase())) {
+      case NetworkZone.loopback:
+        return true;
+      case NetworkZone.localNetwork:
+        return allowLocalNetworkCleartext;
+      case NetworkZone.publicNetwork:
+      case NetworkZone.invalid:
+        return false;
+    }
+  }
+
+  static NetworkZone _zoneOfHost(String host) {
+    // RFC 6761: `localhost` and any `*.localhost` name resolve to loopback.
+    // `localhost.localdomain` is NOT in that set: it is an ordinary /etc/hosts
+    // alias whose DNS entry can point anywhere, so treating it as loopback
+    // would let a public host receive cleartext credentials with no opt-in.
+    if (host == 'localhost' || host.endsWith('.localhost')) {
+      return NetworkZone.loopback;
+    }
+    final v4 = _parseIpv4(host);
+    if (v4 != null) {
+      if (v4[0] == 127) return NetworkZone.loopback;
+      if (v4[0] == 10 ||
+          (v4[0] == 172 && v4[1] >= 16 && v4[1] <= 31) ||
+          (v4[0] == 192 && v4[1] == 168) ||
+          (v4[0] == 169 && v4[1] == 254)) {
+        return NetworkZone.localNetwork;
+      }
+      return NetworkZone.publicNetwork;
+    }
+    // Every remaining local form is an IPv6 *literal*. A DNS name can never
+    // contain a colon (a colon in a URL authority denotes a port), so gate all
+    // literal checks on that. Without this gate, a public hostname beginning
+    // with the ULA/link-local hex prefixes — e.g. `fccdn.example.com`,
+    // `fd-backend.test`, `fe8relay.example` — matches the prefix checks below
+    // and is misclassified as localNetwork. That would (a) show the visible
+    // "local backend" cleartext opt-in for a public host and (b) let that
+    // opt-in authorize a plaintext username/password to it. Fail closed by
+    // treating every non-literal host as public.
+    if (!host.contains(':')) return NetworkZone.publicNetwork;
+    // IPv6: loopback, unique-local (fc00::/7) and link-local (fe80::/10) are
+    // local. An IPv4-mapped address inherits the embedded IPv4's zone.
+    if (host.startsWith('::ffff:')) {
+      final mapped = _parseIpv4(host.substring(7));
+      if (mapped != null) return _zoneOfIpv4(mapped);
+    }
+    if (host == '::1') return NetworkZone.loopback;
+    if (host.startsWith('fc') || host.startsWith('fd')) {
+      return NetworkZone.localNetwork;
+    }
+    if (RegExp(r'^fe[89ab]').hasMatch(host)) return NetworkZone.localNetwork;
+    // Anything else (including an unparseable IPv6 literal) is treated as
+    // public so an ambiguous target can never silently receive a cleartext
+    // credential.
+    return NetworkZone.publicNetwork;
+  }
+
+  static NetworkZone _zoneOfIpv4(List<int> v4) {
+    if (v4[0] == 127) return NetworkZone.loopback;
+    if (v4[0] == 10 ||
+        (v4[0] == 172 && v4[1] >= 16 && v4[1] <= 31) ||
+        (v4[0] == 192 && v4[1] == 168) ||
+        (v4[0] == 169 && v4[1] == 254)) {
+      return NetworkZone.localNetwork;
+    }
+    return NetworkZone.publicNetwork;
+  }
+
+  static List<int>? _parseIpv4(String host) {
+    final parts = host.split('.');
+    if (parts.length != 4) return null;
+    final bytes = <int>[];
+    for (final part in parts) {
+      if (part.isEmpty || part.length > 3) return null;
+      // Reject zero-padded octets: they are ambiguous (some parsers read them
+      // as octal) and must not slip past the policy in a different spelling.
+      if (part.length > 1 && part.startsWith('0')) return null;
+      final value = int.tryParse(part);
+      if (value == null || value < 0 || value > 255) return null;
+      bytes.add(value);
+    }
+    return bytes;
+  }
+}
+
+/// Raised *before* a credential-bearing request is issued when its target is
+/// not eligible for cleartext credentials under [TransportSecurity].
+///
+/// A subtype of [ApiException] so typed callers (e.g. `AuthService`) keep their
+/// existing "transport/auth failure → null/false" contract rather than seeing
+/// a new unhandled exception; callers that inspect the type can tell a local
+/// security refusal from a remote HTTP rejection.
+class CleartextCredentialsBlocked extends ApiException {
+  final String url;
+  final NetworkZone zone;
+
+  CleartextCredentialsBlocked(this.url, this.zone)
+      : super(
+          0,
+          'Refusing to send credentials over cleartext HTTP to ${zone.name} '
+          'address "$url". Use HTTPS, or enable the explicit local-network '
+          'development opt-in.',
+        );
+
+  @override
+  String toString() => 'CleartextCredentialsBlocked: $message';
+}
+
 class ApiClient {
   String _baseUrl;
   String? _token;
@@ -68,6 +219,102 @@ class ApiClient {
 
   ApiClient({this._baseUrl = 'http://localhost:8000', Duration? timeout})
       : _timeout = timeout ?? const Duration(seconds: 60);
+
+  /// Explicit, narrowly scoped development opt-in for cleartext credentials.
+  ///
+  /// Off by default. When on, credentials may be sent over plain HTTP only to
+  /// [NetworkZone.localNetwork] targets (RFC1918/link-local IPs and loopback);
+  /// [TransportSecurity] still refuses public hosts and malformed URLs. This is
+  /// deliberately a property of the transport, not a global static, so each
+  /// client can be opted in independently and a test never inherits another
+  /// client's permission.
+  bool _allowLocalNetworkCleartextCredentials = false;
+
+  /// Whether a real caller (onboarding, or the connection service restoring a
+  /// persisted decision) has actually configured the cleartext policy.
+  ///
+  /// Mirrors `BackendConnectionService`'s nullable policy: until it is set,
+  /// programmatic callers keep their historical behaviour and the authenticated
+  /// verbs below do not refuse a JWT to a cleartext host. Once onboarding has
+  /// made the visible decision, it governs *every* credential-bearing request,
+  /// not only the username/password login tier — the Bearer JWT is itself a
+  /// credential (and the source of the AES key), so letting it travel to a
+  /// public cleartext host would defeat the login guard.
+  bool _transportPolicyConfigured = false;
+
+  bool get allowLocalNetworkCleartextCredentials =>
+      _allowLocalNetworkCleartextCredentials;
+
+  void setAllowLocalNetworkCleartextCredentials(bool enabled) {
+    _allowLocalNetworkCleartextCredentials = enabled;
+    _transportPolicyConfigured = true;
+  }
+
+  /// Fail closed for the JWT-bearing tier once the transport decision is set.
+  ///
+  /// [path] is judged exactly like the login tier's [_guardCredentialTransport]:
+  /// a path that rewrites the authority cannot hide the real destination. An
+  /// unconfigured client is left alone so direct programmatic callers (unit
+  /// tests, non-UI callers) keep their contract.
+  ///
+  /// The visible opt-in itself is enforced where the *password* is sent (the
+  /// login tier and `BackendConnectionService`): a JWT can only exist after
+  /// that tier approved the target, so a local-network session is already
+  /// consented to here. This tier adds the absolute rule that never relaxes:
+  /// a Bearer JWT — the source of the AES key and the credential on every
+  /// authenticated endpoint — must never reach a public cleartext host, even
+  /// if a token was restored onto one out of band. Loopback and HTTPS are
+  /// always eligible; a cleartext LAN target is eligible because its opt-in
+  /// was already checked when the password was posted.
+  void _guardAuthenticatedTransport(String path) {
+    if (!_transportPolicyConfigured || _token == null) return;
+    final target = Uri.tryParse('$_baseUrl$path');
+    final base = Uri.tryParse(_baseUrl);
+    final authorityChanged = base == null ||
+        target == null ||
+        target.scheme != base.scheme ||
+        target.host != base.host ||
+        target.port != base.port ||
+        target.userInfo != base.userInfo;
+    final checked =
+        authorityChanged ? (target?.toString() ?? _baseUrl) : _baseUrl;
+    if (TransportSecurity.allowsCredentials(
+      checked,
+      // The LAN decision was made at the password tier; only the public
+      // "never" rule is enforced again here.
+      allowLocalNetworkCleartext: true,
+    )) {
+      return;
+    }
+    throw CleartextCredentialsBlocked(checked, TransportSecurity.hostZone(checked));
+  }
+
+  /// Fail closed before any bytes leave the device. See [TransportSecurity].
+  ///
+  /// [path] is the endpoint path appended to [_baseUrl] for a credential-bearing
+  /// request. The guard must judge the *exact* URI that carries the credentials,
+  /// not just the base: `Uri.parse('$_baseUrl$path')` lets a path beginning with
+  /// `@` rewrite the authority (userinfo before the real host). Checking only
+  /// the base would let a plaintext password be posted to an unapproved host.
+  /// Ordinary paths keep the base URL in the refusal details.
+  void _guardCredentialTransport(String path) {
+    final base = Uri.tryParse(_baseUrl);
+    final target = Uri.tryParse('$_baseUrl$path');
+    final authorityChanged = base == null ||
+        target == null ||
+        target.scheme != base.scheme ||
+        target.host != base.host ||
+        target.port != base.port ||
+        target.userInfo != base.userInfo;
+    final checked = authorityChanged ? (target?.toString() ?? _baseUrl) : _baseUrl;
+    if (TransportSecurity.allowsCredentials(
+      checked,
+      allowLocalNetworkCleartext: _allowLocalNetworkCleartextCredentials,
+    )) {
+      return;
+    }
+    throw CleartextCredentialsBlocked(checked, TransportSecurity.hostZone(checked));
+  }
 
   String get baseUrl => _baseUrl;
 
@@ -126,6 +373,56 @@ class ApiClient {
     // exactly at `/onboarding`, which the backend would try to decrypt.
     return path.startsWith('$_encryptionExcludedPrefix/') ||
         path.startsWith('$_encryptionExcludedPrefix?');
+  }
+
+  /// The endpoint a request targets, with query/fragment and trailing slashes
+  /// removed. Endpoint paths are appended to a base that may itself carry a
+  /// path prefix, so callers must be judged by both their own [path] and the
+  /// resolved URI path.
+  static String _endpointPath(String path) {
+    var clean = path;
+    // `Uri.path` decodes percent-escapes of *unreserved* characters (so
+    // `/%74oken` already arrives as `/token`) but keeps reserved ones encoded
+    // (`/token%2F` stays `/token%2F`). The backend decodes the path again when
+    // routing, so such a spelling still reaches the login endpoint. Without
+    // decoding here, _isCredentialPost classified it as an ordinary POST, the
+    // authenticated guard skipped (no JWT installed), and the plain
+    // username/password was posted to whatever host the base URL named — with
+    // no opt-in. Decode for classification only; the actual request URI is left
+    // untouched. Malformed escapes are left as-is so a bad path keeps its
+    // historical (guarded-by-zone) handling rather than throwing here.
+    try {
+      clean = Uri.decodeComponent(clean);
+    } catch (_) {
+      // Keep the original spelling when the escape sequence is invalid.
+    }
+    clean = clean.split(RegExp(r'[?#]')).first;
+    // `Uri.parse` normalises '.'/'..' segments but keeps duplicate leading
+    // slashes: '//token' stays '//token', not '/token'. Without collapsing them
+    // a post() to '//token' was classified as an ordinary (unauthenticated)
+    // POST, skipped _guardCredentialTransport, and sent the same plain
+    // username/password as /token to whatever host the base URL named — with
+    // no opt-in. Collapse leading duplicate slashes so the endpoint is judged
+    // by its canonical spelling. This only affects classification; the actual
+    // request URI is left untouched.
+    clean = clean.replaceFirst(RegExp(r'^/+'), '/');
+    clean = clean.replaceFirst(RegExp(r'/+$'), '');
+    return clean.isEmpty ? '/' : clean;
+  }
+
+  /// Whether a POST carries plaintext credentials that need [_guardCredentialTransport].
+  ///
+  /// `post()` sends an encryption-excluded body as **plain JSON** — the same
+  /// username/password shape as `postRaw`/`postForm` — and `/token` is the only
+  /// excluded route that accepts a body. The guard must follow the *endpoint*,
+  /// not one exact string: a trailing slash (`/token/`), an inline query, or a
+  /// base-URL path prefix used to leave the body plain but skip the guard,
+  /// letting a plaintext password reach a public cleartext host with no opt-in.
+  bool _isCredentialPost(String path, Uri uri) {
+    return _endpointPath(path) == '/token' ||
+        _endpointPath(uri.path) == '/token' ||
+        _isEncryptionExcluded(path) ||
+        _isEncryptionExcluded(uri.path);
   }
 
   Map<String, dynamic> _encryptBody(Map<String, dynamic> body) {
@@ -246,23 +543,57 @@ class ApiClient {
     return decrypted;
   }
 
+  /// Send a credential-bearing POST without following redirects.
+  ///
+  /// [_guardCredentialTransport] authorizes the *initial* request URI. Dart's
+  /// HTTP client follows 3xx responses by default and re-sends the body on
+  /// 307/308, which would deliver a plaintext password to whatever host a
+  /// redirect names — a host the guard never inspected. Building the request
+  /// explicitly lets us pin `followRedirects = false`, so a redirect surfaces
+  /// as a non-2xx response (a failed login) instead of an exfiltration. The
+  /// body encoding mirrors `http.post`: a String body goes through `body`, a
+  /// form map through `bodyFields` (which applies x-www-form-urlencoding).
+  Future<http.Response> _sendCredentialPost(
+    Uri uri, {
+    required Map<String, String> headers,
+    String? body,
+    Map<String, String>? bodyFields,
+  }) async {
+    final request = http.Request('POST', uri)
+      ..followRedirects = false
+      ..maxRedirects = 0;
+    request.headers.addAll(headers);
+    if (bodyFields != null) {
+      request.bodyFields = bodyFields;
+    } else if (body != null) {
+      request.body = body;
+    }
+    final streamed = await request.send();
+    return http.Response.fromStream(streamed);
+  }
+
   Future<Map<String, dynamic>> postRaw(
     String path, {
     Map<String, dynamic>? body,
     CancelToken? cancelToken,
   }) async {
+    // `postRaw` is the credential-bearing tier (`POST /token` with the user's
+    // username/password in a plain JSON body). Refuse unsafe targets before
+    // constructing the request: no socket is opened, no credential is encoded
+    // into a body, and AuthService sees an ApiException it already reduces to
+    // a failed login. All other verbs carry a JWT, not a plaintext password,
+    // and are governed by the AES/JWT layer rather than this guard.
+    _guardCredentialTransport(path);
     final uri = Uri.parse('$_baseUrl$path');
     final headers = <String, String>{
       'Content-Type': 'application/json',
     };
     final response = await _httpWithCancel(
-      () => http
-          .post(
-            uri,
-            headers: headers,
-            body: body != null ? jsonEncode(body) : null,
-          )
-          .timeout(_timeout),
+      () => _sendCredentialPost(
+        uri,
+        headers: headers,
+        body: body != null ? jsonEncode(body) : null,
+      ).timeout(_timeout),
       cancelToken,
     );
     // `postRaw` is the plain **login** tier (`POST /token`). A 401 here means
@@ -279,6 +610,9 @@ class ApiClient {
     Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
+    // The Bearer JWT travels in the request headers; judge the same target the
+    // login tier guards once onboarding has configured the cleartext policy.
+    _guardAuthenticatedTransport(path);
     final headers = <String, String>{
       'Content-Type': 'application/json',
     };
@@ -314,6 +648,7 @@ class ApiClient {
     Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
+    _guardAuthenticatedTransport(path);
     final uri =
         Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
     final response = await _httpWithCancel(
@@ -335,6 +670,7 @@ class ApiClient {
     Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
+    _guardAuthenticatedTransport(path);
     final uri =
         Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
     final response = await _httpWithCancel(
@@ -356,22 +692,69 @@ class ApiClient {
   }) async {
     final uri =
         Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
+    // `/token` is encryption-excluded, so a *generic* post() to it carries a
+    // plain username/password exactly like postRaw/postForm. The credential
+    // guard historically lived only on those two verbs, which left a hole: a
+    // caller that routed the login through post() (a natural refactor, since
+    // post() already handles excluded paths) could send the password over
+    // cleartext to any host with no opt-in. Judge the *effective* request path
+    // so a path that rewrites the authority is caught by the same guard.
+    //
+    // Judge the *endpoint*, not one exact string: [_isCredentialPost] also
+    // covers `/token/`, inline query spellings, and any encryption-excluded
+    // path whose body is sent plain. A base URL carrying a path prefix (e.g.
+    // `http://host/api`) is handled by checking both [path] and `uri.path`.
+    // Ordinary paths keep the base URL in the refusal details (see
+    // [_guardCredentialTransport]). The credential tier also pins
+    // `followRedirects = false` below so a 307/308 cannot re-send the plain
+    // password to a host the guard never inspected.
+    final excluded = _isEncryptionExcluded(path);
+    final credentialPost = _isCredentialPost(path, uri);
+    // A body goes out as **plain JSON** whenever no JWT-derived AES key is
+    // installed ([_encryptBody] returns the body untouched without a key), not
+    // only when the path spells `/token`. An unauthenticated post() to any
+    // other path — a login routed through `/auth/login`, say — therefore carries
+    // the same plaintext username/password as postRaw. Guarding only the
+    // /token-shaped paths left that plain body unguarded: with no JWT,
+    // [_guardAuthenticatedTransport] returns immediately and the credential
+    // reached whatever host the base URL named, with no visible opt-in (#360).
+    // Judge the actual body, not just the endpoint spelling. JWT-bearing posts
+    // keep the authenticated-tier rule; excluded paths (which are always plain)
+    // remain covered by [credentialPost] as before.
+    final plainBody = body != null && (excluded || _derivedKey == null);
+    if (credentialPost || plainBody) {
+      _guardCredentialTransport(path);
+    } else {
+      _guardAuthenticatedTransport(path);
+    }
     // The backend skips the AES middleware for the excluded paths (see
     // [_isEncryptionExcluded]). Send those bodies plain and read their response
     // plain, mirroring [get]/[getList], so the three-tier model is enforced for
     // every verb rather than only for reads.
-    final excluded = _isEncryptionExcluded(path);
     final requestBody = body != null
         ? (excluded ? body : _encryptBody(body))
         : null;
+    final encodedBody = requestBody != null ? jsonEncode(requestBody) : null;
     final response = await _httpWithCancel(
-      () => http
-          .post(
-            uri,
-            headers: _headers,
-            body: requestBody != null ? jsonEncode(requestBody) : null,
-          )
-          .timeout(_timeout),
+      // The initial-URI guard above is worthless if package:http then follows
+      // a 3xx and re-sends this body on a 307/308: a compromised/cleartext
+      // backend could redirect a plain /token POST to a public host the guard
+      // never inspected and harvest the password. Route the credential tier
+      // through the redirect-pinned sender (as postRaw/postForm already do);
+      // ordinary authenticated posts keep the platform default.
+      () => credentialPost
+          ? _sendCredentialPost(
+              uri,
+              headers: _headers,
+              body: encodedBody,
+            ).timeout(_timeout)
+          : http
+              .post(
+                uri,
+                headers: _headers,
+                body: encodedBody,
+              )
+              .timeout(_timeout),
       cancelToken,
     );
     return excluded ? _handleResponse(response) : _decryptResponse(response);
@@ -382,6 +765,13 @@ class ApiClient {
     required Map<String, String> fields,
     CancelToken? cancelToken,
   }) async {
+    // `postForm` is a credential-bearing tier too: form fields are the classic
+    // OAuth2 password-grant shape (`username`/`password` in an
+    // x-www-form-urlencoded body), and this client already sends a Bearer JWT
+    // with them. It must fail closed for the same targets as `postRaw` — guard
+    // before constructing the URI so no form body is encoded and no socket is
+    // opened for a public or (unopted-in) local-network cleartext target.
+    _guardCredentialTransport(path);
     final uri = Uri.parse('$_baseUrl$path');
     final headers = <String, String>{
       'Content-Type': 'application/x-www-form-urlencoded',
@@ -390,13 +780,11 @@ class ApiClient {
       headers['Authorization'] = 'Bearer $_token';
     }
     final response = await _httpWithCancel(
-      () => http
-          .post(
-            uri,
-            headers: headers,
-            body: fields,
-          )
-          .timeout(_timeout),
+      () => _sendCredentialPost(
+        uri,
+        headers: headers,
+        bodyFields: fields,
+      ).timeout(_timeout),
       cancelToken,
     );
     // Form posts are never AES-wrapped on the request side; read an excluded
@@ -412,6 +800,7 @@ class ApiClient {
     Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
+    _guardAuthenticatedTransport(path);
     final uri =
         Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
     final excluded = _isEncryptionExcluded(path);
@@ -440,6 +829,7 @@ class ApiClient {
     Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
+    _guardAuthenticatedTransport(path);
     final uri =
         Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
     final excluded = _isEncryptionExcluded(path);
@@ -464,6 +854,7 @@ class ApiClient {
     Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
+    _guardAuthenticatedTransport(path);
     final uri =
         Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
     final headers = <String, String>{
@@ -584,6 +975,7 @@ class ApiClient {
     Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
+    _guardAuthenticatedTransport(path);
     final headers = <String, String>{
       'Content-Type': 'application/json',
     };

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Debug variants only. This resource overrides the main config in debug
+         builds so developers can point the app at a local/LAN backend over
+         plain HTTP. It does NOT weaken the Dart transport guard: credentials
+         still go only to loopback, or to a local-network target after the
+         explicit in-app opt-in, and never to a public host over cleartext. -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

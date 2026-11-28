@@ -250,6 +250,103 @@ class _ConnectContentState extends State<ConnectContent> {
   // fields no longer match and the normal build path takes over.
   String? _exactTargetUrl;
 
+  // Explicit, visible development opt-in for sending credentials over plain
+  // HTTP to a local-network backend. Off by default: a cleartext LAN target is
+  // refused until the user deliberately ticks the control shown beside the
+  // address. Public cleartext hosts are never eligible, with or without this.
+  //
+  // The decision is bound to the exact target URL, not kept as a bare bool.
+  // Consent to send a password over plain HTTP to LAN backend A is NOT consent
+  // to send it to LAN backend B: retargeting (editing Host/Port, a different QR
+  // or passkey, auto-detect) changes the URL, so this no longer matches and
+  // [_syncCredentialTransport] falls back to refusing credentials for the new
+  // target until the user ticks the visible control for *that* backend. As a
+  // plain bool it survived every retarget, so a single tick silently unlocked
+  // cleartext credentials for every later LAN backend in the session.
+  String? _lanCleartextOptInTarget;
+
+  /// Whether the user explicitly opted into cleartext credentials for [url].
+  bool _isLanCleartextOptedIn(String url) =>
+      _lanCleartextOptInTarget != null && _lanCleartextOptInTarget == url;
+
+  /// Whether [url] is a cleartext local-network target — the only case where
+  /// the transport policy allows credentials with an explicit opt-in.
+  static bool _needsLanCleartextOptIn(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.scheme.toLowerCase() != 'http') return false;
+    return TransportSecurity.hostZone(url) == NetworkZone.localNetwork;
+  }
+
+  /// Push the user's decision to both credential-enforcement points before a
+  /// probe or login sends a username/password.
+  ///
+  /// Every non-loopback cleartext target must configure the policy explicitly,
+  /// not just a LAN one. The connection layer treats an *unconfigured* policy
+  /// as the historical, permissive default for programmatic callers, so leaving
+  /// it untouched for a public cleartext target let the real onboarding flow
+  /// POST a plaintext password to an arbitrary host with no opt-in (#360) — the
+  /// transport guard only refused it when a test or caller had pre-set the flag
+  /// to false. Setting it here makes the decision the user can actually see:
+  /// the opt-in control is rendered only for a LAN target, so a public host is
+  /// always configured to "refuse" before any bytes leave the device.
+  ///
+  /// Loopback and HTTPS keep the flag untouched: loopback is always eligible
+  /// and HTTPS is encrypted, so neither needs a decision, and this preserves
+  /// the contract of callers that drive the connection service directly.
+  ///
+  /// The value is [_needsLanCleartextOptIn] && [_isLanCleartextOptedIn], so a
+  /// retarget to a different backend — or to a public host — resets both
+  /// enforcement points to "refuse" even after an opt-in earlier in the session.
+  void _syncCredentialTransport(String targetUrl) {
+    final uri = Uri.tryParse(targetUrl);
+    if (uri == null || uri.scheme.toLowerCase() != 'http') return;
+    if (TransportSecurity.hostZone(targetUrl) == NetworkZone.loopback) return;
+    final optedIn =
+        _needsLanCleartextOptIn(targetUrl) && _isLanCleartextOptedIn(targetUrl);
+    widget.apiClient.setAllowLocalNetworkCleartextCredentials(optedIn);
+    widget.backendService.setAllowLocalNetworkCleartextCredentials(optedIn);
+    // The visible decision must survive a restart: the app host re-posts stored
+    // credentials to the saved URL before any screen is shown. Persist the
+    // approval for this *exact* URL so that restore can reuse it, and clear it
+    // for an unticked box or a public target instead of letting an earlier
+    // approval silently authorize a different backend later. Best-effort like
+    // the other persistence writes here — a prefs failure must never block a
+    // connection attempt.
+    widget.backendService
+        .saveCleartextOptInTarget(optedIn ? targetUrl : null)
+        .catchError((_) {});
+  }
+
+  /// The visible opt-in control, rendered only for a cleartext LAN target.
+  Widget _buildLanCleartextOptIn(String targetUrl) {
+    if (!_needsLanCleartextOptIn(targetUrl)) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: CheckboxListTile(
+        // Checked only for the URL the user actually approved. A different LAN
+        // target renders this unchecked, so the visible control (and the flag
+        // it drives) reflects the new backend's permission rather than a stale
+        // decision made for a previous address.
+        value: _isLanCleartextOptedIn(targetUrl),
+        onChanged: (value) => setState(() {
+          _lanCleartextOptInTarget = (value ?? false) ? targetUrl : null;
+          _syncCredentialTransport(targetUrl);
+        }),
+        contentPadding: EdgeInsets.zero,
+        dense: true,
+        controlAffinity: ListTileControlAffinity.leading,
+        title: const Text(
+          lanCleartextOptInLabel,
+          style: TextStyle(fontSize: 13),
+        ),
+        subtitle: const Text(
+          'Development only. Your username and password travel over plain HTTP.',
+          style: TextStyle(fontSize: 12),
+        ),
+      ),
+    );
+  }
+
   /// Whether the "Scan with Camera" affordance can actually work here.
   ///
   /// `mobile_scanner` (6.0.11) ships plugin implementations only for Android,
@@ -275,6 +372,15 @@ class _ConnectContentState extends State<ConnectContent> {
   void initState() {
     super.initState();
     _usernameController.text = 'admin';
+    // The service rehydrates the URL-scoped visible opt-in from SharedPreferences
+    // during startup restore (before this screen is built). Seed this screen's
+    // own copy from that decision so a reconnect to a previously approved LAN
+    // backend keeps its consent. Without this, _syncCredentialTransport saw a
+    // null target on the first probe, flipped both credential paths to "refuse"
+    // and erased the persisted approval — so an approved backend could not
+    // reconnect after a restart. _isLanCleartextOptedIn still compares the exact
+    // URL, so a stale decision for a different backend never inherits consent.
+    _lanCleartextOptInTarget = widget.backendService.cleartextOptInTarget;
     // Seed the existing error banner with the host's cleanly-failed startup
     // restore so setup reopening is explained rather than silent. This runs
     // before saved-URL validation (so a malformed address keeps its more
@@ -807,6 +913,10 @@ class _ConnectContentState extends State<ConnectContent> {
         result = await FilePicker.pickFiles(
           type: FileType.custom,
           allowedExtensions: ['png', 'jpg', 'jpeg'],
+          // Ask for bytes explicitly: Flutter web has no filesystem path for a
+          // picked file, so decoding a path would fail there. Native callers
+          // get the bytes too, which keeps one decode path for every platform.
+          withData: true,
         );
       } catch (e) {
         if (!mounted) return;
@@ -824,15 +934,24 @@ class _ConnectContentState extends State<ConnectContent> {
       // A null/empty pick is a user cancellation, not a failure.
       if (result == null || result.files.isEmpty) return;
 
-      final path = result.files.first.path;
-      if (path == null) {
-        setState(() {
-          _error = 'Could not decode QR code from file';
-        });
-        return;
+      final picked = result.files.first;
+      // Prefer the bytes the picker already read: on web a picked file has no
+      // path at all, and on native this avoids a second read of the same file.
+      // The path fallback keeps native pickers that omit `bytes` working.
+      final bytes = picked.bytes;
+      final String? text;
+      if (bytes != null) {
+        text = decodeQrFromBytes(bytes);
+      } else {
+        final path = picked.path;
+        if (path == null) {
+          setState(() {
+            _error = 'Could not decode QR code from file';
+          });
+          return;
+        }
+        text = await decodeQrFromFile(path);
       }
-
-      final text = await decodeQrFromFile(path);
 
       if (!mounted) return;
 
@@ -1243,6 +1362,9 @@ class _ConnectContentState extends State<ConnectContent> {
           'Enter a backend address (IP / host) or scan/paste a passkey.');
       return;
     }
+    // Apply the user's visible decision to both credential paths before any
+    // probe that may carry a username/password reaches the transport guard.
+    _syncCredentialTransport(targetUrl);
 
     setState(() {
       if (keepFormMounted) {
@@ -1640,6 +1762,9 @@ class _ConnectContentState extends State<ConnectContent> {
   Future<void> _runLogin() async {
     final url = _detectedUrl;
     if (url == null) return;
+    // The Login button is where the user actually enters a password, so the
+    // opt-in state shown on this card must govern the credential POST too.
+    _syncCredentialTransport(url);
 
     final username = _usernameController.text.trim();
     // Mirror `_testConnection`: never trim the secret. Trimming here rewrote a
@@ -2042,6 +2167,8 @@ class _ConnectContentState extends State<ConnectContent> {
           icon: const Icon(Icons.close, size: 18),
           label: const Text('Choose Different'),
         ),
+        // Last, so the Login and Choose Different controls keep their positions.
+        _buildLanCleartextOptIn(_detectedUrl!),
       ],
     );
   }
@@ -2248,9 +2375,18 @@ class _ConnectContentState extends State<ConnectContent> {
             _errorBanner(),
           ],
         ],
+        // Render last so the opt-in never shifts the existing connect controls
+        // off-screen (the passkey field is the other bottom-anchored control).
+        _buildLanCleartextOptIn(_manualUrl()),
       ],
     );
   }
+
+  /// Label of the visible cleartext-LAN development opt-in. Shared with the
+  /// refusal guidance below so the banner can name the exact control the user
+  /// must tick, and it cannot drift from the checkbox when either is reworded.
+  static const String lanCleartextOptInLabel =
+      'Allow unencrypted connection to this local backend';
 
   /// Turn a raw connection failure into a short, user-facing message.
   ///
@@ -2266,6 +2402,21 @@ class _ConnectContentState extends State<ConnectContent> {
   String _friendlyConnectionError(String? message) {
     if (message == null || message.isEmpty) return 'Connection failed';
     final lower = message.toLowerCase();
+    // #360: the transport guard refuses a plaintext password before a socket is
+    // opened. Its exception text is precise for logs and tests, but on screen
+    // it names the internal zone and — for a public host — tells the user to
+    // enable the "local-network development opt-in", a control this screen
+    // deliberately does NOT render for public targets. Translate it into an
+    // accurate action the user can actually take here. The service keeps the
+    // exact exception in `error`, so no diagnostic is lost.
+    if (lower.contains('refusing to send credentials')) {
+      if (lower.contains('publicnetwork')) {
+        return 'Plain-text sign-in is blocked for this public address. Use an '
+            'HTTPS backend URL, or connect to a local-network backend.';
+      }
+      return 'Plain-text sign-in to this local backend requires the '
+          '"$lanCleartextOptInLabel" option.';
+    }
     if (lower.contains('timeout') || lower.contains('timed out')) {
       return 'The backend did not respond in time. Check the address and try again.';
     }
