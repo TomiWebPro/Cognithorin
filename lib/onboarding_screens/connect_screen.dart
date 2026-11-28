@@ -240,10 +240,17 @@ class _ConnectContentState extends State<ConnectContent> {
         // An automatic (first-paint) probe that throws is still not something
         // the user did: report it as a neutral notice. Retry is a deliberate
         // action, so it keeps the red error banner.
+        // Exceptions from this path are platform/network failures
+        // (`ClientException: Failed to fetch`, `SocketException`, …) whose
+        // `toString()` is developer text, not something a person can act on.
+        // Keep the raw detail in the debug log and show what to try instead.
+        debugPrint('Auto-detection failed: $e');
         if (userInitiated) {
-          _error = 'Auto-detection failed: $e';
+          _error = 'Auto-detection failed. Enter the address manually or '
+              'scan/paste a passkey.';
         } else {
-          _notice = 'Automatic detection failed: $e';
+          _notice = 'Automatic detection failed — enter the address below, or '
+              'scan/paste a passkey.';
         }
       });
       return;
@@ -442,6 +449,36 @@ class _ConnectContentState extends State<ConnectContent> {
     return null;
   }
 
+  /// Turn a probe failure into copy the user can act on.
+  ///
+  /// `tryConnect` records `e.toString()` for transport failures, so the banner
+  /// used to print `ClientException: Failed to fetch, uri=http://…` — raw Dart
+  /// exception text with no instruction. Backend-authored status messages are
+  /// already human-readable and stay as they are; everything else becomes one
+  /// plain sentence naming the address that did not answer.
+  String _friendlyConnectError(String? detail, String url) {
+    final raw = detail?.trim() ?? '';
+    const keepAsIs = [
+      'Authentication failed',
+      'Authenticated channel not available',
+      'Server returned status ',
+    ];
+    if (raw.isEmpty) {
+      return 'Could not reach $url. Check the address and that the backend '
+          'is running.';
+    }
+    for (final prefix in keepAsIs) {
+      if (raw.startsWith(prefix)) return raw;
+    }
+    if (raw.contains('TimeoutException') ||
+        raw.toLowerCase().contains('timed out')) {
+      return 'The backend at $url did not answer in time. Check the address '
+          'and try again.';
+    }
+    return 'Could not reach $url. Check the address and that the backend '
+        'is running.';
+  }
+
   Future<void> _testConnection({String? url, bool automatic = false}) async {
     // Only the manual/passkey path builds its URL from the editable fields;
     // explicit URLs (auto-detect, saved restore, scanned QR) are already
@@ -583,9 +620,13 @@ class _ConnectContentState extends State<ConnectContent> {
         // information — the backend is reachable but rejected the stored
         // sign-in — in the neutral notice banner instead. Explicit attempts
         // (Test Connection, passkey, Login) keep the red error.
-        final failure = thrownError != null
-            ? 'Connection failed: $thrownError'
-            : widget.backendService.error ?? 'Connection failed';
+        final failure = _friendlyConnectError(
+          thrownError ?? widget.backendService.error,
+          targetUrl,
+        );
+        if (thrownError != null) {
+          debugPrint('Connection probe to $targetUrl failed: $thrownError');
+        }
         if (automatic &&
             creds != null &&
             widget.backendService.error == 'Authentication failed') {
