@@ -658,11 +658,16 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
       _busy = true;
       _submitError = null;
     });
+    // Paired with the snapshot below: if the backend rejects a value the user
+    // has already corrected while the write was in flight, that stale reason
+    // must not be applied to the corrected field (see applyServerErrors).
+    Map<String, int> submittedVersions = const <String, int>{};
     try {
       // Capture the exact edit set handed to the writer. A value changed while
       // the request is in flight is not in this snapshot and must stay dirty
       // after success — markSaved reconciles against it, not current state.
       final submitted = _c.snapshot;
+      submittedVersions = _c.editVersions;
       await widget.onSubmit!(submitted);
       if (mounted) {
         _c.markSaved(submitted);
@@ -673,7 +678,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
       }
     } on SettingsSaveException catch (e) {
       if (!mounted) return;
-      _c.applyServerErrors(e.fieldErrors);
+      _c.applyServerErrors(e.fieldErrors, submittedVersions);
       // Applying errors updates controller state, but FormField keeps its old
       // errorText until validate() runs. Surface the backend's reasons on the
       // exact fields now instead of leaving only a generic banner.

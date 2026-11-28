@@ -2074,5 +2074,67 @@ void main() {
       expect(submissions.last.toPayload()['values']['extra'], '{"b": 2}');
       expect(controller.hasChanges, isFalse);
     });
+
+    testWidgets('a rejection arriving after a correction does not block the retry',
+        (tester) async {
+      configureView(tester);
+      final gate = Completer<void>();
+      var attempts = 0;
+      final submitted = <SettingsSnapshot>[];
+      final controller =
+          SettingsFormController.fromDescriptor(fieldJson: _fields());
+      await tester.pumpWidget(_form(controller, onSubmit: (snapshot) async {
+        attempts++;
+        submitted.add(snapshot);
+        if (attempts == 1) {
+          await gate.future;
+          // The backend rejected the value it actually received, not the one
+          // the user has since typed over it.
+          throw SettingsSaveException('Settings were rejected', fieldErrors: {
+            'max_rows': 'Not allowed by policy',
+          });
+        }
+      }));
+
+      await tester.enterText(
+        find.descendant(
+            of: _input('max_rows'), matching: find.byType(EditableText)),
+        '30',
+      );
+      await tester.enterText(
+        find.descendant(
+            of: _input('endpoint'), matching: find.byType(EditableText)),
+        'https://example.com',
+      );
+      await tester.ensureVisible(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(FilledButton));
+      await tester.pump(); // the write is still pending
+
+      // While the request is in flight the user corrects the rejected field.
+      await tester.enterText(
+        find.descendant(
+            of: _input('max_rows'), matching: find.byType(EditableText)),
+        '31',
+      );
+      await tester.pump();
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      // The reason belongs to the old value. It must not surface on the
+      // corrected field and block a retry of the value the backend never saw.
+      expect(controller.serverError('max_rows'), isNull);
+      expect(find.text('Not allowed by policy'), findsNothing);
+      expect(controller.value('max_rows'), 31);
+
+      await tester.ensureVisible(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+
+      expect(attempts, 2);
+      expect(submitted.last.toPayload()['values']['max_rows'], 31);
+      expect(controller.hasChanges, isFalse);
+    });
   });
 }

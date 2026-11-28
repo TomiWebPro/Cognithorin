@@ -1254,6 +1254,32 @@ void main() {
       expect(c.serverError('max_rows'), isNull);
     });
 
+    test('a rejection does not land on a field corrected during the write', () {
+      final c = SettingsFormController.fromDescriptor(fieldJson: _v2Fields);
+      // Snapshot the edit counters the way a submit does, then keep editing.
+      final submittedVersions = c.editVersions;
+      c.setValue('max_rows', 31);
+      c.setSecretValue('api_key', 'new-key');
+
+      c.applyServerErrors({
+        'max_rows': 'Rejected 30',
+        'endpoint': 'Rejected endpoint',
+        'api_key': 'Rejected old key',
+      }, submittedVersions);
+
+      // Only the untouched field carries the reason. A stale rejection on a
+      // corrected value would block the retry of a value the backend never saw.
+      expect(c.serverError('max_rows'), isNull);
+      expect(c.serverError('api_key'), isNull);
+      expect(c.serverError('endpoint'), 'Rejected endpoint');
+      expect(c.validateText('max_rows', '31'), isNull);
+
+      // Without a captured snapshot the original behaviour is unchanged: the
+      // caller is explicitly applying reasons to current state.
+      c.applyServerErrors({'max_rows': 'Still rejected'});
+      expect(c.serverError('max_rows'), 'Still rejected');
+    });
+
     test('typed-value validation gives enums the text path defensiveness', () {
       final c = SettingsFormController.fromDescriptor(fieldJson: _v2Fields);
       expect(c.validateValue('mode'), isNull);
