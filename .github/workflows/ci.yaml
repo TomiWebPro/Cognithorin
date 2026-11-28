@@ -43,7 +43,9 @@ jobs:
           cache: true
       - run: flutter pub get
       # Drift guard: central lib/ must never hardcode a plugin id or branch on
-      # one. Ids live in test/fixtures/app_ids.json and backend manifests.
+      # one. Ids live in test/fixtures/app_ids.json and backend manifests; the
+      # guard unit tests also prove that fixture covers the backend catalog
+      # snapshot at test/fixtures/backend_app_ids.json.
       - name: No-app-ID guard
         run: dart run tool/check_no_app_ids.dart
       - name: OpenAPI route coverage
