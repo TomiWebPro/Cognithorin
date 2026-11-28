@@ -624,37 +624,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             onOpenSettings: _openSettings,
                             onRefresh: _refresh,
                           );
-                          // Top-align the cards so a sparse fleet does not
-                          // start below a dead band (findings-visual #6), but
-                          // let the footer sit on the viewport floor instead of
-                          // ending ~500 px above it at 1440×900 (VUX11-07).
-                          // Only a short fleet on a wide screen has that floor
-                          // space; count-gated so a long fleet never pays for
-                          // IntrinsicHeight, and narrow keeps the footer next
-                          // to the cards (it already ends near the bottom).
-                          final closeFloor =
-                              constraints.maxWidth >= 900 &&
-                                  _runtimes.length <= 3;
+                          // Keep the cards top-aligned so a sparse fleet does
+                          // not start below a dead band (findings-visual #6),
+                          // and let the footer follow the last card instead of
+                          // being pinned to the viewport floor (VUX12-13). The
+                          // floor-pinned version turned one agent into two
+                          // islands with ~500 px of empty background between
+                          // the card and the summary at 1440×900. A single
+                          // top-anchored stack reads as one page; the summary
+                          // still closes the list with its next step, and the
+                          // space below it is ordinary page margin. Pull-to-
+                          // refresh works because the view stays scrollable.
                           return SingleChildScrollView(
                             physics: const AlwaysScrollableScrollPhysics(),
                             child: ConstrainedBox(
                               constraints: BoxConstraints(
                                   minHeight: constraints.maxHeight),
-                              child: closeFloor
-                                  ? IntrinsicHeight(
-                                      child: Column(
-                                        children: [
-                                          ...cards,
-                                          const Spacer(),
-                                          footer,
-                                        ],
-                                      ),
-                                    )
-                                  : Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.start,
-                                      children: [...cards, footer],
-                                    ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.start,
+                                children: [...cards, footer],
+                              ),
                             ),
                           );
                         },
