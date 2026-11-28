@@ -275,6 +275,37 @@ class ContractBaselineHarnessTest(unittest.TestCase):
                 )
             self.assertEqual(result, 0)
 
+    def test_catalog_snapshot_excludes_private_dirs(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="cb_catalog_") as temp:
+            temp_root = Path(temp)
+            backend = self._backend(temp)
+            apps = backend / "apps"
+            for name in ("agent_mail", "terminal", "_lib", "__pycache__"):
+                (apps / name).mkdir(parents=True)
+            (apps / "manifest.py").write_text("", encoding="utf-8")
+
+            ids, commit = cb.extract_catalog(backend)
+            self.assertEqual(ids, ["agent_mail", "terminal"])
+            self.assertIsNone(commit)  # synthetic backend is not a git checkout
+
+            out = temp_root / "catalog.json"
+            with redirect_stdout(StringIO()), redirect_stderr(StringIO()):
+                result = cb.main(
+                    [
+                        "catalog",
+                        "--backend",
+                        str(backend),
+                        "--root",
+                        str(temp_root),
+                        "--out",
+                        str(out),
+                    ]
+                )
+            self.assertEqual(result, 0)
+            payload = json.loads(out.read_text(encoding="utf-8"))
+            self.assertEqual(payload["app_ids"], ["agent_mail", "terminal"])
+            self.assertIn("backend_commit", payload)
+
     def test_scan_frontend_reports_routes_as_json(self) -> None:
         with tempfile.TemporaryDirectory(prefix="cb_scan_") as temp:
             frontend = _write_frontend(Path(temp))
