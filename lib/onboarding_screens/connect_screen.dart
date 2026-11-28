@@ -169,6 +169,18 @@ class _ConnectContentState extends State<ConnectContent> {
     super.dispose();
   }
 
+  /// Drop an attempt's error banner as soon as the user edits an input.
+  ///
+  /// "Enter a passkey to apply." and "Username and password are required"
+  /// stayed on screen after the condition was fixed, so the red banner asserted
+  /// something the filled field contradicted (VUX19-18). The message describes
+  /// the previous submission; the first keystroke of a new attempt makes it
+  /// stale.
+  void _clearStaleError(String _) {
+    if (_error == null) return;
+    setState(() => _error = null);
+  }
+
   void _selectAllPasskeyOnFocus() {
     if (!_passkeyFocus.hasFocus || _passkeyController.text.isEmpty) return;
     _passkeyController.selection = TextSelection(
@@ -867,6 +879,7 @@ class _ConnectContentState extends State<ConnectContent> {
         if (_error != null) _errorBanner(),
         TextField(
           controller: _usernameController,
+          onChanged: _clearStaleError,
           decoration: const InputDecoration(
             labelText: 'Username',
             border: OutlineInputBorder(),
@@ -878,6 +891,7 @@ class _ConnectContentState extends State<ConnectContent> {
         const SizedBox(height: 8),
         TextField(
           controller: _passwordController,
+          onChanged: _clearStaleError,
           decoration: const InputDecoration(
             labelText: 'Password',
             border: OutlineInputBorder(),
@@ -938,6 +952,7 @@ class _ConnectContentState extends State<ConnectContent> {
             Expanded(
               child: TextField(
                 controller: _hostController,
+                onChanged: _clearStaleError,
                 decoration: const InputDecoration(
                   labelText: 'IP / Host',
                   hintText: '192.168.1.100',
@@ -956,6 +971,7 @@ class _ConnectContentState extends State<ConnectContent> {
               width: 100,
               child: TextField(
                 controller: _portController,
+                onChanged: _clearStaleError,
                 decoration: const InputDecoration(
                   labelText: 'Port',
                   hintText: '8000',
@@ -1011,6 +1027,7 @@ class _ConnectContentState extends State<ConnectContent> {
           TextField(
             controller: _passkeyController,
             focusNode: _passkeyFocus,
+            onChanged: _clearStaleError,
             decoration: const InputDecoration(
               labelText: 'Paste passkey here',
               hintText: 'Base64-encoded passkey from server',
