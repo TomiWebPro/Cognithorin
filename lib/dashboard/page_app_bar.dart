@@ -1,5 +1,53 @@
 import 'package:flutter/material.dart';
 
+/// A soft scrim that dissolves scrolled content into a page header.
+///
+/// An opaque [AppBar] clips the list exactly at its bottom edge, so a row of
+/// text that happens to reach it is cut horizontally through the middle of its
+/// glyphs and a card's rounded top is sheared flat — which reads as a rendering
+/// glitch rather than "there is more content above" (VUX19-11). Painting a
+/// short gradient of the header's own colour over the top of the body makes the
+/// content fade out under the bar instead of being guillotined, and still keeps
+/// the header visually attached to the page.
+///
+/// The caller must use the same colour for the header itself (see
+/// [PageAppBar.backgroundColor]) and leave at least [defaultHeight] of top
+/// padding on the scrollable so the gradient never lightens a card at rest.
+class HeaderFade extends StatelessWidget {
+  const HeaderFade({
+    super.key,
+    required this.color,
+    this.height = defaultHeight,
+  });
+
+  /// The height the body should reserve above its first item.
+  static const double defaultHeight = 24;
+
+  /// The header's painted background colour.
+  final Color color;
+
+  /// Height of the gradient; defaults to [defaultHeight].
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      child: SizedBox(
+        height: height,
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [color, color.withValues(alpha: 0)],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// A page header whose title shares the left edge of the content it heads.
 ///
 /// A plain [AppBar] paints its title *after* the leading back button (a 56 px
@@ -20,6 +68,8 @@ class PageAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.subtitle,
     this.actions = const <Widget>[],
     this.inset = 16,
+    this.backgroundColor,
+    this.scrolledUnderElevation,
   });
 
   /// The page heading, rendered at the content's left inset.
@@ -34,6 +84,17 @@ class PageAppBar extends StatelessWidget implements PreferredSizeWidget {
   /// The left inset of the page content. The heading starts here; the back
   /// affordance is shifted left so its glyph sits on the same edge.
   final double inset;
+
+  /// Optional fixed header colour. Pass this when the body fades its top edge
+  /// into the header ([HeaderFade]) so both use the exact same colour; without
+  /// it the bar keeps the theme's scrolled-under tint, which differs from the
+  /// fade and only matches while the list is moving.
+  final Color? backgroundColor;
+
+  /// Optional override for the scrolled-under elevation. A fixed
+  /// [backgroundColor] usually wants this at zero so the boundary is the fade,
+  /// not a colour change.
+  final double? scrolledUnderElevation;
 
   /// A 44 px button box with a 24 px glyph puts the glyph 10 px inside the box.
   /// Shifting the box left by this much lands the arrow on the content edge
@@ -61,6 +122,8 @@ class PageAppBar extends StatelessWidget implements PreferredSizeWidget {
       automaticallyImplyLeading: false,
       toolbarHeight: _height,
       titleSpacing: 0,
+      backgroundColor: backgroundColor,
+      scrolledUnderElevation: scrolledUnderElevation,
       title: Padding(
         padding: EdgeInsets.fromLTRB(
           _leadingInset,

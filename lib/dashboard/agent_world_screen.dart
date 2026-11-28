@@ -145,6 +145,11 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
       style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
       onPressed: _refreshing ? null : _refresh,
     );
+    // A fixed header colour is required by the fade below: the theme's
+    // scrolled-under tint changes the bar's paint only while scrolling, so a
+    // gradient matched to it would show a lighter band at one end of the
+    // gesture (VUX19-11).
+    final Color headerColor = theme.colorScheme.surface;
     return Scaffold(
       appBar: stackedHeader
           ? PageAppBar(
@@ -152,10 +157,14 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
               subtitle: 'Agent World',
               inset: columnLeft,
               actions: [refreshAction],
+              backgroundColor: headerColor,
+              scrolledUnderElevation: 0,
             )
           : AppBar(
               titleSpacing: titleInset,
               actionsPadding: EdgeInsets.only(right: columnLeft),
+              backgroundColor: headerColor,
+              scrolledUnderElevation: 0,
               title: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
@@ -171,52 +180,72 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
               ),
               actions: [refreshAction],
             ),
-      body: RefreshIndicator(
-        onRefresh: _refresh,
-        child: ListView(
-          physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-          children: [
-            Center(
-              // Bound the world to a reading column on desktop. The old detail
-              // dialog stretched one label/value row across 1,324 px.
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: worldMaxWidth),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (_runtimeError != null)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: _InlineError(
-                          message:
-                              'Could not refresh this agent\'s state. Showing the last snapshot.\n$_runtimeError',
-                          onRetry: _loadRuntime,
-                        ),
-                      ),
-                    _overviewCard(theme),
-                    const SizedBox(height: 12),
-                    _liveLaneCard(theme),
-                    const SizedBox(height: 12),
-                    _tabsCard(theme),
-                    const SizedBox(height: 12),
-                    _contextCard(theme),
-                    const SizedBox(height: 12),
-                    _memoryCard(theme),
-                    const SizedBox(height: 12),
-                    _scheduleCard(theme),
-                    const SizedBox(height: 12),
-                    _unexposedCard(theme),
-                    const SizedBox(height: 12),
-                    _capabilitiesCard(theme),
-                    const SizedBox(height: 12),
-                    _historyCard(theme),
-                  ],
-                ),
+      body: Stack(
+        children: [
+          RefreshIndicator(
+            onRefresh: _refresh,
+            child: ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              // Reserve the fade's height above the first card so the gradient
+              // only ever tints content that is actually scrolling under the
+              // bar, never a card at rest.
+              padding: const EdgeInsets.fromLTRB(
+                16,
+                HeaderFade.defaultHeight,
+                16,
+                32,
               ),
+              children: [
+                Center(
+                  // Bound the world to a reading column on desktop. The old
+                  // detail dialog stretched one label/value row across 1,324 px.
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: worldMaxWidth),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (_runtimeError != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 12),
+                            child: _InlineError(
+                              message:
+                                  'Could not refresh this agent\'s state. Showing the last snapshot.\n$_runtimeError',
+                              onRetry: _loadRuntime,
+                            ),
+                          ),
+                        _overviewCard(theme),
+                        const SizedBox(height: 12),
+                        _liveLaneCard(theme),
+                        const SizedBox(height: 12),
+                        _tabsCard(theme),
+                        const SizedBox(height: 12),
+                        _contextCard(theme),
+                        const SizedBox(height: 12),
+                        _memoryCard(theme),
+                        const SizedBox(height: 12),
+                        _scheduleCard(theme),
+                        const SizedBox(height: 12),
+                        _unexposedCard(theme),
+                        const SizedBox(height: 12),
+                        _capabilitiesCard(theme),
+                        const SizedBox(height: 12),
+                        _historyCard(theme),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
+          ),
+          // Content that scrolls under the header dissolves into it instead of
+          // being cut mid-glyph (VUX19-11).
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: HeaderFade(color: headerColor),
+          ),
+        ],
       ),
     );
   }
