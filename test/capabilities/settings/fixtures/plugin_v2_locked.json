@@ -1,0 +1,38 @@
+{
+  "schema_version": 2,
+  "plugin": {"id": "example_mail", "name": "Example Mail"},
+  "installation_settings": {
+    "fields": [
+      {
+        "key": "endpoint",
+        "type": "string",
+        "label": "Endpoint",
+        "default": "https://example.com",
+        "apply": "next_turn"
+      },
+      {
+        "key": "max_rows",
+        "type": "integer",
+        "label": "Max rows",
+        "default": 20,
+        "min": 1,
+        "max": 50,
+        "locked_by": ["global_policy"],
+        "apply": "immediate"
+      },
+      {
+        "key": "smtp_password",
+        "type": "secret",
+        "label": "SMTP password",
+        "locked_by": ["global_policy"],
+        "apply": "next_turn"
+      }
+    ]
+  },
+  "resolved": {
+    "fields": [
+      {"key": "smtp_password", "type": "secret", "is_set": true},
+      {"key": "max_rows", "type": "integer", "locked": false}
+    ]
+  }
+}

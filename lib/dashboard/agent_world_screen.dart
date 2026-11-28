@@ -4,28 +4,69 @@ import '../reuseable_widgets/app_selectable_text.dart';
 import '../reuseable_widgets/empty_state.dart';
 import '../reuseable_widgets/error_with_retry.dart';
 import '../reuseable_widgets/loading_indicator.dart';
+import '../services/api_service/alarm_service.dart';
 import '../services/api_service/api_client.dart';
 import '../services/api_service/app_service.dart';
+import '../services/api_service/diary_service.dart';
 import '../services/api_service/models.dart';
+import '../services/api_service/note_service.dart';
 import '../services/api_service/runtime_service.dart';
+import '../services/api_service/time_service.dart';
 import '../theme/theme.dart';
+import '../world/capabilities_pane.dart';
+import '../world/capability_shelf_pane.dart';
+import '../world/memory_pane.dart';
+import '../world/time_alarms_pane.dart';
+import '../world/world_status_pane.dart';
 import 'friendly_error.dart';
 
-/// A read-only window into one agent's world: the app tabs it currently has
-/// open and the context the backend has persisted for it.
+/// A read-only window into one agent's world.
 ///
-/// This is deliberately an *observer*, not a control plane. It renders the two
-/// backend capabilities from the vision's "open tabs and rebuilt context"
-/// pane (`GET /agents/{agent_id}/tabs` and `GET /agents/{agent_id}/context`)
-/// side by side, so the user can step into an agent's shoes without being
-/// handed open/execute/close-tab or command-sending controls. Those actions
-/// need a backend API and a security review first (see issue #356 / #354);
-/// adding them here would turn an observation surface into a second source of
-/// truth.
+/// This is an *observer*, not a control plane. It composes the panes the
+/// backend can actually back today:
 ///
-/// Every backend read goes through the typed service layer ([AppService] and
-/// [RuntimeService]), both of which are backed by [ApiClient]. No URI, token
-/// or encryption handling is duplicated in this widget (issue #359).
+/// * world status / run honesty from `GET /agents/{agent_id}/runtime`, which
+///   also carries memory counts, alarms and installed-app counts
+///   ([WorldStatusPane]) — its past-action excerpts are rendered by
+///   [MemoryPane] instead; panes with no backend API — live inference,
+///   replayable history, approvals, per-tab interface/content, app-contributed
+///   mailbox/task surfaces, tool-call detail and reminders — are shown there as
+///   explicitly unavailable rather than silently omitted (the Open Tabs pane
+///   lists metadata only; the backend has no tab interface route);
+/// * memory: persisted notes (`GET /agents/{agent_id}/notes`), diary entries
+///   (`GET /agents/{agent_id}/diary`) and the backend's truncated past-action
+///   excerpts from the runtime snapshot (`AgentRuntime.recentActions`) — all
+///   three tiers are rendered in [MemoryPane] from real backend state, never
+///   as a replayable event history;
+/// * simulated time and alarms: the clock mapping (`GET /time/config`) and the
+///   agent's owner-scoped alarms (`GET /agents/{agent_id}/alarms`), rendered as
+///   plain snapshots with no ticking, firing or cancellation ([TimeAlarmsPane]);
+/// * installed capabilities: the agent's installation rows
+///   (`GET /agents/{agent_id}/apps`) joined with catalog metadata
+///   (`GET /apps/all`) for the only permission-shaped facts the backend exposes
+///   — a manifest confirmation requirement and timeout ([CapabilitiesPane]).
+///   Each installation's manifest-declared config fields are also projected
+///   read-only from the real `GET /apps/{app_id}/config-schema` endpoint.
+///   Effective permission scopes and editable settings are marked unavailable,
+///   not invented;
+/// * capability shelf: the same installation rows joined with the full catalog
+///   (`GET /apps/all`) so every available, unavailable and source-missing
+///   capability is shown with the reason it is present or absent
+///   ([CapabilityShelfPane]). The richer descriptor lifecycle and revisions are
+///   marked unavailable, never fabricated;
+/// * open tabs (`GET /agents/{agent_id}/tabs`) and persisted rebuilt context
+///   (`GET /agents/{agent_id}/context`), side by side.
+///
+/// No open/execute/close-tab, command-sending or settings control is offered:
+/// those need backend APIs and a security review first (issue #356 / #354),
+/// and adding them here would turn an observation surface into a second source
+/// of truth. Nothing fabricates a live run or an event stream.
+///
+/// Every backend read goes through the typed service layer ([AppService],
+/// [RuntimeService], [NotesService], [DiaryService], [TimeService] and
+/// [AlarmService]), all backed by [ApiClient]. The capabilities pane uses the
+/// same [AppService] for both of its snapshots. No URI, token or encryption
+/// handling is duplicated in this widget (issue #359).
 class AgentWorldScreen extends StatefulWidget {
   final ApiClient apiClient;
   final List<AgentRecord> agents;
@@ -45,19 +86,58 @@ class AgentWorldScreen extends StatefulWidget {
 class _AgentWorldScreenState extends State<AgentWorldScreen> {
   late final AppService _appService = AppService(widget.apiClient);
   late final RuntimeService _runtimeService = RuntimeService(widget.apiClient);
+  late final NotesService _notesService = NotesService(widget.apiClient);
+  late final DiaryService _diaryService = DiaryService(widget.apiClient);
+  late final TimeService _timeService = TimeService(widget.apiClient);
+  late final AlarmService _alarmService = AlarmService(widget.apiClient);
 
   String? _agentId;
   List<TabRecord> _tabs = <TabRecord>[];
   AgentContext? _context;
+  AgentRuntime? _runtime;
+  List<NoteRecord> _notes = <NoteRecord>[];
+  List<DiaryEntry> _diary = <DiaryEntry>[];
+  TimeConfig? _timeConfig;
+  List<AlarmRecord> _alarms = <AlarmRecord>[];
+  List<AgentAppRecord> _installedApps = <AgentAppRecord>[];
+  List<AppRecord> _catalogApps = <AppRecord>[];
+  // Declared config schemas are keyed by app id and fetched only for this
+  // agent's installations, through AppService.getAppConfigSchema. Each read
+  // carries the installation generation so a late a1 schema cannot overwrite
+  // b2's after an agent switch or a retry.
+  Map<String, AppConfigSchema> _declaredSchemas = <String, AppConfigSchema>{};
+  Map<String, String> _schemaErrors = <String, String>{};
+  Set<String> _schemaLoading = <String>{};
   bool _tabsLoading = false;
   bool _contextLoading = false;
+  bool _runtimeLoading = false;
+  bool _notesLoading = false;
+  bool _diaryLoading = false;
+  bool _timeLoading = false;
+  bool _alarmsLoading = false;
+  bool _installedLoading = false;
+  bool _catalogLoading = false;
   String? _tabsError;
   String? _contextError;
+  String? _runtimeError;
+  String? _notesError;
+  String? _diaryError;
+  String? _timeError;
+  String? _alarmsError;
+  String? _installedError;
+  String? _catalogError;
   // A slow response for a previously selected agent must not overwrite the
   // freshly loaded pane after the user switches agents (or taps Retry). Each
   // pane owns a generation so one failing pane cannot reset the other's guard.
   int _tabsGeneration = 0;
   int _contextGeneration = 0;
+  int _runtimeGeneration = 0;
+  int _notesGeneration = 0;
+  int _diaryGeneration = 0;
+  int _timeGeneration = 0;
+  int _alarmsGeneration = 0;
+  int _installedGeneration = 0;
+  int _catalogGeneration = 0;
 
   @override
   void initState() {
@@ -112,12 +192,43 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
   void _clearPanes() {
     _tabsGeneration++;
     _contextGeneration++;
+    _runtimeGeneration++;
+    _notesGeneration++;
+    _diaryGeneration++;
+    _timeGeneration++;
+    _alarmsGeneration++;
+    _installedGeneration++;
+    _catalogGeneration++;
     _tabs = <TabRecord>[];
     _context = null;
+    _runtime = null;
+    _notes = <NoteRecord>[];
+    _diary = <DiaryEntry>[];
+    _timeConfig = null;
+    _alarms = <AlarmRecord>[];
+    _installedApps = <AgentAppRecord>[];
+    _catalogApps = <AppRecord>[];
+    _declaredSchemas = <String, AppConfigSchema>{};
+    _schemaErrors = <String, String>{};
+    _schemaLoading = <String>{};
     _tabsError = null;
     _contextError = null;
+    _runtimeError = null;
+    _notesError = null;
+    _diaryError = null;
+    _timeError = null;
+    _alarmsError = null;
+    _installedError = null;
+    _catalogError = null;
     _tabsLoading = false;
     _contextLoading = false;
+    _runtimeLoading = false;
+    _notesLoading = false;
+    _diaryLoading = false;
+    _timeLoading = false;
+    _alarmsLoading = false;
+    _installedLoading = false;
+    _catalogLoading = false;
   }
 
   void _selectAgent(String id) {
@@ -133,6 +244,13 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
   void _loadAll() {
     _loadTabs();
     _loadContext();
+    _loadRuntime();
+    _loadNotes();
+    _loadDiary();
+    _loadTime();
+    _loadAlarms();
+    _loadInstalledApps();
+    _loadCatalog();
   }
 
   Future<void> _loadTabs() async {
@@ -187,6 +305,251 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     }
   }
 
+  /// Loads the backend's aggregate world snapshot (`GET /agents/{id}/runtime`)
+  /// through [RuntimeService]. The runtime summary also backfills alarms from
+  /// the owner-scoped alarms endpoint inside the service, so no alarm URI is
+  /// assembled here. This pane reports only what the backend actually returns;
+  /// it never synthesises a live run or an event stream.
+  Future<void> _loadRuntime() async {
+    final agentId = _agentId;
+    if (agentId == null) return;
+    final generation = ++_runtimeGeneration;
+    if (mounted) {
+      setState(() {
+        _runtimeLoading = true;
+        _runtimeError = null;
+      });
+    }
+    try {
+      final runtime = await _runtimeService.getAgentRuntime(agentId);
+      if (!mounted || generation != _runtimeGeneration) return;
+      setState(() {
+        _runtime = runtime;
+        _runtimeLoading = false;
+      });
+    } catch (e) {
+      if (!mounted || generation != _runtimeGeneration) return;
+      setState(() {
+        _runtimeError = friendlyFetchError(e);
+        _runtimeLoading = false;
+      });
+    }
+  }
+
+  /// Reads the agent's persisted notes through [NotesService]
+  /// (`GET /agents/{id}/notes`). Its own generation guard keeps a slow response
+  /// from a previous agent from overwriting the newly selected one.
+  Future<void> _loadNotes() async {
+    final agentId = _agentId;
+    if (agentId == null) return;
+    final generation = ++_notesGeneration;
+    if (mounted) {
+      setState(() {
+        _notesLoading = true;
+        _notesError = null;
+      });
+    }
+    try {
+      final notes = await _notesService.getNotes(agentId);
+      if (!mounted || generation != _notesGeneration) return;
+      setState(() {
+        _notes = notes;
+        _notesLoading = false;
+      });
+    } catch (e) {
+      if (!mounted || generation != _notesGeneration) return;
+      setState(() {
+        _notesError = friendlyFetchError(e);
+        _notesLoading = false;
+      });
+    }
+  }
+
+  /// Reads the agent's diary entries through [DiaryService]
+  /// (`GET /agents/{id}/diary`). Independent of notes so one failing tier can
+  /// be retried without discarding the other.
+  Future<void> _loadDiary() async {
+    final agentId = _agentId;
+    if (agentId == null) return;
+    final generation = ++_diaryGeneration;
+    if (mounted) {
+      setState(() {
+        _diaryLoading = true;
+        _diaryError = null;
+      });
+    }
+    try {
+      final diary = await _diaryService.getDiary(agentId);
+      if (!mounted || generation != _diaryGeneration) return;
+      setState(() {
+        _diary = diary;
+        _diaryLoading = false;
+      });
+    } catch (e) {
+      if (!mounted || generation != _diaryGeneration) return;
+      setState(() {
+        _diaryError = friendlyFetchError(e);
+        _diaryLoading = false;
+      });
+    }
+  }
+
+  /// Reads the simulated clock mapping through [TimeService]
+  /// (`GET /time/config`). The config is global rather than per-agent, but it
+  /// still gets its own generation guard so a slow read cannot overwrite a
+  /// retry or a later pane reset.
+  Future<void> _loadTime() async {
+    final generation = ++_timeGeneration;
+    if (mounted) {
+      setState(() {
+        _timeLoading = true;
+        _timeError = null;
+      });
+    }
+    try {
+      final config = await _timeService.getConfig();
+      if (!mounted || generation != _timeGeneration) return;
+      setState(() {
+        _timeConfig = config;
+        _timeLoading = false;
+      });
+    } catch (e) {
+      if (!mounted || generation != _timeGeneration) return;
+      setState(() {
+        _timeError = friendlyFetchError(e);
+        _timeLoading = false;
+      });
+    }
+  }
+
+  /// Reads the selected agent's alarms through [AlarmService]
+  /// (`GET /agents/{id}/alarms`). This is an independent snapshot for the
+  /// alarms pane; [RuntimeService] separately backfills its own count so the
+  /// status pane and this pane can each retry without disturbing the other.
+  Future<void> _loadAlarms() async {
+    final agentId = _agentId;
+    if (agentId == null) return;
+    final generation = ++_alarmsGeneration;
+    if (mounted) {
+      setState(() {
+        _alarmsLoading = true;
+        _alarmsError = null;
+      });
+    }
+    try {
+      final alarms = await _alarmService.getAlarms(agentId);
+      if (!mounted || generation != _alarmsGeneration) return;
+      setState(() {
+        _alarms = alarms;
+        _alarmsLoading = false;
+      });
+    } catch (e) {
+      if (!mounted || generation != _alarmsGeneration) return;
+      setState(() {
+        _alarmsError = friendlyFetchError(e);
+        _alarmsLoading = false;
+      });
+    }
+  }
+
+  /// Reads the selected agent's installation rows through [AppService]
+  /// (`GET /agents/{id}/apps`). Own generation guard: a slow a1 response must
+  /// not overwrite the installation list after the user switches to b2.
+  Future<void> _loadInstalledApps() async {
+    final agentId = _agentId;
+    if (agentId == null) return;
+    final generation = ++_installedGeneration;
+    if (mounted) {
+      setState(() {
+        _installedLoading = true;
+        _installedError = null;
+      });
+    }
+    try {
+      final apps = await _appService.getAgentApps(agentId);
+      if (!mounted || generation != _installedGeneration) return;
+      setState(() {
+        _installedApps = apps;
+        _installedLoading = false;
+      });
+      _loadDeclaredSettings(apps);
+    } catch (e) {
+      if (!mounted || generation != _installedGeneration) return;
+      setState(() {
+        _installedError = friendlyFetchError(e);
+        _installedLoading = false;
+      });
+    }
+  }
+
+  /// Project each installation's manifest-declared config fields from the
+  /// backend's own `GET /apps/{app_id}/config-schema` via [AppService]. No field
+  /// is invented locally: an app with no declared fields says so, and a failed
+  /// read is named instead of silently dropping the surface. Reads are tied to
+  /// the installation generation, so switching agents or retrying the list
+  /// discards late results from the previous snapshot.
+  Future<void> _loadDeclaredSettings(List<AgentAppRecord> apps) async {
+    if (apps.isEmpty || !mounted) return;
+    final generation = _installedGeneration;
+    setState(() {
+      _schemaLoading = apps.map((app) => app.appId).toSet();
+      _schemaErrors = <String, String>{};
+    });
+    await Future.wait(
+      apps.map((app) => _loadOneDeclaredSchema(app.appId, generation)),
+    );
+  }
+
+  Future<void> _loadOneDeclaredSchema(String appId, int generation) async {
+    try {
+      final schema = await _appService.getAppConfigSchema(appId);
+      if (!mounted || generation != _installedGeneration) return;
+      setState(() {
+        _schemaLoading = Set<String>.from(_schemaLoading)..remove(appId);
+        _declaredSchemas = Map<String, AppConfigSchema>.from(_declaredSchemas)
+          ..[appId] = schema;
+        _schemaErrors = Map<String, String>.from(_schemaErrors)..remove(appId);
+      });
+    } catch (e) {
+      if (!mounted || generation != _installedGeneration) return;
+      setState(() {
+        _schemaLoading = Set<String>.from(_schemaLoading)..remove(appId);
+        _schemaErrors = Map<String, String>.from(_schemaErrors)
+          ..[appId] = friendlyFetchError(e);
+      });
+    }
+  }
+
+  /// Reads the global app catalog through the same [AppService]
+  /// (`GET /apps/all`), using `all: true` so an installed app whose source is
+  /// unavailable still resolves to a catalog row and is reported honestly
+  /// instead of silently disappearing from the pane. This snapshot is global,
+  /// but it has its own generation guard so a pane reset (agent switch or
+  /// retry) cannot leave a stale catalog behind.
+  Future<void> _loadCatalog() async {
+    final generation = ++_catalogGeneration;
+    if (mounted) {
+      setState(() {
+        _catalogLoading = true;
+        _catalogError = null;
+      });
+    }
+    try {
+      final apps = await _appService.getApps(all: true);
+      if (!mounted || generation != _catalogGeneration) return;
+      setState(() {
+        _catalogApps = apps;
+        _catalogLoading = false;
+      });
+    } catch (e) {
+      if (!mounted || generation != _catalogGeneration) return;
+      setState(() {
+        _catalogError = friendlyFetchError(e);
+        _catalogLoading = false;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -234,6 +597,65 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
                       if (value != null) _selectAgent(value);
                     },
                   ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                WorldStatusPane(
+                  runtime: _runtime,
+                  loading: _runtimeLoading,
+                  error: _runtimeError,
+                  onRetry: _loadRuntime,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                MemoryPane(
+                  notes: _notes,
+                  notesLoading: _notesLoading,
+                  notesError: _notesError,
+                  onRetryNotes: _loadNotes,
+                  diary: _diary,
+                  diaryLoading: _diaryLoading,
+                  diaryError: _diaryError,
+                  onRetryDiary: _loadDiary,
+                  // Past actions are embedded in the runtime snapshot, which
+                  // World Status also reads. Reuse that one typed read instead
+                  // of inventing a second history fetch or a duplicate row.
+                  pastActions: _runtime?.recentActions ?? <RecentAction>[],
+                  pastActionsLoading: _runtimeLoading,
+                  pastActionsError: _runtimeError,
+                  onRetryPastActions: _loadRuntime,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                TimeAlarmsPane(
+                  timeConfig: _timeConfig,
+                  timeLoading: _timeLoading,
+                  timeError: _timeError,
+                  onRetryTime: _loadTime,
+                  alarms: _alarms,
+                  alarmsLoading: _alarmsLoading,
+                  alarmsError: _alarmsError,
+                  onRetryAlarms: _loadAlarms,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                CapabilitiesPane(
+                  installedApps: _installedApps,
+                  installedLoading: _installedLoading,
+                  installedError: _installedError,
+                  onRetryInstalled: _loadInstalledApps,
+                  catalogApps: _catalogApps,
+                  catalogLoading: _catalogLoading,
+                  catalogError: _catalogError,
+                  onRetryCatalog: _loadCatalog,
+                  declaredSchemas: _declaredSchemas,
+                  schemaErrors: _schemaErrors,
+                  schemaLoading: _schemaLoading,
+                ),
+                const SizedBox(height: AppSpacing.md),
+                CapabilityShelfPane(
+                  catalogApps: _catalogApps,
+                  catalogLoading: _catalogLoading,
+                  catalogError: _catalogError,
+                  installedApps: _installedApps,
+                  installedLoading: _installedLoading,
+                  installedError: _installedError,
                 ),
                 const SizedBox(height: AppSpacing.md),
                 LayoutBuilder(

@@ -1,0 +1,50 @@
+{
+  "app_id": "example_mail",
+  "plugin_version": "1.2.0",
+  "config_revision": 12,
+  "state": "needs_configuration",
+  "fields": [
+    {
+      "key": "endpoint",
+      "value": "http://legacy.invalid",
+      "source": "agent_override",
+      "locked": false,
+      "visible": true,
+      "required": true,
+      "valid": false,
+      "apply": "immediate",
+      "problems": [
+        "Endpoint must use https.",
+        {"code": "host_blocked", "message": "Host is blocked by policy."},
+        {"code": "unexplained_code"},
+        7,
+        null
+      ]
+    },
+    {
+      "key": "mode",
+      "source": "global_policy",
+      "visible": true,
+      "valid": false,
+      "apply": "next_turn",
+      "warnings": ["Mode is no longer supported by this plugin version."]
+    },
+    {
+      "key": "smtp_password",
+      "is_set": true,
+      "source": "agent_override",
+      "visible": true,
+      "valid": true,
+      "apply": "next_turn",
+      "problems": ["SECRET-PROBLEM-MUST-NOT-RENDER"]
+    },
+    {
+      "key": "max_rows",
+      "source": "manifest_default",
+      "valid": true,
+      "problems": "not-a-list"
+    }
+  ],
+  "unknown_fields": [],
+  "warnings": []
+}

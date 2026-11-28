@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "installation_settings": {
+    "fields": [
+      {
+        "key": "tags",
+        "type": "string_list",
+        "label": "Tags",
+        "default": "alpha, beta",
+        "min_items": 1,
+        "apply": "immediate"
+      },
+      {
+        "key": "hosts",
+        "type": "host_list",
+        "label": "Allowed hosts",
+        "default": "localhost, example.com",
+        "apply": "restart"
+      }
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "detail": {
+    "code": "revision_conflict",
+    "current_revision": 8,
+    "changed_fields": ["max_rows", "allow_external"]
+  }
+}
