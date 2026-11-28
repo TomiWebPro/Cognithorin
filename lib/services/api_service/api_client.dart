@@ -708,18 +708,29 @@ class ApiClient {
     // [_guardCredentialTransport]). The credential tier also pins
     // `followRedirects = false` below so a 307/308 cannot re-send the plain
     // password to a host the guard never inspected.
+    final excluded = _isEncryptionExcluded(path);
     final credentialPost = _isCredentialPost(path, uri);
-    if (credentialPost) {
+    // A body goes out as **plain JSON** whenever no JWT-derived AES key is
+    // installed ([_encryptBody] returns the body untouched without a key), not
+    // only when the path spells `/token`. An unauthenticated post() to any
+    // other path — a login routed through `/auth/login`, say — therefore carries
+    // the same plaintext username/password as postRaw. Guarding only the
+    // /token-shaped paths left that plain body unguarded: with no JWT,
+    // [_guardAuthenticatedTransport] returns immediately and the credential
+    // reached whatever host the base URL named, with no visible opt-in (#360).
+    // Judge the actual body, not just the endpoint spelling. JWT-bearing posts
+    // keep the authenticated-tier rule; excluded paths (which are always plain)
+    // remain covered by [credentialPost] as before.
+    final plainBody = body != null && (excluded || _derivedKey == null);
+    if (credentialPost || plainBody) {
       _guardCredentialTransport(path);
     } else {
-      // Every other POST carries the Bearer JWT (and an AES body keyed to it).
       _guardAuthenticatedTransport(path);
     }
     // The backend skips the AES middleware for the excluded paths (see
     // [_isEncryptionExcluded]). Send those bodies plain and read their response
     // plain, mirroring [get]/[getList], so the three-tier model is enforced for
     // every verb rather than only for reads.
-    final excluded = _isEncryptionExcluded(path);
     final requestBody = body != null
         ? (excluded ? body : _encryptBody(body))
         : null;
