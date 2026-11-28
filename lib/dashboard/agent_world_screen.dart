@@ -541,18 +541,33 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
   /// so each pane is listed with a literal "Not exposed" badge and the reason,
   /// and the card says plainly that the absence is in the API, not the agent.
   Widget _unexposedCard(ThemeData theme) {
+    // "No message or thread endpoint exists" was false: the backend catalog
+    // ships apps whose manifest exposes message tools (Agent Mail and similar),
+    // so messaging can exist without a core mailbox endpoint. Say where it
+    // would come from and what is actually true of this agent, instead of
+    // denying the capability the Apps tab demonstrates two taps away
+    // (VUX19-16 / VISION §4).
+    final installed = _runtime.installedAppsCount;
     return _WorldSection(
       icon: Icons.visibility_off_outlined,
       title: 'Not exposed by this backend',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const _UnexposedRow(
+          _UnexposedRow(
             icon: Icons.inbox_outlined,
             title: 'Mailbox',
-            detail:
-                'No message or thread endpoint exists, so user and agent '
-                'messages can be neither listed nor sent from this client.',
+            detail: installed == 0
+                ? 'There is no built-in mailbox endpoint. Messaging comes from '
+                    'installed apps that carry message tools, and none are '
+                    'installed for this agent. Install one in Settings ▸ Apps. '
+                    'This client has no composer to send on the agent\'s '
+                    'behalf yet.'
+                : 'There is no built-in mailbox endpoint. Messaging comes from '
+                    'installed apps that carry message tools; this agent has '
+                    '$installed installed. Inspect them in Settings ▸ Apps. '
+                    'This client has no composer yet, so messages cannot be '
+                    'listed or sent from here.',
           ),
           const _UnexposedRow(
             icon: Icons.checklist_outlined,
@@ -584,8 +599,9 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
           ),
           const SizedBox(height: 2),
           Text(
-            'These panes are missing from the backend contract, not empty for '
-            'this agent. They will appear once the API exposes them.',
+            'These panes are not part of the backend\'s core contract. '
+            'Messaging can only arrive through an installed app; the others '
+            'will appear once the API exposes them.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
               height: 1.4,

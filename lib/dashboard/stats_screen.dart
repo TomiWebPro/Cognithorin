@@ -619,25 +619,30 @@ class _StatsScreenState extends State<StatsScreen> {
               // The empty period's note used to sit directly above the
               // divider and the totals, so it read as a caption for "Total
               // Duration / Total Runs" instead of a placeholder where the
-              // breakdown bar would be (VUX13-11). Keep it in the chart's slot
-              // with the same soft fill the world's context block uses, so the
-              // note and the totals below it are visibly separate groups.
-              Container(
-                width: double.infinity,
-                padding:
-                    const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-                decoration: BoxDecoration(
-                  color: Theme.of(context)
-                      .colorScheme
-                      .surfaceContainerHighest
-                      .withValues(alpha: 0.45),
-                  borderRadius: BorderRadius.circular(10),
-                ),
-                child: Text(
-                  'No timed activity in this period.',
-                  style: TextStyle(
-                      fontSize: 13,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant),
+              // breakdown bar would be (VUX13-11). Keep it in the chart's slot,
+              // but as an icon-led line rather than a full-width grey pill:
+              // at 1440 the fill stretched ~1 360 px for 30 characters and
+              // read as a disabled field or a failed load, not as "nothing
+              // happened in this period" (VUX19-17).
+              Padding(
+                padding: const EdgeInsets.only(top: 2, bottom: 6),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Icon(Icons.bar_chart_outlined,
+                        size: 18,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        'No timed activity in this period.',
+                        style: TextStyle(
+                            fontSize: 13,
+                            color:
+                                Theme.of(context).colorScheme.onSurfaceVariant),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             const Divider(height: 24),
