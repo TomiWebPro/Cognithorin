@@ -55,6 +55,11 @@ class _ConnectContentState extends State<ConnectContent> {
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
   final _passkeyController = TextEditingController();
+  // Focusing a populated passkey field selects the whole key, so the first
+  // typed/pasted character replaces the previous attempt instead of appending
+  // to it (which produced "Invalid passkey format" on a retry).
+  late final FocusNode _passkeyFocus = FocusNode()
+    ..addListener(_selectAllPasskeyOnFocus);
   bool _isDetecting = false;
   bool _isLoggingIn = false;
   String? _error;
@@ -153,7 +158,53 @@ class _ConnectContentState extends State<ConnectContent> {
     _usernameController.dispose();
     _passwordController.dispose();
     _passkeyController.dispose();
+    _passkeyFocus.dispose();
     super.dispose();
+  }
+
+  void _selectAllPasskeyOnFocus() {
+    if (!_passkeyFocus.hasFocus || _passkeyController.text.isEmpty) return;
+    _passkeyController.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: _passkeyController.text.length,
+    );
+  }
+
+  /// Read the clipboard on demand. The paste field is deliberately single-line:
+  /// a 184-character passkey in a 3-line box wrapped over three lines and the
+  /// tail (or head, after a long typed entry) was the only part visible, so the
+  /// typed path looked blank/failed while a full paste worked. A one-tap paste
+  /// also avoids relying on the browser's text-input bridge for a long token.
+  Future<void> _pastePasskeyFromClipboard() async {
+    String? text;
+    bool blocked = false;
+    try {
+      // A denied clipboard permission can leave the read pending forever, which
+      // would make the button look dead. Bound it and tell the user the manual
+      // Ctrl/Cmd+V path still works.
+      text = (await Clipboard.getData(
+        Clipboard.kTextPlain,
+      ).timeout(const Duration(seconds: 3)))?.text?.trim();
+    } catch (_) {
+      text = null;
+      blocked = true;
+    }
+    if (!mounted) return;
+    if (text == null || text.isEmpty) {
+      setState(() {
+        _notice = null;
+        _error = blocked
+            ? 'Could not read the clipboard — click the field and press Ctrl/Cmd+V instead.'
+            : 'Clipboard is empty — copy the passkey from the server first.';
+      });
+      return;
+    }
+    _passkeyController.text = text;
+    _passkeyController.selection = TextSelection.collapsed(offset: text.length);
+    setState(() {
+      _error = null;
+      _notice = 'Passkey pasted — tap Apply Passkey.';
+    });
   }
 
   Future<void> _autoDetect({bool userInitiated = false}) async {
@@ -875,18 +926,30 @@ class _ConnectContentState extends State<ConnectContent> {
           const SizedBox(height: 8),
           TextField(
             controller: _passkeyController,
+            focusNode: _passkeyFocus,
             decoration: const InputDecoration(
               labelText: 'Paste passkey here',
               hintText: 'Base64-encoded passkey from server',
+              helperText: 'Tap to select all',
               border: OutlineInputBorder(),
               isDense: true,
               contentPadding:
                   EdgeInsets.symmetric(horizontal: 12, vertical: 12),
             ),
-            maxLines: 3,
+            maxLines: 1,
+            autocorrect: false,
+            enableSuggestions: false,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _applyPasskey(),
             style: const TextStyle(fontSize: 13, fontFamily: 'monospace'),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 4),
+          TextButton.icon(
+            onPressed: _pastePasskeyFromClipboard,
+            icon: const Icon(Icons.content_paste, size: 18),
+            label: const Text('Paste from Clipboard'),
+          ),
+          const SizedBox(height: 4),
           OutlinedButton.icon(
             onPressed: _applyPasskey,
             icon: const Icon(Icons.key, size: 18),
