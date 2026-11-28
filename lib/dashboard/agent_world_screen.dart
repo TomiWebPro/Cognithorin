@@ -110,9 +110,27 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final a = _runtime.agent;
+    // The world is a single centred reading column. On a wide screen the app bar
+    // used the screen's leading edge (title at x≈56) while the cards began a few
+    // hundred pixels further in, so the header and the content it describes sat
+    // on two different left edges (VUX15-07). Move the title to the column's
+    // left edge and the refresh action to its right edge once the column is
+    // genuinely inset; below that width the default app bar inset is correct.
+    const double worldMaxWidth = 920;
+    const double pageGutter = 16;
+    final double width = MediaQuery.sizeOf(context).width;
+    final double columnLeft = width > worldMaxWidth + pageGutter * 2
+        ? (width - worldMaxWidth) / 2
+        : pageGutter;
+    // The leading back button already occupies a toolbar row (56 px) and
+    // `titleSpacing` is the gap after it, so subtract that before adding the
+    // column inset.
+    final double titleInset =
+        columnLeft > kToolbarHeight ? columnLeft - kToolbarHeight : 0;
     return Scaffold(
       appBar: AppBar(
-        titleSpacing: 0,
+        titleSpacing: titleInset,
+        actionsPadding: EdgeInsets.only(right: columnLeft),
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           mainAxisSize: MainAxisSize.min,
@@ -151,7 +169,7 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
               // Bound the world to a reading column on desktop. The old detail
               // dialog stretched one label/value row across 1,324 px.
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 920),
+                constraints: const BoxConstraints(maxWidth: worldMaxWidth),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [

@@ -958,6 +958,11 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                 ),
                 IconButton(
                   icon: const Icon(Icons.close),
+                  // The X had no visible or spoken name: its semantics node was
+                  // announced as bare "button" (UX-REVIEW: unnamed close
+                  // control). A tooltip supplies both the hover label and the
+                  // semantics label.
+                  tooltip: 'Close',
                   onPressed: () => Navigator.pop(context),
                 ),
               ],
