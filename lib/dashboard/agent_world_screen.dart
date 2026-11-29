@@ -123,11 +123,6 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     final double columnLeft = width > worldMaxWidth + pageGutter * 2
         ? (width - worldMaxWidth) / 2
         : pageGutter;
-    // The leading back button already occupies a toolbar row (56 px) and
-    // `titleSpacing` is the gap after it, so subtract that before adding the
-    // column inset.
-    final double titleInset =
-        columnLeft > kToolbarHeight ? columnLeft - kToolbarHeight : 0;
     // Narrow screens have no column inset to shift into, so the default app bar
     // left the title one leading-button width right of the cards it heads
     // (VUX19-10). There, stack the back/refresh controls above the title so the
@@ -161,7 +156,23 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
               scrolledUnderElevation: 0,
             )
           : AppBar(
-              titleSpacing: titleInset,
+              // On a wide screen the column is inset by hundreds of pixels, so
+              // an automatically placed back button stays pinned to the window
+              // edge while everything it returns from begins at the column
+              // (VUX30 §9: back at x=32, title and cards at x≈268, a 236 px
+              // dead band). Give the leading slot the column's width and align
+              // the button to its right edge, so the arrow lands immediately
+              // left of the title it belongs to. The title then starts exactly
+              // on the column's left edge like the cards below it.
+              automaticallyImplyLeading: false,
+              leadingWidth: columnLeft,
+              leading: Align(
+                alignment: Alignment.centerRight,
+                child: BackButton(
+                  style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
+                ),
+              ),
+              titleSpacing: 0,
               actionsPadding: EdgeInsets.only(right: columnLeft),
               backgroundColor: headerColor,
               scrolledUnderElevation: 0,

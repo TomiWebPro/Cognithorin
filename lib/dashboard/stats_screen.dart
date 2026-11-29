@@ -309,6 +309,21 @@ class _StatsScreenState extends State<StatsScreen> {
     }
   }
 
+  /// The widest the stats cards are allowed to grow.
+  ///
+  /// Unbounded, a desktop row such as `Input … 0` stretched across 1,367 px
+  /// (VUX30 §14), and the page's cards ran edge to edge while the Agent World
+  /// held a 920 px reading column. Reuse the world's measure so the two pages
+  /// that show long label/value pairs share one reading width (VUX30 §9).
+  static const double _maxContentWidth = 920;
+
+  /// Horizontal inset that keeps the content on that measure. Below the cap it
+  /// is the page's normal 16 px gutter.
+  static double _sidePadding(double viewportWidth) {
+    if (viewportWidth <= _maxContentWidth + 32) return 16;
+    return (viewportWidth - _maxContentWidth) / 2;
+  }
+
   /// A shape-matched placeholder for the initial stats fetch. The dashboard and
   /// settings screens both show a shimmer while loading, but stats used to drop
   /// a lone [CircularProgressIndicator] into an otherwise empty body. That made
@@ -317,10 +332,10 @@ class _StatsScreenState extends State<StatsScreen> {
   /// [ShimmerWidget] the other screens use into a skeleton that mirrors the
   /// period selector and the three result cards, so the loading state reads as
   /// "content is coming" instead of a blank screen.
-  Widget _buildLoading() {
+  Widget _buildLoading(double sidePad) {
     return SingleChildScrollView(
       child: Padding(
-        padding: const EdgeInsets.all(16),
+        padding: EdgeInsets.fromLTRB(sidePad, 16, sidePad, 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -356,13 +371,16 @@ class _StatsScreenState extends State<StatsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final double sidePad = _sidePadding(MediaQuery.sizeOf(context).width);
     return Scaffold(
       // The default app bar painted the heading after its back button, one
       // leading-button width right of the period chips and cards below it
-      // (VUX19-10). Put the heading on the page's 16 px content grid instead.
-      appBar: const PageAppBar(title: 'Token Usage Stats'),
+      // (VUX19-10). Put the heading on the page's content grid instead; on a
+      // wide screen that grid is the same centred 920 px column the cards use,
+      // so the title is not stranded at the window edge.
+      appBar: PageAppBar(title: 'Token Usage Stats', inset: sidePad),
       body: _loading
-          ? _buildLoading()
+          ? _buildLoading(sidePad)
           : _error != null
               // Stats errors are `e.toString()`; a long message (malformed JSON
               // body, verbose backend detail) overflows the non-scrolling
@@ -375,7 +393,7 @@ class _StatsScreenState extends State<StatsScreen> {
               : RefreshIndicator(
                   onRefresh: () => _load(force: true),
                   child: ListView(
-                    padding: const EdgeInsets.all(16),
+                    padding: EdgeInsets.fromLTRB(sidePad, 16, sidePad, 16),
                     // Pull-to-refresh is the only way to re-fetch stats (there
                     // is no explicit Refresh button in the app bar). When the
                     // three cards don't fill the viewport — e.g. all periods
