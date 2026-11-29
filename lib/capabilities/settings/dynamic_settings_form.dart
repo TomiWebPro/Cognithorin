@@ -103,6 +103,22 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
       _lastKnownValues[spec.key] = value;
     }
     if (!_applyingUiEdit) _syncTextControllers(changed);
+    // A secret's editor is a staging area, never a store: the only text allowed
+    // to remain in it is a draft the controller still holds. A successful save
+    // consumes that draft and flips the badge to "Set", so leaving the typed
+    // credential on screen would show a value the form no longer owns, with no
+    // "Will be set on save" hint to explain it. Erasing the box or clicking
+    // Clear likewise leaves no draft. A newer draft typed while the write was
+    // in flight is still in the controller, so it survives — only consumed
+    // drafts are discarded. Backend values are never prefilled into this editor.
+    for (final spec in _c.fields) {
+      if (!spec.isSecret) continue;
+      final editor = _textControllers[spec.key];
+      if (editor == null || editor.text.isEmpty) continue;
+      if (_c.secretDraft(spec.key) == null && !_c.hasSecretClear(spec.key)) {
+        editor.clear();
+      }
+    }
     setState(() {});
     // A corrected value removes the controller's local/server error, and
     // setValue/setSecretValue clear a stale backend rejection. The FormField

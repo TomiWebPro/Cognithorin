@@ -2137,4 +2137,74 @@ void main() {
       expect(controller.hasChanges, isFalse);
     });
   });
+
+  group('a consumed secret draft never lingers in the editor', () {
+    testWidgets('the box is cleared after a save, but a newer in-flight draft '
+        'survives until it is saved', (tester) async {
+      configureView(tester);
+      final gate = Completer<void>();
+      var attempts = 0;
+      final controller =
+          SettingsFormController.fromDescriptor(fieldJson: _fields());
+      await tester.pumpWidget(_form(controller, onSubmit: (_) async {
+        attempts++;
+        if (attempts == 1) await gate.future;
+      }));
+
+      final secretInput =
+          find.descendant(of: _input('api_key'), matching: find.byType(EditableText));
+      await tester.enterText(
+        find.descendant(
+            of: _input('endpoint'), matching: find.byType(EditableText)),
+        'https://example.com',
+      );
+      await tester.enterText(secretInput, 'new-key');
+
+      await tester.ensureVisible(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(FilledButton));
+      await tester.pump(); // the secret write is still in flight
+
+      // A newer credential typed over the submitted one was not part of that
+      // write. It must stay in the editor because the controller still holds
+      // it as an unsaved draft — markSaved must not discard it.
+      await tester.enterText(secretInput, 'newer-key');
+      await tester.pump();
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      expect(controller.isSecretSet('api_key'), isTrue);
+      expect(controller.secretDraft('api_key'), 'newer-key');
+      expect(controller.isDirty('api_key'), isTrue);
+      expect(
+        tester.widget<TextFormField>(
+          find.descendant(
+              of: _input('api_key'), matching: find.byType(TextFormField)),
+        ).controller!.text,
+        'newer-key',
+      );
+      expect(find.text('Will be set on save'), findsOneWidget);
+
+      // Saving that draft consumes it. The badge now says the secret is set,
+      // so the plaintext must leave the editor instead of lingering next to a
+      // clean form with no pending-write hint.
+      await tester.ensureVisible(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+
+      expect(attempts, 2);
+      expect(controller.isSecretSet('api_key'), isTrue);
+      expect(controller.secretDraft('api_key'), isNull);
+      expect(controller.hasChanges, isFalse);
+      expect(
+        tester.widget<TextFormField>(
+          find.descendant(
+              of: _input('api_key'), matching: find.byType(TextFormField)),
+        ).controller!.text,
+        isEmpty,
+      );
+      expect(find.text('Will be set on save'), findsNothing);
+    });
+  });
 }
