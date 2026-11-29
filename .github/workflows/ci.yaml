@@ -43,7 +43,9 @@ jobs:
           cache: true
       - run: flutter pub get
       # Drift guard: central lib/ must never hardcode a plugin id or branch on
-      # one. Ids live in test/fixtures/app_ids.json and backend manifests.
+      # one. Ids live in test/fixtures/app_ids.json and backend manifests; the
+      # guard unit tests also prove that fixture covers the backend catalog
+      # snapshot at test/fixtures/backend_app_ids.json.
       - name: No-app-ID guard
         run: dart run tool/check_no_app_ids.dart
       - name: OpenAPI route coverage
@@ -59,6 +61,12 @@ jobs:
         # does not contain. Catches drift introduced after the baseline was
         # recorded, with no live backend needed in CI.
         run: flutter test test/contracts/frontend_service_routes_test.dart --reporter expanded
+      - name: Baseline freshness
+        # CI cannot reach a live backend, so the versioned snapshot is the
+        # source of truth there. This fails if the committed frontend route /
+        # service-file snapshot drifts from the real lib/services sources (for
+        # example a new typed service added without regenerating the baseline).
+        run: flutter test test/contracts/baseline_freshness_test.dart --reporter expanded
       - name: No-app-ID guard unit tests
         run: flutter test test/contracts/no_app_id_guard_test.dart --reporter expanded
       - name: Descriptor fixture contract

@@ -110,9 +110,12 @@ RegExp _idMatcher(String id) {
 /// Scan [target] recursively for hardcoded app IDs and app-specific branches.
 ///
 /// Only files with an extension in [extensions] are inspected, so backend
-/// manifests and fixtures are free to name plugins. A file may opt out with
-/// `// ignore_for_file: no_app_id`; a single line may opt out with
-/// `// no-app-id:allow` (both are explicit and reviewable).
+/// manifests and fixtures are free to name plugins. Comment-only lines are
+/// ignored: real plugin ids are ordinary words too (`notify`, `answer`,
+/// `terminal`), so scanning prose would bury genuine violations in false
+/// positives. A file may opt out with `// ignore_for_file: no_app_id`; a
+/// single line may opt out with `// no-app-id:allow` (both are explicit and
+/// reviewable).
 List<AppIdViolation> scanForAppIds({
   required Directory target,
   required Iterable<String> knownAppIds,
@@ -138,6 +141,12 @@ List<AppIdViolation> scanForAppIds({
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i];
       if (_lineAllow.hasMatch(line)) continue;
+      final trimmed = line.trimLeft();
+      if (trimmed.startsWith('//') ||
+          trimmed.startsWith('/*') ||
+          trimmed.startsWith('*')) {
+        continue;
+      }
       final lineNumber = i + 1;
 
       for (final (id, matcher) in idMatchers) {

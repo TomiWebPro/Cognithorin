@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -51,6 +52,55 @@ void main() {
         contains('Missing app-id fixture'),
       )),
     );
+  });
+
+  test('the guard fixture covers every plugin in the backend catalog snapshot', () {
+    // The guard only fails on ids it knows. A backend app added to the catalog
+    // without being added to app_ids.json would silently be allowed in lib/.
+    // The versioned snapshot makes that drift fail in CI without a backend.
+    final root = findPackageRoot(Directory.current);
+    final catalogFile = File(
+      '${root.path}${Platform.pathSeparator}test'
+      '${Platform.pathSeparator}fixtures'
+      '${Platform.pathSeparator}backend_app_ids.json',
+    );
+    final decoded = jsonDecode(catalogFile.readAsStringSync())
+        as Map<String, dynamic>;
+    final commit = decoded['backend_commit'] as String;
+    expect(commit, matches(RegExp(r'^[0-9a-f]{7,40}$')));
+    final catalog = (decoded['app_ids'] as List).cast<String>();
+    expect(catalog, isNotEmpty);
+
+    final known = loadKnownAppIds(root).toSet();
+    final missing = catalog.where((id) => !known.contains(id)).toList();
+    expect(
+      missing,
+      isEmpty,
+      reason: 'These real backend plugin ids are absent from '
+          'test/fixtures/app_ids.json, so the guard cannot catch them in lib/:\n'
+          '${missing.join(', ')}\n'
+          'Regenerate with: python3 tool/contract_baseline.py catalog '
+          '--backend DIR',
+    );
+  });
+
+  test('comment prose is ignored, but real code still trips the guard', () {
+    write(
+      'lib/settings/apps_tab.dart',
+      '''
+// const id = "agent_mail";
+/// if (appId == 'agent_chat') return null;
+  * terminal is just a word in a doc block.
+final id = appId;
+''',
+    );
+    expect(scan(), isEmpty);
+
+    write(
+      'lib/settings/other_tab.dart',
+      "const id = 'agent_mail';\n",
+    );
+    expect(scan().map((v) => v.rule), contains('hardcoded_id'));
   });
 
   test('passes a clean tree: variable comparisons are not app-specific', () {
