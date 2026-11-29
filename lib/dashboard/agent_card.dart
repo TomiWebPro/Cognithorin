@@ -261,28 +261,37 @@ class AgentCard extends StatelessWidget {
                   ),
                 ),
               const SizedBox(height: 8),
-              Row(
+              // Every footer action carries a visible label. The old row ended
+              // in two unlabelled glyphs — an eye and a status dot that read as
+              // `+` at 1440 px and `▶` at 390 px — while only "Open world" was
+              // named, so the two other controls were indistinguishable on a
+              // touch screen and one of them had two different meanings
+              // depending on the width. `Wrap` keeps the labels from squeezing
+              // at 390 px or with large OS text scaling: the row flows onto a
+              // second line instead of overflowing.
+              Wrap(
+                spacing: 4,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  // Tapping the card body already opens the Agent World, but
-                  // that gesture was invisible: the only controls at the card's
-                  // edge were two unlabeled icon dots (Context and status), so a
-                  // user could not tell that the card itself was the world's
-                  // entry point. Name the action in the card's own footer.
-                  Expanded(
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        onPressed: onTap,
-                        icon: const Icon(Icons.arrow_forward, size: 18),
-                        label: const Text('Open world'),
-                      ),
+                  TextButton.icon(
+                    onPressed: onTap,
+                    icon: const Icon(Icons.arrow_forward, size: 18),
+                    label: const Text('Open world'),
+                    style: TextButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
                     ),
                   ),
                   if (onViewContext != null)
-                    IconButton(
-                      icon: const Icon(Icons.visibility_outlined),
-                      tooltip: 'View agent context',
+                    TextButton.icon(
+                      icon: const Icon(Icons.visibility_outlined, size: 18),
+                      label: const Text('Context'),
                       onPressed: onViewContext,
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(0, 44),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
                     ),
                   // While the request is pending, replace the status control
                   // with a compact spinner. The status chip already shows the
@@ -305,39 +314,71 @@ class AgentCard extends StatelessWidget {
                   // current status (checkmark) and lets any status, including
                   // Idle, be selected directly.
                   else
-                    PopupMenuButton<String>(
-                      tooltip: 'Change status (${_statusLabel(a.status)})',
-                      icon: Icon(_statusIcon(a.status), color: statusColor),
-                      onSelected: (status) => onStatusChange(a.agentId, status),
-                      itemBuilder: (ctx) => [
-                        for (final status in _statuses)
-                          PopupMenuItem<String>(
-                            value: status,
-                            child: Row(
-                              // Menu items are measured with unbounded width
-                              // (IntrinsicWidth), so no Expanded here — keep
-                              // every child intrinsically sized.
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  _statusIcon(status),
-                                  size: 18,
-                                  color: _statusColor(status),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(_statusLabel(status)),
-                                if (a.status == status) ...[
-                                  const SizedBox(width: 8),
+                    Tooltip(
+                      message: 'Change status (${_statusLabel(a.status)})',
+                      child: PopupMenuButton<String>(
+                        tooltip: '',
+                        padding: EdgeInsets.zero,
+                        onSelected: (status) =>
+                            onStatusChange(a.agentId, status),
+                        itemBuilder: (ctx) => [
+                          for (final status in _statuses)
+                            PopupMenuItem<String>(
+                              value: status,
+                              child: Row(
+                                // Menu items are measured with unbounded width
+                                // (IntrinsicWidth), so no Expanded here — keep
+                                // every child intrinsically sized.
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
                                   Icon(
-                                    Icons.check,
+                                    _statusIcon(status),
                                     size: 18,
-                                    color: theme.colorScheme.primary,
+                                    color: _statusColor(status),
                                   ),
+                                  const SizedBox(width: 8),
+                                  Text(_statusLabel(status)),
+                                  if (a.status == status) ...[
+                                    const SizedBox(width: 8),
+                                    Icon(
+                                      Icons.check,
+                                      size: 18,
+                                      color: theme.colorScheme.primary,
+                                    ),
+                                  ],
                                 ],
-                              ],
+                              ),
                             ),
+                        ],
+                        // The trigger names the state it changes, so the glyph
+                        // is no longer the only thing identifying this control.
+                        child: Container(
+                          constraints: const BoxConstraints(minHeight: 44),
+                          padding: const EdgeInsets.only(left: 4, right: 2),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(_statusIcon(a.status),
+                                  size: 18, color: statusColor),
+                              const SizedBox(width: 6),
+                              Text(
+                                _statusLabel(a.status),
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: _statusTextColor(
+                                      a.status, theme.brightness),
+                                ),
+                              ),
+                              Icon(
+                                Icons.arrow_drop_down,
+                                size: 18,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ],
                           ),
-                      ],
+                        ),
+                      ),
                     ),
                 ],
               ),

@@ -70,6 +70,7 @@ class PageAppBar extends StatelessWidget implements PreferredSizeWidget {
     this.inset = 16,
     this.backgroundColor,
     this.scrolledUnderElevation,
+    this.showBack = true,
   });
 
   /// The page heading, rendered at the content's left inset.
@@ -96,6 +97,17 @@ class PageAppBar extends StatelessWidget implements PreferredSizeWidget {
   /// not a colour change.
   final double? scrolledUnderElevation;
 
+  /// Whether the leading back affordance is shown.
+  ///
+  /// The dashboard has no route to pop, but it still needs the same header
+  /// stack as the Agent World at narrow widths: the world puts its controls on
+  /// a compact row above the title, while the dashboard used to paint its title
+  /// first and its action row underneath. At 390 px that made the page title
+  /// jump vertically between the two routes for no visible reason. With
+  /// [showBack] false the compact row holds only the page actions and the title
+  /// keeps the content's left inset, so both routes share one header geometry.
+  final bool showBack;
+
   /// A 44 px button box with a 24 px glyph puts the glyph 10 px inside the box.
   /// Shifting the box left by this much lands the arrow on the content edge
   /// while keeping a full-size touch target.
@@ -104,8 +116,14 @@ class PageAppBar extends StatelessWidget implements PreferredSizeWidget {
   static const double _titleHeight = 28;
   static const double _subtitleHeight = 16;
 
-  double get _leadingInset =>
-      inset > _backGlyphOffset ? inset - _backGlyphOffset : 0;
+  double get _leadingInset => showBack
+      ? (inset > _backGlyphOffset ? inset - _backGlyphOffset : 0)
+      : inset;
+
+  /// The title sits one back-glyph offset in from the row when the arrow is
+  /// present (so the heading aligns with the arrow's glyph, not its box); with
+  /// no arrow it starts directly on the content inset.
+  double get _titleOffset => showBack ? _backGlyphOffset : 0;
 
   /// The heading row keeps its old 56 px footprint where there is no subtitle,
   /// and grows by the subtitle line under the Agent World title.
@@ -139,16 +157,18 @@ class PageAppBar extends StatelessWidget implements PreferredSizeWidget {
               height: _rowHeight,
               child: Row(
                 children: [
-                  IconButton(
-                    icon: const BackButtonIcon(),
-                    tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints.tightFor(
-                      width: 44,
-                      height: 44,
+                  if (showBack)
+                    IconButton(
+                      icon: const BackButtonIcon(),
+                      tooltip:
+                          MaterialLocalizations.of(context).backButtonTooltip,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints.tightFor(
+                        width: 44,
+                        height: 44,
+                      ),
+                      onPressed: () => Navigator.maybePop(context),
                     ),
-                    onPressed: () => Navigator.maybePop(context),
-                  ),
                   const Spacer(),
                   ...actions,
                 ],
@@ -157,7 +177,7 @@ class PageAppBar extends StatelessWidget implements PreferredSizeWidget {
             SizedBox(
               height: _titleHeight,
               child: Padding(
-                padding: const EdgeInsets.only(left: _backGlyphOffset),
+                padding: EdgeInsets.only(left: _titleOffset),
                 child: Align(
                   alignment: Alignment.centerLeft,
                   child: Text(
@@ -173,7 +193,7 @@ class PageAppBar extends StatelessWidget implements PreferredSizeWidget {
               SizedBox(
                 height: _subtitleHeight,
                 child: Padding(
-                  padding: const EdgeInsets.only(left: _backGlyphOffset),
+                  padding: EdgeInsets.only(left: _titleOffset),
                   child: Align(
                     alignment: Alignment.centerLeft,
                     child: Text(

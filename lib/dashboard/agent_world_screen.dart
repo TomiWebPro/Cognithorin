@@ -1019,7 +1019,14 @@ class _UnexposedRow extends StatelessWidget {
                       child: Text(
                         'Not exposed',
                         style: theme.textTheme.labelSmall?.copyWith(
-                          color: theme.colorScheme.onSurfaceVariant,
+                          // `onSurfaceVariant` on `surfaceContainerHighest`
+                          // measured 4.11:1 — below the 4.5:1 AA floor for this
+                          // ~11 px uppercase badge. The badge is the honesty
+                          // marker for "this client has no data here", so it
+                          // must be readable: use the full-contrast text
+                          // colour on the same quiet chip fill.
+                          color: theme.colorScheme.onSurface,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),

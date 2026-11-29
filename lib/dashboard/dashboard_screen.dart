@@ -12,6 +12,7 @@ import '../reuseable_widgets/shimmer_widget.dart';
 import '../settings/settings_screen.dart';
 import 'agent_card.dart';
 import 'agent_world_screen.dart';
+import 'page_app_bar.dart';
 import 'stats_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -436,31 +437,37 @@ class _DashboardScreenState extends State<DashboardScreen> {
     );
   }
 
-  Widget _narrowHeaderActions() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          _headerButton(
-            icon: Icons.bar_chart,
-            label: 'Stats',
-            onPressed: _openStats,
-          ),
-          _headerButton(
-            icon: Icons.settings,
-            label: 'Settings',
-            onPressed: _openSettings,
-          ),
-          _headerButton(
-            icon: Icons.link_off,
-            label: 'Disconnect',
-            onPressed: _confirmDisconnect,
-          ),
-        ],
+  /// The labelled header actions, shared by both header layouts.
+  ///
+  /// At narrow widths these move onto the compact row *above* the title
+  /// ([PageAppBar]) instead of into an app-bar `bottom` slot. The Agent World
+  /// already stacks controls above its title; the dashboard painted its title
+  /// first, so at 390 px the page title jumped vertically when moving between
+  /// the two routes. One geometry for both, and the title sits on the same
+  /// 16 px content edge either way.
+  List<Widget> _headerActions() {
+    return [
+      _headerButton(
+        icon: Icons.bar_chart,
+        label: 'Stats',
+        onPressed: _openStats,
       ),
-    );
+      _headerButton(
+        icon: Icons.settings,
+        label: 'Settings',
+        onPressed: _openSettings,
+      ),
+      // Keep the destructive action physically apart from Settings (VUX6-10).
+      const SizedBox(width: 12),
+      _headerButton(
+        icon: Icons.link_off,
+        label: 'Disconnect',
+        onPressed: _confirmDisconnect,
+      ),
+    ];
   }
+
+
 
   /// Selecting an agent enters its world. The old counter-only dialog hid the
   /// runtime lists and reported the past-action *limit* as if it were a count,
@@ -486,47 +493,30 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Below this width the three trailing icon buttons become a labelled row:
-    // glyph-only actions are undiscoverable on touch (VUX10-09).
+    // Below this width the three trailing actions become a row above the title
+    // (glyph-only actions are undiscoverable on touch — VUX10-09), reusing the
+    // Agent World's header stack so the page title keeps one vertical position
+    // across both routes.
     final narrowHeader = MediaQuery.sizeOf(context).width < 600;
+    final headerActions = _headerActions();
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Cognithor'),
-        // The title sits at the default 16 px inset, but an AppBar's trailing
-        // IconButton only insets its 24 px glyph by 12 px inside its 48 px
-        // target, so the last action read as 10 px from the edge at 390 px —
-        // visibly tighter than the left gutter. Nudge the actions in so the
-        // header is optically symmetric at narrow widths.
-        actionsPadding: const EdgeInsets.only(right: 6),
-        actions: narrowHeader
-            ? null
-            : [
-                // Keep visible labels on desktop too (VUX11-09) and keep the
-                // destructive action physically apart from Settings (VUX6-10).
-                _headerButton(
-                  icon: Icons.bar_chart,
-                  label: 'Stats',
-                  onPressed: _openStats,
-                ),
-                _headerButton(
-                  icon: Icons.settings,
-                  label: 'Settings',
-                  onPressed: _openSettings,
-                ),
-                const SizedBox(width: 12),
-                _headerButton(
-                  icon: Icons.link_off,
-                  label: 'Disconnect',
-                  onPressed: _confirmDisconnect,
-                ),
-              ],
-        bottom: narrowHeader
-            ? PreferredSize(
-                preferredSize: const Size.fromHeight(48),
-                child: _narrowHeaderActions(),
-              )
-            : null,
-      ),
+      appBar: narrowHeader
+          ? PageAppBar(
+              title: 'Cognithor',
+              showBack: false,
+              actions: headerActions,
+            )
+          : AppBar(
+              title: const Text('Cognithor'),
+              // The title sits at the default 16 px inset, but an AppBar's
+              // trailing IconButton only insets its 24 px glyph by 12 px inside
+              // its 48 px target, so the last action read as 10 px from the edge
+              // at 390 px — visibly tighter than the left gutter. Nudge the
+              // actions in so the header is optically symmetric at narrow
+              // widths.
+              actionsPadding: const EdgeInsets.only(right: 6),
+              actions: headerActions,
+            ),
       body: _loading
           ? const DashboardShimmer()
           : _error != null
