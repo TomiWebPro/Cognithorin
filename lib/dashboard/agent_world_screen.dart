@@ -489,6 +489,34 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
                             style: const TextStyle(fontSize: 13, height: 1.5),
                           ),
                         ),
+                        if (_runtime.openTabs.isNotEmpty &&
+                            _context!.toLowerCase().contains('tabs: none open'))
+                          Padding(
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Icon(
+                                  Icons.info_outline,
+                                  size: 16,
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: Text(
+                                    'Stale — this snapshot was rebuilt before '
+                                    'the current open tabs. The agent rebuilds '
+                                    'context on its next turn.',
+                                    style:
+                                        theme.textTheme.labelSmall?.copyWith(
+                                      color:
+                                          theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
                         const SizedBox(height: 8),
                         Align(
                           alignment: Alignment.centerLeft,
@@ -610,23 +638,53 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
           : Column(
               children: [
                 for (final alarm in alarms)
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(
-                      alarm.timeType == 'real'
-                          ? Icons.schedule
-                          : Icons.hourglass_bottom,
-                      size: 20,
-                    ),
-                    title: Text(
-                      alarm.message.isEmpty ? 'Alarm' : alarm.message,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(
-                      '${_humanTime(alarm.alarmTime)} · ${alarm.timeType} time'
-                      '${alarm.triggered ? ' · triggered' : ''}',
-                      overflow: TextOverflow.ellipsis,
+                  // A plain ListTile centres its leading icon against the
+                  // whole two-line title, which dropped the clock to the
+                  // message's second line once a long alarm wrapped. A row
+                  // with a top-aligned icon keeps it beside the first line.
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Icon(
+                          alarm.timeType == 'real'
+                              ? Icons.schedule
+                              : Icons.hourglass_bottom,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                alarm.message.isEmpty
+                                    ? 'Alarm'
+                                    : alarm.message,
+                                // A one-line cap cut a long alarm message to
+                                // "Visual check alarm — verify this long
+                                // message re…" at 390 px with no way to read
+                                // the rest, and two lines still ended in an
+                                // ellipsis for a real reminder. An alarm is
+                                // the agent's own text, so it wraps in full
+                                // rather than hiding when it must fire.
+                                softWrap: true,
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${_humanTime(alarm.alarmTime)} · '
+                                '${alarm.timeType} time'
+                                '${alarm.triggered ? ' · triggered' : ''}',
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: theme.colorScheme.onSurfaceVariant,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
               ],
@@ -767,7 +825,7 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
               title: 'No recorded actions yet',
               hint:
                   'Past actions are written by the agent runtime after a turn '
-                  'and rendered here newest first.',
+                  'and rendered here oldest first.',
             )
           : Column(
               children: [
