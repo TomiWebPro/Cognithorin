@@ -10,12 +10,16 @@ import 'package:flutter/material.dart';
 /// header and the body read as one surface.
 ///
 /// This used to be a gradient. The plain fade was still ~70% opaque where a
-/// clipped line was cut (VUX33-11), and the later 28 px opaque head plus a
+/// clipped line was cut (VUX33-11), and a later 28 px opaque head plus a
 /// 12 px fade still measured 30% alpha / 1.21:1 on the "This client has no
-/// composer…" line at 390 px (VUX37 §8). A solid strip is the only version
-/// that cannot show a partial glyph: content disappears exactly at the
-/// strip's bottom edge, and at rest the strip sits entirely in the
-/// scrollable's top padding.
+/// composer…" line at 390 px (VUX37 §8), so it became solid. A solid strip
+/// hides a full line but shears the line that straddles its edge: VUX53 §9
+/// caught `provider does not expose it.` showing only its lower half and a
+/// `Check again` label reduced to a fringe. The strip is now a solid head
+/// (60% of its height) followed by a fade that reaches fully transparent at
+/// the bottom edge, so a line crossing the boundary dissolves into the header
+/// rather than being cut through the middle of its glyphs, while a line that
+/// begins below the strip is untouched.
 ///
 /// The caller must use the same colour for the header itself (see
 /// [PageAppBar.backgroundColor]) and leave at least [defaultHeight] of top
@@ -39,12 +43,31 @@ class HeaderScrim extends StatelessWidget {
   /// Height of the strip; defaults to [defaultHeight].
   final double height;
 
+  /// Where the solid head ends, as a fraction of [height].
+  ///
+  /// A solid strip hid the glyphs above it, but its bottom edge still met
+  /// the next line with a razor cut: at 390 px a scrolled line showed only its
+  /// lower half (`provider does not expose it.`) or the bottom fringing of a
+  /// button label (VUX53 §9). The last [height] * (1 - this) pixels now fade
+  /// the header colour out, so a line crossing the edge dissolves into the
+  /// header instead of being sliced in two.
+  static const double _solidFraction = 0.6;
+
   @override
   Widget build(BuildContext context) {
     return IgnorePointer(
       child: SizedBox(
         height: height,
-        child: ColoredBox(color: color),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [color, color, color.withValues(alpha: 0)],
+              stops: const [0, _solidFraction, 1],
+            ),
+          ),
+        ),
       ),
     );
   }
