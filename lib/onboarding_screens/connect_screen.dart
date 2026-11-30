@@ -436,14 +436,27 @@ class _ConnectContentState extends State<ConnectContent> {
     // field used to get `http://http://192.168.1.100`. Uri.parse accepts that
     // and resolves it to host `http` on port 80 — a silent connection to the
     // wrong endpoint (or a confusing failure) with the real address still
-    // sitting in the field. Strip any leading scheme so the manual path always
-    // probes the host the user actually entered. The QR/passkey paths pass an
+    // sitting in the field. Consume any leading scheme and keep it: an
+    // explicit `https://` must not be downgraded, and on a page served over
+    // HTTPS an implicit `http://` probe is blocked by the browser as mixed
+    // content before it ever reaches the backend. The QR/passkey paths pass an
     // explicit URL to _testConnection and are unaffected by this.
-    final scheme = RegExp(r'^[a-zA-Z][a-zA-Z0-9+.-]*://').firstMatch(host);
-    if (scheme != null) host = host.substring(scheme.end);
+    final schemeMatch =
+        RegExp(r'^([a-zA-Z][a-zA-Z0-9+.-]*)://').firstMatch(host);
+    var scheme = 'http';
+    if (schemeMatch != null) {
+      final supplied = schemeMatch.group(1)!.toLowerCase();
+      if (supplied == 'https') scheme = 'https';
+      host = host.substring(schemeMatch.end);
+    } else if (Uri.base.scheme == 'https') {
+      // Web build served over TLS (e.g. behind a reverse proxy / tailnet
+      // HTTPS): probe the same scheme instead of forcing plain http.
+      scheme = 'https';
+    }
+    host = host.replaceFirst(RegExp(r'/+$'), '');
     if (host.isEmpty) return '';
-    if (port.isEmpty) return 'http://$host';
-    return 'http://$host:$port';
+    if (port.isEmpty) return '$scheme://$host';
+    return '$scheme://$host:$port';
   }
 
   /// Validate the manual Host/Port fields before probing. Returns a
