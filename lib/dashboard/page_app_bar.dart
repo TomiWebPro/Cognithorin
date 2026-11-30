@@ -10,6 +10,13 @@ import 'package:flutter/material.dart';
 /// content fade out under the bar instead of being guillotined, and still keeps
 /// the header visually attached to the page.
 ///
+/// A plain linear fade from opaque to clear left the upper half of the clipped
+/// line still readable: at the very top of the body the scrim was ~70% opaque,
+/// so "This client has no composer…" ghosted under the header at both widths
+/// (VUX33-11). The gradient now stays fully opaque for its first [opaqueStop]
+/// of the height and only fades in the last stretch, so a line entering the
+/// body is hidden under the header instead of showing a faint sliced copy.
+///
 /// The caller must use the same colour for the header itself (see
 /// [PageAppBar.backgroundColor]) and leave at least [defaultHeight] of top
 /// padding on the scrollable so the gradient never lightens a card at rest.
@@ -21,7 +28,13 @@ class HeaderFade extends StatelessWidget {
   });
 
   /// The height the body should reserve above its first item.
-  static const double defaultHeight = 24;
+  ///
+  /// Tall enough that the opaque part ([opaqueStop] of it) covers a full line
+  /// of body text, which keeps a clipped line from ghosting through.
+  static const double defaultHeight = 40;
+
+  /// Fraction of the height painted at full opacity before the fade starts.
+  static const double opaqueStop = 0.7;
 
   /// The header's painted background colour.
   final Color color;
@@ -39,7 +52,8 @@ class HeaderFade extends StatelessWidget {
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
-              colors: [color, color.withValues(alpha: 0)],
+              colors: [color, color, color.withValues(alpha: 0)],
+              stops: const [0, opaqueStop, 1],
             ),
           ),
         ),
