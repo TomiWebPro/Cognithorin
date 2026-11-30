@@ -252,7 +252,7 @@ class AgentCard extends StatelessWidget {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          // Say the scope out loud: Settings ▸ Apps lists the
+                          // Say the scope out loud: Settings › Apps lists the
                           // backend catalog, not this agent's installations,
                           // and the old copy read as if the catalog were empty
                           // too. The old sentence was 108 characters, which at
@@ -260,7 +260,7 @@ class AgentCard extends StatelessWidget {
                           // (VUX48 §8). The card already sits on one agent, so
                           // dropping "for this agent" fits the same warning and
                           // its destination in two lines at 360, 390 and 1440.
-                          'No apps installed — this agent cannot execute commands. Install apps in Settings ▸ Apps.',
+                          'No apps installed — this agent cannot execute commands. Install apps in Settings › Apps.',
                           style: TextStyle(
                             fontSize: 12,
                             height: 1.3,

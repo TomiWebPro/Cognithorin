@@ -572,7 +572,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           : _error != null
               // Backend failures are humanised by [humanErrorCopy], but a long
               // message (a verbose backend detail, or guidance such as
-              // "Reconnect in Settings ▸ Connection") can still wrap past the
+              // "Reconnect in Settings › Connection") can still wrap past the
               // viewport at narrow widths or large OS text scaling.
               // ErrorWithRetry is a non-scrolling Center → Column, so that
               // would push its Retry button off-screen — a dead-end with no
@@ -886,7 +886,7 @@ class _FleetFooter extends StatelessWidget {
                   'Select a card to open its Agent World: current status, '
                   'open tabs, rebuilt context, memory, time and alarms, '
                   'capability state, and action history. Install apps for '
-                  'an agent in Settings ▸ Apps.',
+                  'an agent in Settings › Apps.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                     height: 1.4,

@@ -720,12 +720,12 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
             detail: installed == 0
                 ? 'There is no built-in mailbox endpoint. Messaging comes from '
                     'installed apps that carry message tools, and none are '
-                    'installed for this agent. Install one in Settings ▸ Apps. '
+                    'installed for this agent. Install one in Settings › Apps. '
                     'This client has no composer to send on the agent\'s '
                     'behalf yet.'
                 : 'There is no built-in mailbox endpoint. Messaging comes from '
                     'installed apps that carry message tools; this agent has '
-                    '$installed installed. Inspect them in Settings ▸ Apps. '
+                    '$installed installed. Inspect them in Settings › Apps. '
                     'This client has no composer yet, so messages cannot be '
                     'listed or sent from here.',
           ),
@@ -791,12 +791,12 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
           Text(
             total == 0
                 ? 'This agent has no apps installed, so it cannot execute app '
-                    'actions. Install and enable apps in Settings ▸ Apps.'
+                    'actions. Install and enable apps in Settings › Apps.'
                 : enabled == 0
                     ? 'Apps are installed but none are enabled, so they are not '
-                        'in the agent\'s context. Enable them in Settings ▸ Apps.'
+                        'in the agent\'s context. Enable them in Settings › Apps.'
                     : 'Enabled apps contribute their tools, tabs and settings to '
-                        'this agent. Inspect or configure them in Settings ▸ Apps.',
+                        'this agent. Inspect or configure them in Settings › Apps.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
               height: 1.4,

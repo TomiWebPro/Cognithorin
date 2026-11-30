@@ -21,13 +21,13 @@ String humanErrorCopy(Object error, {String? context}) {
   debugPrint('${context ?? 'Backend error'}: $error');
   if (error is ApiIntegrityException) {
     return 'The saved session key no longer matches this backend. '
-        'Reconnect in Settings ▸ Connection, then try again.';
+        'Reconnect in Settings › Connection, then try again.';
   }
   if (error is ApiException) {
     final code = error.statusCode;
     if (code == 401) {
       return 'Your session has expired or was replaced by another sign-in. '
-          'Reconnect in Settings ▸ Connection, then try again.';
+          'Reconnect in Settings › Connection, then try again.';
     }
     if (code == 403) {
       return 'This account is not allowed to read that from the backend (403).';
