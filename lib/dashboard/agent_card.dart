@@ -96,10 +96,11 @@ class AgentCard extends StatelessWidget {
     // At phone widths the three footer actions no longer fit on one line, so
     // the status chip dropped alone onto a second row with a large gap and
     // read as a separate section rather than the third action (VUX46 §7).
-    // Below a 376 px viewport the card's content column is under 312 px: the
-    // status trigger then keeps only its glyphs, and the row stays on one line.
-    // The status name is still painted by the pill in the card header above,
-    // and the trigger keeps its "Change status (…)" tooltip + menu.
+    // Below a 376 px viewport the trigger keeps its name but drops the leading
+    // status glyph: the caret + label still fit on the row, whereas
+    // glyph + label does not (VUX54 §5 saw only a play circle and a caret and
+    // nothing saying what the menu changes). The header pill above repeats the
+    // status hue, and the trigger keeps its "Change status (…)" tooltip + menu.
     final compactStatus = MediaQuery.sizeOf(context).width < 376;
 
     return Card(
@@ -380,20 +381,20 @@ class AgentCard extends StatelessWidget {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(_statusIcon(a.status),
-                                  size: 18, color: statusColor),
                               if (!compactStatus) ...[
+                                Icon(_statusIcon(a.status),
+                                    size: 18, color: statusColor),
                                 const SizedBox(width: 6),
-                                Text(
-                                  _statusLabel(a.status),
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w600,
-                                    color: _statusTextColor(
-                                        a.status, theme.brightness),
-                                  ),
-                                ),
                               ],
+                              Text(
+                                _statusLabel(a.status),
+                                style: TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w600,
+                                  color: _statusTextColor(
+                                      a.status, theme.brightness),
+                                ),
+                              ),
                               Icon(
                                 Icons.arrow_drop_down,
                                 size: 18,
