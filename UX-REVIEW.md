@@ -6,6 +6,73 @@
 > retained in the department branches' history (`git log --all -- UX-REVIEW.md`).
 > The summary of the state read at the start of this run is kept below.
 
+## 2026-11-30 — an unreachable saved backend is a notice on first paint, not an error
+
+Fixed the visible half of `findings-visual` fix-list #9 and the connect-card note
+in the earlier entries. With a saved URL whose backend is not running yet, the
+first authenticated-but-nothing-attempted paint showed the same **red**
+`Could not reach http://…` banner (warning triangle, `#FFDAD6` fill) as an
+explicit **Test Connection**. Nothing the user did had failed, and the banner
+sat above the manual fields and every recovery action, so a backend that was
+merely not started looked like something the user had broken. The automatic
+probe already routes rejected *credentials* to the neutral notice
+(`_notice`); unreachability fell through to `_error`.
+
+Reproduced against a real `tool/visual_backend.py` behind a localhost CORS shim
+on **:4471** (throwaway DB `/tmp/opencode/vfix-pk/db`, `READY host=127.0.0.1
+port=4471`, seeded `visual-probe / AjFsJh`, note + diary), served from an
+immutable copy of `build/web` on **:8911**, with the saved URL forced to the
+dead `http://127.0.0.1:4469` via `localStorage['flutter.backend_url']` so both
+the pre-fix and post-fix builds take the same `_reconnect` path. Every cited
+frame was **seen in the image channel first and saved second** to
+`tool/visual-baselines/vfix-pk-*.png`.
+
+- **Before (1440×900)** (`vfix-pk-before-stale-1440.png`): banner box x 557–882,
+  y 349–409, fill `rgb(255,218,214)` with a red warning triangle (sampled
+  `rgb(222,126,124)`) and red copy; **Manual Entry** heading at y 437; the
+  passkey field is not involved.
+- **Fix (one file, +13/−9):** when `automatic` is true, both the
+  auth-rejection copy and `_friendlyConnectError` go to `_notice`; explicit
+  attempts keep `_error`. Same sentence and address, neutral palette and an
+  `info_outline` glyph.
+- **After (1440)** (`vfix-pk-after-stale-1440.png`): identical box (x 557–882,
+  y 349–409), now fill `rgb(233,222,248)` (`secondaryContainer`) with a violet
+  info glyph and `rgb(94,85,107)` copy. A pixel diff of the two frames is
+  confined to `(555,348)–(885,411)` — **no other pixel moved**, so the card,
+  fields and action stack are unchanged.
+- **390×844@2** (`vfix-pk-before-stale-390.png` → `vfix-pk-after-stale-390.png`):
+  the same swap at CSS x 56–333.5, y 311–391.5; the three-line wrap is
+  unchanged and the diff bbox is `y 622–783` device (banner only).
+- **Scope kept:** tapping **Test Connection** with the same dead address still
+  paints the red banner (`vfix-pk-after-explicit-test-390.png`), because that
+  is the user's own explicit attempt.
+- **No regression:** with the saved URL restored to `:4471`, a reload
+  auto-reconnected with the stored credentials straight into the dashboard at
+  1440 and 390 (seen), no banner, console free of Flutter exceptions (only the
+  browser's own `ERR_CONNECTION_REFUSED` fetch log for the dead port, which the
+  app cannot suppress).
+- `flutter analyze lib` clean, **8/8** widget tests pass, `flutter build web
+  --release` rebuilt and re-checked authenticated. Commit `8b5ee49` — one file,
+  `lib/onboarding_screens/connect_screen.dart`, lib only.
+
+**Checked, no change:** `findings-visual-ux` #10 (the Paste-passkey floating
+label). Focusing the field on the same build shows the outline gap on both
+sides of the label: left segment ends ~8 px before the "P" and the right
+segment resumes ~4 px after "here" (4× nearest-neighbour zoom of
+`notch-before.png`), the same 4 px clearance `IP / Host` has; the stroke sits
+on the label's centre line as Material intends. No strike-through was
+reproducible, so no blind edit.
+
+**Still open and outside this ownership:** `findings-visual` #1/#2 (live lane,
+communication composer) are structural; #3 (editable app settings) and #4
+(429 vs bad credentials) are `lib/settings/**` / `lib/services/**`; #5
+(history rationale) needs a backend field; #6 (emoji tofu preload), #7
+(install-control labels) and #10 (passkey length label) are Settings surfaces;
+`findings-visual-ux` #1–#9 are Settings-only. `findings-visual` #8 (dashboard
+desktop empty canvas) is in scope but is a design addition, not a defect: the
+current frame is the reviewed top-anchored stack plus the floor-pinned
+connection bar, so it was left for a product decision.
+
 ## 2026-11-30 — the 360 px status menu names the state it changes
 
 Fixed `findings-visual-ux.md` §5 (VUX54). Below a 376 px viewport the card
