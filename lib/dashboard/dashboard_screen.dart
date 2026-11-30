@@ -636,60 +636,142 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         ),
                       ),
                     )
-                  : RefreshIndicator(
-                      onRefresh: _refresh,
-                      // A sparse fleet was centered to close the empty space
-                      // below it, but that only moved the dead band above the
-                      // first card: at 1591×908 the list began ~285 px below
-                      // the header and read as unfinished (findings-visual #6).
-                      // Start the list directly under the app bar instead; the
-                      // footer still closes the page with its next step. Longer
-                      // fleets simply take their natural height and scroll, and
-                      // pull-to-refresh works because the view is always
-                      // scrollable.
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final cards = <Widget>[
-                            for (final r in _runtimes)
-                              AgentCard(
-                                runtime: r,
-                                onStatusChange: _setAgentStatus,
-                                onTap: () => _openAgentWorld(r),
-                                onViewContext: () => _viewContext(r),
-                                isBusy:
-                                    _busyAgentIds.contains(r.agent.agentId),
-                              ),
-                          ];
-                          final footer = _FleetFooter(
-                            runtimes: _runtimes,
-                            onOpenSettings: _openSettings,
+                  : Column(
+                      children: [
+                        Expanded(
+                          child: RefreshIndicator(
                             onRefresh: _refresh,
-                          );
-                          // Keep the cards top-aligned so a sparse fleet does
-                          // not start below a dead band (findings-visual #6),
-                          // and let the footer follow the last card instead of
-                          // being pinned to the viewport floor (VUX12-13). The
-                          // floor-pinned version turned one agent into two
-                          // islands with ~500 px of empty background between
-                          // the card and the summary at 1440×900. A single
-                          // top-anchored stack reads as one page; the summary
-                          // still closes the list with its next step, and the
-                          // space below it is ordinary page margin. Pull-to-
-                          // refresh works because the view stays scrollable.
-                          return SingleChildScrollView(
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                  minHeight: constraints.maxHeight),
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.start,
-                                children: [...cards, footer],
-                              ),
+                            // A sparse fleet was centered to close the empty
+                            // space below it, but that only moved the dead band
+                            // above the first card: at 1591×908 the list began
+                            // ~285 px below the header and read as unfinished
+                            // (findings-visual #6). Start the list directly
+                            // under the app bar instead; the footer still
+                            // closes the list with its next step, and the
+                            // status bar below pins the connection identity to
+                            // the page floor. Longer fleets simply take their
+                            // natural height and scroll, and pull-to-refresh
+                            // works because the view is always scrollable.
+                            child: LayoutBuilder(
+                              builder: (context, constraints) {
+                                final cards = <Widget>[
+                                  for (final r in _runtimes)
+                                    AgentCard(
+                                      runtime: r,
+                                      onStatusChange: _setAgentStatus,
+                                      onTap: () => _openAgentWorld(r),
+                                      onViewContext: () => _viewContext(r),
+                                      isBusy: _busyAgentIds
+                                          .contains(r.agent.agentId),
+                                    ),
+                                ];
+                                final footer = _FleetFooter(
+                                  runtimes: _runtimes,
+                                  onOpenSettings: _openSettings,
+                                  onRefresh: _refresh,
+                                );
+                                // Keep the cards top-aligned so a sparse fleet
+                                // does not start below a dead band
+                                // (findings-visual #6), and let the footer
+                                // follow the last card instead of being pinned
+                                // to the viewport floor (VUX12-13). The
+                                // floor-pinned version turned one agent into two
+                                // islands with ~500 px of empty background
+                                // between the card and the summary at 1440×900.
+                                // A single top-anchored stack reads as one page;
+                                // the summary still closes the list with its next
+                                // step, and the space below it is ordinary page
+                                // margin. Pull-to-refresh works because the view
+                                // stays scrollable.
+                                return SingleChildScrollView(
+                                  physics:
+                                      const AlwaysScrollableScrollPhysics(),
+                                  child: ConstrainedBox(
+                                    constraints: BoxConstraints(
+                                        minHeight: constraints.maxHeight),
+                                    child: Column(
+                                      mainAxisAlignment:
+                                          MainAxisAlignment.start,
+                                      children: [...cards, footer],
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
-                          );
-                        },
-                      ),
+                          ),
+                        ),
+                        _PageFooter(
+                          backendInfo: widget.backendService.backendInfo,
+                          backendUrl: widget.backendService.currentUrl,
+                        ),
+                      ],
                     ),
+    );
+  }
+}
+
+/// Quiet page footer that closes the dashboard.
+///
+/// With a one-agent fleet the card list and its summary ended around a third
+/// of the viewport, leaving ~500 px of bare background under them at
+/// 1440×900 — the page read as still loading (findings-visual #1). Centring
+/// the stack was tried and rejected: it moved the dead band under the app bar,
+/// where it looked even more like an unfinished load. A page footer is page
+/// chrome, not content: it sits on the viewport floor, states only facts the
+/// dashboard already has (the connected backend's name, version and URL), and
+/// gives the background a deliberate end without inventing a second world.
+class _PageFooter extends StatelessWidget {
+  final BackendInfo? backendInfo;
+  final String? backendUrl;
+
+  const _PageFooter({this.backendInfo, this.backendUrl});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final version = backendInfo?.version.trim() ?? '';
+    final url = backendUrl?.trim() ?? '';
+    final label = version.isEmpty
+        ? 'Connected · Cognithor API'
+        : 'Connected · Cognithor API v$version';
+    final style = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+      fontSize: 12,
+    );
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(
+            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+          ),
+        ),
+      ),
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 12,
+        runSpacing: 2,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: const BoxDecoration(
+                  color: Color(0xFF2E7D32),
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(label, style: style),
+            ],
+          ),
+          if (url.isNotEmpty) Text(url, style: style),
+        ],
+      ),
     );
   }
 }
