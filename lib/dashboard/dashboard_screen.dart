@@ -12,7 +12,6 @@ import '../reuseable_widgets/shimmer_widget.dart';
 import '../settings/settings_screen.dart';
 import 'agent_card.dart';
 import 'agent_world_screen.dart';
-import 'page_app_bar.dart';
 import 'stats_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -422,45 +421,64 @@ class _DashboardScreenState extends State<DashboardScreen> {
   /// Stats, Settings and Disconnect were only distinguishable by tooltip,
   /// which a touch user never sees (VUX10-09). Labels are used at every width
   /// now: on desktop the glyph-only row sat far from the title and read as
-  /// decoration (VUX11-09). Each control is a text+icon button with a ≥44 px
-  /// tap target.
+  /// decoration (VUX11-09). Each control has a ≥44 px tap target.
+  ///
+  /// On a phone the glyph is dropped and the label alone is drawn. The brand
+  /// now shares this row (below), and icon+label buttons for Stats, Settings
+  /// and Disconnect measured ≈302 px on their own at 390 px — enough to force
+  /// "Cognithor" into an ellipsis. Labels are what identify each control, so
+  /// the label stays and only the redundant glyph goes.
   Widget _headerButton({
-    required IconData icon,
+    IconData? icon,
     required String label,
     required VoidCallback onPressed,
   }) {
+    // The compact (phone) form trims the horizontal padding and density: with
+    // the button defaults (64 px minimum, 12–24 px padding) the three labels
+    // alone still measured ≈213 px at 390 px, which left "Cognithor" only
+    // ~125 px at 360 px and cut it to "Cognit…". The label itself is
+    // untouched; only the empty air around it goes.
+    final compact = icon == null;
+    final style = TextButton.styleFrom(
+      minimumSize: const Size(0, 44),
+      padding: compact ? const EdgeInsets.symmetric(horizontal: 8) : null,
+      visualDensity: compact ? VisualDensity.compact : null,
+    );
+    if (icon == null) {
+      return TextButton(
+        onPressed: onPressed,
+        style: style,
+        child: Text(label),
+      );
+    }
     return TextButton.icon(
       onPressed: onPressed,
       icon: Icon(icon, size: 18),
       label: Text(label),
-      style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
+      style: style,
     );
   }
 
-  /// The labelled header actions, shared by both header layouts.
+  /// The labelled header actions, shared by every width.
   ///
-  /// At narrow widths these move onto the compact row *above* the title
-  /// ([PageAppBar]) instead of into an app-bar `bottom` slot. The Agent World
-  /// already stacks controls above its title; the dashboard painted its title
-  /// first, so at 390 px the page title jumped vertically when moving between
-  /// the two routes. One geometry for both, and the title sits on the same
-  /// 16 px content edge either way.
-  List<Widget> _headerActions() {
+  /// [compact] drops the glyphs so the three labels fit beside the brand on a
+  /// phone's single header row (see [_headerButton]).
+  List<Widget> _headerActions({required bool compact}) {
     return [
       _headerButton(
-        icon: Icons.bar_chart,
+        icon: compact ? null : Icons.bar_chart,
         label: 'Stats',
         onPressed: _openStats,
       ),
       _headerButton(
-        icon: Icons.settings,
+        icon: compact ? null : Icons.settings,
         label: 'Settings',
         onPressed: _openSettings,
       ),
       // Keep the destructive action physically apart from Settings (VUX6-10).
       const SizedBox(width: 12),
       _headerButton(
-        icon: Icons.link_off,
+        icon: compact ? null : Icons.link_off,
         label: 'Disconnect',
         onPressed: _confirmDisconnect,
       ),
@@ -493,30 +511,32 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    // Below this width the three trailing actions become a row above the title
-    // (glyph-only actions are undiscoverable on touch — VUX10-09), reusing the
-    // Agent World's header stack so the page title keeps one vertical position
-    // across both routes.
-    final narrowHeader = MediaQuery.sizeOf(context).width < 600;
-    final headerActions = _headerActions();
+    // One header row at every width: brand on the left, the three labelled
+    // actions on the right. At 390 px the dashboard used to stack the actions
+    // *above* the title (PageAppBar), so "Cognithor" sat underneath its own
+    // navigation and the bar read as two accidental tiers (VUX32 §4). Dropping
+    // the action glyphs on phones frees the width the brand needs on one row;
+    // the header is then the same 55 px bar the desktop already shows.
+    final compactHeader = MediaQuery.sizeOf(context).width < 600;
     return Scaffold(
-      appBar: narrowHeader
-          ? PageAppBar(
-              title: 'Cognithor',
-              showBack: false,
-              actions: headerActions,
-            )
-          : AppBar(
-              title: const Text('Cognithor'),
-              // The title sits at the default 16 px inset, but an AppBar's
-              // trailing IconButton only insets its 24 px glyph by 12 px inside
-              // its 48 px target, so the last action read as 10 px from the edge
-              // at 390 px — visibly tighter than the left gutter. Nudge the
-              // actions in so the header is optically symmetric at narrow
-              // widths.
-              actionsPadding: const EdgeInsets.only(right: 6),
-              actions: headerActions,
-            ),
+      appBar: AppBar(
+        // `scaleDown` instead of the AppBar's default ellipsis: at 320 px the
+        // brand has ~107 px beside the three labels and "Cognithor" needs ~112,
+        // so it was cut to "Cogn…". A half-point smaller brand keeps the name
+        // whole; at every other width the text is drawn at its natural size.
+        title: const FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text('Cognithor'),
+        ),
+        // The title sits at the default 16 px inset, but an AppBar's
+        // trailing action only insets its glyph by 12 px inside its target,
+        // so the last action read as 10 px from the edge at 390 px — visibly
+        // tighter than the left gutter. Nudge the actions in so the header is
+        // optically symmetric at narrow widths.
+        actionsPadding: const EdgeInsets.only(right: 6),
+        actions: _headerActions(compact: compactHeader),
+      ),
       body: _loading
           ? const DashboardShimmer()
           : _error != null
