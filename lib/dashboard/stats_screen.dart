@@ -344,20 +344,19 @@ class _StatsScreenState extends State<StatsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Mirror the wrapped period chips exactly: six fixed-width (52px)
-            // placeholders with the same 8px spacing, wrapping onto a second
-            // line when the screen is narrow. A Row of Expanded placeholders
-            // used to squeeze all six into one line, which no longer matches
-            // the real selector and could not represent its wrap.
+            // Mirror the period chips exactly: six 44 px placeholders with the
+            // same 8 px spacing, filling one row on a phone and wrapping like
+            // the real selector on a wide screen. The old 32 px placeholders
+            // mirrored a chip that no longer exists.
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: List.generate(
                 6,
                 (_) => const ShimmerWidget(
-                  height: 32,
+                  height: 44,
                   width: 52,
-                  borderRadius: 16,
+                  borderRadius: 22,
                 ),
               ),
             ),
@@ -473,55 +472,58 @@ class _StatsScreenState extends State<StatsScreen> {
     final labelStyle = TextStyle(
       fontSize: 13,
       fontWeight: selected ? FontWeight.w600 : FontWeight.normal,
+      color: selected
+          ? theme.colorScheme.onPrimaryContainer
+          : theme.colorScheme.onSurface,
     );
-    return FilterChip(
-      // The selected period used to lose its check mark below 480 px because
-      // the chip's built-in checkmark (~18 px plus its gap) did not fit six
-      // equal columns: the state was then signalled by fill alone at 390 while
-      // the same chip showed `✓ 24H` at 1440 (VUX19-20). Draw a smaller check
-      // inside the label for the compact row so the affordance survives, and
-      // keep the stock checkmark where there is room for it.
-      label: compact
-          ? Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (selected) ...[
-                  Icon(
-                    Icons.check,
-                    size: 12,
-                    color: theme.colorScheme.onPrimaryContainer,
-                  ),
-                  const SizedBox(width: 1),
-                ],
-                Text(
-                  period.toUpperCase(),
-                  textAlign: TextAlign.center,
-                  style: labelStyle,
+    // A `FilterChip` keeps its 48 px tap target but shrink-wraps the visible
+    // pill inside an `Expanded` slot, so at 390 the six chips drew 26-50 px
+    // wide and 34 px tall: `24H` was visibly wider because of its check mark,
+    // the row was ragged, and the last chip stopped ~28 px short of the cards
+    // (VUX38 §6). Draw the pill ourselves so the visible control is the tap
+    // target at either width: 44 px tall, filling the column on a phone and
+    // naturally sized in the wide `Wrap`. The smaller in-label check is kept
+    // from VUX19-20 so the selected period is not signalled by fill alone.
+    final pill = Material(
+      color: selected ? theme.colorScheme.primaryContainer : Colors.transparent,
+      shape: StadiumBorder(
+        side: BorderSide(
+          color: selected
+              ? Colors.transparent
+              : theme.colorScheme.outlineVariant,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _selectPeriod(period),
+        child: Padding(
+          padding: EdgeInsets.symmetric(horizontal: compact ? 0 : 12),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              if (selected) ...[
+                Icon(
+                  Icons.check,
+                  size: 12,
+                  color: theme.colorScheme.onPrimaryContainer,
                 ),
+                const SizedBox(width: 1),
               ],
-            )
-          : Text(
-              period.toUpperCase(),
-              textAlign: TextAlign.center,
-              style: labelStyle,
-            ),
+              Text(
+                period.toUpperCase(),
+                maxLines: 1,
+                textAlign: TextAlign.center,
+                style: labelStyle,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    return Semantics(
       selected: selected,
-      onSelected: (_) => _selectPeriod(period),
-      selectedColor: theme.colorScheme.primaryContainer,
-      checkmarkColor: theme.colorScheme.onPrimaryContainer,
-      showCheckmark: !compact,
-      // The chips drew only 30 px tall, so on a phone the six-period control
-      // was a row of sub-44 px targets (VUX33 #9) even though they share a
-      // whole row. Let Material pad both the drawn chip and its tap target to
-      // the 48 px minimum at every width.
-      materialTapTargetSize: MaterialTapTargetSize.padded,
-      // `padded` alone only reached 40 px because the compact visual density
-      // shaved the 48 px target. Standard density keeps the full target.
-      visualDensity: VisualDensity.standard,
-      labelPadding:
-          compact ? const EdgeInsets.symmetric(horizontal: 2) : null,
-      padding: compact ? const EdgeInsets.symmetric(horizontal: 2) : null,
+      child: SizedBox(height: 44, child: pill),
     );
   }
 
