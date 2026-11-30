@@ -32,6 +32,11 @@ class DashboardScreen extends StatefulWidget {
 }
 
 class _DashboardScreenState extends State<DashboardScreen> {
+  /// Minimum height for the disconnect confirmation actions. The dialog
+  /// density rendered Cancel/Disconnect 32 px tall — below the 44 px touch
+  /// target the rest of the dashboard uses.
+  static const double _dialogActionHeight = 44;
+
   late final RuntimeService _runtimeService;
   late final AgentService _agentService;
   final DataCache _cache = DataCache.instance;
@@ -365,17 +370,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
         title: const Text('Disconnect'),
         content: const Text(
             'Are you sure you want to disconnect from the backend?'),
+        // Both actions measured 32 px tall inside the dialog — under the 44 px
+        // touch target and smaller than every other dashboard control. A button
+        // style's minimumSize is reduced again by the compact dialog density,
+        // so pin the layout box itself to 44 px.
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
+          SizedBox(
+            height: _dialogActionHeight,
+            child: TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
           ),
-          FilledButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              widget.onDisconnect();
-            },
-            child: const Text('Disconnect'),
+          SizedBox(
+            height: _dialogActionHeight,
+            child: FilledButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                widget.onDisconnect();
+              },
+              child: const Text('Disconnect'),
+            ),
           ),
         ],
       ),

@@ -22,16 +22,22 @@ class HomeContent extends StatelessWidget {
         title: const Text('Disconnect'),
         content: const Text('Are you sure you want to disconnect from the backend?'),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Cancel'),
+          SizedBox(
+            height: 44,
+            child: TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
           ),
-          FilledButton(
-            onPressed: () {
-              Navigator.pop(ctx);
-              onDisconnect();
-            },
-            child: const Text('Disconnect'),
+          SizedBox(
+            height: 44,
+            child: FilledButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                onDisconnect();
+              },
+              child: const Text('Disconnect'),
+            ),
           ),
         ],
       ),
