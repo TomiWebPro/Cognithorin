@@ -641,10 +641,14 @@ class _ConnectContentState extends State<ConnectContent> {
         // the user just attempted. When the saved credentials are simply stale,
         // the first paint showed a red "Authentication failed" banner above a
         // prefilled password before the user touched anything, which reads as a
-        // broken app rather than "sign in again". Keep the same honest
-        // information — the backend is reachable but rejected the stored
-        // sign-in — in the neutral notice banner instead. Explicit attempts
-        // (Test Connection, passkey, Login) keep the red error.
+        // broken app rather than "sign in again". The same is true when the
+        // saved backend simply did not answer: the first paint painted "Could
+        // not reach http://…" in the error palette before any tap, so a backend
+        // that was not started yet looked like something the user had broken.
+        // Keep the same honest information — the address that failed and the
+        // fact that it did — in the neutral notice banner, which sits directly
+        // above the manual fields and the explicit recovery actions. Explicit
+        // attempts (Test Connection, passkey, Login) keep the red error.
         final failure = _friendlyConnectError(
           thrownError ?? widget.backendService.error,
           targetUrl,
@@ -652,11 +656,11 @@ class _ConnectContentState extends State<ConnectContent> {
         if (thrownError != null) {
           debugPrint('Connection probe to $targetUrl failed: $thrownError');
         }
-        if (automatic &&
-            creds != null &&
-            widget.backendService.error == 'Authentication failed') {
-          _notice =
-              'This backend rejected the saved sign-in. Enter its username and password below to continue.';
+        if (automatic) {
+          _notice = creds != null &&
+                  widget.backendService.error == 'Authentication failed'
+              ? 'This backend rejected the saved sign-in. Enter its username and password below to continue.'
+              : failure;
         } else {
           _error = failure;
         }
