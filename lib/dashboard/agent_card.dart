@@ -93,6 +93,14 @@ class AgentCard extends StatelessWidget {
     final theme = Theme.of(context);
     final statusColor = _statusColor(a.status);
     final isDark = theme.brightness == Brightness.dark;
+    // At phone widths the three footer actions no longer fit on one line, so
+    // the status chip dropped alone onto a second row with a large gap and
+    // read as a separate section rather than the third action (VUX46 §7).
+    // Below a 376 px viewport the card's content column is under 312 px: the
+    // status trigger then keeps only its glyphs, and the row stays on one line.
+    // The status name is still painted by the pill in the card header above,
+    // and the trigger keeps its "Change status (…)" tooltip + menu.
+    final compactStatus = MediaQuery.sizeOf(context).width < 376;
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -370,16 +378,18 @@ class AgentCard extends StatelessWidget {
                             children: [
                               Icon(_statusIcon(a.status),
                                   size: 18, color: statusColor),
-                              const SizedBox(width: 6),
-                              Text(
-                                _statusLabel(a.status),
-                                style: TextStyle(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w600,
-                                  color: _statusTextColor(
-                                      a.status, theme.brightness),
+                              if (!compactStatus) ...[
+                                const SizedBox(width: 6),
+                                Text(
+                                  _statusLabel(a.status),
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                    color: _statusTextColor(
+                                        a.status, theme.brightness),
+                                  ),
                                 ),
-                              ),
+                              ],
                               Icon(
                                 Icons.arrow_drop_down,
                                 size: 18,
