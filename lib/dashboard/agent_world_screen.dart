@@ -40,6 +40,18 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
   bool _refreshing = false;
   String? _runtimeError;
 
+  /// 44 px minimum for the world's in-card action pills, matching the header
+  /// and card controls instead of Material 3's 36 px default (UX31 §17).
+  ///
+  /// `VisualDensity.adaptivePlatformDensity` resolves to *compact* on Linux
+  /// desktop/web and takes 8 px off a button's painted height, so a 44 px
+  /// minimum still drew a 36 px pill. Pin the density to standard so the
+  /// requested minimum is the height the user actually gets to tap.
+  static final ButtonStyle _actionButtonStyle = OutlinedButton.styleFrom(
+    minimumSize: const Size(0, 44),
+    visualDensity: VisualDensity.standard,
+  );
+
   String? _context;
   String? _contextUpdatedAt;
   String? _contextError;
@@ -335,6 +347,10 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
               onPressed: _refreshing ? null : _refresh,
               icon: const Icon(Icons.refresh, size: 18),
               label: const Text('Refresh now'),
+              // Material 3 draws this pill at 36 px; the vision treats every
+              // in-world action as tappable, so hold the button to the 44 px
+              // minimum used by the header and card controls (UX31 §17).
+              style: _actionButtonStyle,
             ),
           ),
         ],
@@ -413,6 +429,7 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
                             onPressed: _loadContext,
                             icon: const Icon(Icons.refresh, size: 18),
                             label: const Text('Check again'),
+                            style: _actionButtonStyle,
                           ),
                         ),
                       ],
@@ -450,6 +467,7 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
                             onPressed: _loadContext,
                             icon: const Icon(Icons.refresh, size: 18),
                             label: const Text('Refresh context'),
+                            style: _actionButtonStyle,
                           ),
                         ),
                       ],

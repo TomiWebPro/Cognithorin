@@ -1027,6 +1027,15 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                                     onPressed: _retry,
                                     icon: const Icon(Icons.refresh, size: 18),
                                     label: const Text('Refresh'),
+                                    // The dialog's action was drawn at 28 px,
+                                    // the smallest target on the surface (UX31
+                                    // §17); hold it to the 44 px minimum.
+                                    style: OutlinedButton.styleFrom(
+                                      minimumSize: const Size(0, 44),
+                                      // Desktop/web density is compact and
+                                      // would shave 8 px off the painted pill.
+                                      visualDensity: VisualDensity.standard,
+                                    ),
                                   ),
                                 ],
                               ),
