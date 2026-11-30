@@ -63,6 +63,17 @@ class HeaderScrim extends StatelessWidget {
 /// layout, minus the collapsing-on-scroll state (which would require turning
 /// every page body into a sliver list). The title is still pinned above the
 /// content, so it stays visible exactly where the old app bar title was.
+///
+/// That stacked layout only earns its extra height on a phone, where the title
+/// genuinely needs the whole width. Once [inset] is a real reading-column inset
+/// (wider than a toolbar) there is room for the standard single row: the arrow
+/// sits immediately left of the heading and the header is one 56 px bar, the
+/// same geometry [AppBar] gives the Agent World at that width. Without this the
+/// wide Stats page drew a lone back arrow in an otherwise empty 52 px band
+/// above its heading — and, because the stacked layout only shifts the arrow by
+/// the button's 10 px padding, the arrow's glyph began 5 px *inside* the
+/// 260 px column edge the heading starts on (measured arrow 265…279 over a
+/// heading at 260, against the world's arrow at 231…245).
 class PageAppBar extends StatelessWidget implements PreferredSizeWidget {
   const PageAppBar({
     super.key,
@@ -132,12 +143,21 @@ class PageAppBar extends StatelessWidget implements PreferredSizeWidget {
   double get _height =>
       8 + _rowHeight + _titleHeight + (subtitle == null ? 0 : _subtitleHeight);
 
+  /// Whether the arrow and the heading can share one standard toolbar row.
+  ///
+  /// This is the same threshold the Agent World uses to pick its header: an
+  /// [inset] larger than a toolbar means the page is drawn in a centred
+  /// reading column with a gutter wide enough to hold the back button.
+  bool get _compactRow => inset > kToolbarHeight;
+
   @override
-  Size get preferredSize => Size.fromHeight(_height);
+  Size get preferredSize =>
+      Size.fromHeight(_compactRow ? kToolbarHeight : _height);
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    if (_compactRow) return _buildCompactRow(context, theme);
     return AppBar(
       automaticallyImplyLeading: false,
       toolbarHeight: _height,
@@ -212,6 +232,57 @@ class PageAppBar extends StatelessWidget implements PreferredSizeWidget {
           ],
         ),
       ),
+    );
+  }
+
+  /// The wide-screen header: one 56 px bar with the back button in the column's
+  /// left gutter and the heading on the content inset.
+  ///
+  /// This mirrors the Agent World's wide header exactly — `leadingWidth` is the
+  /// column inset and the button is right-aligned inside it, so the arrow's
+  /// glyph sits in the gutter (231…245 over a heading at 260) instead of 5 px
+  /// inside the heading's own column.
+  Widget _buildCompactRow(BuildContext context, ThemeData theme) {
+    return AppBar(
+      automaticallyImplyLeading: false,
+      leadingWidth: inset,
+      leading: showBack
+          ? Align(
+              alignment: Alignment.centerRight,
+              child: IconButton(
+                icon: const BackButtonIcon(),
+                tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
+                onPressed: () => Navigator.maybePop(context),
+              ),
+            )
+          : null,
+      titleSpacing: 0,
+      actionsPadding: EdgeInsets.only(right: inset),
+      backgroundColor: backgroundColor,
+      scrolledUnderElevation: scrolledUnderElevation,
+      title: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.titleLarge,
+          ),
+          if (subtitle != null)
+            Text(
+              subtitle!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+        ],
+      ),
+      actions: actions,
     );
   }
 }
