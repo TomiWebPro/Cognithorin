@@ -55,6 +55,13 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
 
   String? _context;
   String? _contextUpdatedAt;
+  /// When the client last completed a context request. The backend's
+  /// `last_updated` is only set once context has been rebuilt, so an empty
+  /// context had no visible sign that "Check again" ran: the card stayed
+  /// byte-identical (findings-visual #5). Stamp every completed request, with
+  /// seconds so two checks inside the same minute still look different, so the
+  /// empty state can say what the last check saw.
+  String? _contextCheckedAt;
   String? _contextError;
   bool _contextLoading = true;
 
@@ -97,6 +104,7 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
       setState(() {
         _context = context['context'] as String? ?? '';
         _contextUpdatedAt = context['last_updated'] as String?;
+        _contextCheckedAt = DateTime.now().toIso8601String();
         _contextLoading = false;
       });
     } catch (e) {
@@ -434,6 +442,16 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
                               'tabs, notes and past actions when it runs its '
                               'next turn.',
                         ),
+                        if (_contextCheckedAt != null)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 8),
+                            child: Text(
+                              'Checked ${_clockTime(_contextCheckedAt)}',
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
                         Align(
                           alignment: Alignment.centerLeft,
                           child: OutlinedButton.icon(
@@ -577,7 +595,10 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     return _WorldSection(
       icon: Icons.alarm,
       title: 'Time and schedule',
-      trailing: Text('${alarms.length} alarms', style: theme.textTheme.labelMedium),
+      trailing: Text(
+        '${alarms.length} ${alarms.length == 1 ? 'alarm' : 'alarms'}',
+        style: theme.textTheme.labelMedium,
+      ),
       child: alarms.isEmpty
           ? const _EmptyState(
               icon: Icons.alarm_off,
@@ -803,6 +824,18 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
   // ---------------------------------------------------------------------------
   // Formatting helpers
   // ---------------------------------------------------------------------------
+
+  /// Local wall-clock time with seconds, for "Checked …" feedback where two
+  /// checks can land in the same minute.
+  static String _clockTime(String? raw) {
+    final parsed = raw == null ? null : DateTime.tryParse(raw);
+    if (parsed == null) return '';
+    final local = parsed.toLocal();
+    final hh = local.hour.toString().padLeft(2, '0');
+    final mm = local.minute.toString().padLeft(2, '0');
+    final ss = local.second.toString().padLeft(2, '0');
+    return '$hh:$mm:$ss';
+  }
 
   /// Render a backend ISO timestamp as readable local time.
   ///
