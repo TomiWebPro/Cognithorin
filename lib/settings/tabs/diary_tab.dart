@@ -76,56 +76,64 @@ class _DiaryTabState extends State<DiaryTab> {
 
     return Column(
       children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-          child: Row(
-            children: [
-              Expanded(
-                child: DropdownButtonFormField<String>(
-                  initialValue: _selectedAgentId,
-                  decoration: const InputDecoration(
-                      labelText: 'Agent', border: OutlineInputBorder(), isDense: true),
-                  items: widget.agents
-                      .map((a) => DropdownMenuItem(
-                          value: a.agentId, child: Text('${a.name} (${a.agentId})')))
-                      .toList(),
-                  onChanged: (v) {
-                    setState(() => _selectedAgentId = v);
-                    _loadEntries();
-                  },
-                ),
+        Align(
+          alignment: Alignment.centerLeft,
+          // The agent picker stretched the full ~1200 px card to hold a
+          // ~20-character value (VUX31-12); cap the measure, left-aligned.
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: DropdownButtonFormField<String>(
+                initialValue: _selectedAgentId,
+                decoration: const InputDecoration(
+                    labelText: 'Agent', border: OutlineInputBorder(), isDense: true),
+                items: widget.agents
+                    .map((a) => DropdownMenuItem(
+                        value: a.agentId, child: Text('${a.name} (${a.agentId})')))
+                    .toList(),
+                onChanged: (v) {
+                  setState(() => _selectedAgentId = v);
+                  _loadEntries();
+                },
               ),
-            ],
+            ),
           ),
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-          child: Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _dateCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'Date filter (YYYY-MM-DD)',
-                      border: OutlineInputBorder(),
-                      isDense: true),
-                  style: const TextStyle(fontSize: 13),
-                ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _dateCtrl,
+                      decoration: const InputDecoration(
+                          labelText: 'Date filter (YYYY-MM-DD)',
+                          border: OutlineInputBorder(),
+                          isDense: true),
+                      style: const TextStyle(fontSize: 13),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: _loadEntries,
+                    child: const Text('Filter'),
+                  ),
+                  if (_dateCtrl.text.isNotEmpty)
+                    TextButton(
+                      onPressed: () {
+                        _dateCtrl.clear();
+                        _loadEntries();
+                      },
+                      child: const Text('Clear'),
+                    ),
+                ],
               ),
-              const SizedBox(width: 8),
-              FilledButton(
-                onPressed: _loadEntries,
-                child: const Text('Filter'),
-              ),
-              if (_dateCtrl.text.isNotEmpty)
-                TextButton(
-                  onPressed: () {
-                    _dateCtrl.clear();
-                    _loadEntries();
-                  },
-                  child: const Text('Clear'),
-                ),
-            ],
+            ),
           ),
         ),
         Expanded(
@@ -151,8 +159,17 @@ class _DiaryTabState extends State<DiaryTab> {
                                             fontWeight: FontWeight.bold, fontSize: 12)),
                                     const Spacer(),
                                     if (e.updatedAt != null)
-                                      Text(e.updatedAt!,
-                                          style: const TextStyle(fontSize: 10, color: Colors.grey)),
+                                      // The 10 px grey meta only reached ~2.4:1
+                                      // (VUX31-03) and duplicated the raw ISO
+                                      // date next to it (VUX31-05). Use the
+                                      // theme's secondary text and the same
+                                      // human format as the rest of the app.
+                                      Text(_formatDiaryTime(e.updatedAt!),
+                                          style: TextStyle(
+                                              fontSize: 11,
+                                              color: Theme.of(context)
+                                                  .colorScheme
+                                                  .onSurfaceVariant)),
                                   ],
                                 ),
                                 const SizedBox(height: 8),
@@ -166,5 +183,23 @@ class _DiaryTabState extends State<DiaryTab> {
         ),
       ],
     );
+  }
+
+  static const _monthNames = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+
+  /// Human diary meta (`Nov 30, 2026 · 00:23 UTC`) instead of the raw
+  /// microsecond ISO the card duplicated next to the date (VUX31-05).
+  /// Unparseable input falls back to the date passed separately.
+  String _formatDiaryTime(String raw) {
+    final parsed = DateTime.tryParse(raw);
+    if (parsed == null) return raw;
+    final time = parsed.toUtc();
+    final month = _monthNames[time.month - 1];
+    final hour = time.hour.toString().padLeft(2, '0');
+    final minute = time.minute.toString().padLeft(2, '0');
+    return '$month ${time.day}, ${time.year} · $hour:$minute UTC';
   }
 }

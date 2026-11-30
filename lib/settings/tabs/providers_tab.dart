@@ -41,7 +41,7 @@ class ProvidersTab extends StatelessWidget {
     return Stack(
       children: [
         ListView.builder(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
           itemCount: providers.length,
           itemBuilder: (context, index) {
             final p = providers[index];
@@ -51,12 +51,12 @@ class ProvidersTab extends StatelessWidget {
               child: ListTile(
                 leading: Icon(
                   anyActive || p.isActive ? Icons.check_circle : Icons.cloud,
-                  color: anyActive || p.isActive ? Colors.green : null,
+                  color: anyActive || p.isActive ? const Color(0xFF1B5E20) : null,
                 ),
                 title: Text(p.name, style: const TextStyle(fontWeight: FontWeight.w600)),
                 subtitle: Text(
                   '${p.baseUrl}${p.endpointPath}\n'
-                  'Auth: ${p.authType} | Models: ${p.models.length}',
+                  'Auth: ${p.authType} · Models: ${p.models.length}',
                   style: const TextStyle(fontSize: 12),
                 ),
                 isThreeLine: true,
@@ -89,6 +89,7 @@ class ProvidersTab extends StatelessWidget {
           bottom: 16,
           child: FloatingActionButton(
             heroTag: 'add_provider',
+            tooltip: 'Add provider',
             onPressed: onAdd,
             child: const Icon(Icons.add),
           ),

@@ -301,7 +301,13 @@ class _AppsTabState extends State<AppsTab> {
       return const Padding(
         padding: EdgeInsets.all(16),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            // A bare trio of green bars with no text or spinner reads as an
+            // empty/broken page on a slow backend (VUX31-10). Name the state
+            // so the shimmer reads as loading.
+            Text('Loading apps…', style: TextStyle(fontSize: 13, color: Colors.grey)),
+            SizedBox(height: 12),
             ShimmerWidget(height: 14, borderRadius: 4),
             SizedBox(height: 16),
             ShimmerWidget(height: 120, borderRadius: 12),
@@ -338,7 +344,9 @@ class _AppsTabState extends State<AppsTab> {
     return Stack(
       children: [
         ListView.builder(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
+          // Bottom inset clears the FAB so the last row's chevron is never
+          // covered when scrolled to the end (VUX31-09).
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
           itemCount: _apps.length,
           itemBuilder: (context, index) {
             final app = _apps[index];
@@ -347,7 +355,9 @@ class _AppsTabState extends State<AppsTab> {
               child: ExpansionTile(
                 leading: Text(app.icon, style: const TextStyle(fontSize: 20)),
                 title: Text(app.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: Text('${app.appId} v${app.version}',
+                // Raw `agent_mail v1.0.0` ran the id straight into the version
+                // with no separator (VUX31-15); the middot matches the rest.
+                subtitle: Text('${app.appId} · v${app.version}',
                     style: const TextStyle(fontSize: 12)),
                 children: [
                   Padding(
@@ -355,14 +365,28 @@ class _AppsTabState extends State<AppsTab> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
+                        // Cap the prose measure: uncapped, the description ran
+                        // the full ~1070 px card as one line on desktop
+                        // (VUX31-13). At 390 px the cap is a no-op.
                         if (app.description.isNotEmpty)
                           Padding(
                             padding: const EdgeInsets.only(bottom: 8),
-                            child: Text(app.description, style: const TextStyle(fontSize: 13)),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 680),
+                              child: Text(app.description, style: const TextStyle(fontSize: 13, height: 1.4)),
+                            ),
                           ),
                         Text('Author: ${app.author}', style: const TextStyle(fontSize: 12)),
+                        // Colors.green/red on the card fill only reach ~2.5–3.3:1
+                        // (VUX31-03); the darker pair stays above 4.5:1 while
+                        // keeping the available/unavailable meaning.
                         Text('Available: ${app.isAvailable ? 'Yes' : 'No'}',
-                            style: TextStyle(fontSize: 12, color: app.isAvailable ? Colors.green : Colors.red)),
+                            style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: app.isAvailable
+                                    ? const Color(0xFF1B5E20)
+                                    : const Color(0xFFB71C1C))),
                         Row(
                           children: [
                             Text('Type: ${app.type}', style: const TextStyle(fontSize: 12)),
@@ -400,7 +424,12 @@ class _AppsTabState extends State<AppsTab> {
                                   Icon(
                                     installed != null ? Icons.check_circle : Icons.radio_button_unchecked,
                                     size: 16,
-                                    color: installed != null ? Colors.green : Colors.grey,
+                                    // Same AA pair as the Available line above
+                                    // (VUX31-03); the unchecked state keeps the
+                                    // neutral grey.
+                                    color: installed != null
+                                        ? const Color(0xFF1B5E20)
+                                        : Colors.grey,
                                   ),
                                   const SizedBox(width: 8),
                                   Expanded(
@@ -432,13 +461,15 @@ class _AppsTabState extends State<AppsTab> {
                                       icon: const Icon(Icons.delete_outline, size: 18),
                                       onPressed: () => _uninstallApp(agent.agentId, app.appId),
                                       visualDensity: VisualDensity.compact,
-                                      color: Colors.red,
+                                      color: Theme.of(context).colorScheme.error,
+                                      tooltip: 'Uninstall',
                                     ),
                                   ] else ...[
                                     IconButton(
                                       icon: const Icon(Icons.download, size: 18),
                                       onPressed: () => _installApp(agent.agentId, app.appId),
                                       visualDensity: VisualDensity.compact,
+                                      tooltip: 'Install',
                                     ),
                                   ],
                                 ],
@@ -458,6 +489,9 @@ class _AppsTabState extends State<AppsTab> {
           bottom: 16,
           child: FloatingActionButton(
             heroTag: 'refresh_apps',
+            // The Apps FAB refreshes while every sibling FAB adds; the icon
+            // alone carried that difference (VUX31-09). Name it.
+            tooltip: 'Refresh apps',
             onPressed: _fullLoad,
             child: const Icon(Icons.refresh),
           ),

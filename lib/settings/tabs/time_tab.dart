@@ -170,6 +170,10 @@ class _TimeTabState extends State<TimeTab> {
     if (iso.isEmpty) return 'Not set';
     final dt = DateTime.tryParse(iso);
     if (dt == null) return iso;
+    // A backend that was never configured reports the Unix epoch, which
+    // reads as a broken clock rather than an empty value (VUX31-19). Name
+    // the unset state instead of printing 1970.
+    if (dt.millisecondsSinceEpoch == 0) return 'Not set';
     final y = dt.year.toString();
     final mo = dt.month.toString().padLeft(2, '0');
     final d = dt.day.toString().padLeft(2, '0');

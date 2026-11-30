@@ -264,7 +264,13 @@ class _SecurityTabState extends State<SecurityTab> {
                 _statusRow(
                   'Status',
                   widget.apiClient.token != null ? 'Enabled' : 'Disabled (no token)',
-                  valueColor: widget.apiClient.token != null ? Colors.green : Colors.orange,
+                  // Colors.green (#4CAF50) on the card fill only reaches ~2.5:1
+                  // (VUX31-03); the darker pair stays above 4.5:1 in both modes.
+                  valueColor: widget.apiClient.token != null
+                      ? (Theme.of(context).brightness == Brightness.dark
+                          ? const Color(0xFFA5D6A7)
+                          : const Color(0xFF1B5E20))
+                      : Theme.of(context).colorScheme.error,
                 ),
                 const SizedBox(height: 4),
                 _statusRow('Algorithm', 'AES-256-GCM'),
@@ -306,10 +312,16 @@ class _SecurityTabState extends State<SecurityTab> {
                     child: LinearProgressIndicator(),
                   ),
                 const SizedBox(height: 4),
+                // Same AA treatment as the payload row above (VUX31-03):
+                // raw Colors.green/red only reach ~2.5–3.3:1 on this fill.
                 _statusRow(
                   'Cipher Available',
                   dbCipherAvail ? 'Yes' : 'No',
-                  valueColor: dbCipherAvail ? Colors.green : Colors.red,
+                  valueColor: dbCipherAvail
+                      ? (Theme.of(context).brightness == Brightness.dark
+                          ? const Color(0xFFA5D6A7)
+                          : const Color(0xFF1B5E20))
+                      : Theme.of(context).colorScheme.error,
                 ),
               ],
             ),
@@ -331,7 +343,11 @@ class _SecurityTabState extends State<SecurityTab> {
                 ),
                 const SizedBox(height: 12),
                 _statusRow('Keyring Available', keyringAvail ? 'Yes' : 'No',
-                    valueColor: keyringAvail ? Colors.green : Colors.red),
+                    valueColor: keyringAvail
+                        ? (Theme.of(context).brightness == Brightness.dark
+                            ? const Color(0xFFA5D6A7)
+                            : const Color(0xFF1B5E20))
+                        : Theme.of(context).colorScheme.error),
                 const SizedBox(height: 4),
                 _statusRow('Service Name', keyringService),
                 const SizedBox(height: 4),

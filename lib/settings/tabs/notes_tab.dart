@@ -207,19 +207,26 @@ class _NotesTabState extends State<NotesTab> {
       children: [
         Column(
           children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
-              child: DropdownButtonFormField<String>(
-                initialValue: _selectedAgentId,
-                decoration: const InputDecoration(
-                    labelText: 'Agent', border: OutlineInputBorder(), isDense: true),
-                items: widget.agents
-                    .map((a) => DropdownMenuItem(value: a.agentId, child: Text('${a.name} (${a.agentId})')))
-                    .toList(),
-                onChanged: (v) {
-                  setState(() => _selectedAgentId = v);
-                  _loadNotes();
-                },
+            Align(
+              alignment: Alignment.centerLeft,
+              // Same capped measure as the diary/alarms pickers (VUX31-12).
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 680),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+                  child: DropdownButtonFormField<String>(
+                    initialValue: _selectedAgentId,
+                    decoration: const InputDecoration(
+                        labelText: 'Agent', border: OutlineInputBorder(), isDense: true),
+                    items: widget.agents
+                        .map((a) => DropdownMenuItem(value: a.agentId, child: Text('${a.name} (${a.agentId})')))
+                        .toList(),
+                    onChanged: (v) {
+                      setState(() => _selectedAgentId = v);
+                      _loadNotes();
+                    },
+                  ),
+                ),
               ),
             ),
             Expanded(
@@ -228,7 +235,8 @@ class _NotesTabState extends State<NotesTab> {
                   : _notes.isEmpty
                       ? const Center(child: Text('No notes'))
                       : ListView.builder(
-                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
+                          // Bottom inset clears the FAB (VUX31-09).
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
                           itemCount: _notes.length,
                           itemBuilder: (context, index) {
                             final note = _notes[index];
@@ -267,6 +275,7 @@ class _NotesTabState extends State<NotesTab> {
           bottom: 16,
           child: FloatingActionButton(
             heroTag: 'add_note',
+            tooltip: 'Create note',
             onPressed: _createNote,
             child: const Icon(Icons.add),
           ),

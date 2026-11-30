@@ -101,7 +101,20 @@ class AgentCard extends StatelessWidget {
     // glyph + label does not (VUX54 §5 saw only a play circle and a caret and
     // nothing saying what the menu changes). The header pill above repeats the
     // status hue, and the trigger keeps its "Change status (…)" tooltip + menu.
-    final compactStatus = MediaQuery.sizeOf(context).width < 376;
+    final width = MediaQuery.sizeOf(context).width;
+    final compactStatus = width < 376;
+    // At 320 px the footer's three actions measured 113.6 + 91.0 + 62.5 CSS px
+    // (with the status glyph already dropped) plus two 8 px gutters: 283 px
+    // against the card's 256 px content box, so the status trigger was forced
+    // onto a second row of its own and read as a separate section rather than
+    // the third action. Below 348 px — the width at which that row stops
+    // fitting — tighten the gutters to 4 px and each label's horizontal
+    // padding to 4 px, which leaves the same 8 px inert gap between labels and
+    // keeps all three 44 px-high targets on one line at 320 without shortening
+    // any label. Above 348 px the footer is unchanged.
+    final tightFooter = width < 348;
+    final actionPadding =
+        EdgeInsets.symmetric(horizontal: tightFooter ? 4 : 8);
 
     return Card(
       margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -287,8 +300,10 @@ class AgentCard extends StatelessWidget {
                 // 4 px gutter between two controls that open different
                 // surfaces, so a near-miss landed on the wrong one (VUX43 §7).
                 // 8 px keeps the footer on one line at 390 px while making the
-                // gap a deliberate margin rather than shared padding.
-                spacing: 8,
+                // gap a deliberate margin rather than shared padding. Below
+                // 348 px the 4 px label padding on both sides supplies that
+                // same inert gap without spending 8 px of the card's width.
+                spacing: tightFooter ? 0 : 8,
                 runSpacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
@@ -302,7 +317,7 @@ class AgentCard extends StatelessWidget {
                       // adaptivePlatformDensity is compact on web and shaves
                       // 8 px. Pin it so the target is 44 px (VUX41 §7).
                       visualDensity: VisualDensity.standard,
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      padding: actionPadding,
                     ),
                   ),
                   if (onViewContext != null)
@@ -313,7 +328,7 @@ class AgentCard extends StatelessWidget {
                       style: TextButton.styleFrom(
                         minimumSize: const Size(0, 44),
                         visualDensity: VisualDensity.standard,
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        padding: actionPadding,
                       ),
                     ),
                   // While the request is pending, replace the status control

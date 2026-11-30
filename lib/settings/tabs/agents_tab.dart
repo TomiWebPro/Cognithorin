@@ -1,11 +1,21 @@
 import 'package:flutter/material.dart';
 import '../../services/api_service/models.dart';
 
+// Status hues borrow AgentCard's text palette: the saturated
+// Colors.green/red/orange dots only reach ~2.2–3.3:1 against pale fills, so
+// the label — the copy that names the agent's actual state — was the least
+// readable text on the card (VUX31-03). These pairs stay above 4.5:1 in
+// light mode while the leading icon keeps the familiar hue.
 const _statusColor = <String, Color>{
-  'active': Colors.green,
-  'paused': Colors.red,
-  'idle': Colors.orange,
+  'active': Color(0xFF1B5E20),
+  'paused': Color(0xFFB71C1C),
+  'idle': Color(0xFF8A4B00),
 };
+
+String _statusLabel(String status) {
+  if (status.isEmpty) return status;
+  return status[0].toUpperCase() + status.substring(1);
+}
 
 class AgentsTab extends StatelessWidget {
   final List<AgentRecord> agents;
@@ -50,7 +60,9 @@ class AgentsTab extends StatelessWidget {
     return Stack(
       children: [
         ListView.builder(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
+          // Bottom inset clears the FAB: scrolled to the end, the last
+          // row's chevron used to sit under the button (VUX31-09).
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
           itemCount: agents.length,
           itemBuilder: (context, index) {
             final a = agents[index];
@@ -69,7 +81,7 @@ class AgentsTab extends StatelessWidget {
                         color: statusColor.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(4),
                       ),
-                      child: Text(a.status,
+                      child: Text(_statusLabel(a.status),
                           style: TextStyle(fontSize: 10, color: statusColor, fontWeight: FontWeight.w600)),
                     ),
                   ],
@@ -124,8 +136,19 @@ class AgentsTab extends StatelessWidget {
                             ActionChip(
                                 label: const Text('Diary', style: TextStyle(fontSize: 12)),
                                 onPressed: () => onViewDiary(a)),
+                            // Delete used to be drawn identically to the
+                            // neutral chips, so the one destructive action on
+                            // the card hid among its siblings (VUX31-08). The
+                            // error tokens name it as destructive before tap.
                             ActionChip(
-                                label: const Text('Delete', style: TextStyle(fontSize: 12)),
+                                avatar: Icon(Icons.delete_outline,
+                                    size: 16, color: Theme.of(context).colorScheme.error),
+                                label: Text('Delete',
+                                    style: TextStyle(
+                                        fontSize: 12,
+                                        color: Theme.of(context).colorScheme.error,
+                                        fontWeight: FontWeight.w600)),
+                                side: BorderSide(color: Theme.of(context).colorScheme.error),
                                 onPressed: () => _confirmDelete(context, a)),
                           ],
                         ),
@@ -142,6 +165,7 @@ class AgentsTab extends StatelessWidget {
           bottom: 16,
           child: FloatingActionButton(
             heroTag: 'add_agent',
+            tooltip: 'Add agent',
             onPressed: onAdd,
             child: const Icon(Icons.add),
           ),
@@ -165,6 +189,7 @@ class AgentsTab extends StatelessWidget {
 
   Widget _buildPauseToggle(BuildContext context, AgentRecord agent) {
     final isPaused = agent.status == 'paused';
+    final theme = Theme.of(context);
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
@@ -173,7 +198,11 @@ class AgentsTab extends StatelessWidget {
             Icon(
               isPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
               size: 18,
-              color: isPaused ? Colors.green : Colors.orange,
+              // Keep the theme switch design instead of a second, smaller
+              // green switch on the same card: two switch designs on one
+              // panel read as two different control kinds (VUX31-07). The
+              // icon already names the direction; the label below states it.
+              color: theme.colorScheme.primary,
             ),
             const SizedBox(width: 8),
             Text(isPaused ? 'Resume Agent' : 'Pause Agent',
@@ -182,8 +211,6 @@ class AgentsTab extends StatelessWidget {
         ),
         Switch(
           value: !isPaused,
-          activeTrackColor: Colors.green.withValues(alpha: 0.4),
-          activeThumbColor: Colors.green,
           onChanged: (v) {
             onToggleField(agent.agentId, {
               'status': v ? 'active' : 'paused',

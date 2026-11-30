@@ -26,6 +26,10 @@ class _ConnectionTabState extends State<ConnectionTab> {
   Map<String, dynamic>? _passkeyData;
   String? _passkeyString;
   bool _loadingPasskey = false;
+  // The passkey decodes to the admin password, so it stays masked until the
+  // user explicitly reveals it (VUX31-02, VC31 crit 10). Copy still works
+  // while masked — revealing is only for visual inspection.
+  bool _passkeyVisible = false;
 
   @override
   void initState() {
@@ -162,7 +166,10 @@ class _ConnectionTabState extends State<ConnectionTab> {
                   _infoRow('Name', info.message),
                   _infoRow('Version', info.version),
                   _infoRow('Status', info.status),
-                  _infoRow('Server Time', info.timestamp),
+                  // The raw ISO string carried microseconds and wrapped to
+                  // five lines at 390 px with the UTC offset severed from its
+                  // hour (VUX31-05). Same human format as the connect card.
+                  _infoRow('Server Time', _formatBackendTime(info.timestamp)),
                 ] else if (url != null) ...[
                   const SizedBox(height: 12),
                   _infoRow('Stored URL', url),
@@ -260,21 +267,54 @@ class _ConnectionTabState extends State<ConnectionTab> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         const Text('Password', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                        TextButton.icon(
-                          onPressed: () => _copyToClipboard(_passkeyData!['password']?.toString() ?? '', 'Password'),
-                          icon: const Icon(Icons.copy, size: 14),
-                          label: const Text('Copy', style: TextStyle(fontSize: 12)),
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 4),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            // The masked placeholder was missing at narrow
+                            // widths, leaving Copy as the only affordance
+                            // (VUX31-02). Dots keep the secret-readable shape
+                            // at every width without exposing the value.
+                            Text(
+                              '••••••••',
+                              style: TextStyle(
+                                fontSize: 13,
+                                letterSpacing: 2,
+                                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            TextButton.icon(
+                              onPressed: () => _copyToClipboard(_passkeyData!['password']?.toString() ?? '', 'Password'),
+                              icon: const Icon(Icons.copy, size: 14),
+                              label: const Text('Copy', style: TextStyle(fontSize: 12)),
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 4),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
                     const Divider(height: 16),
                     if (_passkeyString != null) ...[
-                      const Text('Passkey', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Passkey', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                          TextButton.icon(
+                            onPressed: () => setState(() => _passkeyVisible = !_passkeyVisible),
+                            icon: Icon(_passkeyVisible ? Icons.visibility_off : Icons.visibility, size: 14),
+                            label: Text(_passkeyVisible ? 'Hide' : 'Reveal',
+                                style: const TextStyle(fontSize: 12)),
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 4),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                          ),
+                        ],
+                      ),
                       const SizedBox(height: 4),
                       Container(
                         width: double.infinity,
@@ -283,10 +323,22 @@ class _ConnectionTabState extends State<ConnectionTab> {
                           color: Theme.of(context).colorScheme.surfaceContainerHighest,
                           borderRadius: BorderRadius.circular(6),
                         ),
-                        child: SelectableText(
-                          _passkeyString!,
-                          style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
-                        ),
+                        child: _passkeyVisible
+                            ? SelectableText(
+                                _passkeyString!,
+                                style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
+                              )
+                            : Text(
+                                // Show only the shape while masked: a prefix
+                                // plus the length, so the row no longer
+                                // dominates the card with 8 lines of secret.
+                                '${_passkeyString!.substring(0, _passkeyString!.length.clamp(0, 8))}… (${_passkeyString!.length} chars, hidden)',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontFamily: 'monospace',
+                                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                ),
+                              ),
                       ),
                       const SizedBox(height: 4),
                       Align(
@@ -323,5 +375,23 @@ class _ConnectionTabState extends State<ConnectionTab> {
         ],
       ),
     );
+  }
+
+  static const _monthNames = [
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+    'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+
+  /// Same human format as the connect card (`Nov 30, 2026 · 00:23 UTC`) so
+  /// the value fits one line instead of wrapping the raw microsecond ISO
+  /// across five lines at 390 px (VUX31-05). Unparseable input is shown as-is.
+  String _formatBackendTime(String raw) {
+    final parsed = DateTime.tryParse(raw);
+    if (parsed == null) return raw;
+    final time = parsed.toUtc();
+    final month = _monthNames[time.month - 1];
+    final hour = time.hour.toString().padLeft(2, '0');
+    final minute = time.minute.toString().padLeft(2, '0');
+    return '$month ${time.day}, ${time.year} · $hour:$minute UTC';
   }
 }

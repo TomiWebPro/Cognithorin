@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../services/api_service/api_client.dart';
 import '../services/api_service/provider_service.dart';
 import '../services/api_service/agent_service.dart';
@@ -52,7 +53,14 @@ class _SettingsScreenState extends State<SettingsScreen>
   final List<AgentRecord> _agents = [];
   final List<AppRecord> _apps = [];
   bool _loading = true;
+  // Below ~720 px the 200 px label rail leaves only ~150 px for the content
+  // pane (VUX31-01): words break per-character and the Reconnect/Disconnect
+  // buttons collapse to one letter per line. The rail auto-collapses to its
+  // 56 px icon form on narrow screens; the toggle below persists the user's
+  // explicit choice so re-entering Settings does not re-break the page.
+  static const _railPrefKey = 'settings:sidebarExpanded';
   bool _sidebarExpanded = true;
+
   String? _error;
 
   @override
@@ -66,6 +74,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     _tabController.addListener(_onTabChanged);
     _tryLoadFromCache();
     _loadAll();
+    _loadRailPref();
     widget.backendService.addListener(_onBackendChanged);
   }
 
@@ -82,6 +91,25 @@ class _SettingsScreenState extends State<SettingsScreen>
         _loading = false;
       });
     }
+  }
+
+  Future<void> _loadRailPref() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final expanded = prefs.getBool(_railPrefKey);
+      if (expanded != null && mounted) {
+        setState(() => _sidebarExpanded = expanded);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _toggleRail() async {
+    final next = !_sidebarExpanded;
+    setState(() => _sidebarExpanded = next);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_railPrefKey, next);
+    } catch (_) {}
   }
 
   void _onTabChanged() {
@@ -575,7 +603,10 @@ class _SettingsScreenState extends State<SettingsScreen>
       ),
       body: Row(
         children: [
-          _buildSidebar(),
+          // The rail auto-collapses below 720 px (VUX31-01); the persisted
+          // preference only applies at widths where both forms fit.
+          _buildSidebar(
+              MediaQuery.sizeOf(context).width < 720 ? false : _sidebarExpanded),
           Expanded(
             child: _loading
                 ? const SettingsShimmer()
@@ -645,7 +676,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
-  Widget _buildSidebar() {
+  Widget _buildSidebar(bool effectiveExpanded) {
     const tabItems = <_TabItem>[
       _TabItem(icon: Icons.info_outline, label: 'Connection'),
       _TabItem(icon: Icons.cloud, label: 'Providers'),
@@ -663,20 +694,19 @@ class _SettingsScreenState extends State<SettingsScreen>
       elevation: 1,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        width: _sidebarExpanded ? 200 : 56,
+        width: effectiveExpanded ? 200 : 56,
         color: theme.colorScheme.surfaceContainerLow,
         child: Column(
           children: [
             SizedBox(
               height: 44,
               child: InkWell(
-                onTap: () =>
-                    setState(() => _sidebarExpanded = !_sidebarExpanded),
+                onTap: _toggleRail,
                 child: Container(
                   alignment: Alignment.center,
                   child: AnimatedRotation(
                     duration: const Duration(milliseconds: 200),
-                    turns: _sidebarExpanded ? 0.0 : 0.5,
+                    turns: effectiveExpanded ? 0.0 : 0.5,
                     child: Icon(
                       Icons.chevron_left,
                       size: 22,
@@ -696,8 +726,12 @@ class _SettingsScreenState extends State<SettingsScreen>
                       icon: tabItems[i].icon,
                       label: tabItems[i].label,
                       selected: _tabController.index == i,
-                      expanded: _sidebarExpanded,
-                      onTap: () => _tabController.animateTo(i),
+                      expanded: effectiveExpanded,
+                      // Jump instead of animating: animateTo() kept the old
+                      // pane on screen for ~1 s under the newly highlighted
+                      // rail entry with no loading indicator, so the stale
+                      // list read as the new section's content (VUX31-06).
+                      onTap: () => _tabController.index = i,
                     ),
                 ],
               ),
