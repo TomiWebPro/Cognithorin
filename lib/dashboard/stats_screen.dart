@@ -532,9 +532,20 @@ class _StatsScreenState extends State<StatsScreen> {
         ),
       ),
     );
+    // Keep both axes at the 44 px tap minimum on the wide `Wrap`: the short
+    // labels (`1H`, `3H`, `7D`) shrink-wrapped to 40-41 px wide even though
+    // every chip was 44 px tall, so their corners were a smaller target than
+    // the rest of the row (VUX45 §9). The minimum widens the pill only; the
+    // label stays centred and the 8 px gaps between chips are unchanged.
     return Semantics(
       selected: selected,
-      child: SizedBox(height: 44, child: pill),
+      child: SizedBox(
+        height: 44,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minWidth: 44),
+          child: pill,
+        ),
+      ),
     );
   }
 
