@@ -293,10 +293,20 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
             children: [
               _StatusPill(status: a.status),
               if (a.modelRef != null)
-                Chip(
-                  avatar: const Icon(Icons.memory, size: 16),
-                  label: Text(a.modelRef!),
-                  visualDensity: VisualDensity.compact,
+                // A bare Chip exposed the model reference to assistive tech as
+                // an unchecked checkbox (findings-visual #6): the chip carries
+                // toggle-like semantics even with no callback. It is a static
+                // label, so drop the chip's own node and speak it as a fact.
+                Semantics(
+                  label: 'Model ${a.modelRef}',
+                  container: true,
+                  child: ExcludeSemantics(
+                    child: Chip(
+                      avatar: const Icon(Icons.memory, size: 16),
+                      label: Text(a.modelRef!),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
                 ),
             ],
           ),

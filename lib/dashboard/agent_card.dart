@@ -280,6 +280,10 @@ class AgentCard extends StatelessWidget {
                     label: const Text('Open world'),
                     style: TextButton.styleFrom(
                       minimumSize: const Size(0, 44),
+                      // The 44 px minimum alone still painted a 36 px pill:
+                      // adaptivePlatformDensity is compact on web and shaves
+                      // 8 px. Pin it so the target is 44 px (VUX41 §7).
+                      visualDensity: VisualDensity.standard,
                       padding: const EdgeInsets.symmetric(horizontal: 8),
                     ),
                   ),
@@ -290,6 +294,7 @@ class AgentCard extends StatelessWidget {
                       onPressed: onViewContext,
                       style: TextButton.styleFrom(
                         minimumSize: const Size(0, 44),
+                        visualDensity: VisualDensity.standard,
                         padding: const EdgeInsets.symmetric(horizontal: 8),
                       ),
                     ),

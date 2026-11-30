@@ -447,7 +447,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final style = TextButton.styleFrom(
       minimumSize: const Size(0, 44),
       padding: compact ? const EdgeInsets.symmetric(horizontal: 8) : null,
-      visualDensity: compact ? VisualDensity.compact : null,
+      // `adaptivePlatformDensity` resolves to *compact* on Linux desktop/web
+      // and takes 8 px off the painted height, so the 44 px minimum above
+      // still drew 36 px targets (VUX41 §7). Pin the density to standard so
+      // the requested minimum is what the user actually gets to tap.
+      visualDensity: VisualDensity.standard,
     );
     if (icon == null) {
       return TextButton(
@@ -810,15 +814,27 @@ class _FleetFooter extends StatelessWidget {
       spacing: 4,
       runSpacing: 0,
       children: [
+        // Both pills painted 32 px tall: TextButton's default minimum plus the
+        // platform's compact density. The fleet summary is the recovery route
+        // on a phone, so hold it to the same 44 px target as the header
+        // (VUX41 §7), with the density pinned for the same reason.
         TextButton.icon(
           onPressed: onOpenSettings,
           icon: const Icon(Icons.settings, size: 18),
           label: const Text('Open Settings'),
+          style: TextButton.styleFrom(
+            minimumSize: const Size(0, 44),
+            visualDensity: VisualDensity.standard,
+          ),
         ),
         TextButton.icon(
           onPressed: onRefresh,
           icon: const Icon(Icons.refresh, size: 18),
           label: const Text('Refresh list'),
+          style: TextButton.styleFrom(
+            minimumSize: const Size(0, 44),
+            visualDensity: VisualDensity.standard,
+          ),
         ),
       ],
     );
@@ -948,9 +964,16 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
       // Without this the dialog was a full-width Column: the empty state's
       // expanding Center forced it to ~1543×826 at 1591×908, so three lines of
       // copy floated in ~85 % empty surface. Bound the sheet to a reading
-      // size; content still scrolls inside the 640 px cap (VUX4-15).
+      // size; content still scrolls inside the 480 px cap.
+      //
+      // 720 px was still two wide: the same empty-state sentence drew two
+      // lines at ~12 px on a 1440 screen, while the 390 px sheet drew four
+      // comfortable lines — the dialog got smaller type the larger the screen
+      // (VUX41 §11). A 480 px measure with a 14 px body keeps one reading size
+      // at every width; the phone sheet is narrower than this cap, so it is
+      // unchanged there.
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 720, maxHeight: 640),
+        constraints: const BoxConstraints(maxWidth: 480, maxHeight: 640),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -1041,7 +1064,7 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                                     'Context is assembled from its tabs, notes and past actions '
                                     'when the agent runs its next turn.',
                                     textAlign: TextAlign.center,
-                                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                                           color: Theme.of(context).colorScheme.onSurfaceVariant,
                                           height: 1.4,
                                         ),
@@ -1082,7 +1105,7 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                                   ),
                                 SelectableText(
                                   _content!,
-                                  style: const TextStyle(fontSize: 13, height: 1.5),
+                                  style: const TextStyle(fontSize: 14, height: 1.5),
                                 ),
                               ],
                             ),
