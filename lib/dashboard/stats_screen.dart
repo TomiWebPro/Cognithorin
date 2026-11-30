@@ -329,6 +329,17 @@ class _StatsScreenState extends State<StatsScreen> {
     return (viewportWidth - _maxContentWidth) / 2;
   }
 
+  /// Margin of the stats cards.
+  ///
+  /// A Material [Card] carries an implicit 4 px margin on every side, so the
+  /// cards sat 4 px inside the column the title and the period chips are drawn
+  /// on: at 1440 the title began at x=260 while the card edges began at x=264,
+  /// and at 390 the title began at x=16 while the cards began at x=20. The gap
+  /// between cards is already carried by the explicit 16 px `SizedBox`es, so
+  /// dropping the implicit margin puts the card edge on exactly the same line
+  /// as the heading, the chips and the loading skeleton (VUX36 §10).
+  static const EdgeInsets _cardMargin = EdgeInsets.zero;
+
   /// A shape-matched placeholder for the initial stats fetch. The dashboard and
   /// settings screens both show a shimmer while loading, but stats used to drop
   /// a lone [CircularProgressIndicator] into an otherwise empty body. That made
@@ -531,6 +542,7 @@ class _StatsScreenState extends State<StatsScreen> {
     final usage = _tokenUsage;
     if (usage == null) {
       return Card(
+        margin: _cardMargin,
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Center(
@@ -544,6 +556,7 @@ class _StatsScreenState extends State<StatsScreen> {
     final maxVal = [usage.inputTokens, usage.outputTokens]
         .reduce((a, b) => a > b ? a : b);
     return Card(
+      margin: _cardMargin,
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -607,6 +620,7 @@ class _StatsScreenState extends State<StatsScreen> {
     final timing = _timing;
     if (timing == null) {
       return Card(
+        margin: _cardMargin,
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Center(
@@ -628,6 +642,7 @@ class _StatsScreenState extends State<StatsScreen> {
             timing.idlePct >
         0;
     return Card(
+      margin: _cardMargin,
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -748,6 +763,7 @@ class _StatsScreenState extends State<StatsScreen> {
   Widget _perAgentCard() {
     if (_agents.isEmpty) {
       return Card(
+        margin: _cardMargin,
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Center(
@@ -759,6 +775,7 @@ class _StatsScreenState extends State<StatsScreen> {
       );
     }
     return Card(
+      margin: _cardMargin,
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
