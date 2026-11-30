@@ -479,6 +479,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
         label: 'Stats',
         onPressed: _openStats,
       ),
+      // A visible label *is* the hit rect, so two adjacent TextButtons leave
+      // no inert space at all: measured `Stats` ending at 1 191 and `Settings`
+      // starting at 1 191, so a near-miss on either edge opened the wrong
+      // screen (VUX43 §7). An 8 px gutter separates the two actions without
+      // changing their 44 px heights.
+      const SizedBox(width: 8),
       _headerButton(
         icon: compact ? null : Icons.settings,
         label: 'Settings',
@@ -811,7 +817,11 @@ class _FleetFooter extends StatelessWidget {
     );
 
     final actions = Wrap(
-      spacing: 4,
+      // Same 4 px gutter problem as the header: `Open Settings` ended at
+      // 1 279 and `Refresh list` began at 1 283, leaving a 4 px near-miss
+      // between two different routes (VUX43 §7). 8 px is the minimum inert
+      // gap; the buttons themselves stay 44 px tall.
+      spacing: 8,
       runSpacing: 0,
       children: [
         // Both pills painted 32 px tall: TextButton's default minimum plus the

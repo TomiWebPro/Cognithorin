@@ -270,7 +270,12 @@ class AgentCard extends StatelessWidget {
               // at 390 px or with large OS text scaling: the row flows onto a
               // second line instead of overflowing.
               Wrap(
-                spacing: 4,
+                // `Open world` ended at x 146 and `Context` began at 150: a
+                // 4 px gutter between two controls that open different
+                // surfaces, so a near-miss landed on the wrong one (VUX43 §7).
+                // 8 px keeps the footer on one line at 390 px while making the
+                // gap a deliberate margin rather than shared padding.
+                spacing: 8,
                 runSpacing: 4,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
