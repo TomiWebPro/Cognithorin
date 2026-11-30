@@ -323,7 +323,13 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
           _FactRow(label: 'Context window', value: '${a.contextWindow} tokens'),
           _FactRow(
             label: 'Past action limit',
-            value: '${a.maxPastActions} (retained by the backend)',
+            value: '${a.maxPastActions}',
+            // Keep the retention explanation out of the value: at 360 px the
+            // parenthetical pushed "15 (retained by the backend)" onto two
+            // lines, so this one row broke the label/value column while the
+            // rows above stayed on one line (VUX59 §9). The muted second line
+            // below the value keeps the number on its own line at every width.
+            note: 'Retained by the backend',
           ),
           if (a.backupModelRef != null)
             _FactRow(label: 'Backup model', value: a.backupModelRef!),
@@ -984,7 +990,11 @@ class _FactRow extends StatelessWidget {
   final String label;
   final String value;
 
-  const _FactRow({required this.label, required this.value});
+  /// Optional muted line under the value for a short qualifier that would
+  /// otherwise make the value wrap (for example a retention limit's origin).
+  final String? note;
+
+  const _FactRow({required this.label, required this.value, this.note});
 
   @override
   Widget build(BuildContext context) {
@@ -1009,9 +1019,22 @@ class _FactRow extends StatelessWidget {
           ),
           const SizedBox(width: 12),
           Expanded(
-            child: Text(
-              value,
-              style: theme.textTheme.bodySmall,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  value,
+                  style: theme.textTheme.bodySmall,
+                ),
+                if (note != null)
+                  Text(
+                    note!,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                      fontSize: 11,
+                    ),
+                  ),
+              ],
             ),
           ),
         ],
