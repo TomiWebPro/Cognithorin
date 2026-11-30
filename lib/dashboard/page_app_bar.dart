@@ -1,27 +1,27 @@
 import 'package:flutter/material.dart';
 
-/// A soft scrim that dissolves scrolled content into a page header.
+/// An opaque scrim that hides content scrolling under a page header.
 ///
 /// An opaque [AppBar] clips the list exactly at its bottom edge, so a row of
 /// text that happens to reach it is cut horizontally through the middle of its
 /// glyphs and a card's rounded top is sheared flat — which reads as a rendering
-/// glitch rather than "there is more content above" (VUX19-11). Painting a
-/// short gradient of the header's own colour over the top of the body makes the
-/// content fade out under the bar instead of being guillotined, and still keeps
-/// the header visually attached to the page.
+/// glitch rather than "there is more content above" (VUX19-11). Painting the
+/// header's own colour over the top of the body hides that cut strip, so the
+/// header and the body read as one surface.
 ///
-/// A plain linear fade from opaque to clear left the upper half of the clipped
-/// line still readable: at the very top of the body the scrim was ~70% opaque,
-/// so "This client has no composer…" ghosted under the header at both widths
-/// (VUX33-11). The gradient now stays fully opaque for its first [opaqueStop]
-/// of the height and only fades in the last stretch, so a line entering the
-/// body is hidden under the header instead of showing a faint sliced copy.
+/// This used to be a gradient. The plain fade was still ~70% opaque where a
+/// clipped line was cut (VUX33-11), and the later 28 px opaque head plus a
+/// 12 px fade still measured 30% alpha / 1.21:1 on the "This client has no
+/// composer…" line at 390 px (VUX37 §8). A solid strip is the only version
+/// that cannot show a partial glyph: content disappears exactly at the
+/// strip's bottom edge, and at rest the strip sits entirely in the
+/// scrollable's top padding.
 ///
 /// The caller must use the same colour for the header itself (see
 /// [PageAppBar.backgroundColor]) and leave at least [defaultHeight] of top
-/// padding on the scrollable so the gradient never lightens a card at rest.
-class HeaderFade extends StatelessWidget {
-  const HeaderFade({
+/// padding on the scrollable so the strip never covers a card at rest.
+class HeaderScrim extends StatelessWidget {
+  const HeaderScrim({
     super.key,
     required this.color,
     this.height = defaultHeight,
@@ -29,17 +29,14 @@ class HeaderFade extends StatelessWidget {
 
   /// The height the body should reserve above its first item.
   ///
-  /// Tall enough that the opaque part ([opaqueStop] of it) covers a full line
-  /// of body text, which keeps a clipped line from ghosting through.
+  /// Tall enough to hide a full line of body text, so no clipped glyphs peek
+  /// out below the strip.
   static const double defaultHeight = 40;
-
-  /// Fraction of the height painted at full opacity before the fade starts.
-  static const double opaqueStop = 0.7;
 
   /// The header's painted background colour.
   final Color color;
 
-  /// Height of the gradient; defaults to [defaultHeight].
+  /// Height of the strip; defaults to [defaultHeight].
   final double height;
 
   @override
@@ -47,16 +44,7 @@ class HeaderFade extends StatelessWidget {
     return IgnorePointer(
       child: SizedBox(
         height: height,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [color, color, color.withValues(alpha: 0)],
-              stops: const [0, opaqueStop, 1],
-            ),
-          ),
-        ),
+        child: ColoredBox(color: color),
       ),
     );
   }
@@ -100,10 +88,10 @@ class PageAppBar extends StatelessWidget implements PreferredSizeWidget {
   /// affordance is shifted left so its glyph sits on the same edge.
   final double inset;
 
-  /// Optional fixed header colour. Pass this when the body fades its top edge
-  /// into the header ([HeaderFade]) so both use the exact same colour; without
-  /// it the bar keeps the theme's scrolled-under tint, which differs from the
-  /// fade and only matches while the list is moving.
+  /// Optional fixed header colour. Pass this when the body masks its top edge
+  /// with the header colour ([HeaderScrim]) so both use the exact same colour;
+  /// without it the bar keeps the theme's scrolled-under tint, which differs
+  /// from the strip and only matches while the list is moving.
   final Color? backgroundColor;
 
   /// Optional override for the scrolled-under elevation. A fixed

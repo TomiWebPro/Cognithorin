@@ -210,12 +210,12 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
             onRefresh: _refresh,
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
-              // Reserve the fade's height above the first card so the gradient
-              // only ever tints content that is actually scrolling under the
+              // Reserve the scrim's height above the first card so the strip
+              // only ever hides content that is actually scrolling under the
               // bar, never a card at rest.
               padding: const EdgeInsets.fromLTRB(
                 16,
-                HeaderFade.defaultHeight,
+                HeaderScrim.defaultHeight,
                 16,
                 32,
               ),
@@ -261,13 +261,13 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
               ],
             ),
           ),
-          // Content that scrolls under the header dissolves into it instead of
-          // being cut mid-glyph (VUX19-11).
+          // Content that scrolls under the header is hidden behind an opaque
+          // strip instead of being cut mid-glyph (VUX19-11, VUX37 §8).
           Positioned(
             top: 0,
             left: 0,
             right: 0,
-            child: HeaderFade(color: headerColor),
+            child: HeaderScrim(color: headerColor),
           ),
         ],
       ),
