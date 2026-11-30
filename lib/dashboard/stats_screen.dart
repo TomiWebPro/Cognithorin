@@ -6,6 +6,7 @@ import '../services/backend_service.dart';
 import '../services/cache_service.dart';
 import '../reuseable_widgets/error_with_retry.dart';
 import '../reuseable_widgets/shimmer_widget.dart';
+import 'error_copy.dart';
 import 'page_app_bar.dart';
 
 class StatsScreen extends StatefulWidget {
@@ -278,14 +279,18 @@ class _StatsScreenState extends State<StatsScreen> {
         _error = null;
         if (force) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Could not refresh stats: $e')),
+            SnackBar(
+              content: Text(
+                'Could not refresh stats. ${humanErrorCopy(e, context: 'Stats refresh')}',
+              ),
+            ),
           );
         }
         _applyPeriod();
       } else {
         setState(() {
           _loading = false;
-          _error = e.toString();
+          _error = humanErrorCopy(e, context: 'Stats load');
         });
       }
     }
@@ -382,11 +387,11 @@ class _StatsScreenState extends State<StatsScreen> {
       body: _loading
           ? _buildLoading(sidePad)
           : _error != null
-              // Stats errors are `e.toString()`; a long message (malformed JSON
-              // body, verbose backend detail) overflows the non-scrolling
-              // ErrorWithRetry and can push Retry off-screen. main.dart's init
-              // error is already wrapped this way — do the same so Retry stays
-              // reachable at narrow widths / large text scaling.
+              // Stats errors are humanised in [_load]; even so, a long message
+              // (guidance naming Settings ▸ Connection, large text scaling)
+              // overflows the non-scrolling ErrorWithRetry and can push Retry
+              // off-screen. main.dart's init error is already wrapped this way —
+              // do the same so Retry stays reachable at narrow widths.
               ? SingleChildScrollView(
                   child: ErrorWithRetry(message: _error!, onRetry: _load),
                 )

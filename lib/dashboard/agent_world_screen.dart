@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../services/api_service/api_client.dart';
 import '../services/api_service/models.dart';
 import '../services/api_service/runtime_service.dart';
+import 'error_copy.dart';
 import 'page_app_bar.dart';
 
 /// The Agent World: a single surface for everything the backend knows about an
@@ -78,7 +79,7 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
       });
     } catch (e) {
       if (!mounted) return;
-      setState(() => _runtimeError = e.toString());
+      setState(() => _runtimeError = humanErrorCopy(e, context: 'World runtime'));
     }
   }
 
@@ -101,7 +102,7 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _contextError = e.toString();
+        _contextError = humanErrorCopy(e, context: 'World context');
         _contextLoading = false;
       });
     }

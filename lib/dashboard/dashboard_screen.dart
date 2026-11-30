@@ -12,6 +12,7 @@ import '../reuseable_widgets/shimmer_widget.dart';
 import '../settings/settings_screen.dart';
 import 'agent_card.dart';
 import 'agent_world_screen.dart';
+import 'error_copy.dart';
 import 'stats_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -151,7 +152,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = e.toString();
+        _error = humanErrorCopy(e, context: 'Dashboard load');
       });
     }
   }
@@ -214,7 +215,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not refresh agents: $e')),
+        SnackBar(
+          content: Text(
+            'Could not refresh agents. ${humanErrorCopy(e, context: 'Dashboard refresh')}',
+          ),
+        ),
       );
     }
   }
@@ -280,7 +285,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
           icon: const Icon(Icons.warning_amber_rounded, color: Colors.amber, size: 36),
           title: const Text('Operation Failed'),
-          content: Text('$e'),
+          content: Text(humanErrorCopy(e, context: 'Agent status change')),
           actions: [
             FilledButton(
               onPressed: () => Navigator.pop(ctx),
@@ -540,12 +545,12 @@ class _DashboardScreenState extends State<DashboardScreen> {
       body: _loading
           ? const DashboardShimmer()
           : _error != null
-              // Backend failures are surfaced as `e.toString()`, which can
-              // embed a long body (e.g. a FormatException quoting a malformed
-              // JSON/HTML response, or a verbose backend `detail`). ErrorWithRetry
-              // is a non-scrolling Center → Column, so an unbounded message
-              // overflows the viewport at narrow widths or large OS text scaling
-              // and can push its Retry button off-screen — a dead-end with no
+              // Backend failures are humanised by [humanErrorCopy], but a long
+              // message (a verbose backend detail, or guidance such as
+              // "Reconnect in Settings ▸ Connection") can still wrap past the
+              // viewport at narrow widths or large OS text scaling.
+              // ErrorWithRetry is a non-scrolling Center → Column, so that
+              // would push its Retry button off-screen — a dead-end with no
               // way to retry. main.dart already wraps its init error this way;
               // do the same here so Retry always stays reachable.
               ? SingleChildScrollView(
@@ -913,7 +918,7 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
     } catch (e) {
       if (!mounted) return;
       setState(() {
-        _error = e.toString();
+        _error = humanErrorCopy(e, context: 'Context dialog');
         _loading = false;
       });
     }
@@ -992,11 +997,10 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                     ),
                   )
                 : _error != null
-                    // The context request's error is also `e.toString()` and
-                    // sits inside a height-bounded Flexible, so a long backend
-                    // message overflows the dialog. Let it scroll so Retry is
-                    // never clipped out of reach, matching the dashboard and
-                    // stats error states.
+                    // The context request's error is humanised in [_load] and
+                    // sits inside a height-bounded Flexible, so even a long
+                    // message can wrap past the dialog. Let it scroll so Retry
+                    // is never clipped out of reach.
                     ? SingleChildScrollView(
                         child: ErrorWithRetry(
                           message: _error!,
