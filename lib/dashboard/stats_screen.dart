@@ -506,6 +506,14 @@ class _StatsScreenState extends State<StatsScreen> {
       selectedColor: theme.colorScheme.primaryContainer,
       checkmarkColor: theme.colorScheme.onPrimaryContainer,
       showCheckmark: !compact,
+      // The chips drew only 30 px tall, so on a phone the six-period control
+      // was a row of sub-44 px targets (VUX33 #9) even though they share a
+      // whole row. Let Material pad both the drawn chip and its tap target to
+      // the 48 px minimum at every width.
+      materialTapTargetSize: MaterialTapTargetSize.padded,
+      // `padded` alone only reached 40 px because the compact visual density
+      // shaved the 48 px target. Standard density keeps the full target.
+      visualDensity: VisualDensity.standard,
       labelPadding:
           compact ? const EdgeInsets.symmetric(horizontal: 2) : null,
       padding: compact ? const EdgeInsets.symmetric(horizontal: 2) : null,
@@ -549,7 +557,7 @@ class _StatsScreenState extends State<StatsScreen> {
             _tokenBar('Total', usage.inputTokens + usage.outputTokens,
                 maxVal, Theme.of(context).colorScheme.secondary),
             const Divider(height: 24),
-            _infoRow('Cost', '\$${usage.cost.toStringAsFixed(4)}'),
+            _infoRow('Cost', _fmtCost(usage.cost)),
             _infoRow('Runs', '${usage.runs}'),
           ],
         ),
@@ -641,11 +649,11 @@ class _StatsScreenState extends State<StatsScreen> {
                 ),
               ),
               const SizedBox(height: 16),
-              _timingLegend('Generating', timing.generatingLabel,
+              _timingLegend('Generating', _fmtDuration(timing.generatingLabel),
                   timing.generatingPct, Colors.blue),
-              _timingLegend('Harness', timing.harnessLabel,
+              _timingLegend('Harness', _fmtDuration(timing.harnessLabel),
                   timing.harnessPct, Colors.green),
-              _timingLegend('Waiting', timing.waitLabel,
+              _timingLegend('Waiting', _fmtDuration(timing.waitLabel),
                   timing.waitPct, Colors.orange),
               // `TimingBreakdown.idleLabel` reports `total - generating - harness`,
               // which still contains the requested wait time, while `idlePct`
@@ -689,8 +697,11 @@ class _StatsScreenState extends State<StatsScreen> {
                 ),
               ),
             const Divider(height: 24),
-            _infoRow('Total Duration', timing.totalLabel),
-            _infoRow('Total Runs', '${timing.runs}'),
+            // The run count already sits in the Token Usage card directly
+            // above (`Runs`). Repeating it here as `Total Runs` printed the
+            // same zero twice in a row on one screen (VUX33 #14); the timing
+            // card now carries only the duration it is about.
+            _infoRow('Total Duration', _fmtDuration(timing.totalLabel)),
           ],
         ),
       ),
@@ -830,6 +841,27 @@ class _StatsScreenState extends State<StatsScreen> {
     return '$n';
   }
 
+  /// Insert the missing space between a duration and its unit.
+  ///
+  /// The backend/model labels are compact (`0ms`, `12.3s`, `1.5m`), which read
+  /// as a single token next to a value column (VUX33 #14). Only the trailing
+  /// unit is touched so compound values stay intact.
+  String _fmtDuration(String label) {
+    final m = RegExp(r'^(.*\d)(ms|s|m|h)$').firstMatch(label);
+    if (m == null) return label;
+    return '${m.group(1)} ${m.group(2)}';
+  }
+
+  /// Currency with two decimals, keeping four only for sub-cent costs.
+  ///
+  /// A run-less period used to print `$0.0000`, four zeros that read as an
+  /// unresolved placeholder rather than "nothing spent" (VUX33 #14).
+  String _fmtCost(double cost) {
+    if (cost == 0) return r'$0.00';
+    if (cost < 0.01) return '\$${cost.toStringAsFixed(4)}';
+    return '\$${cost.toStringAsFixed(2)}';
+  }
+
   /// Idle duration consistent with [TimingBreakdown.idlePct]: the portion of
   /// total time left after generating, harness and requested wait are removed.
   /// Mirrors the backend's idle definition (gap minus waiting) and the model's
@@ -837,9 +869,9 @@ class _StatsScreenState extends State<StatsScreen> {
   String _idleLabel(TimingBreakdown t) {
     final ms = (t.totalMs - t.generatingMs - t.harnessMs - t.waitRequestedMs)
         .clamp(0.0, double.infinity);
-    if (ms >= 60000) return '${(ms / 60000).toStringAsFixed(1)}m';
-    if (ms >= 1000) return '${(ms / 1000).toStringAsFixed(1)}s';
-    return '${ms.toStringAsFixed(0)}ms';
+    if (ms >= 60000) return '${(ms / 60000).toStringAsFixed(1)} m';
+    if (ms >= 1000) return '${(ms / 1000).toStringAsFixed(1)} s';
+    return '${ms.toStringAsFixed(0)} ms';
   }
 }
 

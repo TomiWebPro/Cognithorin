@@ -669,9 +669,13 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
           ),
           const SizedBox(height: 2),
           Text(
+            // Keep the close inside three 390 px lines: the old wording
+            // stranded `them.` alone at 1440, and a longer rewrite stranded
+            // `endpoints.` alone at 390 (VUX31-14). This length ends on a
+            // multi-word final line at both widths.
             'These panes are not part of the backend\'s core contract. '
-            'Messaging can only arrive through an installed app; the others '
-            'will appear once the API exposes them.',
+            'Messaging arrives through installed apps; the other panes '
+            'appear when the API exposes them.',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
               height: 1.4,
