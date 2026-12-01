@@ -34,6 +34,10 @@
 	     public internet. -->
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Cognithorin connects to a Cognithor backend on your local network so you can work with your agent.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_cognithor._tcp</string>
+	</array>
 	<!-- App Transport Security stays enforced (TLS required for internet hosts):
 	     NSAllowsArbitraryLoads is deliberately NOT set. Only cleartext to the
 	     local network / loopback is permitted so a developer can point the app

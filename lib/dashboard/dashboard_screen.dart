@@ -2,6 +2,7 @@ import 'dart:ui' show SemanticsRole;
 
 import 'package:flutter/material.dart';
 import 'agent_world_screen.dart';
+import 'package:flutter/services.dart';
 import '../services/api_service/api_client.dart';
 import '../services/api_service/agent_service.dart';
 import '../services/api_service/runtime_service.dart';
@@ -63,6 +64,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
   // bounded failure stays recoverable through the card's status menu. Uses only
   // the dialog/spinner already on this screen — no new widget needed.
   static const _statusTimeout = Duration(seconds: 15);
+
+  /// Minimum height for the disconnect confirmation actions. The dialog
+  /// density rendered Cancel/Disconnect 32 px tall — below the 44 px touch
+  /// target the rest of the dashboard uses.
+  static const double _dialogActionHeight = 44;
 
   late final RuntimeService _runtimeService;
   late final AgentService _agentService;
@@ -386,8 +392,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
         modelRef: _rawString(a, 'model_ref'),
         backupModelRef: _rawString(a, 'backup_model_ref'),
         maxPastActions: _rawInt(a, 'max_past_actions') ?? 15,
-        agentCanChangeMaxPastActions:
-            _rawBool(a, 'agent_can_change_max_past_actions', false),
+        agentCanChangeMaxPastActions: _rawBool(
+          a,
+          'agent_can_change_max_past_actions',
+          false,
+        ),
         showContextWindow: _rawBool(a, 'show_context_window', true),
         showNotes: _rawBool(a, 'show_notes', true),
         showDiary: _rawBool(a, 'show_diary', true),
@@ -437,7 +446,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
             tabId: _rawString(m, 'tab_id') ?? '',
             appId: _rawString(m, 'app_id') ?? '',
             tabLabel: _rawString(m, 'tab_label') ?? _rawString(m, 'label'),
-            isPersistent: _rawBool(m, 'is_persistent', false) ||
+            isPersistent:
+                _rawBool(m, 'is_persistent', false) ||
                 _rawBool(m, 'persistent', false),
           ),
       ],
@@ -471,10 +481,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     return value is bool ? value : fallback;
   }
 
-  static List<Map<String, dynamic>> _rawMapList(Object? value) =>
-      value is List
-          ? value.whereType<Map<String, dynamic>>().toList()
-          : <Map<String, dynamic>>[];
+  static List<Map<String, dynamic>> _rawMapList(Object? value) => value is List
+      ? value.whereType<Map<String, dynamic>>().toList()
+      : <Map<String, dynamic>>[];
 
   /// Re-apply optimistic status changes to a freshly fetched list.
   /// A refresh started before a status PUT can be processed by the backend
@@ -551,7 +560,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // rather than a cached snapshot from the previous session.
     if (!widget.backendService.isConnected) return;
     final fingerprint = _sessionFingerprint();
-    final sessionChanged = _dataSessionFingerprint != null &&
+    final sessionChanged =
+        _dataSessionFingerprint != null &&
         fingerprint != _dataSessionFingerprint;
     if (!sessionChanged && _error == null) return;
     if (sessionChanged) {
@@ -864,8 +874,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // shimmer-owning load must retire that load on *success* (below), otherwise
     // the older response lands afterwards and clobbers these fresher results.
     final shimmerOwnedByLoad = _loading;
-    final generation =
-        shimmerOwnedByLoad ? _fetchGeneration : ++_fetchGeneration;
+    final generation = shimmerOwnedByLoad
+        ? _fetchGeneration
+        : ++_fetchGeneration;
     final fingerprint = _committedSessionFingerprint();
     final fetchTick = _statusTick;
     try {
@@ -1008,8 +1019,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // Re-resolve by id (the captured [idx] may be stale) and force the
       // confirmed status so the card agrees with the success message — the
       // mirror of the failure rollback below.
-      final confirmedIdx =
-          _runtimes.indexWhere((r) => r.agent.agentId == agentId);
+      final confirmedIdx = _runtimes.indexWhere(
+        (r) => r.agent.agentId == agentId,
+      );
       if (confirmedIdx >= 0) {
         setState(() => _runtimes[confirmedIdx].agent.status = newStatus);
       }
@@ -1044,8 +1056,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // again by its stable id, and only roll back the optimistic value if it
       // is still the one we set — a refresh that already reconciled the server
       // state must not be clobbered with a stale local status.
-      final currentIdx =
-          _runtimes.indexWhere((r) => r.agent.agentId == agentId);
+      final currentIdx = _runtimes.indexWhere(
+        (r) => r.agent.agentId == agentId,
+      );
       if (currentIdx >= 0 && _runtimes[currentIdx].agent.status == newStatus) {
         setState(() {
           _runtimes[currentIdx].agent.status = oldStatus;
@@ -1079,7 +1092,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
           builder: (ctx) {
             final colors = Theme.of(ctx).colorScheme;
             return AlertDialog(
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
               // UX-REVIEW #29: name the dialog's outcome for assistive tech so a
               // failure is never conveyed by the icon's colour alone. "Error:"
               // also tells a screen-reader user this is a failure, not a benign
@@ -1087,8 +1102,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
               // is not read out twice (the same pattern as `ResultDialog`).
               semanticLabel: 'Error: Operation Failed',
               icon: ExcludeSemantics(
-                child: Icon(Icons.warning_amber_rounded,
-                    color: colors.error, size: 36),
+                child: Icon(
+                  Icons.warning_amber_rounded,
+                  color: colors.error,
+                  size: 36,
+                ),
               ),
               title: const ExcludeSemantics(child: Text('Operation Failed')),
               // `friendlyFetchError` passes an ApiException's backend `detail`
@@ -1328,34 +1346,45 @@ class _DashboardScreenState extends State<DashboardScreen> {
           icon: const Icon(Icons.link_off),
           title: const Text('Disconnect'),
           content: const Text(
-              'Are you sure you want to disconnect from the backend?'),
+            'Are you sure you want to disconnect from the backend?',
+          ),
+          // Both actions measured 32 px tall inside the dialog — under the
+          // 44 px touch target. A button style's minimumSize is reduced
+          // again by the compact dialog density, so pin the layout box
+          // itself to 44 px.
           actions: [
-            TextButton(
-              onPressed: () {
-                // Ignore a same-frame second tap on Cancel (see
-                // [_isDisconnectCancelling]): the first pop is still settling,
-                // so a second one would target the dashboard below this dialog
-                // and leave the app on a blank screen. The flag is cleared in
-                // `finally` once the dialog route has closed.
-                if (_isDisconnectCancelling) return;
-                _isDisconnectCancelling = true;
-                Navigator.pop(ctx);
-              },
-              child: const Text('Cancel'),
+            SizedBox(
+              height: _dialogActionHeight,
+              child: TextButton(
+                onPressed: () {
+                  // Ignore a same-frame second tap on Cancel (see
+                  // [_isDisconnectCancelling]): the first pop is still settling,
+                  // so a second one would target the dashboard below this dialog
+                  // and leave the app on a blank screen. The flag is cleared in
+                  // `finally` once the dialog route has closed.
+                  if (_isDisconnectCancelling) return;
+                  _isDisconnectCancelling = true;
+                  Navigator.pop(ctx);
+                },
+                child: const Text('Cancel'),
+              ),
             ),
-            FilledButton(
-              onPressed: () {
-                // Ignore a same-frame second tap on Confirm: it would pop the
-                // route below this dialog (the first pop is still settling)
-                // and run the destructive disconnect callback twice. See
-                // [_isDisconnectConfirmed]. The flag is cleared in `finally`
-                // below once the dialog route has closed.
-                if (_isDisconnectConfirmed) return;
-                _isDisconnectConfirmed = true;
-                Navigator.pop(ctx);
-                widget.onDisconnect();
-              },
-              child: const Text('Disconnect'),
+            SizedBox(
+              height: _dialogActionHeight,
+              child: FilledButton(
+                onPressed: () {
+                  // Ignore a same-frame second tap on Confirm: it would pop the
+                  // route below this dialog (the first pop is still settling)
+                  // and run the destructive disconnect callback twice. See
+                  // [_isDisconnectConfirmed]. The flag is cleared in `finally`
+                  // below once the dialog route has closed.
+                  if (_isDisconnectConfirmed) return;
+                  _isDisconnectConfirmed = true;
+                  Navigator.pop(ctx);
+                  widget.onDisconnect();
+                },
+                child: const Text('Disconnect'),
+              ),
             ),
           ],
         ),
@@ -1485,12 +1514,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               // a RenderFlex error — the same crash `_detailRow` (and the
               // connect card's `_infoRow`) guard against below. Let the name
               // flex and ellipsise so the dialog title can never overflow.
-              Expanded(
-                child: Text(
-                  a.name,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
+              Expanded(child: Text(a.name, overflow: TextOverflow.ellipsis)),
             ],
           ),
         ),
@@ -1519,7 +1543,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   _detailRow('Model', AppDisplayLabel.modelRef(a.modelRef)),
                 if (a.backupModelRef != null)
                   _detailRow(
-                      'Backup', AppDisplayLabel.modelRef(a.backupModelRef)),
+                    'Backup',
+                    AppDisplayLabel.modelRef(a.backupModelRef),
+                  ),
                 _detailRow('Past Actions', '${a.maxPastActions}'),
                 // The backend includes `created_at` and `updated_at` on every
                 // agent record, and the runtime parser already reads them into
@@ -1562,15 +1588,17 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 // summaries/content cannot blow up the layout at narrow widths
                 // or large OS text scaling.
                 const Divider(),
-                Text('Recent Activity',
-                    style: Theme.of(context).textTheme.labelLarge),
+                Text(
+                  'Recent Activity',
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
                 const SizedBox(height: 4),
                 if (runtime.recentActions.isEmpty)
                   Text(
                     'No recent activity',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   )
                 else
                   ...runtime.recentActions.map(_activityRow),
@@ -1592,8 +1620,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   Text(
                     'No notes',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   )
                 else
                   ...runtime.notes.map(_noteRow),
@@ -1614,8 +1642,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   Text(
                     'No alarms',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   )
                 else
                   ...runtime.alarms.map(_alarmRow),
@@ -1628,22 +1656,26 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 // overflow-safe pattern as Recent Activity, with an in-place
                 // empty state for agents that have no tabs open.
                 const Divider(),
-                Text('Open Tabs',
-                    style: Theme.of(context).textTheme.labelLarge),
+                Text(
+                  'Open Tabs',
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
                 const SizedBox(height: 4),
                 if (runtime.openTabs.isEmpty)
                   Text(
                     'No open tabs',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(context).colorScheme.onSurfaceVariant,
-                        ),
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   )
                 else
                   ...runtime.openTabs.map(_tabRow),
                 if (runtime.latestDiary != null) ...[
                   const Divider(),
-                  Text('Latest Diary',
-                      style: Theme.of(context).textTheme.labelLarge),
+                  Text(
+                    'Latest Diary',
+                    style: Theme.of(context).textTheme.labelLarge,
+                  ),
                   const SizedBox(height: 4),
                   // The backend truncates `latest_diary` to ~200 chars, but that
                   // slice is arbitrary prose and can be a single unbreakable
@@ -1761,8 +1793,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium
-                      ?.copyWith(fontWeight: FontWeight.w600),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 if (showContent) ...[
                   const SizedBox(height: 2),
@@ -1814,8 +1847,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.sticky_note_2_outlined,
-              size: 16, color: theme.colorScheme.primary),
+          Icon(
+            Icons.sticky_note_2_outlined,
+            size: 16,
+            color: theme.colorScheme.primary,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -1825,8 +1861,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   headline,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium
-                      ?.copyWith(fontWeight: FontWeight.w600),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 if (showContent) ...[
                   const SizedBox(height: 2),
@@ -1896,8 +1933,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   headline,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium
-                      ?.copyWith(fontWeight: FontWeight.w600),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 if (timeLabel.isNotEmpty) ...[
                   const SizedBox(height: 2),
@@ -1965,8 +2003,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: theme.textTheme.bodyMedium
-                      ?.copyWith(fontWeight: FontWeight.w600),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 if (appId.isNotEmpty && appId != title) ...[
                   const SizedBox(height: 2),
@@ -2043,8 +2082,8 @@ class _DashboardScreenState extends State<DashboardScreen> {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
           ],
         ),
@@ -2093,135 +2132,235 @@ class _DashboardScreenState extends State<DashboardScreen> {
         message: _loading
             ? ''
             : _error != null
-                ? 'Failed to load dashboard'
-                : _runtimes.isEmpty
-                    ? 'No agents configured'
-                    : 'Dashboard loaded',
+            ? 'Failed to load dashboard'
+            : _runtimes.isEmpty
+            ? 'No agents configured'
+            : 'Dashboard loaded',
         child: _loading
             ? const DashboardShimmer()
             : _error != null
-                // Backend failures are surfaced through friendlyFetchError, but
-                // an ApiException's backend `detail` passes through and can still
-                // embed a long body (e.g. a verbose validation message). ErrorWithRetry
-                // is a non-scrolling Center → Column, so an unbounded message
-                // overflows the viewport at narrow widths or large OS text scaling
-                // and can push its Retry button off-screen — a dead-end with no
-                // way to retry. main.dart already wraps its init error this way;
-                // do the same here so Retry always stays reachable.
-                ? SingleChildScrollView(
-                    child: ErrorWithRetry(
-                      message: _error!,
-                      onRetry: _load,
-                    ),
-                  )
-                : _runtimes.isEmpty
-                    // The empty state used to be a bare Center with no way to
-                    // re-fetch: an empty snapshot (e.g. a transient backend
-                    // hiccup that returned no agents, or agents added from
-                    // another client) left the user with only "Open Settings".
-                    // Route that recovery through Settings just to trigger the
-                    // reload on return is indirect and non-obvious. Give the
-                    // empty state the same pull-to-refresh as the populated list,
-                    // plus an explicit Refresh button for discoverability.
-                    // [_refresh] awaits a real fetch and surfaces failures in a
-                    // SnackBar, so a retry never blanks the accessible state.
-                    ? LayoutBuilder(
-                        builder: (context, constraints) => RefreshIndicator(
-                          onRefresh: _refresh,
-                          child: SingleChildScrollView(
-                            // Always scrollable so the pull gesture works even
-                            // though there is no content to scroll normally.
-                            physics: const AlwaysScrollableScrollPhysics(),
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(minHeight: constraints.maxHeight),
-                              child: Center(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(Icons.smart_toy_outlined,
-                                        size: 64, color: Theme.of(context).colorScheme.outline),
-                                    const SizedBox(height: 16),
-                                    Text('No agents configured',
-                                        style: Theme.of(context).textTheme.titleMedium),
-                                    const SizedBox(height: 8),
-                                    // UX-REVIEW #519: this CTA used to open
-                                    // Settings at Connection (index 0) while the
-                                    // copy told the user to go to Agents — a
-                                    // partial dead-end where the destination had
-                                    // to be discovered unaided. `_openSettings`
-                                    // now deep-links to the Agents tab, so the
-                                    // instruction and the landing page agree.
-                                    Text('Create agents in Settings to get started',
-                                        textAlign: TextAlign.center,
-                                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                              color: Theme.of(context).colorScheme.onSurfaceVariant,
-                                            )),
-                                    const SizedBox(height: 16),
-                                    FilledButton.icon(
-                                      icon: const Icon(Icons.settings),
-                                      label: const Text('Open Settings'),
-                                      onPressed: () => _openSettings(
-                                        tab: SettingsScreen.agentsTabIndex,
-                                      ),
-                                    ),
-                                    TextButton.icon(
-                                      icon: const Icon(Icons.refresh, size: 18),
-                                      label: Text(_isRefreshing
-                                          ? 'Refreshing...'
-                                          : 'Refresh'),
-                                      onPressed: _isRefreshing ? null : _refresh,
-                                    ),
-                                  ],
-                                ),
+            // Backend failures are surfaced through friendlyFetchError, but
+            // an ApiException's backend `detail` passes through and can still
+            // embed a long body (e.g. a verbose validation message). ErrorWithRetry
+            // is a non-scrolling Center → Column, so an unbounded message
+            // overflows the viewport at narrow widths or large OS text scaling
+            // and can push its Retry button off-screen — a dead-end with no
+            // way to retry. main.dart already wraps its init error this way;
+            // do the same here so Retry always stays reachable.
+            ? SingleChildScrollView(
+                child: ErrorWithRetry(message: _error!, onRetry: _load),
+              )
+            : _runtimes.isEmpty
+            // The empty state used to be a bare Center with no way to
+            // re-fetch: an empty snapshot (e.g. a transient backend
+            // hiccup that returned no agents, or agents added from
+            // another client) left the user with only "Open Settings".
+            // Route that recovery through Settings just to trigger the
+            // reload on return is indirect and non-obvious. Give the
+            // empty state the same pull-to-refresh as the populated list,
+            // plus an explicit Refresh button for discoverability.
+            // [_refresh] awaits a real fetch and surfaces failures in a
+            // SnackBar, so a retry never blanks the accessible state.
+            ? LayoutBuilder(
+                builder: (context, constraints) => RefreshIndicator(
+                  onRefresh: _refresh,
+                  child: SingleChildScrollView(
+                    // Always scrollable so the pull gesture works even
+                    // though there is no content to scroll normally.
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: constraints.maxHeight,
+                      ),
+                      child: Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.smart_toy_outlined,
+                              size: 64,
+                              color: Theme.of(context).colorScheme.outline,
+                            ),
+                            const SizedBox(height: 16),
+                            Text(
+                              'No agents configured',
+                              style: Theme.of(context).textTheme.titleMedium,
+                            ),
+                            const SizedBox(height: 8),
+                            // UX-REVIEW #519: this CTA used to open
+                            // Settings at Connection (index 0) while the
+                            // copy told the user to go to Agents — a
+                            // partial dead-end where the destination had
+                            // to be discovered unaided. `_openSettings`
+                            // now deep-links to the Agents tab, so the
+                            // instruction and the landing page agree.
+                            Text(
+                              'Create agents in Settings to get started',
+                              textAlign: TextAlign.center,
+                              style: Theme.of(context).textTheme.bodyMedium
+                                  ?.copyWith(
+                                    color: Theme.of(
+                                      context,
+                                    ).colorScheme.onSurfaceVariant,
+                                  ),
+                            ),
+                            const SizedBox(height: 16),
+                            FilledButton.icon(
+                              icon: const Icon(Icons.settings),
+                              label: const Text('Open Settings'),
+                              onPressed: () => _openSettings(
+                                tab: SettingsScreen.agentsTabIndex,
                               ),
                             ),
-                          ),
-                        ),
-                      )
-                    : RefreshIndicator(
-                        onRefresh: _refresh,
-                        child: ListView.builder(
-                          // Pull-to-refresh is the only way to re-fetch agents
-                          // from the populated dashboard — the app bar offers
-                          // Stats/Settings/Disconnect but no Refresh action. With
-                          // a short list (a single card, or a few cards on a tall
-                          // display) the content is shorter than the viewport, so
-                          // default scroll physics give no overscroll for the
-                          // drag: RefreshIndicator never sees the gesture and the
-                          // advertised refresh silently does nothing, leaving a
-                          // stale agent list with no way to re-fetch — a dead-end
-                          // the user cannot escape except by reopening the app.
-                          // Always allow scrolling so the pull gesture is
-                          // recognized at any content height, mirroring the stats
-                          // list and this screen's own refreshable empty state.
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          padding: const EdgeInsets.only(top: 8, bottom: 24),
-                          itemCount: _runtimes.length,
-                          itemBuilder: (context, index) {
-                            final r = _runtimes[index];
-                            return AgentCard(
-                              runtime: r,
-                              onStatusChange: _setAgentStatus,
-                              onTap: () => _showAgentDetail(r),
-                              onViewContext: () => _viewContext(r),
-                              isBusy: _busyAgentIds.contains(r.agent.agentId),
-                            );
-                          },
+                            TextButton.icon(
+                              icon: const Icon(Icons.refresh, size: 18),
+                              label: Text(
+                                _isRefreshing ? 'Refreshing...' : 'Refresh',
+                              ),
+                              onPressed: _isRefreshing ? null : _refresh,
+                            ),
+                          ],
                         ),
                       ),
+                    ),
+                  ),
+                ),
+              )
+            : Column(
+                children: [
+                  Expanded(
+                    child: RefreshIndicator(
+                      onRefresh: _refresh,
+                      child: ListView.builder(
+                        // Pull-to-refresh is the only way to re-fetch agents
+                        // from the populated dashboard — the app bar offers
+                        // Stats/Settings/Disconnect but no Refresh action. With
+                        // a short list (a single card, or a few cards on a tall
+                        // display) the content is shorter than the viewport, so
+                        // default scroll physics give no overscroll for the
+                        // drag: RefreshIndicator never sees the gesture and the
+                        // advertised refresh silently does nothing, leaving a
+                        // stale agent list with no way to re-fetch — a dead-end
+                        // the user cannot escape except by reopening the app.
+                        // Always allow scrolling so the pull gesture is
+                        // recognized at any content height, mirroring the stats
+                        // list and this screen's own refreshable empty state.
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.only(top: 8, bottom: 24),
+                        itemCount: _runtimes.length,
+                        itemBuilder: (context, index) {
+                          final r = _runtimes[index];
+                          return AgentCard(
+                            runtime: r,
+                            onStatusChange: _setAgentStatus,
+                            onTap: () => _showAgentDetail(r),
+                            onViewContext: () => _viewContext(r),
+                            isBusy: _busyAgentIds.contains(r.agent.agentId),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+                  _PageFooter(
+                    backendInfo: widget.backendService.backendInfo,
+                    backendUrl: widget.backendService.currentUrl,
+                  ),
+                ],
+              ),
       ),
     );
   }
 }
 
+/// Quiet page footer that closes the dashboard.
+///
+/// With a one-agent fleet the card list and its summary ended around a third
+/// of the viewport, leaving ~500 px of bare background under them at
+/// 1440×900 — the page read as still loading (findings-visual #1). Centring
+/// the stack was tried and rejected: it moved the dead band under the app bar,
+/// where it looked even more like an unfinished load. A page footer is page
+/// chrome, not content: it sits on the viewport floor, states only facts the
+/// dashboard already has (the connected backend's name, version and URL), and
+/// gives the background a deliberate end without inventing a second world.
+class _PageFooter extends StatelessWidget {
+  final BackendInfo? backendInfo;
+  final String? backendUrl;
+
+  const _PageFooter({this.backendInfo, this.backendUrl});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final version = backendInfo?.version.trim() ?? '';
+    final url = backendUrl?.trim() ?? '';
+    final label = version.isEmpty
+        ? 'Connected · Cognithor API'
+        : 'Connected · Cognithor API v$version';
+    final style = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+      fontSize: 12,
+    );
+    return Container(
+      width: double.infinity,
+      decoration: BoxDecoration(
+        border: Border(
+          top: BorderSide(
+            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.5),
+          ),
+        ),
+      ),
+      padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
+      // One line where it fits. The label plus host measures ~346 px inside
+      // the 20 px gutters, so from 390 px up it sits on one line. Below that
+      // the host used to be dropped entirely (VUX63 §10 kept the line short,
+      // but VUX64 §9 then found the endpoint silently missing at 360): the
+      // connected URL is world state, and which backend the page is talking to
+      // must stay on screen. Narrower widths wrap the host onto a second
+      // centred line. The label does not carry a trailing `·` for the wrap
+      // (VUX65 §9): a separator left at the end of the first line and nothing
+      // after it on the second read as a typo, so the two lines are simply two
+      // centred clauses, exactly like the gap-joined pair on one wide line.
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 12,
+        runSpacing: 2,
+        children: [
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: const BoxDecoration(
+                  color: Color(0xFF2E7D32),
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(label, style: style),
+            ],
+          ),
+          if (url.isNotEmpty) Text(url, style: style),
+        ],
+      ),
+    );
+  }
+}
+
+/// Closing panel for the dashboard list.
+///
+/// A fleet of one agent left most of the page as a bare gradient with no next
+/// step (VUX9-06). This follows the Agent World empty-state pattern — icon,
+/// title, one explanatory sentence, actions — and summarizes the statuses
+/// already present in the fetched snapshot. It deliberately adds no new
+/// backend call and no live claim: the numbers are the same ones rendered on
+/// the cards above.
 class _AgentContextDialog extends StatefulWidget {
   final String agentName;
   final Future<Map<String, dynamic>> Function() load;
 
-  const _AgentContextDialog({
-    required this.agentName,
-    required this.load,
-  });
+  const _AgentContextDialog({required this.agentName, required this.load});
 
   @override
   State<_AgentContextDialog> createState() => _AgentContextDialogState();
@@ -2378,10 +2517,8 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
     final text = raw.replaceFirst('T', ' ').replaceFirst(RegExp(r'\.\d+'), '');
     final zone = RegExp(r'(Z|[+-]\d{2}:?\d{2})$').firstMatch(text)?.group(1);
     if (zone == null) return text;
-    final label = (zone == 'Z' ||
-            zone == '+00:00' ||
-            zone == '+0000' ||
-            zone == '-00:00')
+    final label =
+        (zone == 'Z' || zone == '+00:00' || zone == '+0000' || zone == '-00:00')
         ? 'UTC'
         : zone;
     return '${text.substring(0, text.length - zone.length).trimRight()} $label';
@@ -2393,180 +2530,224 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
     // unnamed dialog (UX-REVIEW #309). Name it for the agent whose context it
     // shows. `namesRoute` alone needs no explicit child nodes, so the visible
     // header text and the Close/Retry actions stay individually reachable.
-    return Semantics(
-      role: SemanticsRole.dialog,
-      namesRoute: true,
-      label: 'Context — ${widget.agentName}',
-      child: Dialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 40),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
-              decoration: BoxDecoration(
-                border: Border(
-                  bottom: BorderSide(color: Theme.of(context).dividerColor),
-                ),
-              ),
-              child: Row(
-                children: [
-                  // Decorative glyph: the adjacent labelled header already
-                  // names the pane, so keep it out of the semantics tree
-                  // (UX-REVIEW #302) instead of announcing a stray "visibility".
-                  ExcludeSemantics(
-                    child: Icon(Icons.visibility,
-                        color: Theme.of(context).colorScheme.primary),
-                  ),
-                  const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Context — ${widget.agentName}',
-                    // Agent names come from the backend and are unbounded.
-                    // `Expanded` bounds the width, but a single unbreakable
-                    // name (no spaces) still overflows its box at narrow widths
-                    // or large OS text-scaling — the same RenderFlex crash the
-                    // agent detail dialog's title and the dashboard cards
-                    // already guard against. Ellipsise it here too so a long
-                    // name can never inflate this header and push the context
-                    // body (with its Retry / Close actions) out of reach.
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.close),
-                  // This dialog is pushed with `barrierDismissible: false`
-                  // (see [_viewContext]), so this button is its ONLY dismissal
-                  // path. Unlike every other IconButton in this file (the app
-                  // bar's Refresh/Stats/Settings/Disconnect all carry tooltips),
-                  // it had no label: sighted users got no hover hint that the
-                  // glyph closes the dialog, and screen readers announced a
-                  // context-free "button" for the one control that can get a
-                  // user out of a modal they cannot tap away. A tooltip names
-                  // the action for both audiences. Uses only the existing
-                  // button — no new widget (UX-REVIEW #62).
-                  tooltip: 'Close context',
-                  onPressed: _close,
-                ),
-              ],
+    // The dialog is deliberately not barrier-dismissible (a stray tap outside
+    // must not discard loaded context), but Escape is the standard "close this
+    // sheet" key and did nothing: ModalRoute only wires Escape through the
+    // barrier-tap dismissal path, so with barrierDismissible: false the only
+    // way out was the small X. Bind Escape explicitly while keeping the
+    // outside tap inert, and give the shortcut host the initial focus so it
+    // works without clicking the sheet first.
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () {
+          Navigator.of(context).maybePop();
+        },
+      },
+      child: Focus(
+        autofocus: true,
+        // A bare `Dialog` had no route name, so assistive tech announced an
+        // unnamed dialog (UX-REVIEW #309). Name it for the agent whose context it
+        // shows. `namesRoute` alone needs no explicit child nodes, so the visible
+        // header text and the Close/Retry actions stay individually reachable.
+        child: Semantics(
+          role: SemanticsRole.dialog,
+          namesRoute: true,
+          label: 'Context — ${widget.agentName}',
+          child: Dialog(
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
             ),
-          ),
-          Flexible(
-            // UX-REVIEW #403: the spinner -> content/error/empty swap was silent
-            // to assistive technology — "Loading context..." simply unmounted
-            // and nothing announced the outcome. A dedicated StateAnnouncer
-            // sibling speaks the new state while leaving the resolved content's
-            // own controls (SelectableText, Retry/Refresh, Close) fully operable;
-            // an ExcludeSemantics wrapper would strip them from the tree.
-            child: StateAnnouncer(
-              message: _loading
-                  ? 'Loading context…'
-                  : _error != null
-                      ? 'Failed to load context'
-                      : _content!.isEmpty
-                          ? 'Context is empty'
-                          : 'Context loaded',
-              child: _loading
-                ? Padding(
-                    padding: const EdgeInsets.all(40),
-                    child: Center(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          // UX-REVIEW #473: an indeterminate spinner loops
-                          // forever regardless of the OS "reduce motion"
-                          // setting. Freeze it to a static in-progress mark
-                          // under reduce motion; the StateAnnouncer above keeps
-                          // the single "Loading context…" live region, so no
-                          // second (or fabricated) progress is spoken.
-                          CircularProgressIndicator(
-                            value: AppMotion.resolvedProgress(context, null),
-                          ),
-                          const SizedBox(height: 16),
-                          const Text('Loading context...'),
-                        ],
+            insetPadding: const EdgeInsets.symmetric(
+              horizontal: 24,
+              vertical: 40,
+            ),
+            // Without this the dialog was a full-width Column: the empty state's
+            // expanding Center forced it to ~1543×826 at 1591×908, so three lines of
+            // copy floated in ~85 % empty surface. Bound the sheet to a reading
+            // size; content still scrolls inside the 480 px cap.
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 480, maxHeight: 640),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+                    decoration: BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(
+                          color: Theme.of(context).dividerColor,
+                        ),
                       ),
                     ),
-                  )
-                : _error != null
-                    // The context request's error can still carry a long
-                    // backend message (ApiException detail passes through the
-                    // friendly translation) inside a height-bounded Flexible,
-                    // so a long message overflows the dialog. Let it scroll so Retry is
-                    // never clipped out of reach, matching the dashboard and
-                    // stats error states.
-                    ? SingleChildScrollView(
-                        child: ErrorWithRetry(
-                          message: _error!,
-                          onRetry: _retry,
-                        ),
-                      )
-                    : _content!.isEmpty
-                        // An empty context used to be a bare, non-recoverable
-                        // label: an agent whose context had not been generated
-                        // yet (or was cleared) left the user with no way to
-                        // re-fetch without dismissing and reopening the dialog.
-                        // Give the empty state the same in-place refresh the
-                        // error state has, so a context generated moments after
-                        // the dialog opened can be picked up without losing
-                        // the dialog. [_retry] issues a fresh request through
-                        // the same provider the error-state Retry uses.
-                        ? Center(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text('Context is empty',
-                                    style: Theme.of(context).textTheme.bodyMedium),
-                                const SizedBox(height: 8),
-                                OutlinedButton.icon(
-                                  onPressed: _retry,
-                                  icon: const Icon(Icons.refresh, size: 18),
-                                  label: const Text('Refresh'),
-                                ),
-                              ],
-                            ),
-                          )
-                        : SingleChildScrollView(
-                            padding: const EdgeInsets.all(20),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                if (_lastUpdated != null)
-                                  Padding(
-                                    padding: const EdgeInsets.only(bottom: 8),
-                                    child: Text(
-                                      'Last updated: ${_AgentContextDialogState.formatContextTime(_lastUpdated)}',
-                                      // UX-REVIEW #213/#74: derive the metadata
-                                      // size from the text theme (bodySmall)
-                                      // instead of a raw fontSize: 11 literal.
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall
-                                          ?.copyWith(
-                                            color: Theme.of(context)
-                                                .colorScheme
-                                                .onSurfaceVariant,
-                                          ),
-                                    ),
-                                  ),
-                                // UX-REVIEW #80/#74: the context body used a
-                                // bare SelectableText with a hardcoded
-                                // `TextStyle(fontSize: 13, height: 1.5)`. The
-                                // shared [AppSelectableText] keeps it
-                                // selectable/copyable but takes its typography
-                                // from the `bodyMedium` text theme token and
-                                // its colour from the ambient ColorScheme, so
-                                // it follows the app theme and OS text scaling.
-                                AppSelectableText(_content!),
-                              ],
-                            ),
+                    child: Row(
+                      children: [
+                        // Decorative glyph: the adjacent labelled header already
+                        // names the pane, so keep it out of the semantics tree
+                        // (UX-REVIEW #302) instead of announcing a stray "visibility".
+                        ExcludeSemantics(
+                          child: Icon(
+                            Icons.visibility,
+                            color: Theme.of(context).colorScheme.primary,
                           ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Context — ${widget.agentName}',
+                            // Agent names come from the backend and are unbounded.
+                            // `Expanded` bounds the width, but a single unbreakable
+                            // name (no spaces) still overflows its box at narrow widths
+                            // or large OS text-scaling — the same RenderFlex crash the
+                            // agent detail dialog's title and the dashboard cards
+                            // already guard against. Ellipsise it here too so a long
+                            // name can never inflate this header and push the context
+                            // body (with its Retry / Close actions) out of reach.
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.close),
+                          // This dialog is pushed with `barrierDismissible: false`
+                          // (see [_viewContext]), so this button is its ONLY dismissal
+                          // path. Unlike every other IconButton in this file (the app
+                          // bar's Refresh/Stats/Settings/Disconnect all carry tooltips),
+                          // it had no label: sighted users got no hover hint that the
+                          // glyph closes the dialog, and screen readers announced a
+                          // context-free "button" for the one control that can get a
+                          // user out of a modal they cannot tap away. A tooltip names
+                          // the action for both audiences. Uses only the existing
+                          // button — no new widget (UX-REVIEW #62).
+                          tooltip: 'Close context',
+                          onPressed: _close,
+                        ),
+                      ],
+                    ),
+                  ),
+                  Flexible(
+                    // UX-REVIEW #403: the spinner -> content/error/empty swap was silent
+                    // to assistive technology — "Loading context..." simply unmounted
+                    // and nothing announced the outcome. A dedicated StateAnnouncer
+                    // sibling speaks the new state while leaving the resolved content's
+                    // own controls (SelectableText, Retry/Refresh, Close) fully operable;
+                    // an ExcludeSemantics wrapper would strip them from the tree.
+                    child: StateAnnouncer(
+                      message: _loading
+                          ? 'Loading context…'
+                          : _error != null
+                          ? 'Failed to load context'
+                          : _content!.isEmpty
+                          ? 'Context is empty'
+                          : 'Context loaded',
+                      child: _loading
+                          ? Padding(
+                              padding: const EdgeInsets.all(40),
+                              child: Center(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    // UX-REVIEW #473: an indeterminate spinner loops
+                                    // forever regardless of the OS "reduce motion"
+                                    // setting. Freeze it to a static in-progress mark
+                                    // under reduce motion; the StateAnnouncer above keeps
+                                    // the single "Loading context…" live region, so no
+                                    // second (or fabricated) progress is spoken.
+                                    CircularProgressIndicator(
+                                      value: AppMotion.resolvedProgress(
+                                        context,
+                                        null,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 16),
+                                    const Text('Loading context...'),
+                                  ],
+                                ),
+                              ),
+                            )
+                          : _error != null
+                          // The context request's error can still carry a long
+                          // backend message (ApiException detail passes through the
+                          // friendly translation) inside a height-bounded Flexible,
+                          // so a long message overflows the dialog. Let it scroll so Retry is
+                          // never clipped out of reach, matching the dashboard and
+                          // stats error states.
+                          ? SingleChildScrollView(
+                              child: ErrorWithRetry(
+                                message: _error!,
+                                onRetry: _retry,
+                              ),
+                            )
+                          : _content!.isEmpty
+                          // An empty context used to be a bare, non-recoverable
+                          // label: an agent whose context had not been generated
+                          // yet (or was cleared) left the user with no way to
+                          // re-fetch without dismissing and reopening the dialog.
+                          // Give the empty state the same in-place refresh the
+                          // error state has, so a context generated moments after
+                          // the dialog opened can be picked up without losing
+                          // the dialog. [_retry] issues a fresh request through
+                          // the same provider the error-state Retry uses.
+                          ? Center(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    'Context is empty',
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodyMedium,
+                                  ),
+                                  const SizedBox(height: 8),
+                                  OutlinedButton.icon(
+                                    onPressed: _retry,
+                                    icon: const Icon(Icons.refresh, size: 18),
+                                    label: const Text('Refresh'),
+                                  ),
+                                ],
+                              ),
+                            )
+                          : SingleChildScrollView(
+                              padding: const EdgeInsets.all(20),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  if (_lastUpdated != null)
+                                    Padding(
+                                      padding: const EdgeInsets.only(bottom: 8),
+                                      child: Text(
+                                        'Last updated: ${_AgentContextDialogState.formatContextTime(_lastUpdated)}',
+                                        // UX-REVIEW #213/#74: derive the metadata
+                                        // size from the text theme (bodySmall)
+                                        // instead of a raw fontSize: 11 literal.
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall
+                                            ?.copyWith(
+                                              color: Theme.of(
+                                                context,
+                                              ).colorScheme.onSurfaceVariant,
+                                            ),
+                                      ),
+                                    ),
+                                  // UX-REVIEW #80/#74: the context body used a
+                                  // bare SelectableText with a hardcoded
+                                  // `TextStyle(fontSize: 13, height: 1.5)`. The
+                                  // shared [AppSelectableText] keeps it
+                                  // selectable/copyable but takes its typography
+                                  // from the `bodyMedium` text theme token and
+                                  // its colour from the ambient ColorScheme, so
+                                  // it follows the app theme and OS text scaling.
+                                  AppSelectableText(_content!),
+                                ],
+                              ),
+                            ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-        ],
-      ),
+        ),
       ),
     );
   }

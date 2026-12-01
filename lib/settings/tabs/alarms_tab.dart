@@ -401,6 +401,11 @@ class _AlarmsTabState extends State<AlarmsTab> {
     if (ownerId == null) return;
     final idx = _alarms.indexWhere((a) => _alarmId(a) == alarmId);
     if (idx < 0) return;
+    final agentId = _selectedAgentId;
+    // The backend owner-scopes cancellation (`DELETE /alarms/{id}` requires
+    // `?agent_id=`; Issue #145) and answers 422 without it. Route through the
+    // typed service so the query param is always supplied.
+    if (agentId == null) return;
     final removed = _alarms.removeAt(idx);
     setState(() {});
     try {
@@ -492,9 +497,37 @@ class _AlarmsTabState extends State<AlarmsTab> {
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
                   : _alarms.isEmpty
-                      ? const Center(child: Text('No alarms'))
+                      // One floating sentence with no icon, no explanation
+                      // and no hint that the + button creates one
+                      // (VUX31-11). Follow the Agent World empty-state
+                      // pattern: icon, title, one sentence, next step.
+                      ? Center(
+                          child: Padding(
+                            padding: const EdgeInsets.all(32),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(Icons.alarm_off_outlined,
+                                    size: 48,
+                                    color: Theme.of(context).colorScheme.outline),
+                                const SizedBox(height: 12),
+                                Text('No alarms',
+                                    style: Theme.of(context).textTheme.titleMedium),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Nothing scheduled for this agent. Tap + to create its first alarm.',
+                                  textAlign: TextAlign.center,
+                                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                      ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        )
                       : ListView.builder(
-                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
+                          // Bottom inset clears the FAB (VUX31-09).
+                          padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
                           itemCount: _alarms.length,
                           itemBuilder: (context, index) {
                             final alarm = _alarms[index];
@@ -550,6 +583,7 @@ class _AlarmsTabState extends State<AlarmsTab> {
           bottom: 16,
           child: FloatingActionButton(
             heroTag: 'add_alarm',
+            tooltip: 'Create alarm',
             onPressed: _createAlarm,
             child: const Icon(Icons.add),
           ),

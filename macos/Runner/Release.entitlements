@@ -10,5 +10,7 @@
 	     and credentials are valid (the macOS counterpart of Android INTERNET). -->
 	<key>com.apple.security.network.client</key>
 	<true/>
+	<key>com.apple.security.device.camera</key>
+	<true/>
 </dict>
 </plist>

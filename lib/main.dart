@@ -4,7 +4,6 @@ import 'services/backend_service.dart';
 import 'services/cache_service.dart';
 import 'services/data_preloader.dart';
 import 'onboarding_screens/connect_screen.dart';
-import 'reuseable_widgets/setup_dialog.dart';
 import 'reuseable_widgets/error_with_retry.dart';
 import 'dashboard/dashboard_screen.dart';
 import 'dashboard/friendly_error.dart';
@@ -677,7 +676,7 @@ class _MyAppState extends State<MyApp> {
                       backendService: _backendService,
                       onDisconnect: _onDisconnect,
                     )
-                  : SetupDialog(
+                  : _OnboardingBackdrop(
                       child: ConnectContent(
                         backendService: _backendService,
                         onConnected: _onConnected,
@@ -698,6 +697,71 @@ class _MyAppState extends State<MyApp> {
                       ),
                     ),
             ),
+    );
+  }
+}
+
+/// The soft primary/tertiary wash shared by the startup splash and the
+/// onboarding gate, so the first frame after the engine boots belongs to the
+/// same branded surface as the connect card.
+BoxDecoration _brandedWash(ColorScheme scheme) {
+  return BoxDecoration(
+    gradient: LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [
+        scheme.primaryContainer.withValues(alpha: 0.55),
+        scheme.surface,
+        scheme.tertiaryContainer.withValues(alpha: 0.35),
+      ],
+      stops: const [0.0, 0.55, 1.0],
+    ),
+  );
+}
+
+/// Full-screen welcome surface for the unauthenticated gate.
+///
+/// The previous gate was a `SetupDialog` — a `Colors.black54` scrim with
+/// nothing behind it — so the first thing a new user saw was a flat grey
+/// screen with a card floating in a void. Render a branded backdrop instead
+/// (a soft primary/tertiary wash over the theme surface) with the same
+/// 440px card, so onboarding reads as an intentional welcome page in both
+/// light and dark themes. Behaviour is unchanged: back is still blocked.
+class _OnboardingBackdrop extends StatelessWidget {
+  final Widget child;
+
+  const _OnboardingBackdrop({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return PopScope(
+      canPop: false,
+      child: Scaffold(
+        backgroundColor: scheme.surface,
+        body: DecoratedBox(
+          decoration: _brandedWash(scheme),
+          child: SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: Card(
+                  margin: const EdgeInsets.all(24),
+                  elevation: 12,
+                  shadowColor: scheme.shadow.withValues(alpha: 0.20),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 32,
+                      vertical: 36,
+                    ),
+                    child: child,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

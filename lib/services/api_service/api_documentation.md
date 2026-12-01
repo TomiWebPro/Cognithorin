@@ -490,6 +490,7 @@ route addition or removal detectable as a drift in one place.
 | A | PUT | `/agents/{agent_id}/apps/{app_id}/enable` | `AppService.enableApp()` |
 | A | PUT | `/agents/{agent_id}/apps/{app_id}/disable` | `AppService.disableApp()` |
 | A | PUT | `/agents/{agent_id}/apps/{app_id}/config` | `AppService.setAppConfig()` |
+| A | POST | `/agents/{agent_id}/apps/{app_id}/actions/{action}` | `AppService.runHumanAction()` | Body: `params`; #354 human-action gateway (allowlist: `agent_mail` inbox/sent/read/ack/send/reply, `agent_chat` poll/send) |
 | A | PATCH | `/tabs/{tab_id}/persist` | `AppService.toggleTabPersistence()` |
 | A | GET | `/tabs` | `AppService.getTabsInfo()` / `getTabsInfoTyped()` |
 | A | GET | `/agents/{agent_id}/tabs` | `AppService.getAgentTabs(agentId)` |
@@ -501,6 +502,9 @@ route addition or removal detectable as a drift in one place.
 | A | POST | `/agents` | `AgentService.createAgent()` / `createAgentTyped()` |
 | A | PUT | `/agents/{agent_id}` | `AgentService.updateAgent()` / `updateAgentTyped()` |
 | A | DELETE | `/agents/{agent_id}` | `AgentService.deleteAgent(agentId)` |
+| A | POST | `/agents/{agent_id}/runs` | `RunService.startRun(agentId, goal: ...)` |
+| A | GET | `/agents/{agent_id}/runs/{run_id}` | `RunService.getRun(agentId, runId)` |
+| A | POST | `/agents/{agent_id}/runs/{run_id}/cancel` | `RunService.cancelRun(agentId, runId)` |
 | A | GET | `/settings` | `SettingsService.getSettings()` / `getSettingsTyped()` |
 | A | PUT | `/settings` | `SettingsService.updateSettings()` / `updateSettingsTyped()` |
 | A | GET | `/settings/users` | `SettingsService.getUsers()` / `getUsersTyped()` |
@@ -864,6 +868,9 @@ if it were the real key. `secret_key` is never writable through `/settings`.
 | POST | `/agents` | `AgentService.createAgent(body)` / `AgentService.createAgentTyped(mutation)` | Body keys: `name` (required), `context_window`, `model_ref`, `backup_model_ref`, `max_past_actions`, `agent_can_change_max_past_actions`, `show_time` → `AgentRecord` |
 | PUT | `/agents/{agent_id}` | `AgentService.updateAgent(agentId, body)` / `AgentService.updateAgentTyped(agentId, mutation)` | Partial update of the same keys plus `status` → `AgentRecord` |
 | DELETE | `/agents/{agent_id}` | `AgentService.deleteAgent(agentId)` | Returns `DeleteResult` (`deleted`) |
+| POST | `/agents/{agent_id}/runs` | `RunService.startRun(agentId, goal:, ...)` | Body keys: `goal` (required), `system_prompt`, `temperature`, `max_tokens`, `max_turns`, `timeout_seconds` (all bounded server-side) → `AgentRunRecord` (fixed run fields plus the flat turn-loop summary) |
+| GET | `/agents/{agent_id}/runs/{run_id}` | `RunService.getRun(agentId, runId)` | → `AgentRunRecord` |
+| POST | `/agents/{agent_id}/runs/{run_id}/cancel` | `RunService.cancelRun(agentId, runId)` | → `AgentRunRecord` (`cancel_requested: true`) |
 
 `AgentMutation` is the typed request payload for the two agent write routes,
 mirroring `AppManifest` for `POST /apps`. Its `toCreateJson()` emits exactly the

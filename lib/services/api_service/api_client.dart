@@ -194,16 +194,6 @@ class ApiClient {
   /// credentials" — safe to silently re-login) from a single-session
   /// supersession ("Token superseded by another login" — re-logging in would
   /// bump `token_version` and kick the other session out, causing a ping-pong).
-  ///
-  /// [token] is the JWT the *request* was actually sent with, recovered from
-  /// the response's originating request headers. Several authenticated calls
-  /// can be in flight when a token is rotated (recovery, refresh, re-login); a
-  /// 401 that arrives afterwards belongs to the old token and is stale. Passing
-  /// its token lets the connection layer discard such 401s the same way its
-  /// `/users/me` health probe discards a response whose `probeToken` no longer
-  /// matches — without it, a late 401 would spawn a duplicate recovery (each
-  /// `POST /token` bumps `token_version` and supersedes the freshly installed
-  /// JWT) or clear a valid session on a stale supersession detail.
   void Function(String message, String? token)? onUnauthorized;
 
   /// Notified every time [setToken] installs or clears the JWT.

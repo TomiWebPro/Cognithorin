@@ -1,80 +1,81 @@
 # Cognithor Frontend
 
-This is the official GUI for [Project Cognithor](https://github.com/TomiWebPro/Cognithor) — a unified gateway for routing requests to multiple LLM providers (OpenAI, Anthropic, OpenRouter, Ollama, and custom endpoints).
+The official Flutter GUI for [Project Cognithor](https://github.com/TomiWebPro/Cognithor)
+— a unified gateway for routing requests to multiple LLM providers (OpenAI,
+Anthropic, OpenRouter, Ollama, and custom endpoints).
 
-Built with Flutter.
+The app talks to the Cognithor REST API: it logs in with a JWT, lists agents,
+shows each agent's world (open tabs, rebuilt context, notes, diary, simulated
+time and alarms), and edits settings, providers, models and app installs.
 
 > **Frontend product vision:** [VISION.md](./VISION.md)
 > Cognithorin is the human-facing agent-world observer and communication surface: live inference, complete agent state, mailbox, UI equivalents for communication tools, per-app settings, and existing confirmation gates—not merely an admin panel or chat client.
 
 ---
 
-# Cognithor
+## Requirements
 
-Backend API server and CLI for managing and routing requests to multiple LLM providers (OpenAI, Anthropic, OpenRouter, Ollama, and custom endpoints). Provides a unified gateway with encrypted payloads, JWT authentication, and optional SQLCipher-encrypted databases.
-
-This project is an independent re-implementation of the concepts from the original [Cognithor project](https://github.com/Alex8791-cyber/cognithor), built from a different architecture. No code/implementations were cloned from the original project.
-
-## Features
-
-- **FastAPI REST server** with JWT authentication (OAuth2 password bearer)
-- **Transparent AES-256-GCM payload encryption** — key derived from JWT via SHA-256
-- **Data-driven LLM provider configuration** — add new providers via DB insert, no code changes
-- **Multi-provider routing** — single, fallback chain, or round-robin
-- **Model testing & health monitoring** — per-model availability tracking
-- **Optional SQLCipher-encrypted SQLite databases/new** — key from env var → OS keyring → fallback
-- **Structured logging** to SQLite (error/warning/notify/normal-operation levels)
-- **Interactive CLI** for provider CRUD, model management, and connection info
-- **Onboarding passkey** with QR code for frontend setup
-- **Single-session enforcement** — each login bumps a token version, superseding old sessions
+- Flutter 3.47+ (stable) and Dart 3.12+
+- A running Cognithor backend (default `http://localhost:4464`)
 
 ## Quickstart
 
 ```bash
-python onboarding/setup.py init --no-encrypt   # create DBs & seed defaults
-python -m api_service.main                      # start API server on 0.0.0.0:4464
-# or
-python -m api_service.main -i                   # interactive CLI menu
+flutter pub get
+
+# Web (recommended for desktop review)
+flutter run -d chrome --web-port 8901
+
+# Or build a release bundle and serve it
+flutter build web --release
+python3 -m http.server 8901 --directory build/web
 ```
 
-## Architecture
+Open the page and either let auto-detect find the backend, enter its host/port
+in **Manual Entry**, or paste the backend's onboarding passkey. On an HTTPS page
+an entered host/port is probed over HTTPS, and a full `https://host:port`
+address is kept as typed.
+
+> Browsers block mixed content: if the UI is served over HTTPS, the backend must
+> also be reachable over HTTPS (for example behind a reverse proxy that serves
+> the bundle and forwards API paths to the backend on one origin).
+
+## Build targets
+
+```bash
+flutter build web --release        # build/web
+flutter build linux --release      # desktop
+flutter build apk --release        # Android (release config still pending)
+```
+
+## Checks
+
+```bash
+flutter analyze lib
+flutter test
+```
+
+## Repository layout
 
 ```
-┌─────────────────────────────────────────────────────────────┐
-│  api_service/  — FastAPI server, JWT auth, encryption MW   │
-│    ├── main.py           — App creation, CLI entry point   │
-│    ├── auth.py           — JWT create/validate, OAuth2     │
-│    ├── middleware.py     — Transparent AES-GCM encryption  │
-│    ├── encryption.py     — derive_key, encrypt/decrypt     │
-│    ├── database.py       — ApiConfigManager (config+users) │
-│    ├── cli_launcher.py   — Interactive management CLI      │
-│    └── routers/          — Endpoints for all CRUD ops      │
-├─────────────────────────────────────────────────────────────┤
-│  endpoint/  — LLM provider configuration & HTTP client     │
-│    ├── models.py         — ProviderRecord, Message, etc.   │
-│    ├── database.py       — Tracker (provider+usage DB)     │
-│    ├── config.py         — Env var / JSON config loading   │
-│    ├── providers.py      — HttpProvider (generic LLM call) │
-│    └── manager.py        — EndpointManager (chat, fallback)│
-├─────────────────────────────────────────────────────────────┤
-│  secure_db_service/  — SQLite wrapper with encryption      │
-│    ├── service.py        — SecureDbService (WAL, retry)    │
-│    └── key_manager.py    — Keyring-based encryption key mgt│
-├─────────────────────────────────────────────────────────────┤
-│  log_service/  — Structured SQLite logging                 │
-│    ├── database.py       — LogDatabase (log_entries table) │
-│    ├── models.py         — LogLevel, LogEntry              │
-│    └── service.py        — LogService (auto caller detect) │
-└─────────────────────────────────────────────────────────────┘
+lib/
+  dashboard/           Agent cards + Agent World (tabs, context, memory, time)
+  onboarding_screens/  Connect (manual / QR / passkey) and login
+  settings/            Agents, apps, models, providers, security, connection
+  services/            ApiClient, backend connection/health, cache, encryption
+web/                   Web shell assets
+test/                  Widget tests
+tool/                  Visual-check harness (visual_backend.py)
 ```
+
+## Documentation
+
+- [VISION.md](VISION.md) — product principles
+- [ACHIEVING_VISION.md](ACHIEVING_VISION.md) — capability roadmap
+- [CAPABILITY_PLUGIN_API.md](CAPABILITY_PLUGIN_API.md) — app/capability contract
+- [UX-REVIEW.md](UX-REVIEW.md) — running visual/UX review log
 
 ## License
 
-This project is licensed under the **MIT License with Geographic Use Restriction Addendum v1.0 (MIT + GURAv1)**.
-
-The MIT base license grants standard permissions, including the rights to use, copy, modify, merge, publish, distribute, sublicense, and sell the software. However, the GURAv1 addendum revokes these permissions for any individual or entity residing in, incorporated in, or operating within:
-
-- **Brazil**
-- States of **California**, **Texas**, **Utah**, **Louisiana**, **Colorado**, **Illinois**, **New York** (USA)
-
-See the [LICENSE](./LICENSE) file for full terms. The original Cognithor project is fully open source.
+MIT License with Geographic Use Restriction Addendum v1.0 (MIT + GURAv1).
+See [LICENSE](LICENSE) in the backend repository for the full terms.

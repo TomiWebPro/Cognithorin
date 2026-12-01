@@ -45,6 +45,10 @@ class _ConnectionTabState extends State<ConnectionTab> {
   String? _passkeyString;
   Uint8List? _passkeyQr;
   bool _loadingPasskey = false;
+  // The passkey decodes to the admin password, so it stays masked until the
+  // user explicitly reveals it (VUX31-02, VC31 crit 10). Copy still works
+  // while masked — revealing is only for visual inspection.
+  bool _passkeyVisible = false;
 
   // The backend's health router (GET /health/secured) is a live, authenticated
   // probe. The root info above is cached at connect time; this confirms the
@@ -737,21 +741,54 @@ class _ConnectionTabState extends State<ConnectionTab> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         const Text('Password', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                        TextButton.icon(
-                          onPressed: () => _copyToClipboard(_passkeyData!['password']?.toString() ?? '', 'Password'),
-                          icon: const Icon(Icons.copy, size: 14),
-                          label: const Text('Copy', style: TextStyle(fontSize: 12)),
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(horizontal: 4),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            // The masked placeholder was missing at narrow
+                            // widths, leaving Copy as the only affordance
+                            // (VUX31-02). Dots keep the secret-readable shape
+                            // at every width without exposing the value.
+                            Text(
+                              '••••••••',
+                              style: TextStyle(
+                                fontSize: 13,
+                                letterSpacing: 2,
+                                color: Theme.of(context).colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                            TextButton.icon(
+                              onPressed: () => _copyToClipboard(_passkeyData!['password']?.toString() ?? '', 'Password'),
+                              icon: const Icon(Icons.copy, size: 14),
+                              label: const Text('Copy', style: TextStyle(fontSize: 12)),
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(horizontal: 4),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
                     const Divider(height: 16),
                     if (_passkeyString != null) ...[
-                      const Text('Passkey', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text('Passkey', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                          TextButton.icon(
+                            onPressed: () => setState(() => _passkeyVisible = !_passkeyVisible),
+                            icon: Icon(_passkeyVisible ? Icons.visibility_off : Icons.visibility, size: 14),
+                            label: Text(_passkeyVisible ? 'Hide' : 'Reveal',
+                                style: const TextStyle(fontSize: 12)),
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(horizontal: 4),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                          ),
+                        ],
+                      ),
                       const SizedBox(height: 4),
                       Container(
                         width: double.infinity,
@@ -760,10 +797,22 @@ class _ConnectionTabState extends State<ConnectionTab> {
                           color: Theme.of(context).colorScheme.surfaceContainerHighest,
                           borderRadius: BorderRadius.circular(6),
                         ),
-                        child: SelectableText(
-                          _passkeyString!,
-                          style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
-                        ),
+                        child: _passkeyVisible
+                            ? SelectableText(
+                                _passkeyString!,
+                                style: const TextStyle(fontSize: 11, fontFamily: 'monospace'),
+                              )
+                            : Text(
+                                // Show only the shape while masked: a prefix
+                                // plus the length, so the row no longer
+                                // dominates the card with 8 lines of secret.
+                                '${_passkeyString!.substring(0, _passkeyString!.length.clamp(0, 8))}… (${_passkeyString!.length} chars, hidden)',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontFamily: 'monospace',
+                                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                                ),
+                              ),
                       ),
                       const SizedBox(height: 4),
                       Align(
@@ -968,4 +1017,5 @@ class _ConnectionTabState extends State<ConnectionTab> {
       ),
     );
   }
+
 }

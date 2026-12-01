@@ -258,7 +258,7 @@ class _ModelEntryState extends State<_ModelEntry> {
         builder: (ctx) => AlertDialog(
           title: Icon(
             available ? Icons.check_circle : Icons.error,
-            color: available ? Colors.green : Colors.red,
+            color: available ? const Color(0xFF1B5E20) : Theme.of(context).colorScheme.error,
             size: 40,
           ),
           content: Column(
@@ -280,7 +280,7 @@ class _ModelEntryState extends State<_ModelEntry> {
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
                   child: Text(error.toString(),
-                      style: const TextStyle(fontSize: 13, color: Colors.red)),
+                      style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.error)),
                 ),
             ],
           ),
@@ -299,13 +299,18 @@ class _ModelEntryState extends State<_ModelEntry> {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: ListTile(
         leading: IconButton(
           icon: Icon(
             _active ? Icons.check_circle : Icons.radio_button_unchecked,
-            color: _active ? Colors.green : Colors.grey,
+            // Raw green only reaches ~2.5:1 as a meaningful state signal
+            // (VUX31-03); same AA green as the agents list.
+            color: _active
+                ? const Color(0xFF1B5E20)
+                : theme.colorScheme.outline,
             size: 20,
           ),
           tooltip: _active

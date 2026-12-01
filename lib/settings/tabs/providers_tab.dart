@@ -240,6 +240,7 @@ class ProvidersTab extends StatelessWidget {
           bottom: 16,
           child: FloatingActionButton(
             heroTag: 'add_provider',
+            tooltip: 'Add provider',
             onPressed: onAdd,
             child: const Icon(Icons.add),
           ),

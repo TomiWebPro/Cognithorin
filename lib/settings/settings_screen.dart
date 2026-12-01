@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
+import 'package:shared_preferences/shared_preferences.dart';
 import '../services/api_service/api_client.dart';
 import '../services/api_service/provider_service.dart';
 import '../services/api_service/agent_service.dart';
@@ -94,15 +95,20 @@ class _SettingsScreenState extends State<SettingsScreen>
   late final SettingsService _settingsService;
   late final AppService _appService;
   late final TabController _tabController;
+
   /// Drives the permanently-mounted wide sidebar. On a short viewport the ten
   /// destinations can exceed the available height, so it needs its own scroll
   /// controller (and a discoverable scrollbar) to reach the lower items (UX-REVIEW #524).
   final ScrollController _sidebarScrollController = ScrollController();
+
   /// Stable identities for the sidebar destinations, so a tab change driven by
   /// a TabBarView swipe can scroll the newly selected item back into view.
-  final List<GlobalKey> _sidebarItemKeys =
-      List<GlobalKey>.generate(_settingsTabs.length, (_) => GlobalKey());
+  final List<GlobalKey> _sidebarItemKeys = List<GlobalKey>.generate(
+    _settingsTabs.length,
+    (_) => GlobalKey(),
+  );
   final DataCache _cache = DataCache.instance;
+
   /// Tab bodies are expensive: several start authenticated loads in initState.
   /// Keep a placeholder until the user first selects a destination, then retain
   /// that mounted body so switching tabs does not discard its local state.
@@ -116,7 +122,14 @@ class _SettingsScreenState extends State<SettingsScreen>
   final List<AgentRecord> _agents = [];
   final List<AppRecord> _apps = [];
   bool _loading = true;
+  // Below ~720 px the 200 px label rail leaves only ~150 px for the content
+  // pane (VUX31-01): words break per-character and the Reconnect/Disconnect
+  // buttons collapse to one letter per line. The rail auto-collapses to its
+  // 56 px icon form on narrow screens; the toggle below persists the user's
+  // explicit choice so re-entering Settings does not re-break the page.
+  static const _railPrefKey = 'settings:sidebarExpanded';
   bool _sidebarExpanded = true;
+
   String? _error;
 
   /// Whether each core list has completed at least one successful load (from
@@ -142,15 +155,18 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   /// Agent handed to a sibling tab when navigating from the Agents tab.
   String? _focusedAgentId;
+
   /// Bumped on every hand-off so re-selecting the same agent still re-focuses
   /// a tab whose dropdown the user changed in the meantime.
   int _focusToken = 0;
+
   /// Bumped whenever the Time tab successfully writes /time/config. The Alarms
   /// tab caches that config to validate agent-time alarms against the backend's
   /// clock; without this signal its hint, inline validator and ratio row would
   /// stay stale after a clock change made through the tab's own "Configure
   /// time" shortcut, rejecting genuinely future times (or accepting past ones).
   int _clockVersion = 0;
+
   /// Bumped when the Security tab successfully changes a backend setting it
   /// owns: the login password (mirrored into `frontend_password`, which drives
   /// the onboarding passkey/QR) as well as token expiry and DB encryption, all
@@ -172,8 +188,10 @@ class _SettingsScreenState extends State<SettingsScreen>
     _statsService = StatsService(widget.apiClient);
     _settingsService = SettingsService(widget.apiClient);
     _appService = AppService(widget.apiClient);
-    final initialTab =
-        widget.initialTabIndex.clamp(0, _settingsTabs.length - 1);
+    final initialTab = widget.initialTabIndex.clamp(
+      0,
+      _settingsTabs.length - 1,
+    );
     _tabController = TabController(
       length: _settingsTabs.length,
       vsync: this,
@@ -187,11 +205,14 @@ class _SettingsScreenState extends State<SettingsScreen>
     _tabController.addListener(_onTabChanged);
     _tryLoadFromCache();
     _loadAll();
+    _loadRailPref();
     widget.backendService.addListener(_onBackendChanged);
   }
 
   void _tryLoadFromCache() {
-    final cachedProviders = _cache.get<List<ProviderRecord>>('settings:providers');
+    final cachedProviders = _cache.get<List<ProviderRecord>>(
+      'settings:providers',
+    );
     final cachedAgents = _cache.get<List<AgentRecord>>('settings:agents');
     final cachedApps = _cache.get<List<AppRecord>>('settings:apps');
 
@@ -212,6 +233,16 @@ class _SettingsScreenState extends State<SettingsScreen>
         _loading = false;
       });
     }
+  }
+
+  Future<void> _loadRailPref() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final expanded = prefs.getBool(_railPrefKey);
+      if (expanded != null && mounted) {
+        setState(() => _sidebarExpanded = expanded);
+      }
+    } catch (_) {}
   }
 
   void _onTabChanged() {
@@ -651,7 +682,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                     TextFormField(
                       controller: nameCtrl,
                       decoration: const InputDecoration(
-                          labelText: 'Name', border: OutlineInputBorder(), isDense: true),
+                        labelText: 'Name',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
                       autofocus: true,
                       validator: (v) =>
                           v == null || v.trim().isEmpty ? 'Required' : null,
@@ -660,7 +694,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                     TextFormField(
                       controller: cwCtrl,
                       decoration: const InputDecoration(
-                          labelText: 'Context Window', border: OutlineInputBorder(), isDense: true),
+                        labelText: 'Context Window',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
                       keyboardType: TextInputType.number,
                       validator: (v) {
                         final value = int.tryParse(v?.trim() ?? '');
@@ -674,7 +711,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                     TextFormField(
                       controller: paCtrl,
                       decoration: const InputDecoration(
-                          labelText: 'Past Actions Limit (min 3)', border: OutlineInputBorder(), isDense: true),
+                        labelText: 'Past Actions Limit (min 3)',
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
                       keyboardType: TextInputType.number,
                       validator: (v) {
                         final value = int.tryParse(v?.trim() ?? '');
@@ -695,14 +735,23 @@ class _SettingsScreenState extends State<SettingsScreen>
                         // Expanding constrains the value to the field width.
                         isExpanded: true,
                         decoration: const InputDecoration(
-                            labelText: 'Primary Model', border: OutlineInputBorder(), isDense: true),
+                          labelText: 'Primary Model',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
                         items: [
-                          const DropdownMenuItem<String>(value: '', child: Text('(none)')),
+                          const DropdownMenuItem<String>(
+                            value: '',
+                            child: Text('(none)'),
+                          ),
                           for (final ref in modelRefs)
                             DropdownMenuItem<String>(
-                                value: ref,
-                                child: Text(ref,
-                                    style: Theme.of(ctx).textTheme.bodyMedium)),
+                              value: ref,
+                              child: Text(
+                                ref,
+                                style: Theme.of(ctx).textTheme.bodyMedium,
+                              ),
+                            ),
                         ],
                         onChanged: (v) =>
                             setDialogState(() => primaryModel = v ?? ''),
@@ -714,14 +763,23 @@ class _SettingsScreenState extends State<SettingsScreen>
                         // selected ref inside the field instead of overflowing.
                         isExpanded: true,
                         decoration: const InputDecoration(
-                            labelText: 'Backup Model', border: OutlineInputBorder(), isDense: true),
+                          labelText: 'Backup Model',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
                         items: [
-                          const DropdownMenuItem<String>(value: '', child: Text('(none)')),
+                          const DropdownMenuItem<String>(
+                            value: '',
+                            child: Text('(none)'),
+                          ),
                           for (final ref in modelRefs)
                             DropdownMenuItem<String>(
-                                value: ref,
-                                child: Text(ref,
-                                    style: Theme.of(ctx).textTheme.bodyMedium)),
+                              value: ref,
+                              child: Text(
+                                ref,
+                                style: Theme.of(ctx).textTheme.bodyMedium,
+                              ),
+                            ),
                         ],
                         onChanged: (v) =>
                             setDialogState(() => backupModel = v ?? ''),
@@ -732,31 +790,38 @@ class _SettingsScreenState extends State<SettingsScreen>
                         child: Text(
                           'No models available yet — add a provider to link models at creation.',
                           style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                                color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                              ),
+                            color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                          ),
                         ),
                       ),
                     SwitchListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
-                      title: Text('Agent can change past actions',
-                          style: Theme.of(ctx).textTheme.bodyMedium),
+                      title: Text(
+                        'Agent can change past actions',
+                        style: Theme.of(ctx).textTheme.bodyMedium,
+                      ),
                       value: canChangePa,
                       onChanged: (v) => setDialogState(() => canChangePa = v),
                     ),
                     SwitchListTile(
                       dense: true,
                       contentPadding: EdgeInsets.zero,
-                      title: Text('Time tab',
-                          style: Theme.of(ctx).textTheme.bodyMedium),
+                      title: Text(
+                        'Time tab',
+                        style: Theme.of(ctx).textTheme.bodyMedium,
+                      ),
                       value: showTime,
                       onChanged: (v) => setDialogState(() => showTime = v),
                     ),
                     if (error != null) ...[
                       const SizedBox(height: 8),
-                      Text('Failed to create agent: $error',
-                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                              color: Theme.of(ctx).colorScheme.error)),
+                      Text(
+                        'Failed to create agent: $error',
+                        style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(ctx).colorScheme.error,
+                        ),
+                      ),
                     ],
                   ],
                 ),
@@ -764,8 +829,9 @@ class _SettingsScreenState extends State<SettingsScreen>
             ),
             actions: [
               TextButton(
-                  onPressed: saving ? null : () => Navigator.pop(ctx),
-                  child: const Text('Cancel')),
+                onPressed: saving ? null : () => Navigator.pop(ctx),
+                child: const Text('Cancel'),
+              ),
               FilledButton(
                 onPressed: saving
                     ? null
@@ -774,14 +840,19 @@ class _SettingsScreenState extends State<SettingsScreen>
                         final name = nameCtrl.text.trim();
                         final cw = int.tryParse(cwCtrl.text.trim()) ?? 4096;
                         final pa = int.tryParse(paCtrl.text.trim()) ?? 15;
-                        final primaryRef = primaryModel.isEmpty ? null : primaryModel;
-                        final backupRef = backupModel.isEmpty ? null : backupModel;
+                        final primaryRef = primaryModel.isEmpty
+                            ? null
+                            : primaryModel;
+                        final backupRef = backupModel.isEmpty
+                            ? null
+                            : backupModel;
                         setDialogState(() {
                           saving = true;
                           error = null;
                         });
 
-                        final tempId = '__temp_${DateTime.now().millisecondsSinceEpoch}';
+                        final tempId =
+                            '__temp_${DateTime.now().millisecondsSinceEpoch}';
                         final tempAgent = AgentRecord(
                           agentId: tempId,
                           name: name,
@@ -827,7 +898,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                           // the `_deleteProvider` guard. The dialog's own state is
                           // guarded separately by `ctx.mounted` below.
                           if (!mounted) return;
-                          setState(() => _agents.removeWhere((a) => a.agentId == tempId));
+                          setState(
+                            () =>
+                                _agents.removeWhere((a) => a.agentId == tempId),
+                          );
                           // Keep the dialog mounted with every value intact so the
                           // user can fix the input and retry without retyping it.
                           if (ctx.mounted) {
@@ -845,11 +919,13 @@ class _SettingsScreenState extends State<SettingsScreen>
                         // UX-REVIEW #473: honour OS reduce motion for inline
                         // spinners (static in-progress mark instead of a loop).
                         child: CircularProgressIndicator(
-                            strokeWidth: 2,
-                            value: AppMotion.resolvedProgress(ctx, null)))
+                          strokeWidth: 2,
+                          value: AppMotion.resolvedProgress(ctx, null),
+                        ),
+                      )
                     : const Text('Create'),
-                ),
-              ],
+              ),
+            ],
           ),
         ),
       ),
@@ -860,7 +936,10 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// already surfaced here via [_showError] (and the optimistic copy rolled
   /// back), so callers that also show a "saved" message must check the result
   /// instead of reporting success for a rejected 404/422.
-  Future<bool> _updateAgentField(String agentId, Map<String, dynamic> fields) async {
+  Future<bool> _updateAgentField(
+    String agentId,
+    Map<String, dynamic> fields,
+  ) async {
     final idx = _agents.indexWhere((a) => a.agentId == agentId);
     if (idx < 0) return false;
     final oldAgent = _agents[idx];
@@ -871,11 +950,16 @@ class _SettingsScreenState extends State<SettingsScreen>
       name: fields['name'] as String? ?? oldAgent.name,
       status: fields['status'] as String? ?? oldAgent.status,
       contextWindow: fields['context_window'] as int? ?? oldAgent.contextWindow,
-      maxPastActions: fields['max_past_actions'] as int? ?? oldAgent.maxPastActions,
+      maxPastActions:
+          fields['max_past_actions'] as int? ?? oldAgent.maxPastActions,
       modelRef: fields['model_ref'] as String? ?? oldAgent.modelRef,
-      backupModelRef: fields['backup_model_ref'] as String? ?? oldAgent.backupModelRef,
-      showContextWindow: fields['show_context_window'] as bool? ?? oldAgent.showContextWindow,
-      agentCanChangeMaxPastActions: fields['agent_can_change_max_past_actions'] as bool? ?? oldAgent.agentCanChangeMaxPastActions,
+      backupModelRef:
+          fields['backup_model_ref'] as String? ?? oldAgent.backupModelRef,
+      showContextWindow:
+          fields['show_context_window'] as bool? ?? oldAgent.showContextWindow,
+      agentCanChangeMaxPastActions:
+          fields['agent_can_change_max_past_actions'] as bool? ??
+          oldAgent.agentCanChangeMaxPastActions,
       showNotes: fields['show_notes'] as bool? ?? oldAgent.showNotes,
       showDiary: fields['show_diary'] as bool? ?? oldAgent.showDiary,
       showTime: fields['show_time'] as bool? ?? oldAgent.showTime,
@@ -990,7 +1074,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                 TextFormField(
                   controller: cwCtrl,
                   decoration: const InputDecoration(
-                      labelText: 'Context Window', border: OutlineInputBorder(), isDense: true),
+                    labelText: 'Context Window',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
                   keyboardType: TextInputType.number,
                   autofocus: true,
                   validator: (v) {
@@ -1003,17 +1090,21 @@ class _SettingsScreenState extends State<SettingsScreen>
                 ),
                 if (error != null) ...[
                   const SizedBox(height: 8),
-                  Text('Failed to save: $error',
-                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(ctx).colorScheme.error)),
+                  Text(
+                    'Failed to save: $error',
+                    style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(ctx).colorScheme.error,
+                    ),
+                  ),
                 ],
               ],
             ),
           ),
           actions: [
             TextButton(
-                onPressed: saving ? null : () => Navigator.pop(ctx),
-                child: const Text('Cancel')),
+              onPressed: saving ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
             FilledButton(
               onPressed: saving
                   ? null
@@ -1027,8 +1118,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                       // Only report success when the backend actually accepted
                       // the write; _updateAgentField rolls back and shows the
                       // error itself on a 404/422.
-                      final ok = await _updateAgentField(
-                          agent.agentId, {'context_window': cw});
+                      final ok = await _updateAgentField(agent.agentId, {
+                        'context_window': cw,
+                      });
                       if (!ctx.mounted) return;
                       if (ok) {
                         Navigator.pop(ctx);
@@ -1047,8 +1139,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                       // UX-REVIEW #473: honour OS reduce motion for inline
                       // spinners (static in-progress mark instead of a loop).
                       child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          value: AppMotion.resolvedProgress(ctx, null)))
+                        strokeWidth: 2,
+                        value: AppMotion.resolvedProgress(ctx, null),
+                      ),
+                    )
                   : const Text('Save'),
             ),
           ],
@@ -1079,7 +1173,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                 TextFormField(
                   controller: paCtrl,
                   decoration: const InputDecoration(
-                      labelText: 'Past Actions (min 3)', border: OutlineInputBorder(), isDense: true),
+                    labelText: 'Past Actions (min 3)',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
                   keyboardType: TextInputType.number,
                   autofocus: true,
                   validator: (v) {
@@ -1092,17 +1189,21 @@ class _SettingsScreenState extends State<SettingsScreen>
                 ),
                 if (error != null) ...[
                   const SizedBox(height: 8),
-                  Text('Failed to save: $error',
-                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                          color: Theme.of(ctx).colorScheme.error)),
+                  Text(
+                    'Failed to save: $error',
+                    style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(ctx).colorScheme.error,
+                    ),
+                  ),
                 ],
               ],
             ),
           ),
           actions: [
             TextButton(
-                onPressed: saving ? null : () => Navigator.pop(ctx),
-                child: const Text('Cancel')),
+              onPressed: saving ? null : () => Navigator.pop(ctx),
+              child: const Text('Cancel'),
+            ),
             FilledButton(
               onPressed: saving
                   ? null
@@ -1113,8 +1214,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                         saving = true;
                         error = null;
                       });
-                      final ok = await _updateAgentField(
-                          agent.agentId, {'max_past_actions': pa});
+                      final ok = await _updateAgentField(agent.agentId, {
+                        'max_past_actions': pa,
+                      });
                       if (!ctx.mounted) return;
                       if (ok) {
                         Navigator.pop(ctx);
@@ -1133,8 +1235,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                       // UX-REVIEW #473: honour OS reduce motion for inline
                       // spinners (static in-progress mark instead of a loop).
                       child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          value: AppMotion.resolvedProgress(ctx, null)))
+                        strokeWidth: 2,
+                        value: AppMotion.resolvedProgress(ctx, null),
+                      ),
+                    )
                   : const Text('Save'),
             ),
           ],
@@ -1171,8 +1275,10 @@ class _SettingsScreenState extends State<SettingsScreen>
             ListTile(
               dense: true,
               leading: const Icon(Icons.link_off, size: 18),
-              title: Text('None (unlink)',
-                  style: Theme.of(ctx).textTheme.bodyMedium),
+              title: Text(
+                'None (unlink)',
+                style: Theme.of(ctx).textTheme.bodyMedium,
+              ),
               selected: false,
               onTap: () async {
                 Navigator.pop(ctx);
@@ -1189,12 +1295,16 @@ class _SettingsScreenState extends State<SettingsScreen>
                 itemCount: modelRefs.length,
                 itemBuilder: (ctx, i) => ListTile(
                   dense: true,
-                  title: Text(modelRefs[i],
-                      style: Theme.of(ctx).textTheme.bodyMedium),
+                  title: Text(
+                    modelRefs[i],
+                    style: Theme.of(ctx).textTheme.bodyMedium,
+                  ),
                   selected: current == modelRefs[i],
                   onTap: () async {
                     Navigator.pop(ctx);
-                    final ok = await _updateAgentField(agent.agentId, {field: modelRefs[i]});
+                    final ok = await _updateAgentField(agent.agentId, {
+                      field: modelRefs[i],
+                    });
                     if (ok) _showSuccess('Model linked');
                   },
                 ),
@@ -1273,10 +1383,12 @@ class _SettingsScreenState extends State<SettingsScreen>
                   const SizedBox(height: 12),
                   const Divider(height: 1),
                   const SizedBox(height: 4),
-                  Text('Go to agent data',
-                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                      )),
+                  Text(
+                    'Go to agent data',
+                    style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                   AgentSectionNav(
                     agentId: agent.agentId,
                     current: 'context',
@@ -1317,8 +1429,9 @@ class _SettingsScreenState extends State<SettingsScreen>
       // fall back to the runtime payload only if that lookup fails.
       List<AlarmRecord>? agentAlarms;
       try {
-        final data =
-            await widget.apiClient.get('/agents/${agent.agentId}/alarms');
+        final data = await widget.apiClient.get(
+          '/agents/${agent.agentId}/alarms',
+        );
         agentAlarms = _alarmRecords(data['alarms']);
       } catch (_) {}
       final alarms = agentAlarms ?? runtime.alarms;
@@ -1336,20 +1449,30 @@ class _SettingsScreenState extends State<SettingsScreen>
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   _runtimeSection('Overview', [
-                    _runtimeRow('Context Window', runtime.contextWindow.toString()),
+                    _runtimeRow(
+                      'Context Window',
+                      runtime.contextWindow.toString(),
+                    ),
                     _runtimeRow('Notes', runtime.notesCount.toString()),
                     _runtimeRow('Diary Entries', runtime.diaryCount.toString()),
                     _runtimeRow('Alarms', alarmsCount.toString()),
-                    _runtimeRow('Apps Installed',
-                        '${runtime.installedAppsCount} (${runtime.enabledAppsCount} enabled)'),
-                    _runtimeRow('Open Tabs', runtime.openTabs.length.toString()),
+                    _runtimeRow(
+                      'Apps Installed',
+                      '${runtime.installedAppsCount} (${runtime.enabledAppsCount} enabled)',
+                    ),
+                    _runtimeRow(
+                      'Open Tabs',
+                      runtime.openTabs.length.toString(),
+                    ),
                   ]),
                   if (runtime.latestDiary != null &&
                       runtime.latestDiary!.isNotEmpty) ...[
                     const SizedBox(height: 12),
                     _runtimeSection('Latest Diary', [
-                      Text(runtime.latestDiary!,
-                          style: Theme.of(ctx).textTheme.bodySmall),
+                      Text(
+                        runtime.latestDiary!,
+                        style: Theme.of(ctx).textTheme.bodySmall,
+                      ),
                     ]),
                   ],
                   // GET /agents/{id}/runtime returns the agent's notes as full
@@ -1363,138 +1486,153 @@ class _SettingsScreenState extends State<SettingsScreen>
                   const SizedBox(height: 12),
                   _runtimeSection('Notes (${runtime.notes.length})', [
                     if (runtime.notes.isEmpty)
-                      Text('None',
-                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                            color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                          ))
+                      Text(
+                        'None',
+                        style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                        ),
+                      )
                     else
-                      ...runtime.notes.map((note) => Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
+                      ...runtime.notes.map(
+                        (note) => Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                note.title.isEmpty ? '(untitled)' : note.title,
+                                style: Theme.of(ctx).textTheme.bodySmall
+                                    ?.copyWith(fontWeight: FontWeight.w600),
+                              ),
+                              if (note.content.isNotEmpty)
                                 Text(
-                                  note.title.isEmpty
-                                      ? '(untitled)'
-                                      : note.title,
-                                  style: Theme.of(ctx).textTheme.bodySmall
-                                      ?.copyWith(fontWeight: FontWeight.w600),
+                                  note.content,
+                                  style: Theme.of(ctx).textTheme.bodySmall,
                                 ),
-                                if (note.content.isNotEmpty)
-                                  Text(note.content,
-                                      style: Theme.of(ctx).textTheme.bodySmall),
-                                if ((note.createdAt ?? '').isNotEmpty)
-                                  Text(note.createdAt!,
-                                      style: Theme.of(ctx).textTheme.bodySmall
-                                          ?.copyWith(
-                                    color: Theme.of(ctx)
-                                        .colorScheme
-                                        .onSurfaceVariant,
-                                  )),
-                              ],
-                            ),
-                          )),
+                              if ((note.createdAt ?? '').isNotEmpty)
+                                Text(
+                                  note.createdAt!,
+                                  style: Theme.of(ctx).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: Theme.of(
+                                          ctx,
+                                        ).colorScheme.onSurfaceVariant,
+                                      ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
                   ]),
                   const SizedBox(height: 12),
                   _runtimeSection('Alarms (${alarms.length})', [
                     if (alarms.isEmpty)
-                      Text('None',
-                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                            color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                          ))
+                      Text(
+                        'None',
+                        style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                        ),
+                      )
                     else
-                      ...alarms.map((alarm) => Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  alarm.message.isEmpty
-                                      ? '(no message)'
-                                      : alarm.message,
-                                  style: Theme.of(ctx).textTheme.bodySmall
-                                      ?.copyWith(fontWeight: FontWeight.w600),
-                                ),
-                                Text(
-                                  '${alarm.alarmTime}'
-                                  '  ·  ${alarm.timeType}'
-                                  '${alarm.triggered ? '  · triggered' : ''}',
-                                  style: Theme.of(ctx).textTheme.bodySmall
-                                      ?.copyWith(
-                                    color: Theme.of(ctx)
-                                        .colorScheme
-                                        .onSurfaceVariant,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          )),
+                      ...alarms.map(
+                        (alarm) => Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                alarm.message.isEmpty
+                                    ? '(no message)'
+                                    : alarm.message,
+                                style: Theme.of(ctx).textTheme.bodySmall
+                                    ?.copyWith(fontWeight: FontWeight.w600),
+                              ),
+                              Text(
+                                '${alarm.alarmTime}'
+                                '  ·  ${alarm.timeType}'
+                                '${alarm.triggered ? '  · triggered' : ''}',
+                                style: Theme.of(ctx).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color: Theme.of(
+                                        ctx,
+                                      ).colorScheme.onSurfaceVariant,
+                                    ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                   ]),
                   const SizedBox(height: 12),
-                  _runtimeSection(
-                      'Recent Actions (${runtime.recentActions.length})', [
+                  _runtimeSection('Recent Actions (${runtime.recentActions.length})', [
                     if (runtime.recentActions.isEmpty)
-                      Text('None',
-                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                            color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                          ))
+                      Text(
+                        'None',
+                        style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                        ),
+                      )
                     else
-                      ...runtime.recentActions.map((a) => Padding(
-                            padding: const EdgeInsets.only(bottom: 6),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                // Read role/timestamp through the same defensive
-                                // wire reader as summary/content below. A stale or
-                                // cached runtime payload can carry these as empty
-                                // strings or non-strings; normalising them here
-                                // keeps the row consistent with the rest of the
-                                // dialog and shows '?' for an empty role instead
-                                // of a blank leading space.
-                                Text(
-                                  '${a.role.isEmpty ? '?' : a.role}'
-                                  '  ${a.createdAt ?? ''}',
-                                  style: Theme.of(ctx).textTheme.bodySmall
-                                      ?.copyWith(
-                                    color: Theme.of(ctx)
-                                        .colorScheme
-                                        .onSurfaceVariant,
-                                  ),
-                                ),
-                                const SizedBox(height: 2),
-                                // Read the backend's text defensively, just like
-                                // the notes/alarms sections above: a stale or
-                                // cached payload can carry a non-string summary
-                                // or content, and `as String?` throws a type
-                                // error (it does not yield null) on one, taking
-                                // down the whole Runtime dialog. Falling back
-                                // from summary to content also covers an empty
-                                // summary, which the old `??` check let blank.
-                                Text(
-                                  a.summary.isNotEmpty
-                                      ? a.summary
-                                      : a.content,
-                                  style: Theme.of(ctx).textTheme.bodySmall,
-                                ),
-                              ],
-                            ),
-                          )),
+                      ...runtime.recentActions.map(
+                        (a) => Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              // Read role/timestamp through the same defensive
+                              // wire reader as summary/content below. A stale or
+                              // cached runtime payload can carry these as empty
+                              // strings or non-strings; normalising them here
+                              // keeps the row consistent with the rest of the
+                              // dialog and shows '?' for an empty role instead
+                              // of a blank leading space.
+                              Text(
+                                '${a.role.isEmpty ? '?' : a.role}'
+                                '  ${a.createdAt ?? ''}',
+                                style: Theme.of(ctx).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color: Theme.of(
+                                        ctx,
+                                      ).colorScheme.onSurfaceVariant,
+                                    ),
+                              ),
+                              const SizedBox(height: 2),
+                              // Read the backend's text defensively, just like
+                              // the notes/alarms sections above: a stale or
+                              // cached payload can carry a non-string summary
+                              // or content, and `as String?` throws a type
+                              // error (it does not yield null) on one, taking
+                              // down the whole Runtime dialog. Falling back
+                              // from summary to content also covers an empty
+                              // summary, which the old `??` check let blank.
+                              Text(
+                                a.summary.isNotEmpty ? a.summary : a.content,
+                                style: Theme.of(ctx).textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
                   ]),
                   const SizedBox(height: 12),
                   _runtimeSection('Open Tabs (${runtime.openTabs.length})', [
                     if (runtime.openTabs.isEmpty)
-                      Text('None',
-                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                            color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                          ))
+                      Text(
+                        'None',
+                        style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                          color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                        ),
+                      )
                     else
-                      ...runtime.openTabs.map((t) => Padding(
-                            padding: const EdgeInsets.only(bottom: 4),
-                            child: Text(
-                              _runtimeOpenTabLabel(t),
-                              style: Theme.of(ctx).textTheme.bodySmall,
-                            ),
-                          )),
+                      ...runtime.openTabs.map(
+                        (t) => Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Text(
+                            _runtimeOpenTabLabel(t),
+                            style: Theme.of(ctx).textTheme.bodySmall,
+                          ),
+                        ),
+                      ),
                   ]),
                   // The runtime dialog is the one place that aggregates this
                   // agent's notes/diary/alarms/apps counts, yet — unlike every
@@ -1504,10 +1642,12 @@ class _SettingsScreenState extends State<SettingsScreen>
                   const SizedBox(height: 12),
                   const Divider(height: 1),
                   const SizedBox(height: 4),
-                  Text('Go to agent data',
-                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                      )),
+                  Text(
+                    'Go to agent data',
+                    style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(ctx).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                   AgentSectionNav(
                     agentId: agent.agentId,
                     current: 'runtime',
@@ -1557,14 +1697,16 @@ class _SettingsScreenState extends State<SettingsScreen>
       // overview cannot report a misleading zero. A failed lookup simply keeps
       // the runtime payload's value, matching the per-agent fallback.
       final alarmCounts = <String, int>{};
-      await Future.wait(runtimes.map((r) async {
-        final agentId = r.agent.agentId;
-        try {
-          final data = await widget.apiClient.get('/agents/$agentId/alarms');
-          final alarms = _alarmRecords(data['alarms']);
-          if (alarms != null) alarmCounts[agentId] = alarms.length;
-        } catch (_) {}
-      }));
+      await Future.wait(
+        runtimes.map((r) async {
+          final agentId = r.agent.agentId;
+          try {
+            final data = await widget.apiClient.get('/agents/$agentId/alarms');
+            final alarms = _alarmRecords(data['alarms']);
+            if (alarms != null) alarmCounts[agentId] = alarms.length;
+          } catch (_) {}
+        }),
+      );
       if (!mounted) return;
       showDialog(
         context: context,
@@ -1629,8 +1771,10 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// [compare] asks for every default window in one call per endpoint and keeps
   /// the results keyed by agent id and period. Both paths are best-effort: a
   /// stats outage leaves that breakdown empty without hiding the overview.
-  Future<_FleetStats> _loadFleetStats(String period,
-      {bool compare = false}) async {
+  Future<_FleetStats> _loadFleetStats(
+    String period, {
+    bool compare = false,
+  }) async {
     final periods = compare ? _fleetStatPeriods : [period];
     final timing = <String, TimingBreakdown>{};
     final timingByPeriod = <String, Map<String, TimingBreakdown>>{};
@@ -1643,7 +1787,9 @@ class _SettingsScreenState extends State<SettingsScreen>
           timingByPeriod[entry.key] = {
             for (final p in periods)
               if (byPeriod[p] is Map<String, dynamic>)
-                p: TimingBreakdown.fromJson(byPeriod[p] as Map<String, dynamic>),
+                p: TimingBreakdown.fromJson(
+                  byPeriod[p] as Map<String, dynamic>,
+                ),
           };
         } else {
           final breakdown = byPeriod[period];
@@ -1665,7 +1811,9 @@ class _SettingsScreenState extends State<SettingsScreen>
           tokensByPeriod[entry.key] = {
             for (final p in periods)
               if (byPeriod[p] is Map<String, dynamic>)
-                p: PeriodTokenUsage.fromJson(byPeriod[p] as Map<String, dynamic>),
+                p: PeriodTokenUsage.fromJson(
+                  byPeriod[p] as Map<String, dynamic>,
+                ),
           };
         } else {
           final breakdown = byPeriod[period];
@@ -1688,9 +1836,12 @@ class _SettingsScreenState extends State<SettingsScreen>
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(title,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                fontWeight: FontWeight.bold)),
+        Text(
+          title,
+          style: Theme.of(
+            context,
+          ).textTheme.bodySmall?.copyWith(fontWeight: FontWeight.bold),
+        ),
         const SizedBox(height: 6),
         ...children,
       ],
@@ -1839,8 +1990,12 @@ class _SettingsScreenState extends State<SettingsScreen>
       setState(() {
         final idx = _providers.indexWhere((p) => p.name == fresh.name);
         if (idx >= 0) {
-          _providers[idx].models..clear()..addAll(models);
-          _providers[idx].activeModels..clear()..addAll(activeModels);
+          _providers[idx].models
+            ..clear()
+            ..addAll(models);
+          _providers[idx].activeModels
+            ..clear()
+            ..addAll(activeModels);
         }
       });
       _loadProviders();
@@ -1848,7 +2003,10 @@ class _SettingsScreenState extends State<SettingsScreen>
   }
 
   Future<void> _updateProviderModels(
-      String name, Map<String, String> models, Map<String, bool> activeModels) async {
+    String name,
+    Map<String, String> models,
+    Map<String, bool> activeModels,
+  ) async {
     final idx = _providers.indexWhere((p) => p.name == name);
     if (idx < 0) return;
     final updated = ProviderRecord(
@@ -1889,7 +2047,10 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// the backend's own test-model route, which rewrites `active_models` and
   /// `is_active`).
   Future<void> _toggleModelActive(
-      String providerName, String modelName, bool active) async {
+    String providerName,
+    String modelName,
+    bool active,
+  ) async {
     final idx = _providers.indexWhere((p) => p.name == providerName);
     if (idx < 0) return;
     // [_freshProviderForEdit] folds the authoritative record into
@@ -1920,7 +2081,9 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// decides the router while no model is individually activated. The Providers
   /// info card explains that rule; this action just exposes the flag directly.
   Future<void> _toggleProviderActive(
-      ProviderRecord provider, bool active) async {
+    ProviderRecord provider,
+    bool active,
+  ) async {
     final fresh = await _freshProviderForEdit(provider);
     final updated = ProviderRecord(
       id: fresh.id,
@@ -1967,7 +2130,9 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// [_toggleProviderActive] and avoids clobbering a concurrent edit. Reload
   /// afterwards so the row reflects what the backend actually persisted.
   Future<void> _toggleProviderStreaming(
-      ProviderRecord provider, bool streaming) async {
+    ProviderRecord provider,
+    bool streaming,
+  ) async {
     final fresh = await _freshProviderForEdit(provider);
     final updated = ProviderRecord(
       id: fresh.id,
@@ -2028,7 +2193,9 @@ class _SettingsScreenState extends State<SettingsScreen>
   Future<void> _openProviderForm(ProviderRecord? existing) async {
     // Seed the edit form from the backend's live record, not the cached list
     // row (see [_freshProviderForEdit]). Adds are unaffected.
-    final seed = existing == null ? null : await _freshProviderForEdit(existing);
+    final seed = existing == null
+        ? null
+        : await _freshProviderForEdit(existing);
     if (existing != null && !mounted) return;
     final result = await Navigator.push<ProviderRecord>(
       context,
@@ -2074,8 +2241,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           drawer: compact
               ? _SettingsNavigationDrawer(
                   selectedIndex: _tabController.index,
-                  onDestinationSelected: (index) =>
-                      _goToTab(index),
+                  onDestinationSelected: (index) => _goToTab(index),
                 )
               : null,
           body: compact
@@ -2098,20 +2264,17 @@ class _SettingsScreenState extends State<SettingsScreen>
     final body = _loading
         ? const SettingsShimmer()
         : _showingErrorView
-            ? ErrorWithRetry(message: _error!, onRetry: _loadAll)
-            : TabBarView(
-                controller: _tabController,
-                children: [
-                  for (int i = 0; i < 10; i++)
-                    if (_visitedTabs.contains(i))
-                      _KeepAliveTab(
-                        key: ValueKey(i),
-                        child: _buildTab(i),
-                      )
-                    else
-                      const SizedBox.shrink(),
-                ],
-              );
+        ? ErrorWithRetry(message: _error!, onRetry: _loadAll)
+        : TabBarView(
+            controller: _tabController,
+            children: [
+              for (int i = 0; i < 10; i++)
+                if (_visitedTabs.contains(i))
+                  _KeepAliveTab(key: ValueKey(i), child: _buildTab(i))
+                else
+                  const SizedBox.shrink(),
+            ],
+          );
     // The shimmer's "Loading settings…" live region unmounts the moment the
     // three lists resolve, leaving screen-reader users with no indication of
     // the outcome (UX-REVIEW #469). Keep one persistent, layout-inert live
@@ -2123,106 +2286,106 @@ class _SettingsScreenState extends State<SettingsScreen>
       message: _loading
           ? ''
           : _error != null
-              ? 'Failed to load settings'
-              : 'Settings loaded',
+          ? 'Failed to load settings'
+          : 'Settings loaded',
       child: body,
     );
   }
 
   Widget _buildTab(int index) => switch (index) {
-        0 => ConnectionTab(
-          apiClient: widget.apiClient,
-          backendService: widget.backendService,
-          settingsService: _settingsService,
-          settingsVersion: _settingsVersion,
-          onDisconnect: widget.onDisconnect,
-          onOpenSecurity: () => _goToTab(9),
-        ),
-        1 => ProvidersTab(
-          providers: _providers,
-          providerService: _providerService,
-          onDelete: _deleteProvider,
-          onEdit: (p) => _openProviderForm(p),
-          onAdd: () => _openProviderForm(null),
-          onManageModels: _manageModels,
-          onToggleActive: _toggleProviderActive,
-          onToggleStreaming: _toggleProviderStreaming,
-        ),
-        2 => ModelsTab(
-          providers: _providers,
-          providerService: _providerService,
-          onReload: _loadProviders,
-          onManageModels: _manageModels,
-          onToggleActive: _toggleModelActive,
-          onOpenProviders: () => _goToTab(1),
-        ),
-        3 => AgentsTab(
-          agents: _agents,
-          onDelete: _deleteAgent,
-          onAdd: _addAgent,
-          onEditContextWindow: _editContextWindow,
-          onEditPastActions: _editPastActions,
-          onToggleField: _updateAgentField,
-          onLinkModel: _linkModel,
-          onViewContext: _viewContext,
-          onViewRuntime: _viewRuntime,
-          onViewFleetRuntime: _viewFleetRuntime,
-          onViewFleetStats: () => _viewFleetStats(),
-          onOpenAgentSection: _openAgentSection,
-        ),
-        4 => AppsTab(
-          apiClient: widget.apiClient,
-          appService: _appService,
-          agents: _agents,
-          onRefresh: _loadApps,
-          initialAgentId: _focusedAgentId,
-          focusToken: _focusToken,
-          onOpenAgentSection: _openAgentSection,
-          onOpenAgents: () => _goToTab(3),
-        ),
-        5 => NotesTab(
-          apiClient: widget.apiClient,
-          agents: _agents,
-          initialAgentId: _focusedAgentId,
-          focusToken: _focusToken,
-          onOpenAgentSection: _openAgentSection,
-          onOpenAgents: () => _goToTab(3),
-        ),
-        6 => DiaryTab(
-          apiClient: widget.apiClient,
-          agents: _agents,
-          initialAgentId: _focusedAgentId,
-          focusToken: _focusToken,
-          onOpenAgentSection: _openAgentSection,
-          onOpenAgents: () => _goToTab(3),
-        ),
-        7 => AlarmsTab(
-          apiClient: widget.apiClient,
-          agents: _agents,
-          initialAgentId: _focusedAgentId,
-          focusToken: _focusToken,
-          onOpenAgentSection: _openAgentSection,
-          onOpenAgents: () => _goToTab(3),
-          onOpenTime: () => _goToTab(8),
-          clockVersion: _clockVersion,
-        ),
-        8 => TimeTab(
-          apiClient: widget.apiClient,
-          onClockChanged: () {
-            if (mounted) setState(() => _clockVersion++);
-          },
-          onOpenAlarms: () => _goToTab(7),
-        ),
-        9 => SecurityTab(
-          settingsService: _settingsService,
-          apiClient: widget.apiClient,
-          backendService: widget.backendService,
-          onSettingsChanged: () {
-            if (mounted) setState(() => _settingsVersion++);
-          },
-        ),
-        _ => const SizedBox.shrink(),
-      };
+    0 => ConnectionTab(
+      apiClient: widget.apiClient,
+      backendService: widget.backendService,
+      settingsService: _settingsService,
+      settingsVersion: _settingsVersion,
+      onDisconnect: widget.onDisconnect,
+      onOpenSecurity: () => _goToTab(9),
+    ),
+    1 => ProvidersTab(
+      providers: _providers,
+      providerService: _providerService,
+      onDelete: _deleteProvider,
+      onEdit: (p) => _openProviderForm(p),
+      onAdd: () => _openProviderForm(null),
+      onManageModels: _manageModels,
+      onToggleActive: _toggleProviderActive,
+      onToggleStreaming: _toggleProviderStreaming,
+    ),
+    2 => ModelsTab(
+      providers: _providers,
+      providerService: _providerService,
+      onReload: _loadProviders,
+      onManageModels: _manageModels,
+      onToggleActive: _toggleModelActive,
+      onOpenProviders: () => _goToTab(1),
+    ),
+    3 => AgentsTab(
+      agents: _agents,
+      onDelete: _deleteAgent,
+      onAdd: _addAgent,
+      onEditContextWindow: _editContextWindow,
+      onEditPastActions: _editPastActions,
+      onToggleField: _updateAgentField,
+      onLinkModel: _linkModel,
+      onViewContext: _viewContext,
+      onViewRuntime: _viewRuntime,
+      onViewFleetRuntime: _viewFleetRuntime,
+      onViewFleetStats: () => _viewFleetStats(),
+      onOpenAgentSection: _openAgentSection,
+    ),
+    4 => AppsTab(
+      apiClient: widget.apiClient,
+      appService: _appService,
+      agents: _agents,
+      onRefresh: _loadApps,
+      initialAgentId: _focusedAgentId,
+      focusToken: _focusToken,
+      onOpenAgentSection: _openAgentSection,
+      onOpenAgents: () => _goToTab(3),
+    ),
+    5 => NotesTab(
+      apiClient: widget.apiClient,
+      agents: _agents,
+      initialAgentId: _focusedAgentId,
+      focusToken: _focusToken,
+      onOpenAgentSection: _openAgentSection,
+      onOpenAgents: () => _goToTab(3),
+    ),
+    6 => DiaryTab(
+      apiClient: widget.apiClient,
+      agents: _agents,
+      initialAgentId: _focusedAgentId,
+      focusToken: _focusToken,
+      onOpenAgentSection: _openAgentSection,
+      onOpenAgents: () => _goToTab(3),
+    ),
+    7 => AlarmsTab(
+      apiClient: widget.apiClient,
+      agents: _agents,
+      initialAgentId: _focusedAgentId,
+      focusToken: _focusToken,
+      onOpenAgentSection: _openAgentSection,
+      onOpenAgents: () => _goToTab(3),
+      onOpenTime: () => _goToTab(8),
+      clockVersion: _clockVersion,
+    ),
+    8 => TimeTab(
+      apiClient: widget.apiClient,
+      onClockChanged: () {
+        if (mounted) setState(() => _clockVersion++);
+      },
+      onOpenAlarms: () => _goToTab(7),
+    ),
+    9 => SecurityTab(
+      settingsService: _settingsService,
+      apiClient: widget.apiClient,
+      backendService: widget.backendService,
+      onSettingsChanged: () {
+        if (mounted) setState(() => _settingsVersion++);
+      },
+    ),
+    _ => const SizedBox.shrink(),
+  };
 
   Widget _buildSidebar() {
     final theme = Theme.of(context);
@@ -2260,8 +2423,9 @@ class _SettingsScreenState extends State<SettingsScreen>
                     setState(() => _sidebarExpanded = !_sidebarExpanded),
                 child: ExcludeSemantics(
                   child: Tooltip(
-                    message:
-                        _sidebarExpanded ? 'Collapse sidebar' : 'Expand sidebar',
+                    message: _sidebarExpanded
+                        ? 'Collapse sidebar'
+                        : 'Expand sidebar',
                     child: InkWell(
                       onTap: () =>
                           setState(() => _sidebarExpanded = !_sidebarExpanded),
@@ -2406,6 +2570,7 @@ const _fleetStatPeriods = <String>['1h', '3h', '12h', '24h', '7d', 'all'];
 /// side by side, instead of reopening the dialog once per window.
 class _FleetRuntimeDialog extends StatefulWidget {
   final List<AgentRuntime> runtimes;
+
   /// Working alarm counts keyed by agent id. The payload's alarms_count is
   /// always 0 (backend reads the wrong app.state service name), so the parent
   /// fetches these from GET /agents/{id}/alarms before opening the dialog.
@@ -2429,6 +2594,7 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
   final _customPeriodCtrl = TextEditingController();
   bool _customOpen = false;
   String? _customError;
+
   /// Mirrors the global FleetStatsDialog's compare mode: request every backend
   /// default window in one call per endpoint and show them side by side.
   bool _compare = false;
@@ -2472,25 +2638,26 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
   String _timingLine(String period, TimingBreakdown? timing) => timing == null
       ? '$period timing: no data'
       : '$period timing  ·  gen ${timing.generatingLabel}'
-          '  ·  harness ${timing.harnessLabel}'
-          '  ·  wait ${timing.waitLabel}'
-          '  ·  idle ${timing.idlePct.toStringAsFixed(0)}%'
-          '  ·  ${timing.runs} runs';
+            '  ·  harness ${timing.harnessLabel}'
+            '  ·  wait ${timing.waitLabel}'
+            '  ·  idle ${timing.idlePct.toStringAsFixed(0)}%'
+            '  ·  ${timing.runs} runs';
 
   String _tokenLine(String period, PeriodTokenUsage? tokens) => tokens == null
       ? '$period tokens: no data'
       : '$period tokens  ·  in ${tokens.inputTokens}'
-          '  ·  out ${tokens.outputTokens}'
-          '  ·  ${tokens.runs} runs'
-          '  ·  cost \$${tokens.cost.toStringAsFixed(4)}';
+            '  ·  out ${tokens.outputTokens}'
+            '  ·  ${tokens.runs} runs'
+            '  ·  cost \$${tokens.cost.toStringAsFixed(4)}';
 
   void _changePeriod(String? value) {
     if (value == null) return;
     if (value == customStatsPeriod) {
       setState(() {
         _customOpen = true;
-        _customPeriodCtrl.text =
-            _fleetStatPeriods.contains(_period) ? '' : _period;
+        _customPeriodCtrl.text = _fleetStatPeriods.contains(_period)
+            ? ''
+            : _period;
         _customError = null;
       });
       return;
@@ -2664,8 +2831,8 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
                       // a compact snippet on the row; the full text (and the
                       // dedicated Diary tab) stays one tap away via onSelectAgent.
                       final latestDiary = r.latestDiary;
-                      final diaryLine = latestDiary != null &&
-                              latestDiary.trim().isNotEmpty
+                      final diaryLine =
+                          latestDiary != null && latestDiary.trim().isNotEmpty
                           ? 'Diary: ${latestDiary.length > 120 ? '${latestDiary.substring(0, 120)}…' : latestDiary}'
                           : null;
                       return Card(
@@ -2706,10 +2873,10 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
                           subtitle: Text(
                             [
                               'CW ${r.contextWindow}  ·  Notes ${r.notesCount}  ·  '
-                              'Diary ${r.diaryCount}  ·  Alarms '
-                              '${widget.alarmCounts[r.agent.agentId] ?? r.alarmsCount}',
+                                  'Diary ${r.diaryCount}  ·  Alarms '
+                                  '${widget.alarmCounts[r.agent.agentId] ?? r.alarmsCount}',
                               'Apps ${r.enabledAppsCount}/${r.installedAppsCount} enabled  ·  '
-                              'Tabs ${r.openTabs.length}  ·  Actions ${r.recentActions.length}',
+                                  'Tabs ${r.openTabs.length}  ·  Actions ${r.recentActions.length}',
                               ?diaryLine,
                               ...statLines,
                             ].join('\n'),
@@ -2849,11 +3016,13 @@ class _SidebarItemState extends State<_SidebarItem> {
                   borderRadius: BorderRadius.circular(AppSpacing.radiusSm),
                   onTap: _activate,
                   child: Container(
-                    constraints:
-                        const BoxConstraints(minHeight: AppSpacing.tapTarget),
+                    constraints: const BoxConstraints(
+                      minHeight: AppSpacing.tapTarget,
+                    ),
                     alignment: Alignment.center,
-                    padding:
-                        const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
+                    padding: const EdgeInsets.symmetric(
+                      vertical: AppSpacing.xxs,
+                    ),
                     child: widget.expanded
                         ? Row(
                             children: [
@@ -2866,8 +3035,10 @@ class _SidebarItemState extends State<_SidebarItem> {
                               // tripwire lives in a test owned by another loop.
                               Text(
                                 widget.label,
-                                style:
-                                    TextStyle(fontSize: 13, color: foreground),
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: foreground,
+                                ),
                               ),
                             ],
                           )

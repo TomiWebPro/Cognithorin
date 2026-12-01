@@ -19,6 +19,7 @@ import '../world/memory_pane.dart';
 import '../world/time_alarms_pane.dart';
 import '../world/world_status_pane.dart';
 import 'friendly_error.dart';
+import 'message_composer.dart';
 
 /// A read-only window into one agent's world.
 ///
@@ -57,10 +58,15 @@ import 'friendly_error.dart';
 /// * open tabs (`GET /agents/{agent_id}/tabs`) and persisted rebuilt context
 ///   (`GET /agents/{agent_id}/context`), side by side.
 ///
-/// No open/execute/close-tab, command-sending or settings control is offered:
-/// those need backend APIs and a security review first (issue #356 / #354),
-/// and adding them here would turn an observation surface into a second source
-/// of truth. Nothing fabricates a live run or an event stream.
+/// No open/execute/close-tab or settings control is offered: those need
+/// backend APIs and a security review first (issue #356 / #354), and adding
+/// them here would turn an observation surface into a second source of truth.
+/// The one exception is human messaging (issue #354): the agent can talk
+/// through the communication apps, so the world offers the same path to the
+/// user via [MessageComposerScreen], which drives the scoped human-action
+/// gateway — the same install gate, handler `execute`, validation, auth and
+/// messaging as agent communication — for `agent_mail` / `agent_chat` only.
+/// Nothing fabricates a live run or an event stream.
 ///
 /// Every backend read goes through the typed service layer ([AppService],
 /// [RuntimeService], [NotesService], [DiaryService], [TimeService] and
@@ -658,6 +664,12 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
                   installedError: _installedError,
                 ),
                 const SizedBox(height: AppSpacing.md),
+                _MessagesCard(
+                  apiClient: widget.apiClient,
+                  agentId: _agentId,
+                  agentName: agent?.name ?? '',
+                ),
+                const SizedBox(height: AppSpacing.md),
                 LayoutBuilder(
                   builder: (context, constraints) {
                     final panes = <Widget>[
@@ -697,8 +709,9 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
               ],
               const SizedBox(height: AppSpacing.lg),
               Text(
-                'Observation only — tabs are listed, never opened or closed, '
-                'and no commands are sent from this screen.',
+                'Observation only — tabs are listed, never opened or closed. '
+                'Mail and chat can be sent through the message composer, '
+                'which uses the same human-action gateway as the agent.',
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -798,6 +811,57 @@ class _PaneCard extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _MessagesCard extends StatelessWidget {
+  final ApiClient apiClient;
+  final String? agentId;
+  final String agentName;
+
+  const _MessagesCard({
+    required this.apiClient,
+    required this.agentId,
+    required this.agentName,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final id = agentId;
+    return _PaneCard(
+      title: 'Messages',
+      subtitle: 'Agent mail and chat through the human-action gateway',
+      icon: Icons.forum_outlined,
+      children: [
+        Text(
+          'Send and read agent mail and chat as this agent, through the '
+          'same backend path the agent itself uses. Delivery status and '
+          'the resulting world changes are shown with each message.',
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: AppSpacing.sm),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.edit_outlined),
+          label: const Text('Open message composer'),
+          onPressed: id == null
+              ? null
+              : () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute(
+                      builder: (_) => MessageComposerScreen(
+                        apiClient: apiClient,
+                        agentId: id,
+                        agentName: agentName,
+                      ),
+                    ),
+                  );
+                },
+        ),
+      ],
     );
   }
 }

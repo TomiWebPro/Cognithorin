@@ -15,8 +15,7 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.cognithor_frontend"
+        applicationId = "com.cognithor.frontend"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -25,17 +24,35 @@ android {
         versionName = flutter.versionName
     }
 
+    // Optional release keystore: android/key.properties with storeFile,
+    // storePassword, keyAlias, keyPassword. Absent for local development, in
+    // which case release falls back to the debug keys.
+    val keystoreProperties = java.util.Properties()
+    val keystorePropertiesFile = rootProject.file("key.properties")
+    if (keystorePropertiesFile.exists()) {
+        keystoreProperties.load(java.io.FileInputStream(keystorePropertiesFile))
+    }
+
     buildTypes {
         release {
-            // SECURITY NOTE: release builds are currently signed with the
-            // *debug* keystore so `flutter run --release` works. Before any
-            // distribution, replace this with a dedicated upload signing config
-            // whose keystore and store/key passwords are supplied from CI
-            // secrets (or a local, git-ignored `key.properties`) — never commit
-            // the keystore or its credentials to this repository. Debug-signed
-            // releases are not trustworthy to users and cannot be updated
-            // in-place once a real signing identity is adopted.
-            signingConfig = signingConfigs.getByName("debug")
+            // SECURITY NOTE: without a key.properties release keystore, release
+            // builds fall back to the *debug* keystore so
+            // `flutter run --release` works. Before any distribution, supply a
+            // dedicated upload keystore via a local, git-ignored
+            // `key.properties` (or CI secrets) — never commit the keystore or
+            // its credentials. Debug-signed releases are not trustworthy to
+            // users and cannot be updated in-place once a real signing
+            // identity is adopted.
+            signingConfig = if (keystorePropertiesFile.exists()) {
+                signingConfigs.create("release") {
+                    storeFile = file(keystoreProperties["storeFile"] as String)
+                    storePassword = keystoreProperties["storePassword"] as String
+                    keyAlias = keystoreProperties["keyAlias"] as String
+                    keyPassword = keystoreProperties["keyPassword"] as String
+                }
+            } else {
+                signingConfigs.getByName("debug")
+            }
         }
     }
 }
