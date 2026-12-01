@@ -699,9 +699,15 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                         // the fleet to the Agent World's 920 px
                                         // reading column so both routes share a
                                         // measure; below 920 this is the plain
-                                        // full-width list.
+                                        // full-width list. The cards carry an
+                                        // outer 16 px gutter each, so the column
+                                        // is widened by that gutter: at 1440 the
+                                        // painted cards then sit at x 260 and
+                                        // span 920 px, exactly like the world's
+                                        // sections (VUX68 §9 had them 31 px
+                                        // narrower and 15 px to the right).
                                         constraints: const BoxConstraints(
-                                            maxWidth: 920),
+                                            maxWidth: 952),
                                         child: Column(
                                           mainAxisAlignment:
                                               MainAxisAlignment.start,
@@ -913,7 +919,7 @@ class _FleetFooter extends StatelessWidget {
                   'Select a card to open its Agent World: current status, '
                   'open tabs, rebuilt context, memory, time and alarms, '
                   'capability state, and action history. Install apps for '
-                  'an agent in Settings › Apps.',
+                  'an agent in Settings\u00A0›\u00A0Apps.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                     height: 1.4,
