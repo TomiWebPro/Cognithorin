@@ -40,11 +40,12 @@ bool isHumanDrivable(String appId, [String? op]) {
 /// Injectable gateway call so widget tests can run without a backend.
 ///
 /// Defaults to [AppService.runHumanAction]; tests supply a fake.
-typedef HumanActionRunner = Future<Map<String, dynamic>> Function(
-  String appId,
-  String action,
-  Map<String, dynamic> params,
-);
+typedef HumanActionRunner =
+    Future<Map<String, dynamic>> Function(
+      String appId,
+      String action,
+      Map<String, dynamic> params,
+    );
 
 /// Parsed view of one gateway result: delivery status plus visible state.
 ///
@@ -191,6 +192,7 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
   final TextEditingController _threadController = TextEditingController();
   final TextEditingController _messageIdController = TextEditingController();
   String? _chatLastId;
+  final List<Map<String, dynamic>> _chatMessages = [];
 
   bool _busy = false;
   String? _error;
@@ -210,12 +212,12 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
 
   Future<HumanActionRunner> get _runner async =>
       widget.runner ??
-      (appId, action, params) => AppService(widget.apiClient)
-          .runHumanAction(widget.agentId, appId, action, params);
+      (appId, action, params) => AppService(
+        widget.apiClient,
+      ).runHumanAction(widget.agentId, appId, action, params);
 
   Future<void> _call(String action, Map<String, dynamic> params) async {
     if (_busy) return;
-    final runner = await _runner;
     setState(() {
       _busy = true;
       _error = null;
@@ -223,13 +225,22 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
       _newBefore = _lastResult?.newCount;
     });
     try {
+      final runner = await _runner;
       final raw = await runner(_appId, action, params);
       if (!mounted) return;
       final parsed = HumanActionResult.fromJson(raw);
       setState(() {
         _lastResult = parsed;
-        if (parsed.lastId != null && parsed.lastId!.isNotEmpty) {
-          _chatLastId = parsed.lastId;
+        if (_appId == 'agent_chat' && action == 'poll' && parsed.success) {
+          for (final message in parsed.messages) {
+            final id = message['id'];
+            if (id == null || !_chatMessages.any((row) => row['id'] == id)) {
+              _chatMessages.add(message);
+            }
+          }
+          if (parsed.lastId != null && parsed.lastId!.isNotEmpty) {
+            _chatLastId = parsed.lastId;
+          }
         }
       });
     } catch (e) {
@@ -242,10 +253,7 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
 
   Map<String, dynamic> _sendParams() {
     if (_appId == 'agent_chat') {
-      return {
-        'to': _toController.text.trim(),
-        'body': _bodyController.text,
-      };
+      return {'to': _toController.text.trim(), 'body': _bodyController.text};
     }
     return {
       'to': _toController.text.trim(),
@@ -262,7 +270,8 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
     return Scaffold(
       appBar: PageAppBar(
         title: 'Messages',
-        subtitle: '${widget.agentName} · via ${_appId == 'agent_mail' ? 'Agent Mail' : 'Agent Chat'}',
+        subtitle:
+            '${widget.agentName} · via ${_appId == 'agent_mail' ? 'Agent Mail' : 'Agent Chat'}',
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
@@ -417,7 +426,9 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
                           )
                         : const Icon(Icons.send),
                     label: const Text('Send'),
-                    onPressed: _busy ? null : () => _call('send', _sendParams()),
+                    onPressed: _busy
+                        ? null
+                        : () => _call('send', _sendParams()),
                   ),
                 ),
                 if (!isMail) ...[
@@ -429,8 +440,8 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
                       onPressed: _busy
                           ? null
                           : () => _call('poll', {
-                                if (_chatLastId != null) 'last_id': _chatLastId,
-                              }),
+                              if (_chatLastId != null) 'last_id': _chatLastId,
+                            }),
                     ),
                   ),
                 ],
@@ -462,7 +473,7 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
       );
     }
     final status = result.success
-        ? 'Delivered'
+        ? (result.op == 'send' || result.op == 'reply' ? 'Sent' : 'Completed')
         : 'Failed${result.error != null ? ': ${result.error}' : ''}';
     final changes = <String>[];
     if (_unreadBefore != null && result.unreadCount != null) {
@@ -505,8 +516,10 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
             ),
             if (result.id != null) ...[
               const SizedBox(height: 4),
-              Text('id ${result.id}'
-                  '${result.thread != null ? ' · thread ${result.thread}' : ''}'),
+              Text(
+                'id ${result.id}'
+                '${result.thread != null ? ' · thread ${result.thread}' : ''}',
+              ),
             ],
             if (changes.isNotEmpty) ...[
               const SizedBox(height: 4),
@@ -528,7 +541,9 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
   /// Read / Reply / Ack mail actions (the allowlisted ops only).
   Widget _conversationCard(ThemeData theme) {
     final result = _lastResult;
-    final rows = result?.messages ?? const <Map<String, dynamic>>[];
+    final rows = _appId == 'agent_chat'
+        ? _chatMessages
+        : result?.messages ?? const <Map<String, dynamic>>[];
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(12),
@@ -545,7 +560,8 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
                 ),
               )
             else
-              for (var i = 0; i < rows.length; i++) _messageRow(theme, rows[i], i),
+              for (var i = 0; i < rows.length; i++)
+                _messageRow(theme, rows[i], i),
             if (_appId == 'agent_mail') ...[
               const SizedBox(height: 8),
               TextField(
@@ -565,25 +581,25 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
                     onPressed: _busy
                         ? null
                         : () => _call('read', {
-                              'id': _messageIdController.text.trim(),
-                            }),
+                            'id': _messageIdController.text.trim(),
+                          }),
                     child: const Text('Read'),
                   ),
                   OutlinedButton(
                     onPressed: _busy
                         ? null
                         : () => _call('ack', {
-                              'id': _messageIdController.text.trim(),
-                            }),
+                            'id': _messageIdController.text.trim(),
+                          }),
                     child: const Text('Acknowledge'),
                   ),
                   OutlinedButton(
                     onPressed: _busy
                         ? null
                         : () => _call('reply', {
-                              'id': _messageIdController.text.trim(),
-                              'body': _bodyController.text,
-                            }),
+                            'id': _messageIdController.text.trim(),
+                            'body': _bodyController.text,
+                          }),
                     child: const Text('Reply with composer body'),
                   ),
                 ],
@@ -602,8 +618,7 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
     );
   }
 
-  Widget _messageRow(
-      ThemeData theme, Map<String, dynamic> row, int index) {
+  Widget _messageRow(ThemeData theme, Map<String, dynamic> row, int index) {
     final from = row['from']?.toString() ?? 'unknown';
     final subject = row['subject']?.toString();
     final body = row['body']?.toString() ?? '';

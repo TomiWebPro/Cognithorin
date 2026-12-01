@@ -57,7 +57,7 @@ class ApiClient {
   void Function(String? token)? onTokenChanged;
 
   ApiClient({this._baseUrl = 'http://localhost:8000', Duration? timeout})
-      : _timeout = timeout ?? const Duration(seconds: 60);
+    : _timeout = timeout ?? const Duration(seconds: 60);
 
   String get baseUrl => _baseUrl;
 
@@ -68,19 +68,40 @@ class ApiClient {
     _baseUrl = url.trim().replaceFirst(RegExp(r'/+$'), '');
   }
 
-  void setToken(String? token) {
+  bool _usesEndpointAad = false;
+
+  void installSession(Map<String, dynamic> data) {
+    final token = data['access_token'] as String;
+    final encoded = data['transport_key'] as String?;
+    final key = encoded == null ? null : base64Decode(encoded);
+    if (key != null && key.length != 32) {
+      throw const FormatException('Invalid session transport key');
+    }
     _token = token;
-    _derivedKey = token != null ? EncryptionService.deriveKey(token) : null;
+    _derivedKey = key ?? EncryptionService.deriveKey(token);
+    _usesEndpointAad = key != null;
     onTokenChanged?.call(token);
   }
+
+  void setToken(String? token) {
+    if (token == _token) return;
+    _token = token;
+    _derivedKey = token != null ? EncryptionService.deriveKey(token) : null;
+    _usesEndpointAad = false;
+    onTokenChanged?.call(token);
+  }
+
+  Uint8List? _aad(String method, Uri uri) => _usesEndpointAad
+      ? Uint8List.fromList(
+          utf8.encode('$method:${Uri.decodeComponent(uri.path)}'),
+        )
+      : null;
 
   String? get token => _token;
   Uint8List? get derivedKey => _derivedKey;
 
   Map<String, String> get _headers {
-    final headers = <String, String>{
-      'Content-Type': 'application/json',
-    };
+    final headers = <String, String>{'Content-Type': 'application/json'};
     if (_token != null) {
       headers['Authorization'] = 'Bearer $_token';
     }
@@ -118,13 +139,13 @@ class ApiClient {
         path.startsWith('$_encryptionExcludedPrefix?');
   }
 
-  Map<String, dynamic> _encryptBody(Map<String, dynamic> body) {
-    if (_derivedKey == null) return body;
-    final jsonStr = jsonEncode(body);
-    return Map<String, dynamic>.from(
-      EncryptionService.encrypt(jsonStr, _derivedKey!),
-    );
-  }
+  Map<String, dynamic> _encryptBody(
+    Map<String, dynamic> body,
+    Uint8List? key,
+    Uint8List? aad,
+  ) => key == null
+      ? body
+      : EncryptionService.encrypt(jsonEncode(body), key, aad: aad);
 
   /// True when [body] decodes to an AES-256-GCM `{"iv","data"}` envelope.
   ///
@@ -143,62 +164,41 @@ class ApiClient {
     }
   }
 
-  Future<Map<String, dynamic>> _decryptResponse(http.Response response) async {
-    if (_derivedKey == null || response.body.isEmpty) {
-      return _handleResponse(response);
-    }
-    // Keep the decrypted payload's runtime type until after the status/shape
-    // gates below. Casting it to `Map<String, dynamic>` inside the try made a
-    // *successfully* decrypted non-object body (e.g. a backend shape change to
-    // an array, or a 3xx whose encrypted body is a JSON scalar) land in the
-    // catch, where the raw body still looks like an envelope — so it was
-    // misreported as an ApiIntegrityException (token/key mismatch). That is a
-    // client-side integrity failure that callers like `getUserInfo()`
-    // deliberately rethrow, so a backend contract change must never be dressed
-    // up as one. Decrypt and status handling first, then validate the shape.
-    final Object? decrypted;
-    try {
-      final encPayload = jsonDecode(response.body) as Map<String, dynamic>;
-      final plaintext = EncryptionService.decrypt(encPayload, _derivedKey!);
-      decrypted = jsonDecode(plaintext);
-    } catch (_) {
-      // A plain (non-envelope) body is an expected fallback: error responses
-      // and encryption-excluded endpoints are never wrapped by the backend.
-      // But if the body *is* an envelope and decryption fails, the JWT-derived
-      // key no longer matches the one the server used (token rotated or
-      // superseded mid-flight). Returning that raw envelope here would let
-      // every model parser read it as a valid payload and silently produce
-      // empty/default fields. Fail loudly: the typed exception cannot be
-      // mistaken for an auth rejection by callers that handle 401s.
-      if (_isEnvelope(response.body)) {
+  http.Response _decodeEnvelope(
+    http.Response response,
+    Uint8List? key,
+    Uint8List? aad,
+  ) {
+    if (!_isEnvelope(response.body)) {
+      if (aad != null &&
+          response.body.isNotEmpty &&
+          response.statusCode >= 200 &&
+          response.statusCode < 300) {
         throw ApiIntegrityException(
           response.statusCode,
-          'Failed to decrypt encrypted response — token/key mismatch',
+          'Expected an encrypted authenticated response',
         );
       }
-      return _handleResponse(response);
+      return response;
     }
-    // Decrypting successfully does not make the response a success. The backend
-    // wraps every 2xx **and 3xx** body in the AES envelope, so a redirect (or
-    // any other non-2xx body that happened to be encrypted) must still go
-    // through status handling — otherwise a model parser would consume an
-    // error/redirect payload as if it were a valid entity, and a 401 would
-    // never fire onUnauthorized to trigger session recovery.
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      return _handleResponse(response);
-    }
-    // Every single-object endpoint returns a JSON object. If a backend change
-    // made one answer with an array/scalar, an `as Map` cast here would throw an
-    // opaque TypeError and the parser would never see the real shape. Fail with
-    // a clear ApiException instead — the single-object counterpart of the list
-    // shape guard in getList()/_handleListResponse().
-    if (decrypted is! Map<String, dynamic>) {
-      throw ApiException(
+    try {
+      final plaintext = EncryptionService.decrypt(
+        jsonDecode(response.body) as Map<String, dynamic>,
+        key!,
+        aad: aad,
+      );
+      return http.Response.bytes(
+        utf8.encode(plaintext),
         response.statusCode,
-        'Expected a JSON object but got ${decrypted.runtimeType}',
+        headers: {'content-type': 'application/json; charset=utf-8'},
+        reasonPhrase: response.reasonPhrase,
+      );
+    } catch (_) {
+      throw ApiIntegrityException(
+        response.statusCode,
+        'Failed to decrypt authenticated response',
       );
     }
-    return decrypted;
   }
 
   Future<Map<String, dynamic>> postRaw(
@@ -207,9 +207,7 @@ class ApiClient {
     CancelToken? cancelToken,
   }) async {
     final uri = Uri.parse('$_baseUrl$path');
-    final headers = <String, String>{
-      'Content-Type': 'application/json',
-    };
+    final headers = <String, String>{'Content-Type': 'application/json'};
     final response = await _httpWithCancel(
       () => http
           .post(
@@ -233,15 +231,18 @@ class ApiClient {
     String path, {
     Map<String, String>? queryParams,
     CancelToken? cancelToken,
+    bool notifyUnauthorized = true,
   }) async {
-    final headers = <String, String>{
-      'Content-Type': 'application/json',
-    };
+    final headers = <String, String>{'Content-Type': 'application/json'};
     if (_token != null) {
       headers['Authorization'] = 'Bearer $_token';
     }
-    final uri =
-        Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
+    final uri = Uri.parse(
+      '$_baseUrl$path',
+    ).replace(queryParameters: queryParams);
+    final key = _derivedKey;
+    final token = _token;
+    final aad = _aad('GET', uri);
     final response = await _httpWithCancel(
       () => http.get(uri, headers: headers).timeout(_timeout),
       cancelToken,
@@ -251,7 +252,10 @@ class ApiClient {
     // decryption for them so a caller that reaches this generic method gets
     // the plain-authenticated tier, not a decrypt attempt plus fallback.
     if (_isEncryptionExcluded(path)) return _handleResponse(response);
-    return _decryptResponse(response);
+    return _handleResponse(
+      _decodeEnvelope(response, key, aad),
+      notifyUnauthorized: notifyUnauthorized && token == _token,
+    );
   }
 
   /// Authenticated GET returning a plain JSON response without attempting
@@ -269,8 +273,9 @@ class ApiClient {
     Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
-    final uri =
-        Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
+    final uri = Uri.parse(
+      '$_baseUrl$path',
+    ).replace(queryParameters: queryParams);
     final response = await _httpWithCancel(
       () => http.get(uri, headers: _headers).timeout(_timeout),
       cancelToken,
@@ -290,8 +295,9 @@ class ApiClient {
     Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
-    final uri =
-        Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
+    final uri = Uri.parse(
+      '$_baseUrl$path',
+    ).replace(queryParameters: queryParams);
     final response = await _httpWithCancel(
       () => http.get(uri, headers: _headers).timeout(_timeout),
       cancelToken,
@@ -308,16 +314,21 @@ class ApiClient {
     Map<String, dynamic>? body,
     Map<String, String>? queryParams,
     CancelToken? cancelToken,
+    bool notifyUnauthorized = true,
   }) async {
-    final uri =
-        Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
+    final uri = Uri.parse(
+      '$_baseUrl$path',
+    ).replace(queryParameters: queryParams);
     // The backend skips the AES middleware for the excluded paths (see
     // [_isEncryptionExcluded]). Send those bodies plain and read their response
     // plain, mirroring [get]/[getList], so the three-tier model is enforced for
     // every verb rather than only for reads.
     final excluded = _isEncryptionExcluded(path);
+    final key = _derivedKey;
+    final token = _token;
+    final aad = _aad('POST', uri);
     final requestBody = body != null
-        ? (excluded ? body : _encryptBody(body))
+        ? (excluded ? body : _encryptBody(body, key, aad))
         : null;
     final response = await _httpWithCancel(
       () => http
@@ -329,7 +340,12 @@ class ApiClient {
           .timeout(_timeout),
       cancelToken,
     );
-    return excluded ? _handleResponse(response) : _decryptResponse(response);
+    return excluded
+        ? _handleResponse(response)
+        : _handleResponse(
+            _decodeEnvelope(response, key, aad),
+            notifyUnauthorized: notifyUnauthorized && token == _token,
+          );
   }
 
   Future<Map<String, dynamic>> postForm(
@@ -344,21 +360,21 @@ class ApiClient {
     if (_token != null) {
       headers['Authorization'] = 'Bearer $_token';
     }
+    final key = _derivedKey;
+    final token = _token;
+    final aad = _aad('POST', uri);
     final response = await _httpWithCancel(
-      () => http
-          .post(
-            uri,
-            headers: headers,
-            body: fields,
-          )
-          .timeout(_timeout),
+      () => http.post(uri, headers: headers, body: fields).timeout(_timeout),
       cancelToken,
     );
     // Form posts are never AES-wrapped on the request side; read an excluded
     // path's response plain just like the other verbs.
     return _isEncryptionExcluded(path)
         ? _handleResponse(response)
-        : _decryptResponse(response);
+        : _handleResponse(
+            _decodeEnvelope(response, key, aad),
+            notifyUnauthorized: token == _token,
+          );
   }
 
   Future<Map<String, dynamic>> put(
@@ -367,11 +383,15 @@ class ApiClient {
     Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
-    final uri =
-        Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
+    final uri = Uri.parse(
+      '$_baseUrl$path',
+    ).replace(queryParameters: queryParams);
     final excluded = _isEncryptionExcluded(path);
+    final key = _derivedKey;
+    final token = _token;
+    final aad = _aad('PUT', uri);
     final requestBody = body != null
-        ? (excluded ? body : _encryptBody(body))
+        ? (excluded ? body : _encryptBody(body, key, aad))
         : null;
     final response = await _httpWithCancel(
       () => http
@@ -383,7 +403,12 @@ class ApiClient {
           .timeout(_timeout),
       cancelToken,
     );
-    return excluded ? _handleResponse(response) : _decryptResponse(response);
+    return excluded
+        ? _handleResponse(response)
+        : _handleResponse(
+            _decodeEnvelope(response, key, aad),
+            notifyUnauthorized: token == _token,
+          );
   }
 
   /// PATCH with encrypted body + decrypted response (authenticated tier).
@@ -395,11 +420,15 @@ class ApiClient {
     Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
-    final uri =
-        Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
+    final uri = Uri.parse(
+      '$_baseUrl$path',
+    ).replace(queryParameters: queryParams);
     final excluded = _isEncryptionExcluded(path);
+    final key = _derivedKey;
+    final token = _token;
+    final aad = _aad('PATCH', uri);
     final requestBody = body != null
-        ? (excluded ? body : _encryptBody(body))
+        ? (excluded ? body : _encryptBody(body, key, aad))
         : null;
     final response = await _httpWithCancel(
       () => http
@@ -411,7 +440,12 @@ class ApiClient {
           .timeout(_timeout),
       cancelToken,
     );
-    return excluded ? _handleResponse(response) : _decryptResponse(response);
+    return excluded
+        ? _handleResponse(response)
+        : _handleResponse(
+            _decodeEnvelope(response, key, aad),
+            notifyUnauthorized: token == _token,
+          );
   }
 
   Future<Map<String, dynamic>> delete(
@@ -419,21 +453,71 @@ class ApiClient {
     Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
-    final uri =
-        Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
-    final headers = <String, String>{
-      'Content-Type': 'application/json',
-    };
+    final uri = Uri.parse(
+      '$_baseUrl$path',
+    ).replace(queryParameters: queryParams);
+    final headers = <String, String>{'Content-Type': 'application/json'};
     if (_token != null) {
       headers['Authorization'] = 'Bearer $_token';
     }
+    final key = _derivedKey;
+    final token = _token;
+    final aad = _aad('DELETE', uri);
     final response = await _httpWithCancel(
       () => http.delete(uri, headers: headers).timeout(_timeout),
       cancelToken,
     );
     return _isEncryptionExcluded(path)
         ? _handleResponse(response)
-        : _decryptResponse(response);
+        : _handleResponse(
+            _decodeEnvelope(response, key, aad),
+            notifyUnauthorized: token == _token,
+          );
+  }
+
+  Stream<Map<String, dynamic>> eventStream(
+    String path, {
+    required int afterSeq,
+    required http.Client client,
+  }) async* {
+    final uri = Uri.parse(
+      '$_baseUrl$path',
+    ).replace(queryParameters: {'after_seq': '$afterSeq', 'follow': 'true'});
+    final token = _token;
+    final key = _derivedKey;
+    final aad = _aad('GET', uri);
+    final request = http.Request('GET', uri)
+      ..headers.addAll(_headers)
+      ..headers['Accept'] = 'text/event-stream';
+    final response = await client.send(request).timeout(_timeout);
+    if (response.statusCode != 200) {
+      final body = await http.Response.fromStream(response);
+      _handleResponse(
+        _decodeEnvelope(body, key, aad),
+        notifyUnauthorized: token == _token,
+      );
+      return;
+    }
+    if (!(response.headers['content-type'] ?? '').startsWith(
+      'text/event-stream',
+    )) {
+      throw ApiException(response.statusCode, 'Run event stream unavailable');
+    }
+    await for (final line
+        in response.stream
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())) {
+      if (token != _token) {
+        throw ApiException(409, 'Session changed during event replay');
+      }
+      if (!line.startsWith('data: ')) continue;
+      final data = jsonDecode(line.substring(6)) as Map<String, dynamic>;
+      if (key == null || !data.containsKey('iv') || !data.containsKey('data')) {
+        throw ApiIntegrityException(200, 'Expected encrypted run event');
+      }
+      yield jsonDecode(EncryptionService.decrypt(data, key, aad: aad))
+          as Map<String, dynamic>;
+    }
   }
 
   Future<http.Response> _httpWithCancel(
@@ -448,11 +532,13 @@ class ApiClient {
         completer.completeError(CancelledException());
       }
     });
-    request().then((r) {
-      if (!completer.isCompleted) completer.complete(r);
-    }).catchError((e) {
-      if (!completer.isCompleted) completer.completeError(e);
-    });
+    request()
+        .then((r) {
+          if (!completer.isCompleted) completer.complete(r);
+        })
+        .catchError((e) {
+          if (!completer.isCompleted) completer.completeError(e);
+        });
     return completer.future;
   }
 
@@ -524,71 +610,33 @@ class ApiClient {
     Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
-    final headers = <String, String>{
-      'Content-Type': 'application/json',
-    };
+    final headers = <String, String>{'Content-Type': 'application/json'};
     if (_token != null) {
       headers['Authorization'] = 'Bearer $_token';
     }
-    final uri =
-        Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
+    final uri = Uri.parse(
+      '$_baseUrl$path',
+    ).replace(queryParameters: queryParams);
+    final key = _derivedKey;
+    final token = _token;
+    final aad = _aad('GET', uri);
     final response = await _httpWithCancel(
       () => http.get(uri, headers: headers).timeout(_timeout),
       cancelToken,
     );
 
-    // Same plain-tier rule as [get]: encryption-excluded routes never wrap
-    // their body in an AES envelope, so go straight to status handling.
-    if (_isEncryptionExcluded(path)) return _handleListResponse(response);
-    if (_derivedKey == null || response.body.isEmpty) {
-      return _handleListResponse(response);
-    }
-    // The backend only encrypts 2xx/3xx responses. An error (e.g. 401) arrives
-    // as a plain {"detail": ...} body, which cannot be AES-decrypted. Mirror
-    // get()/_decryptResponse: fall back to status handling so the real
-    // ApiException is thrown and onUnauthorized fires on 401. Without this the
-    // decrypt throws a type error and token recovery for list endpoints breaks.
-    Object? decrypted;
-    try {
-      final encPayload = jsonDecode(response.body) as Map<String, dynamic>;
-      final plaintext = EncryptionService.decrypt(encPayload, _derivedKey!);
-      decrypted = jsonDecode(plaintext);
-    } catch (_) {
-      // Plain error/excluded bodies fall through to status handling as above.
-      // An undecryptable envelope, however, must never reach
-      // _handleListResponse: it would try to cast the {"iv","data"} map to a
-      // List and throw an opaque TypeError (or, for a 2xx, leak the envelope
-      // to model parsers). Surface the typed key/token-mismatch error instead.
-      if (_isEnvelope(response.body)) {
-        throw ApiIntegrityException(
-          response.statusCode,
-          'Failed to decrypt encrypted response — token/key mismatch',
-        );
-      }
-      return _handleListResponse(response);
-    }
-    // A body that decrypts is not automatically a success: the backend also
-    // encrypts 3xx responses, and handing such a payload to model parsers would
-    // silently substitute an error/redirect for the expected list. Keep the
-    // same status gate as the single-object path (including 401 recovery).
-    if (response.statusCode < 200 || response.statusCode >= 300) {
-      return _handleListResponse(response);
-    }
-    // Every list endpoint returns a JSON array. If a backend change (or an
-    // error/ack envelope arriving under a 2xx) decrypts to an object, wrapping
-    // it in a one-element list would hand a foreign map to every model parser
-    // and silently yield empty/default records — the exact silent-decode failure
-    // this client guards against elsewhere. Fail loudly instead.
-    if (decrypted is! List) {
-      throw ApiException(
-        response.statusCode,
-        'Expected a JSON array from $path but got ${decrypted.runtimeType}',
-      );
-    }
-    return decrypted;
+    return _handleListResponse(
+      _isEncryptionExcluded(path)
+          ? response
+          : _decodeEnvelope(response, key, aad),
+      notifyUnauthorized: token == _token,
+    );
   }
 
-  List<dynamic> _handleListResponse(http.Response response) {
+  List<dynamic> _handleListResponse(
+    http.Response response, {
+    required bool notifyUnauthorized,
+  }) {
     if (response.statusCode >= 200 && response.statusCode < 300) {
       if (response.body.isEmpty) return [];
       final decoded = jsonDecode(response.body);
@@ -607,7 +655,7 @@ class ApiClient {
       return decoded;
     }
 
-    if (response.statusCode == 401) {
+    if (notifyUnauthorized && response.statusCode == 401) {
       onUnauthorized?.call(_errorMessage(response));
     }
 

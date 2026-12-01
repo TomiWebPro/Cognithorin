@@ -1,4 +1,8 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
 
 import '../services/api_service/api_client.dart';
 import '../services/api_service/models.dart';
@@ -40,18 +44,21 @@ class AgentWorldScreen extends StatefulWidget {
 class _AgentWorldScreenState extends State<AgentWorldScreen> {
   late final RuntimeService _runtimeService;
   late AgentRuntime _runtime;
-  // Interim live lane (Issues #355/#356): the backend has no event stream, so
-  // this reconciles consecutive runtime snapshots into sequenced events. It
-  // reports what changed between polls and never invents inference deltas.
+  // World snapshots complement the separate stream of backend run events.
   late final RunEventPoller _poller;
   List<RunEvent> _liveEvents = [];
   String? _liveError;
-  // Human tasking for the bounded run endpoints the contract test pins
-  // (`POST /agents/{id}/runs`, cancel). The backend executes the goal in a
-  // worker; the client passes the goal through and reports the run record —
-  // it never claims to stream turns the backend does not emit.
   final TextEditingController _goalController = TextEditingController();
   AgentRunRecord? _activeRun;
+  late final RunService _runService;
+  Timer? _runCheck;
+  http.Client? _runStreamClient;
+  String? _observedRunId;
+  int _runCursor = 0;
+  int _visibleRunEvents = 6;
+  bool _replayedTerminalRun = false;
+  final List<Map<String, dynamic>> _runEvents = [];
+  String? _runObservationError;
   bool _startingRun = false;
   String? _runError;
 
@@ -104,6 +111,7 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
   void initState() {
     super.initState();
     _runtimeService = RuntimeService(widget.apiClient);
+    _runService = RunService(widget.apiClient);
     _runtime = widget.initialRuntime;
     _poller = runtimePoller(
       _runtimeService,
@@ -113,6 +121,7 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
         setState(() {
           _runtime = snapshot;
           _runtimeError = null;
+          _liveError = null;
         });
       },
       onEvents: (events) {
@@ -124,36 +133,28 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
       },
       onError: (e) {
         if (!mounted) return;
-        setState(() => _liveError = humanErrorCopy(e, context: 'Live lane'));
+        setState(() {
+          _liveError = humanErrorCopy(e, context: 'Live lane');
+          if (_poller.lastPollAt == null) _runtimeError = _liveError;
+        });
       },
     );
     _poller.start();
     _loadRuntime();
+    unawaited(_observeRun());
     _loadContext();
   }
 
   @override
   void dispose() {
     _poller.dispose();
+    _runCheck?.cancel();
+    _runStreamClient?.close();
     _goalController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadRuntime() async {
-    if (mounted) setState(() => _runtimeError = null);
-    try {
-      final runtime =
-          await _runtimeService.getAgentRuntime(_runtime.agent.agentId);
-      if (!mounted) return;
-      setState(() {
-        _runtime = runtime;
-        _runtimeError = null;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _runtimeError = humanErrorCopy(e, context: 'World runtime'));
-    }
-  }
+  Future<void> _loadRuntime() => _poller.poll();
 
   Future<void> _loadContext() async {
     if (mounted) {
@@ -316,9 +317,9 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
                               onRetry: _loadRuntime,
                             ),
                           ),
-                        _overviewCard(theme),
-                        const SizedBox(height: 12),
                         _liveLaneCard(theme),
+                        const SizedBox(height: 12),
+                        _overviewCard(theme),
                         const SizedBox(height: 12),
                         _tabsCard(theme),
                         const SizedBox(height: 12),
@@ -412,155 +413,256 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
   }
 
   Widget _liveLaneCard(ThemeData theme) {
-    final a = _runtime.agent;
-    final recent = _liveEvents.length <= 5
-        ? _liveEvents
-        : _liveEvents.sublist(_liveEvents.length - 5);
+    final run = _activeRun;
+    final isRunning = run != null && !run.isTerminal;
+    final status = run == null
+        ? 'No run yet'
+        : switch (run.status) {
+            'running' when run.cancelRequested => 'Stopping',
+            'running' => 'Running',
+            'completed' => 'Completed',
+            'cancelled' => 'Cancelled',
+            'failed' => 'Failed',
+            'timeout' => 'Timed out',
+            'budget' => 'Token budget reached',
+            'max_turns' => 'Turn limit reached',
+            _ => run.status.replaceAll('_', ' '),
+          };
+    final colors = theme.colorScheme;
+    final failed = run?.status == 'failed' || run?.status == 'timeout';
+    final statusBackground = failed
+        ? colors.errorContainer
+        : isRunning
+        ? colors.primaryContainer
+        : colors.surfaceContainerHigh;
+    final statusForeground = failed
+        ? colors.onErrorContainer
+        : isRunning
+        ? colors.onPrimaryContainer
+        : colors.onSurfaceVariant;
     return _WorldSection(
       icon: Icons.sensors,
-      title: 'Current run',
-      trailing: _poller.lastPollAt == null
-          ? null
-          : Text(
-              'Updated ${_clockTime(_poller.lastPollAt!.toIso8601String())}',
-              style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
+      title: 'Run activity',
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Status: ${_statusLabel(a.status)}',
-            style: theme.textTheme.bodyMedium,
-          ),
-          const SizedBox(height: 6),
-          if (_liveError != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: _InlineError(
-                message: 'Live updates paused. Showing the last snapshot.\n$_liveError',
-                onRetry: () => _poller.poll(),
-              ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              color: colors.surfaceContainer,
+              borderRadius: BorderRadius.circular(12),
             ),
-          if (recent.isEmpty)
-            _Note(
-              'Watching for changes every 15 seconds: run status, tabs, '
-              'memory, alarms and capabilities. Live inference and tool '
-              'deltas are not shown because the backend does not stream '
-              'them — reasoning is never fabricated when the provider does '
-              'not expose it.',
-            )
-          else
-            for (final event in recent)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 6),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Icon(
-                      _liveIcon(event.kind),
-                      size: 16,
-                      color: theme.colorScheme.primary,
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Semantics(
+                    liveRegion: true,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: statusBackground,
+                        borderRadius: BorderRadius.circular(20),
+                      ),
+                      child: Text(
+                        status,
+                        style: theme.textTheme.labelLarge?.copyWith(
+                          color: statusForeground,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            event.summary,
-                            style: theme.textTheme.bodyMedium,
-                          ),
-                          Text(
-                            '#${event.seq} · ${_clockTime(event.at.toIso8601String())}',
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: theme.colorScheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ],
+                  ),
+                  if (run != null && run.goal.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(run.goal, style: theme.textTheme.titleMedium),
+                  ],
+                  if (run?.error case final String error
+                      when error.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      error,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.error,
                       ),
                     ),
                   ],
+                  if (isRunning) ...[
+                    const SizedBox(height: 8),
+                    OutlinedButton.icon(
+                      onPressed: run.cancelRequested ? null : _cancelRun,
+                      icon: const Icon(Icons.stop, size: 18),
+                      label: Text(
+                        run.cancelRequested
+                            ? 'Cancellation requested'
+                            : 'Cancel run',
+                      ),
+                      style: _actionButtonStyle,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          if (_runObservationError != null) ...[
+            const SizedBox(height: 10),
+            _InlineError(
+              message: _runObservationError!,
+              onRetry: _restartRunObservation,
+            ),
+          ],
+          if (_runEvents.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text('Timeline', style: theme.textTheme.titleSmall),
+            const SizedBox(height: 4),
+            for (final event in _runEvents.reversed.take(_visibleRunEvents))
+              _runEventTile(theme, event),
+            if (_visibleRunEvents < _runEvents.length)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () => setState(() => _visibleRunEvents += 12),
+                  icon: const Icon(Icons.expand_more),
+                  label: Text(
+                    'Show older events (${_runEvents.length - _visibleRunEvents})',
+                  ),
                 ),
               ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: OutlinedButton.icon(
-              onPressed: _refreshing ? null : _refresh,
-              icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('Refresh now'),
-              // Material 3 draws this pill at 36 px; the vision treats every
-              // in-world action as tappable, so hold the button to the 44 px
-              // minimum used by the header and card controls (UX31 §17).
-              style: _actionButtonStyle,
-            ),
-          ),
-          const SizedBox(height: 12),
-          const Divider(),
-          const SizedBox(height: 4),
-          Text('Run a goal', style: theme.textTheme.labelLarge),
-          const SizedBox(height: 6),
-          if (_runError != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: _InlineError(
-                message: _runError!,
-                onRetry: _startRun,
+          ] else if (isRunning && _runObservationError == null) ...[
+            const SizedBox(height: 10),
+            const _Note('Waiting for the first run event.'),
+          ],
+          if (!isRunning) ...[
+            const SizedBox(height: 14),
+            if (_runError != null) ...[
+              Text(
+                _runError!,
+                style: theme.textTheme.bodySmall?.copyWith(color: colors.error),
+              ),
+              const SizedBox(height: 8),
+            ],
+            TextField(
+              controller: _goalController,
+              enabled: !_startingRun,
+              minLines: 1,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Goal for this agent',
+                hintText: 'Summarise the open tabs',
+                border: OutlineInputBorder(),
               ),
             ),
-          if (_activeRun != null)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                'Run ${_activeRun!.runId}: ${_activeRun!.status}'
-                '${_activeRun!.error != null ? ' — ${_activeRun!.error}' : ''}',
-                style: theme.textTheme.bodyMedium,
-              ),
-            ),
-          TextField(
-            controller: _goalController,
-            minLines: 1,
-            maxLines: 3,
-            decoration: const InputDecoration(
-              labelText: 'Goal for this agent',
-              hintText: 'e.g. Summarise the open tabs',
-              border: OutlineInputBorder(),
-              isDense: true,
-            ),
-            style: const TextStyle(fontSize: 14),
-          ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              FilledButton.icon(
+            const SizedBox(height: 8),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: FilledButton.icon(
                 onPressed: _startingRun ? null : _startRun,
                 icon: _startingRun
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
+                    ? const SizedBox.square(
+                        dimension: 16,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.play_arrow, size: 18),
-                label: Text(_startingRun ? 'Running…' : 'Run'),
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 44),
-                  visualDensity: VisualDensity.standard,
-                ),
+                label: Text(_startingRun ? 'Starting…' : 'Start run'),
+                style: _actionButtonStyle,
               ),
-              const SizedBox(width: 8),
-              if (_activeRun != null && !_activeRun!.isTerminal)
-                OutlinedButton.icon(
-                  onPressed: _cancelRun,
-                  icon: const Icon(Icons.stop, size: 18),
-                  label: const Text('Cancel run'),
-                  style: _actionButtonStyle,
-                ),
-            ],
-          ),
+            ),
+          ],
+          if (isRunning && _runError != null)
+            Text(
+              _runError!,
+              style: theme.textTheme.bodySmall?.copyWith(color: colors.error),
+            ),
+          if (_liveError != null || _liveEvents.isNotEmpty) ...[
+            const SizedBox(height: 8),
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              title: const Text('World snapshot changes'),
+              subtitle: _poller.lastPollAt == null
+                  ? null
+                  : Text(
+                      'Last checked ${_clockTime(_poller.lastPollAt!.toIso8601String())}',
+                    ),
+              expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (_liveError != null)
+                  _InlineError(message: _liveError!, onRetry: _loadRuntime),
+                for (final event in _liveEvents.reversed.take(5))
+                  ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(_liveIcon(event.kind), size: 18),
+                    title: Text(event.summary),
+                    subtitle: Text(_clockTime(event.at.toIso8601String())),
+                  ),
+              ],
+            ),
+          ],
         ],
       ),
+    );
+  }
+
+  Widget _runEventTile(ThemeData theme, Map<String, dynamic> event) {
+    final data = event['data'] is Map<String, dynamic>
+        ? event['data'] as Map<String, dynamic>
+        : const <String, dynamic>{};
+    final type = event['type'];
+    final (label, icon) = switch (type) {
+      'run_started' => ('Run started', Icons.play_circle_outline),
+      'run_ended' => ('Run ended', Icons.flag_outlined),
+      'turn_started' => ('Turn started', Icons.arrow_forward),
+      'turn_ended' => ('Turn ended', Icons.check_circle_outline),
+      'inference_started' => ('Inference started', Icons.psychology_outlined),
+      'inference_finished' => ('Inference finished', Icons.psychology_outlined),
+      'tool_finished' => ('Tool finished', Icons.build_outlined),
+      'cancelled' => ('Run cancelled', Icons.stop_circle_outlined),
+      'error' => ('Run error', Icons.error_outline),
+      _ => (
+        type?.toString().replaceAll('_', ' ') ?? 'Run event',
+        Icons.circle_outlined,
+      ),
+    };
+    final timestamp = event['ts'];
+    final details = <String>[
+      if (timestamp is num && timestamp.isFinite)
+        _clockTime(
+          DateTime.fromMillisecondsSinceEpoch(
+            (timestamp * 1000).round(),
+            isUtc: true,
+          ).toIso8601String(),
+        ),
+      if (data['turn'] case final int turn) 'Turn $turn',
+      for (final key in ['provider', 'model', 'app_id', 'status'])
+        if (data[key] case final String value when value.isNotEmpty)
+          value.replaceAll('_', ' '),
+      if (data['output_tokens'] case final int tokens) '$tokens output tokens',
+      if (data['ok'] == false) 'Failed',
+    ];
+    return ExpansionTile(
+      key: ValueKey(event['seq']),
+      dense: true,
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: const EdgeInsets.only(left: 12, right: 12, bottom: 10),
+      expandedCrossAxisAlignment: CrossAxisAlignment.stretch,
+      leading: Icon(
+        icon,
+        size: 20,
+        color: type == 'error' || data['ok'] == false
+            ? theme.colorScheme.error
+            : theme.colorScheme.primary,
+      ),
+      title: Text(label),
+      subtitle: details.isEmpty ? null : Text(details.join(' · ')),
+      children: [
+        SelectableText(
+          '#${event['seq']}\n${const JsonEncoder.withIndent('  ').convert(data)}',
+          style: theme.textTheme.bodySmall,
+        ),
+      ],
     );
   }
 
@@ -1061,16 +1163,15 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
             icon: Icons.build_outlined,
             title: 'Tool-call detail',
             detail:
-                'History below expands to each action\'s recorded content '
-                '(truncated by the backend), but tool parameters, results, '
-                'retries and errors are not returned.',
+                'Run activity shows tool completion. Full parameters, results '
+                'and retry history are not yet available here.',
           ),
           const _UnexposedRow(
             icon: Icons.error_outline,
-            title: 'Errors',
+            title: 'Error history',
             detail:
-                'Runtime errors are neither streamed nor listed by an '
-                'endpoint, so none can be shown for this agent.',
+                'Errors from the observed run appear in Run activity. A separate '
+                'runtime error history is unavailable.',
           ),
           const SizedBox(height: 2),
           Text(
@@ -1122,12 +1223,72 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     );
   }
 
-  /// Start a bounded run for the goal in [_goalController].
-  ///
-  /// The backend executes synchronously in a worker, so this awaits the
-  /// finished record; the live poller keeps the world fresh meanwhile and the
-  /// Cancel button issues `POST .../cancel` for the in-flight run id.
+  Future<void> _observeRun() async {
+    if (!mounted || _runStreamClient != null) return;
+    final client = http.Client();
+    _runStreamClient = client;
+    final agentId = _runtime.agent.agentId;
+    try {
+      final run = await _runService.latestRun(agentId);
+      if (!mounted || _runStreamClient != client) return;
+      if (run != null) {
+        setState(() {
+          _activeRun = run;
+          _runObservationError = null;
+          if (_observedRunId != run.runId) {
+            _observedRunId = run.runId;
+            _runCursor = 0;
+            _visibleRunEvents = 6;
+            _runEvents.clear();
+            _replayedTerminalRun = false;
+          }
+        });
+        if (!_replayedTerminalRun) {
+          await for (final event in _runService.events(agentId, run.runId,
+              afterSeq: _runCursor, client: client)) {
+            if (!mounted || _runStreamClient != client) return;
+            final seq = event['seq'];
+            if (event['v'] != 1 || seq is! int || seq <= _runCursor ||
+                event['run_id'] != run.runId || event['agent_id'] != agentId) {
+              continue;
+            }
+            setState(() {
+              _runCursor = seq;
+              _runEvents.add(event);
+              if (_runEvents.length > 1000) _runEvents.removeAt(0);
+            });
+          }
+          if (mounted && _runStreamClient == client && run.isTerminal) {
+            _replayedTerminalRun = true;
+          }
+        }
+      } else {
+        setState(() => _runObservationError = null);
+      }
+    } catch (error) {
+      if (mounted && _runStreamClient == client) {
+        setState(() => _runObservationError =
+            humanErrorCopy(error, context: 'Run activity'));
+      }
+    } finally {
+      client.close();
+      if (mounted && _runStreamClient == client) {
+        _runStreamClient = null;
+        _runCheck?.cancel();
+        _runCheck = Timer(const Duration(seconds: 2), _observeRun);
+      }
+    }
+  }
+
+  void _restartRunObservation() {
+    _runCheck?.cancel();
+    _runStreamClient?.close();
+    _runStreamClient = null;
+    unawaited(_observeRun());
+  }
+
   Future<void> _startRun() async {
+    if (_startingRun || (_activeRun != null && !_activeRun!.isTerminal)) return;
     final goal = _goalController.text.trim();
     if (goal.isEmpty) {
       setState(() => _runError = 'Enter a goal for the agent to run.');
@@ -1136,31 +1297,17 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     setState(() {
       _startingRun = true;
       _runError = null;
-      _activeRun = null;
     });
     try {
-      final run = await RunService(widget.apiClient).startRun(
-        _runtime.agent.agentId,
-        goal: goal,
-      );
+      final run = await _runService.startRun(_runtime.agent.agentId, goal: goal);
       if (!mounted) return;
-      setState(() {
-        _activeRun = run;
-        if (run.error != null && run.error!.isNotEmpty) {
-          _runError = 'Run ${run.status}: ${run.error}';
-        }
-      });
-      await _poller.poll();
+      setState(() => _activeRun = run);
+      _restartRunObservation();
     } catch (e) {
       if (!mounted) return;
       setState(() => _runError = humanErrorCopy(e, context: 'Agent run'));
     } finally {
-      if (mounted) {
-        setState(() {
-          _startingRun = false;
-          _liveEvents = _poller.events;
-        });
-      }
+      if (mounted) setState(() => _startingRun = false);
     }
   }
 
@@ -1171,7 +1318,9 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
       final cancelled = await RunService(widget.apiClient)
           .cancelRun(_runtime.agent.agentId, run.runId);
       if (!mounted) return;
-      setState(() => _activeRun = cancelled);
+      if (_activeRun?.runId == run.runId && !_activeRun!.isTerminal) {
+        setState(() => _activeRun = cancelled);
+      }
       await _poller.poll();
     } catch (e) {
       if (!mounted) return;
@@ -1370,10 +1519,8 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
 
 IconData _liveIcon(String kind) {
   switch (kind) {
-    case 'run_started':
-      return Icons.play_arrow;
-    case 'run_ended':
-      return Icons.stop;
+    case 'status_changed':
+      return Icons.info_outline;
     case 'tabs_changed':
       return Icons.tab;
     case 'memory_changed':
@@ -1421,20 +1568,30 @@ class _WorldSection extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                Icon(icon, size: 20, color: theme.colorScheme.primary),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    title,
-                    style: theme.textTheme.titleSmall?.copyWith(
-                      fontWeight: FontWeight.w600,
+            LayoutBuilder(
+              builder: (context, constraints) => Row(
+                children: [
+                  Icon(icon, size: 20, color: theme.colorScheme.primary),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                ),
-                ?trailing,
-              ],
+                  if (trailing != null) ...[
+                    const SizedBox(width: 8),
+                    ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: constraints.maxWidth * 0.45,
+                      ),
+                      child: trailing!,
+                    ),
+                  ],
+                ],
+              ),
             ),
             const SizedBox(height: 10),
             child,

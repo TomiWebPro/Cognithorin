@@ -60,39 +60,44 @@ class SettingsService {
   /// Typed variant of [getUsers]: parses each `GET /settings/users` row
   /// (`username`, `created_at`) into a [UserRecord].
   Future<List<UserRecord>> getUsersTyped() async =>
-      (await getUsers())
-          .map((e) => UserRecord.fromJson(e))
-          .toList();
+      (await getUsers()).map((e) => UserRecord.fromJson(e)).toList();
 
   Future<Map<String, dynamic>> createUser(
-      String username, String password) async {
-    return _client.post('/settings/users', body: {
-      'username': username,
-      'password': password,
-    });
+    String username,
+    String password,
+  ) async {
+    return _client.post(
+      '/settings/users',
+      body: {'username': username, 'password': password},
+    );
   }
 
   /// Typed variant of [createUser]: parses the `POST /settings/users`
   /// acknowledgement (`username`, `created`) into a [UserCreateResult].
   Future<UserCreateResult> createUserTyped(
-          String username, String password) async =>
-      UserCreateResult.fromJson(await createUser(username, password));
+    String username,
+    String password,
+  ) async => UserCreateResult.fromJson(await createUser(username, password));
 
   Future<Map<String, dynamic>> changePassword(
-      String oldPassword, String newPassword) async {
-    return _client.put('/settings/users/me/password', body: {
-      'old_password': oldPassword,
-      'new_password': newPassword,
-    });
+    String oldPassword,
+    String newPassword,
+  ) async {
+    return _client.put(
+      '/settings/users/me/password',
+      body: {'old_password': oldPassword, 'new_password': newPassword},
+    );
   }
 
   /// Typed variant of [changePassword]: parses the
   /// `PUT /settings/users/me/password` acknowledgement (`updated`) into a
   /// [PasswordChangeResult].
   Future<PasswordChangeResult> changePasswordTyped(
-          String oldPassword, String newPassword) async =>
-      PasswordChangeResult.fromJson(
-          await changePassword(oldPassword, newPassword));
+    String oldPassword,
+    String newPassword,
+  ) async => PasswordChangeResult.fromJson(
+    await changePassword(oldPassword, newPassword),
+  );
 
   Future<Map<String, dynamic>> getSecuritySettings() async {
     return _client.get('/settings/security');
@@ -112,28 +117,32 @@ class SettingsService {
   /// inspect individual keys; use [updateSecuritySettingsTyped] for a parsed
   /// [SecuritySettingsUpdateResult].
   Future<Map<String, dynamic>> updateSecuritySettings(
-          Map<String, String> values) async =>
-      _client.put('/settings/security', body: values);
+    Map<String, String> values,
+  ) async => _client.put('/settings/security', body: values);
 
   /// Typed variant of [updateSecuritySettings]: parses the backend's
   /// `{"updated": bool}` acknowledgement into a [SecuritySettingsUpdateResult].
   Future<SecuritySettingsUpdateResult> updateSecuritySettingsTyped(
-          Map<String, String> values) async =>
-      SecuritySettingsUpdateResult.fromJson(
-          await updateSecuritySettings(values));
+    Map<String, String> values,
+  ) async => SecuritySettingsUpdateResult.fromJson(
+    await updateSecuritySettings(values),
+  );
 
-  /// `POST /settings/token/refresh`.
-  ///
-  /// The backend issues a brand-new JWT here. Because the AES-256-GCM key is
-  /// derived from the JWT, the new token must be installed on [ApiClient] or
-  /// every later request would still use the expiring token and its stale key.
-  /// The refresh response itself is decrypted with the *current* key before
-  /// [ApiClient.setToken] re-derives it from the returned `access_token`.
-  Future<Map<String, dynamic>> refreshToken() async {
-    final data = await _client.post('/settings/token/refresh');
+  /// Re-authenticate and replace the bearer token and transport key together.
+  Future<Map<String, dynamic>> refreshToken({required String password}) async {
+    final previousToken = _client.token;
+    final previousUrl = _client.baseUrl;
+    final data = await _client.post(
+      '/settings/token/refresh',
+      body: {'password': password},
+      notifyUnauthorized: false,
+    );
+    if (_client.token != previousToken || _client.baseUrl != previousUrl) {
+      throw ApiException(409, 'Session changed while refreshing the token');
+    }
     final newToken = data['access_token'] as String?;
     if (newToken != null) {
-      _client.setToken(newToken);
+      _client.installSession(data);
     }
     return data;
   }
@@ -141,6 +150,8 @@ class SettingsService {
   /// Typed variant of [refreshToken]: parses the response into a
   /// [TokenRefreshResult]. Delegates to [refreshToken] so the new JWT is still
   /// installed on [ApiClient] (and its AES key re-derived) as a side effect.
-  Future<TokenRefreshResult> refreshTokenTyped() async =>
-      TokenRefreshResult.fromJson(await refreshToken());
+  Future<TokenRefreshResult> refreshTokenTyped({
+    required String password,
+  }) async =>
+      TokenRefreshResult.fromJson(await refreshToken(password: password));
 }

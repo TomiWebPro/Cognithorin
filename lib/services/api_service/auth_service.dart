@@ -46,7 +46,7 @@ class AuthService {
       );
       final result = LoginResult.fromJson(response);
       if (result.accessToken.isEmpty) return null;
-      _client.setToken(result.accessToken);
+      _client.installSession(response);
       return result;
     } on ApiException {
       // HTTP-level rejection (401 bad credentials, 429 rate limit, …).

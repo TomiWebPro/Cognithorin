@@ -1,3 +1,5 @@
+import 'package:http/http.dart' as http;
+
 import 'api_client.dart';
 
 /// Typed record for the backend agent-run endpoints
@@ -33,8 +35,7 @@ class AgentRunRecord {
     this.summary = const {},
   });
 
-  bool get isTerminal =>
-      status == 'completed' || status == 'failed' || status == 'cancelled';
+  bool get isTerminal => status != 'running' && status != 'queued';
 
   factory AgentRunRecord.fromJson(Map<String, dynamic> json) {
     const fixed = {
@@ -65,18 +66,14 @@ class AgentRunRecord {
   }
 }
 
-/// Client for the bounded agent-run endpoints (backend Issue #340).
-///
-/// `startRun` blocks until the run finishes (the backend executes the goal
-/// synchronously in a worker); use [cancelRun] with the returned run id to
-/// request cancellation of an in-flight run from a second call.
+/// Starts bounded runs and reads backend activity for Agent World.
 class RunService {
   final ApiClient _client;
 
   RunService(this._client);
 
   /// `POST /agents/{agent_id}/runs` with `{goal, system_prompt?, temperature?,
-  /// max_tokens?, max_turns?, timeout_seconds?}` → finished run record.
+  /// max_tokens?, max_turns?, timeout_seconds?}` → accepted run record.
   Future<AgentRunRecord> startRun(
     String agentId, {
     required String goal,
@@ -95,9 +92,29 @@ class RunService {
     final data = await _client.post(
       '/agents/${Uri.encodeComponent(agentId)}/runs',
       body: body,
+      queryParams: {'background': 'true'},
     );
     return AgentRunRecord.fromJson(data);
   }
+
+  Future<AgentRunRecord?> latestRun(String agentId) async {
+    final result = await _client.get(
+      '/agents/${Uri.encodeComponent(agentId)}/runs',
+    );
+    final run = result['run'];
+    return run is Map<String, dynamic> ? AgentRunRecord.fromJson(run) : null;
+  }
+
+  Stream<Map<String, dynamic>> events(
+    String agentId,
+    String runId, {
+    required int afterSeq,
+    required http.Client client,
+  }) => _client.eventStream(
+    '/agents/${Uri.encodeComponent(agentId)}/runs/${Uri.encodeComponent(runId)}/events',
+    afterSeq: afterSeq,
+    client: client,
+  );
 
   /// `GET /agents/{agent_id}/runs/{run_id}`.
   Future<AgentRunRecord> getRun(String agentId, String runId) async {

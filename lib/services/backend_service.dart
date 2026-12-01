@@ -35,6 +35,7 @@ class OnboardingPasskey {
   final int port;
   final String username;
   final String password;
+
   /// Mirrors the backend's `encryption_available` flag from
   /// `/onboarding/passkey` — the reported database-cipher availability, which
   /// can be false when SQLCipher is unavailable (it is not a constant `true`).
@@ -86,10 +87,7 @@ class OnboardingPasskeyBundle {
   final String passkey;
   final String qrCode;
 
-  const OnboardingPasskeyBundle({
-    required this.passkey,
-    required this.qrCode,
-  });
+  const OnboardingPasskeyBundle({required this.passkey, required this.qrCode});
 
   factory OnboardingPasskeyBundle.fromJson(Map<String, dynamic> json) =>
       OnboardingPasskeyBundle(
@@ -141,6 +139,10 @@ class OnboardingService {
 enum ConnectionStatus { disconnected, connecting, connected, failed }
 
 class BackendConnectionService extends ChangeNotifier {
+  BackendConnectionService({Future<http.Response> Function(Uri)? probe})
+      : _probe = probe ?? http.get;
+
+  final Future<http.Response> Function(Uri) _probe;
   static const _keySavedUrl = 'backend_url';
   static const _keySecureUsername = 'secure_username';
   static const _keySecurePassword = 'secure_password';
@@ -156,21 +158,6 @@ class BackendConnectionService extends ChangeNotifier {
 
   static bool _isSuperseded(String message) =>
       message.contains(_supersededDetail);
-
-  /// Extract the `detail` from a raw 401 response body (the backend leaves 4xx
-  /// bodies plaintext, so no AES decryption is involved here).
-  static String _detailOf(http.Response response) {
-    try {
-      final body = jsonDecode(response.body);
-      if (body is Map<String, dynamic>) {
-        final detail = body['detail'];
-        if (detail is String) return detail;
-      }
-    } catch (_) {
-      // Non-JSON error body — fall through to the reason phrase.
-    }
-    return response.reasonPhrase ?? '';
-  }
 
   static const _defaultUrls = [
     'http://localhost:4464',
@@ -201,6 +188,8 @@ class BackendConnectionService extends ChangeNotifier {
   /// against the backend's login rate limiter and can flip the connection state
   /// back and forth. The callback and [_tryRecover] both check this flag.
   bool _isRecovering = false;
+  int _sessionGeneration = 0;
+  Future<void> _credentialWrites = Future.value();
 
   String? get savedUrl => _savedUrl;
   String? get currentUrl => _currentUrl;
@@ -250,7 +239,9 @@ class BackendConnectionService extends ChangeNotifier {
         notifyListeners();
         return;
       }
+      final generation = _sessionGeneration;
       _tryRecover().then((recovered) {
+        if (generation != _sessionGeneration) return;
         if (!recovered) {
           _status = ConnectionStatus.disconnected;
           _error = 'Authentication failed';
@@ -264,28 +255,42 @@ class BackendConnectionService extends ChangeNotifier {
     _token = token;
   }
 
-  Future<void> saveCredentials(String username, String password) async {
-    await _secureStorage.write(key: _keySecureUsername, value: username);
-    await _secureStorage.write(key: _keySecurePassword, value: password);
+  Future<void> _queueCredentialWrite(Future<void> Function() write) {
+    final operation = _credentialWrites.then((_) => write());
+    // Keep the queue usable if an earlier storage operation failed.
+    _credentialWrites = operation.catchError((Object _) {});
+    return operation;
   }
 
+  Future<void> saveCredentials(String username, String password) =>
+      _queueCredentialWrite(() async {
+        await _secureStorage.write(key: _keySecureUsername, value: username);
+        await _secureStorage.write(key: _keySecurePassword, value: password);
+      });
+
   Future<(String?, String?)> loadCredentials() async {
+    await _credentialWrites;
     final username = await _secureStorage.read(key: _keySecureUsername);
     final password = await _secureStorage.read(key: _keySecurePassword);
     return (username, password);
   }
 
-  Future<void> clearCredentials() async {
+  Future<void> clearCredentials() => _queueCredentialWrite(() async {
     await _secureStorage.delete(key: _keySecureUsername);
     await _secureStorage.delete(key: _keySecurePassword);
-  }
+  });
 
   Future<void> loadSavedUrl() async {
     final prefs = await SharedPreferences.getInstance();
     _savedUrl = prefs.getString(_keySavedUrl);
   }
 
-  Future<bool> tryConnect(String url, {String? username, String? password}) async {
+  Future<bool> tryConnect(
+    String url, {
+    String? username,
+    String? password,
+  }) async {
+    final generation = ++_sessionGeneration;
     final base = _normalizeBaseUrl(url);
     _status = ConnectionStatus.connecting;
     _currentUrl = base;
@@ -294,10 +299,9 @@ class BackendConnectionService extends ChangeNotifier {
 
     try {
       final uri = Uri.parse(base);
-      final response = await http.get(uri).timeout(
-        const Duration(seconds: 5),
-      );
+      final response = await _probe(uri).timeout(const Duration(seconds: 5));
 
+      if (generation != _sessionGeneration) return false;
       if (response.statusCode != 200) {
         _status = ConnectionStatus.failed;
         _error = 'Server returned status ${response.statusCode}';
@@ -310,6 +314,7 @@ class BackendConnectionService extends ChangeNotifier {
 
       if (username != null && password != null) {
         final token = await login(username, password);
+        if (generation != _sessionGeneration) return false;
         if (token == null) {
           _status = ConnectionStatus.failed;
           _error = 'Authentication failed';
@@ -318,27 +323,14 @@ class BackendConnectionService extends ChangeNotifier {
         }
         _token = token;
 
-        final authUri = Uri.parse('$base/users/me');
-        final authResponse = await http.get(
-          authUri,
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $token',
-          },
-        ).timeout(const Duration(seconds: 5));
-
-        if (authResponse.statusCode != 200) {
-          _status = ConnectionStatus.failed;
-          _error = 'Authenticated channel not available';
-          notifyListeners();
-          return false;
-        }
+        if (generation != _sessionGeneration) return false;
       }
 
       _status = ConnectionStatus.connected;
       notifyListeners();
       return true;
     } catch (e) {
+      if (generation != _sessionGeneration) return false;
       _status = ConnectionStatus.failed;
       _error = e.toString();
       notifyListeners();
@@ -347,26 +339,24 @@ class BackendConnectionService extends ChangeNotifier {
   }
 
   Future<String?> autoDetect() async {
+    final generation = ++_sessionGeneration;
     final results = await Future.wait(
-      _defaultUrls.map((url) => tryConnect(url)),
+      _defaultUrls.map((url) async {
+        try {
+          final response = await http
+              .get(Uri.parse(url))
+              .timeout(const Duration(seconds: 5));
+          if (response.statusCode != 200) return false;
+          jsonDecode(response.body) as Map<String, dynamic>;
+          return true;
+        } catch (_) {
+          return false;
+        }
+      }),
     );
-    for (int i = 0; i < _defaultUrls.length; i++) {
-      if (results[i]) {
-        // tryConnect() writes _currentUrl/_status both at its start and again
-        // when its probe finishes. With six probes in flight those writes race,
-        // so once Future.wait completes the shared state describes whichever
-        // probe finished last — not the backend we actually detected. The
-        // caller logs in right after this returns, and login()/the /health and
-        // /users/me probes all read _currentUrl. Re-apply the winning URL's
-        // state here so POST /token is sent to the reachable backend instead of
-        // an arbitrary last-probed address (which would 404/refuse the login).
-        final detected = _normalizeBaseUrl(_defaultUrls[i]);
-        _currentUrl = detected;
-        _status = ConnectionStatus.connected;
-        _error = null;
-        notifyListeners();
-        return detected;
-      }
+    if (generation != _sessionGeneration) return null;
+    for (var i = 0; i < results.length; i++) {
+      if (results[i]) return _defaultUrls[i];
     }
     return null;
   }
@@ -411,14 +401,16 @@ class BackendConnectionService extends ChangeNotifier {
   }
 
   Future<void> _checkHealth() async {
-    if (_currentUrl == null) return;
+    if (_currentUrl == null || _isRecovering) return;
+    final generation = _sessionGeneration;
 
     try {
       final healthUri = Uri.parse('$_currentUrl/health');
-      final healthResponse = await http.get(healthUri).timeout(
-        const Duration(seconds: 3),
-      );
+      final healthResponse = await http
+          .get(healthUri)
+          .timeout(const Duration(seconds: 3));
 
+      if (generation != _sessionGeneration) return;
       if (healthResponse.statusCode != 200) {
         if (_status == ConnectionStatus.connected) {
           _setDisconnected();
@@ -431,23 +423,27 @@ class BackendConnectionService extends ChangeNotifier {
       }
 
       try {
-        final authUri = Uri.parse('$_currentUrl/users/me');
-        final authResponse = await http.get(
-          authUri,
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': 'Bearer $_token',
-          },
-        ).timeout(const Duration(seconds: 3));
-
-        if (authResponse.statusCode == 200) {
+        final probedToken = _token;
+        var authStatus = 200;
+        var authDetail = '';
+        try {
+          await _apiClient!.get('/users/me', notifyUnauthorized: false)
+              .timeout(const Duration(seconds: 3));
+        } on ApiException catch (error) {
+          authStatus = error.statusCode;
+          authDetail = error.message;
+          if (error is ApiIntegrityException) rethrow;
+        }
+        if (probedToken != _token) return;
+        if (generation != _sessionGeneration || _isRecovering) return;
+        if (authStatus == 200) {
           if (_status != ConnectionStatus.connected) {
             _status = ConnectionStatus.connected;
             _error = null;
             notifyListeners();
           }
-        } else if (authResponse.statusCode == 401) {
-          if (_isSuperseded(_detailOf(authResponse))) {
+        } else if (authStatus == 401) {
+          if (_isSuperseded(authDetail)) {
             // Same rule as the onUnauthorized path above: a superseded token
             // must not be silently exchanged for a fresh login, or we evict
             // the session that legitimately replaced this one.
@@ -457,6 +453,7 @@ class BackendConnectionService extends ChangeNotifier {
             return;
           }
           final recovered = await _tryRecover();
+          if (generation != _sessionGeneration) return;
           if (!recovered) {
             _error = 'Authentication lost';
             if (_status == ConnectionStatus.connected) {
@@ -470,7 +467,7 @@ class BackendConnectionService extends ChangeNotifier {
           // _setDisconnected() overwrite it with 'Connection lost'. Notify in
           // the already-disconnected case too, so listeners still observe the
           // more specific message.
-          final message = 'API error: ${authResponse.statusCode}';
+          final message = 'API error: $authStatus';
           if (_status == ConnectionStatus.connected) {
             _setDisconnected(error: message);
           } else {
@@ -479,11 +476,13 @@ class BackendConnectionService extends ChangeNotifier {
           }
         }
       } on Exception catch (_) {
+        if (generation != _sessionGeneration) return;
         if (_status == ConnectionStatus.connected) {
           _setDisconnected();
         }
       }
     } catch (_) {
+      if (generation != _sessionGeneration) return;
       if (_status == ConnectionStatus.connected) {
         _setDisconnected();
       }
@@ -505,7 +504,9 @@ class BackendConnectionService extends ChangeNotifier {
 
   /// Actual recovery work, run under the [_isRecovering] guard by [_tryRecover].
   Future<bool> _recoverSession() async {
+    final generation = _sessionGeneration;
     final creds = await loadCredentials();
+    if (generation != _sessionGeneration) return false;
     final username = creds.$1;
     final password = creds.$2;
     if (username == null || password == null || _currentUrl == null) {
@@ -514,20 +515,24 @@ class BackendConnectionService extends ChangeNotifier {
 
     try {
       final uri = Uri.parse('$_currentUrl/token');
-      final response = await http.post(
-        uri,
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'username': username, 'password': password}),
-      ).timeout(const Duration(seconds: 5));
+      final response = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'username': username, 'password': password}),
+          )
+          .timeout(const Duration(seconds: 5));
 
-      if (response.statusCode != 200) return false;
+      if (generation != _sessionGeneration || response.statusCode != 200) {
+        return false;
+      }
 
       final data = jsonDecode(response.body) as Map<String, dynamic>;
       final newToken = data['access_token'] as String?;
       if (newToken == null) return false;
 
       _token = newToken;
-      _apiClient?.setToken(newToken);
+      _apiClient?.installSession(data);
 
       try {
         await _apiClient!.get('/users/me');
@@ -535,6 +540,7 @@ class BackendConnectionService extends ChangeNotifier {
         return false;
       }
 
+      if (generation != _sessionGeneration) return false;
       _status = ConnectionStatus.connected;
       _error = null;
       notifyListeners();
@@ -552,8 +558,12 @@ class BackendConnectionService extends ChangeNotifier {
   /// re-logins with the stored credentials, which yields a fresh JWT (and key).
   Future<String?> login(String username, String password) async {
     if (_currentUrl == null) return null;
+    final generation = _sessionGeneration;
     try {
-      final body = <String, dynamic>{'username': username, 'password': password};
+      final body = <String, dynamic>{
+        'username': username,
+        'password': password,
+      };
       final headers = <String, String>{'Content-Type': 'application/json'};
 
       final uri = Uri.parse('$_currentUrl/token');
@@ -562,24 +572,21 @@ class BackendConnectionService extends ChangeNotifier {
       // it a backend that accepts the connection but never answers /token
       // leaves tryConnect()/autoDetect() hanging forever in "connecting", with
       // no onUnauthorized or status change to break the UI out of that state.
-      final response = await http.post(
-        uri,
-        headers: headers,
-        body: jsonEncode(body),
-      ).timeout(const Duration(seconds: 5));
+      final response = await http
+          .post(uri, headers: headers, body: jsonEncode(body))
+          .timeout(const Duration(seconds: 5));
 
+      if (generation != _sessionGeneration) return null;
       if (response.statusCode == 200) {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         final token = data['access_token'] as String?;
         if (token != null) {
-          // Installing the JWT here is what derives the AES-256-GCM key on the
-          // shared ApiClient, so the authenticated tier is ready immediately
-          // after the login-tier POST /token. Every other auth path does this
-          // (AuthService.authenticate, token refresh, session recovery); doing
-          // it here too keeps the three-tier model consistent instead of relying
-          // on each caller to remember a separate setToken() call. The notify is
-          // idempotent, so callers that also call setToken() remain correct.
-          _apiClient?.setToken(token);
+          final verifier = ApiClient(timeout: const Duration(seconds: 5))
+            ..setBaseUrl(_currentUrl!)
+            ..installSession(data);
+          await verifier.get('/users/me');
+          if (generation != _sessionGeneration) return null;
+          _apiClient?.installSession(data);
         }
         return token;
       }
@@ -590,6 +597,7 @@ class BackendConnectionService extends ChangeNotifier {
   }
 
   void disconnect() {
+    _sessionGeneration++;
     stopMonitoring();
     clearCredentials();
     _status = ConnectionStatus.disconnected;

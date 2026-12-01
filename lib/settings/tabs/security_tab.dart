@@ -56,12 +56,30 @@ class _SecurityTabState extends State<SecurityTab> {
   }
 
   Future<void> _forceRefreshToken() async {
+    String password = '';
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Verify your password'),
+        content: TextField(
+          autofocus: true,
+          obscureText: true,
+          decoration: const InputDecoration(labelText: 'Current password'),
+          onChanged: (value) => password = value,
+          onSubmitted: (_) => Navigator.pop(context, true),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Refresh token')),
+        ],
+      ),
+    );
+    if (!mounted || accepted != true || password.isEmpty) return;
     setState(() => _refreshing = true);
     try {
-      final result = await widget.settingsService.refreshToken();
+      final result = await widget.settingsService.refreshToken(password: password);
       final newToken = result['access_token'] as String?;
       if (newToken != null) {
-        widget.apiClient.setToken(newToken);
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
