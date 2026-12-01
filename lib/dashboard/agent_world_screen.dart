@@ -6,6 +6,7 @@ import '../services/api_service/runtime_service.dart';
 import '../services/api_service/run_service.dart';
 import '../services/run_event_stream.dart';
 import 'error_copy.dart';
+import 'message_composer.dart';
 import 'page_app_bar.dart';
 
 /// The Agent World: a single surface for everything the backend knows about an
@@ -326,6 +327,8 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
                         _memoryCard(theme),
                         const SizedBox(height: 12),
                         _scheduleCard(theme),
+                        const SizedBox(height: 12),
+                        _messagesCard(theme),
                         const SizedBox(height: 12),
                         _unexposedCard(theme),
                         const SizedBox(height: 12),
@@ -966,6 +969,51 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     );
   }
 
+  /// Human messaging (issue #354): the agent can talk through the
+  /// communication apps, so the world offers the same path to the user.
+  ///
+  /// The composer drives the scoped human-action gateway — the same install
+  /// gate, handler `execute`, validation, auth and messaging as agent
+  /// communication — for `agent_mail` / `agent_chat` only. Non-communication
+  /// tools stay observe-only and are never offered.
+  Widget _messagesCard(ThemeData theme) {
+    return _WorldSection(
+      icon: Icons.forum_outlined,
+      title: 'Messages',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Send and read agent mail and chat as this agent, through the '
+            'same backend path the agent itself uses. Delivery status and '
+            'the resulting world changes are shown with each message.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            style: _actionButtonStyle,
+            icon: const Icon(Icons.edit_outlined),
+            label: const Text('Open message composer'),
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => MessageComposerScreen(
+                    apiClient: widget.apiClient,
+                    agentId: _runtime.agent.agentId,
+                    agentName: _runtime.agent.name,
+                  ),
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
   /// Panes the vision requires that this backend does not expose yet.
   ///
   /// The world used to jump from Time and schedule straight to Capabilities, so
@@ -981,27 +1029,19 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     // would come from and what is actually true of this agent, instead of
     // denying the capability the Apps tab demonstrates two taps away
     // (VUX19-16 / VISION §4).
-    final installed = _runtime.installedAppsCount;
     return _WorldSection(
       icon: Icons.visibility_off_outlined,
       title: 'Not exposed by this backend',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _UnexposedRow(
+          const _UnexposedRow(
             icon: Icons.inbox_outlined,
             title: 'Mailbox',
-            detail: installed == 0
-                ? 'There is no built-in mailbox endpoint. Messaging comes from '
-                    'installed apps that carry message tools, and none are '
-                    'installed for this agent. Install one in Settings › Apps. '
-                    'This client has no composer to send on the agent\'s '
-                    'behalf yet.'
-                : 'There is no built-in mailbox endpoint. Messaging comes from '
-                    'installed apps that carry message tools; this agent has '
-                    '$installed installed. Inspect them in Settings › Apps. '
-                    'This client has no composer yet, so messages cannot be '
-                    'listed or sent from here.',
+            detail:
+                'There is no built-in mailbox endpoint. Messaging comes from '
+                'installed apps that carry message tools — use Messages above '
+                'to read and send as this agent.',
           ),
           const _UnexposedRow(
             icon: Icons.checklist_outlined,

@@ -382,6 +382,7 @@ route addition or removal detectable as a drift in one place.
 | A | PUT | `/agents/{agent_id}/apps/{app_id}/enable` | `AppService.enableApp()` |
 | A | PUT | `/agents/{agent_id}/apps/{app_id}/disable` | `AppService.disableApp()` |
 | A | PUT | `/agents/{agent_id}/apps/{app_id}/config` | `AppService.setAppConfig()` |
+| A | POST | `/agents/{agent_id}/apps/{app_id}/actions/{action}` | `AppService.runHumanAction()` | Body: `params`; #354 human-action gateway (allowlist: `agent_mail` inbox/sent/read/ack/send/reply, `agent_chat` poll/send) |
 | A | PATCH | `/tabs/{tab_id}/persist` | `AppService.toggleTabPersistence()` |
 | A | GET | `/tabs` | `AppService.getTabsInfo()` / `getTabsInfoTyped()` |
 | A | GET | `/agents/{agent_id}/tabs` | `AppService.getAgentTabs(agentId)` |
