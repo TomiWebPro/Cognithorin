@@ -731,9 +731,13 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Icon(
+                          // Keep one icon language: the card header, the
+                          // capabilities rows and the rest of the world use
+                          // 2 px outline glyphs, so a filled hourglass beside
+                          // the outline clock read as an emoji (VUX65 §4).
                           alarm.timeType == 'real'
                               ? Icons.schedule
-                              : Icons.hourglass_bottom,
+                              : Icons.hourglass_empty,
                           size: 20,
                         ),
                         const SizedBox(width: 12),
@@ -953,8 +957,16 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
                 children: [
                   Container(
                     margin: const EdgeInsets.only(top: 2),
+                    // The role pill used to size itself to its label, so every
+                    // summary began at a different x (`user` 38 px, `assistant`
+                    // 66 px) and the timeline read as a ragged column. A floor
+                    // on the pill width lines the summaries up while still
+                    // letting an unexpectedly long role grow instead of being
+                    // clipped (VUX65 §10).
+                    constraints: const BoxConstraints(minWidth: 68),
                     padding:
                         const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    alignment: Alignment.center,
                     decoration: BoxDecoration(
                       color: theme.colorScheme.secondaryContainer,
                       borderRadius: BorderRadius.circular(6),
