@@ -74,6 +74,15 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
   String? _contextError;
   bool _contextLoading = true;
 
+  /// A rebuilt context can be a multi-screen JSON dump when many tabs are open,
+  /// which buried Memory, Time, Capabilities and History below ten phone
+  /// screens of text (findings-visual-ux #8). Long snapshots open collapsed
+  /// behind a fade and an explicit "Show full context" control, so the world
+  /// stays scannable without hiding any of the agent's state.
+  bool _contextExpanded = false;
+  static const int _contextCollapseThreshold = 900;
+  static const double _contextCollapsedMaxHeight = 240;
+
   @override
   void initState() {
     super.initState();
@@ -114,6 +123,7 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
         _context = context['context'] as String? ?? '';
         _contextUpdatedAt = context['last_updated'] as String?;
         _contextCheckedAt = DateTime.now().toIso8601String();
+        _contextExpanded = false;
         _contextLoading = false;
       });
     } catch (e) {
@@ -491,19 +501,32 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
                               ),
                             ),
                           ),
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.surfaceContainerHighest
-                                .withValues(alpha: 0.45),
-                            borderRadius: BorderRadius.circular(10),
+                        _contextBlock(theme, _context!),
+                        if (_context!.length > _contextCollapseThreshold)
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: TextButton.icon(
+                              onPressed: () => setState(
+                                () => _contextExpanded = !_contextExpanded,
+                              ),
+                              icon: Icon(
+                                _contextExpanded
+                                    ? Icons.expand_less
+                                    : Icons.expand_more,
+                                size: 18,
+                              ),
+                              label: Text(
+                                _contextExpanded
+                                    ? 'Collapse context'
+                                    : 'Show full context '
+                                        '(${_context!.length} chars)',
+                              ),
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(0, 44),
+                                visualDensity: VisualDensity.standard,
+                              ),
+                            ),
                           ),
-                          child: SelectableText(
-                            _context!,
-                            style: const TextStyle(fontSize: 13, height: 1.5),
-                          ),
-                        ),
                         if (_runtime.openTabs.isNotEmpty &&
                             _context!.toLowerCase().contains('tabs: none open'))
                           Padding(
@@ -544,6 +567,51 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
                         ),
                       ],
                     ),
+    );
+  }
+
+  /// The rebuilt-context panel. Long snapshots are clipped to a readable
+  /// height with a fade at the cut and a control that reveals the whole text,
+  /// so the block is bounded on a phone while the full state stays one tap
+  /// away (never hidden, per VISION.md complete observability).
+  Widget _contextBlock(ThemeData theme, String text) {
+    final collapsible = text.length > _contextCollapseThreshold;
+    final collapsed = collapsible && !_contextExpanded;
+    final body = SelectableText(
+      text,
+      style: const TextStyle(fontSize: 13, height: 1.5),
+    );
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest
+            .withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: ClipRect(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: collapsed ? _contextCollapsedMaxHeight : double.infinity,
+          ),
+          child: collapsed
+              ? ShaderMask(
+                  shaderCallback: (rect) => const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black,
+                      Colors.black,
+                      Colors.transparent,
+                    ],
+                    stops: [0, 0.86, 1],
+                  ).createShader(rect),
+                  blendMode: BlendMode.dstIn,
+                  child: body,
+                )
+              : body,
+        ),
+      ),
     );
   }
 
