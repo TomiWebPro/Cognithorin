@@ -267,23 +267,33 @@ class _MyAppState extends State<MyApp> {
 
   @override
   Widget build(BuildContext context) {
+    // Resolve the schemes first so the card tokens below can refer to the same
+    // palette the MaterialApp uses. M3 paints cards in surfaceContainerLow,
+    // which is *darker* than the page's surface: at 1.05:1 fill and a 1.18:1
+    // 8 %-purple edge, every card read as inset instead of raised (VUX63 §3).
+    // Give cards the lightest surface container and outlineVariant as a real
+    // edge, so a card is delineated from the page rather than shaded into it.
+    final lightScheme = ColorScheme.fromSeed(
+      seedColor: Colors.deepPurple,
+      brightness: Brightness.light,
+    );
+    final darkScheme = ColorScheme.fromSeed(
+      seedColor: Colors.deepPurple,
+      brightness: Brightness.dark,
+    );
     return MaterialApp(
       title: 'Cognithor',
       navigatorKey: _navigatorKey,
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.deepPurple,
-          brightness: Brightness.light,
-        ),
+        colorScheme: lightScheme,
         useMaterial3: true,
         cardTheme: CardThemeData(
           elevation: 0,
+          color: lightScheme.surfaceContainerLowest,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
-            side: BorderSide(
-              color: Colors.deepPurple.withValues(alpha: 0.08),
-            ),
+            side: BorderSide(color: lightScheme.outlineVariant),
           ),
           clipBehavior: Clip.antiAlias,
         ),
@@ -310,10 +320,7 @@ class _MyAppState extends State<MyApp> {
         ),
       ),
       darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: Colors.deepPurple,
-          brightness: Brightness.dark,
-        ),
+        colorScheme: darkScheme,
         useMaterial3: true,
         cardTheme: CardThemeData(
           elevation: 0,

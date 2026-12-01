@@ -689,10 +689,27 @@ class _DashboardScreenState extends State<DashboardScreen> {
                                   child: ConstrainedBox(
                                     constraints: BoxConstraints(
                                         minHeight: constraints.maxHeight),
-                                    child: Column(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.start,
-                                      children: [...cards, footer],
+                                    child: Align(
+                                      alignment: Alignment.topCenter,
+                                      child: ConstrainedBox(
+                                        // One agent used to stretch its card to
+                                        // the full 1,408 px viewport width for
+                                        // four short rows, leaving most of the
+                                        // page empty (findings-visual #9). Bound
+                                        // the fleet to the Agent World's 920 px
+                                        // reading column so both routes share a
+                                        // measure; below 920 this is the plain
+                                        // full-width list.
+                                        constraints: const BoxConstraints(
+                                            maxWidth: 920),
+                                        child: Column(
+                                          mainAxisAlignment:
+                                              MainAxisAlignment.start,
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.stretch,
+                                          children: [...cards, footer],
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 );
@@ -748,6 +765,12 @@ class _PageFooter extends StatelessWidget {
         ),
       ),
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
+      // One line at every width. The old Wrap put the host URL on a second
+      // line at 360 px, so the footer's two halves read as two unrelated
+      // statements (VUX63 §10). The label plus host measures ~346 px inside
+      // the 20 px gutters, so it only fits from 390 px up; below that the host
+      // is dropped and the status sentence — the footer's actual job — keeps
+      // its dot and the line.
       child: Wrap(
         alignment: WrapAlignment.center,
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -769,7 +792,9 @@ class _PageFooter extends StatelessWidget {
               Text(label, style: style),
             ],
           ),
-          if (url.isNotEmpty) Text(url, style: style),
+          if (url.isNotEmpty &&
+              MediaQuery.sizeOf(context).width >= 390)
+            Text(url, style: style),
         ],
       ),
     );
@@ -948,7 +973,6 @@ class _FleetFooter extends StatelessWidget {
 
     return Card(
       margin: const EdgeInsets.fromLTRB(16, 6, 16, 16),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Padding(
         padding: const EdgeInsets.all(16),
         child: LayoutBuilder(
