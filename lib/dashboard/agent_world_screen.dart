@@ -577,27 +577,46 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
             )
           : Column(
               children: [
-                for (final tab in tabs)
-                  ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.web_asset, size: 20),
-                    title: Text(
-                      tab.tabLabel?.isNotEmpty == true
-                          ? tab.tabLabel!
-                          : tab.tabId,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(
-                      'app ${tab.appId}'
-                      '${tab.isPersistent ? ' · persistent' : ''}',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
+                for (final tab in tabs) _tabTile(tab),
               ],
             ),
     );
   }
+
+  /// One open-tab row.
+  ///
+  /// The backend's internal system tabs carry routing keys such as
+  /// `__past_actions__` and often no label, so the card used to lead with an
+  /// opaque id (`1166ku`) and repeat the routing key in the subtitle
+  /// (VUX68 §4). Humanise the app key for display — a generic transformation,
+  /// not a per-app lookup — and keep the raw tab id and app id on the
+  /// subtitle so nothing is hidden.
+  Widget _tabTile(TabRecord tab) {
+    final label = tab.tabLabel?.trim() ?? '';
+    final appName = _humanAppName(tab.appId);
+    final title = label.isEmpty ? _capitalise(appName) : label;
+    final details = 'tab ${tab.tabId} · $appName'
+        '${tab.isPersistent ? ' · persistent' : ''}';
+    return ListTile(
+      dense: true,
+      contentPadding: EdgeInsets.zero,
+      leading: const Icon(Icons.web_asset, size: 20),
+      title: Text(title, overflow: TextOverflow.ellipsis),
+      subtitle: Text(details, overflow: TextOverflow.ellipsis),
+    );
+  }
+
+  /// `__past_actions__` → `past actions`; an id with no separators is shown
+  /// as-is so an unknown app is still traceable to its backend key.
+  static String _humanAppName(String appId) {
+    final trimmed = appId.replaceAll(RegExp(r'^_+|_+$'), '');
+    final words =
+        trimmed.split('_').where((w) => w.isNotEmpty).join(' ');
+    return words.isEmpty ? appId : words;
+  }
+
+  static String _capitalise(String text) =>
+      text.isEmpty ? text : text[0].toUpperCase() + text.substring(1);
 
   Widget _contextCard(ThemeData theme) {
     return _WorldSection(
@@ -733,12 +752,21 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
   /// height with a fade at the cut and a control that reveals the whole text,
   /// so the block is bounded on a phone while the full state stays one tap
   /// away (never hidden, per VISION.md complete observability).
+  ///
+  /// While collapsed the text is not scrollable. A height-bounded
+  /// [SelectableText] is itself a scroll viewport, so a wheel or drag over the
+  /// panel used to scroll *inside* the fade without moving the page: the top
+  /// then painted a line cut through its glyphs with no fade of its own
+  /// (VUX68 §3). The collapsed block is a preview, not a scroller — the page
+  /// scrolls and "Show full context" reveals the rest.
   Widget _contextBlock(ThemeData theme, String text) {
     final collapsible = text.length > _contextCollapseThreshold;
     final collapsed = collapsible && !_contextExpanded;
     final body = SelectableText(
       text,
       style: const TextStyle(fontSize: 13, height: 1.5),
+      scrollPhysics:
+          collapsed ? const NeverScrollableScrollPhysics() : null,
     );
     return Container(
       width: double.infinity,
