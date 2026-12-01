@@ -1034,8 +1034,27 @@ class _ConnectContentState extends State<ConnectContent> {
         ),
         const SizedBox(height: 4),
         TextButton.icon(
-          onPressed: () =>
-              setState(() => _showPasskeyInput = !_showPasskeyInput),
+          // Reopening the field used to keep whatever was left from the last
+          // attempt, unselected, so typing or pasting appended to it and
+          // Apply reported "Invalid passkey format" until the user selected
+          // and deleted the old text by hand (findings-visual #5). A passkey
+          // is a one-shot credential: start the field clean each time it is
+          // shown and put the caret there so the next paste lands in it.
+          onPressed: () {
+            setState(() {
+              _showPasskeyInput = !_showPasskeyInput;
+              if (_showPasskeyInput) _passkeyController.clear();
+            });
+            if (_showPasskeyInput) {
+              // The field is built by the setState above, so focus it once the
+              // new subtree exists instead of focusing a detached node.
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) _passkeyFocus.requestFocus();
+              });
+            } else {
+              _passkeyFocus.unfocus();
+            }
+          },
           icon: const Icon(Icons.vpn_key, size: 18),
           label: const Text('Paste Passkey'),
         ),

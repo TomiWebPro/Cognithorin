@@ -122,6 +122,22 @@ class AgentCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
+        // The theme's default hover overlay painted a grey veil over the whole
+        // card (fill #F8F1FA → #EEE8F0, and #DAD4DC on an expanded apps row),
+        // which reads "unavailable" rather than "clickable" and dimmed the
+        // status colours with it (UX-REVIEW §11). Use the accent hue at a low
+        // alpha so hovering lifts the surface instead of greying it out, and
+        // keep colour-coded chips recognisable.
+        overlayColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.pressed)) {
+            return theme.colorScheme.primary.withValues(alpha: 0.10);
+          }
+          if (states.contains(WidgetState.hovered) ||
+              states.contains(WidgetState.focused)) {
+            return theme.colorScheme.primary.withValues(alpha: 0.04);
+          }
+          return null;
+        }),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Column(

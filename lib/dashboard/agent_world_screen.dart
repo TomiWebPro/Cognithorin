@@ -53,6 +53,15 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     visualDensity: VisualDensity.standard,
   );
 
+  /// History rows whose recorded content is disclosed. The runtime ships each
+  /// action's full (200-char-truncated) content next to the short summary, but
+  /// the world used to paint the summary alone and discard the content, so a
+  /// user could not see what the agent actually read, wrote or said
+  /// (findings-visual #4). Rows expand in place instead of opening another
+  /// screen: the history is a chronological list, and losing your position to
+  /// read one entry breaks that reading.
+  final Set<int> _expandedHistory = <int>{};
+
   String? _context;
   String? _contextUpdatedAt;
   /// When the client last completed a context request. The backend's
@@ -753,8 +762,9 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
             icon: Icons.build_outlined,
             title: 'Tool-call detail',
             detail:
-                'History below carries past-action summaries only; tool '
-                'parameters, results, retries and errors are not returned.',
+                'History below expands to each action\'s recorded content '
+                '(truncated by the backend), but tool parameters, results, '
+                'retries and errors are not returned.',
           ),
           const _UnexposedRow(
             icon: Icons.error_outline,
@@ -835,53 +845,122 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
             )
           : Column(
               children: [
-                for (final action in actions)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: Row(
+                for (var i = 0; i < actions.length; i++)
+                  _historyRow(theme, actions[i], i),
+              ],
+            ),
+    );
+  }
+
+  /// One history entry: role chip, summary, timestamp, and — when the runtime
+  /// sent content that differs from the summary — an in-place content
+  /// disclosure (findings-visual #4). The whole row is the target so the
+  /// affordance is never just a 20 px chevron.
+  Widget _historyRow(ThemeData theme, RecentAction action, int index) {
+    final summary = action.summary.isNotEmpty ? action.summary : action.content;
+    final content = action.content.trim();
+    final hasDetail = content.isNotEmpty && content != summary.trim();
+    final expanded = _expandedHistory.contains(index);
+    final muted = theme.textTheme.labelSmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: hasDetail
+            ? () => setState(() {
+                  if (!_expandedHistory.remove(index)) {
+                    _expandedHistory.add(index);
+                  }
+                })
+            : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    margin: const EdgeInsets.only(top: 2),
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                    decoration: BoxDecoration(
+                      color: theme.colorScheme.secondaryContainer,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      action.role.isEmpty ? 'action' : action.role,
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: theme.colorScheme.onSecondaryContainer,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Container(
-                          margin: const EdgeInsets.only(top: 2),
-                          padding: const EdgeInsets.symmetric(
-                              horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: theme.colorScheme.secondaryContainer,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            action.role.isEmpty ? 'action' : action.role,
-                            style: theme.textTheme.labelSmall?.copyWith(
-                              color: theme.colorScheme.onSecondaryContainer,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                action.summary.isNotEmpty
-                                    ? action.summary
-                                    : action.content,
-                                style: theme.textTheme.bodyMedium,
-                              ),
-                              if (action.createdAt != null)
-                                Text(
-                                  _humanTime(action.createdAt),
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
+                        Text(summary, style: theme.textTheme.bodyMedium),
+                        if (action.createdAt != null)
+                          Text(_humanTime(action.createdAt), style: muted),
                       ],
                     ),
                   ),
-              ],
-            ),
+                  if (hasDetail)
+                    Tooltip(
+                      message:
+                          expanded ? 'Hide action content' : 'Show action content',
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: Icon(
+                          expanded ? Icons.expand_less : Icons.expand_more,
+                          size: 20,
+                          color: theme.colorScheme.primary,
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              if (hasDetail && expanded)
+                Container(
+                  width: double.infinity,
+                  margin: const EdgeInsets.only(top: 8),
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: theme.colorScheme.surfaceContainerHighest
+                        .withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: theme.colorScheme.outlineVariant),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Recorded content',
+                        style: muted?.copyWith(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 4),
+                      SelectableText(
+                        content,
+                        style: theme.textTheme.bodySmall?.copyWith(height: 1.45),
+                      ),
+                      if (content.length >= 200) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          'Truncated by the backend at 200 characters.',
+                          style: muted,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
