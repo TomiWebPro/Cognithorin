@@ -344,9 +344,7 @@ class _MyAppState extends State<MyApp> {
       ),
       themeMode: ThemeMode.system,
       home: !_ready
-          ? const Scaffold(
-              body: Center(child: CircularProgressIndicator()),
-            )
+          ? const _StartupSplash()
           : _initError != null
               ? Scaffold(
                   body: Center(
@@ -426,6 +424,72 @@ class _MyAppState extends State<MyApp> {
   }
 }
 
+/// The soft primary/tertiary wash shared by the startup splash and the
+/// onboarding gate, so the first frame after the engine boots belongs to the
+/// same branded surface as the connect card.
+BoxDecoration _brandedWash(ColorScheme scheme) {
+  return BoxDecoration(
+    gradient: LinearGradient(
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+      colors: [
+        scheme.primaryContainer.withValues(alpha: 0.55),
+        scheme.surface,
+        scheme.tertiaryContainer.withValues(alpha: 0.35),
+      ],
+      stops: const [0.0, 0.55, 1.0],
+    ),
+  );
+}
+
+/// Branded startup surface while the saved session is restored.
+///
+/// The first `_ready == false` frame used to be a bare white `Scaffold` with a
+/// lone `CircularProgressIndicator` — on a real reload that is a white viewport
+/// with a single ~4 px dot in the middle (findings-visual #7), which reads as a
+/// stalled or broken page for as long as the restore probe runs. Mirror the
+/// connect card's icon, name and wash so the startup is recognisably
+/// Cognithor, and say what is happening instead of showing an anonymous dot.
+class _StartupSplash extends StatelessWidget {
+  const _StartupSplash();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Scaffold(
+      backgroundColor: scheme.surface,
+      body: DecoratedBox(
+        decoration: _brandedWash(scheme),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.psychology, size: 48, color: scheme.primary),
+              const SizedBox(height: 12),
+              Text(
+                'Cognithor',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Restoring your session…',
+                style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+              ),
+              const SizedBox(height: 24),
+              const SizedBox(
+                width: 120,
+                child: LinearProgressIndicator(),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Full-screen welcome surface for the unauthenticated gate.
 ///
 /// The previous gate was a `SetupDialog` — a `Colors.black54` scrim with
@@ -447,18 +511,7 @@ class _OnboardingBackdrop extends StatelessWidget {
       child: Scaffold(
         backgroundColor: scheme.surface,
         body: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                scheme.primaryContainer.withValues(alpha: 0.55),
-                scheme.surface,
-                scheme.tertiaryContainer.withValues(alpha: 0.35),
-              ],
-              stops: const [0.0, 0.55, 1.0],
-            ),
-          ),
+          decoration: _brandedWash(scheme),
           child: SafeArea(
             child: Center(
               child: ConstrainedBox(
