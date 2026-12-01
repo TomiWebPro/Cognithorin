@@ -748,6 +748,7 @@ class _PageFooter extends StatelessWidget {
     final theme = Theme.of(context);
     final version = backendInfo?.version.trim() ?? '';
     final url = backendUrl?.trim() ?? '';
+    final narrow = MediaQuery.sizeOf(context).width < 390;
     final label = version.isEmpty
         ? 'Connected · Cognithor API'
         : 'Connected · Cognithor API v$version';
@@ -765,12 +766,15 @@ class _PageFooter extends StatelessWidget {
         ),
       ),
       padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
-      // One line at every width. The old Wrap put the host URL on a second
-      // line at 360 px, so the footer's two halves read as two unrelated
-      // statements (VUX63 §10). The label plus host measures ~346 px inside
-      // the 20 px gutters, so it only fits from 390 px up; below that the host
-      // is dropped and the status sentence — the footer's actual job — keeps
-      // its dot and the line.
+      // One line where it fits. The label plus host measures ~346 px inside
+      // the 20 px gutters, so from 390 px up it sits on one line. Below that
+      // the host used to be dropped entirely (VUX63 §10 kept the line short,
+      // but VUX64 §9 then found the endpoint silently missing at 360): the
+      // connected URL is world state, and which backend the page is talking to
+      // must stay on screen. Narrower widths now wrap the host onto a second
+      // line and close the first with the same `·` that joins the label's own
+      // clauses, so the two lines read as one sentence continuing rather than
+      // as two unrelated statements.
       child: Wrap(
         alignment: WrapAlignment.center,
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -789,12 +793,12 @@ class _PageFooter extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 6),
-              Text(label, style: style),
+              // Below 390 the host cannot share the line, so the label carries
+              // the joining `·` and the host wraps under it.
+              Text(narrow ? '$label ·' : label, style: style),
             ],
           ),
-          if (url.isNotEmpty &&
-              MediaQuery.sizeOf(context).width >= 390)
-            Text(url, style: style),
+          if (url.isNotEmpty) Text(url, style: style),
         ],
       ),
     );
