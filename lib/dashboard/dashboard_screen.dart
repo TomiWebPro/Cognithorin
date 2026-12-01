@@ -748,7 +748,6 @@ class _PageFooter extends StatelessWidget {
     final theme = Theme.of(context);
     final version = backendInfo?.version.trim() ?? '';
     final url = backendUrl?.trim() ?? '';
-    final narrow = MediaQuery.sizeOf(context).width < 390;
     final label = version.isEmpty
         ? 'Connected · Cognithor API'
         : 'Connected · Cognithor API v$version';
@@ -771,10 +770,11 @@ class _PageFooter extends StatelessWidget {
       // the host used to be dropped entirely (VUX63 §10 kept the line short,
       // but VUX64 §9 then found the endpoint silently missing at 360): the
       // connected URL is world state, and which backend the page is talking to
-      // must stay on screen. Narrower widths now wrap the host onto a second
-      // line and close the first with the same `·` that joins the label's own
-      // clauses, so the two lines read as one sentence continuing rather than
-      // as two unrelated statements.
+      // must stay on screen. Narrower widths wrap the host onto a second
+      // centred line. The label does not carry a trailing `·` for the wrap
+      // (VUX65 §9): a separator left at the end of the first line and nothing
+      // after it on the second read as a typo, so the two lines are simply two
+      // centred clauses, exactly like the gap-joined pair on one wide line.
       child: Wrap(
         alignment: WrapAlignment.center,
         crossAxisAlignment: WrapCrossAlignment.center,
@@ -793,9 +793,7 @@ class _PageFooter extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 6),
-              // Below 390 the host cannot share the line, so the label carries
-              // the joining `·` and the host wraps under it.
-              Text(narrow ? '$label ·' : label, style: style),
+              Text(label, style: style),
             ],
           ),
           if (url.isNotEmpty) Text(url, style: style),
