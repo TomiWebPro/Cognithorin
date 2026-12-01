@@ -480,25 +480,49 @@ class BackendConnectionService extends ChangeNotifier {
     };
   }
 
+  Map<String, dynamic>? _pendingSession;
+
+  void installConnectedSession(ApiClient client) {
+    final connectedToken = token;
+    final session = _pendingSession;
+    if (session != null && session['access_token'] == connectedToken) {
+      client.installSession(session);
+      _pendingSession = null;
+    } else {
+      client.setToken(connectedToken);
+    }
+  }
+
   void setToken(String? token) {
     _token = token;
   }
 
-  Future<void> saveCredentials(String username, String password) async {
-    await _secureStorage.write(key: _keySecureUsername, value: username);
-    await _secureStorage.write(key: _keySecurePassword, value: password);
+  Future<void> _credentialWrites = Future.value();
+
+  Future<void> _queueCredentialWrite(Future<void> Function() write) {
+    final operation = _credentialWrites.then((_) => write());
+    // Keep the queue usable if an earlier storage operation failed.
+    _credentialWrites = operation.catchError((Object _) {});
+    return operation;
   }
 
+  Future<void> saveCredentials(String username, String password) =>
+      _queueCredentialWrite(() async {
+        await _secureStorage.write(key: _keySecureUsername, value: username);
+        await _secureStorage.write(key: _keySecurePassword, value: password);
+      });
+
   Future<(String?, String?)> loadCredentials() async {
+    await _credentialWrites;
     final username = await _secureStorage.read(key: _keySecureUsername);
     final password = await _secureStorage.read(key: _keySecurePassword);
     return (username, password);
   }
 
-  Future<void> clearCredentials() async {
+  Future<void> clearCredentials() => _queueCredentialWrite(() async {
     await _secureStorage.delete(key: _keySecureUsername);
     await _secureStorage.delete(key: _keySecurePassword);
-  }
+  });
 
   Future<void> loadSavedUrl() async {
     final prefs = await SharedPreferences.getInstance();
@@ -540,7 +564,7 @@ class BackendConnectionService extends ChangeNotifier {
   /// [tryConnect] stages this token until `/users/me` accepts it. A standalone
   /// [login] installs the returned token itself, preserving its existing
   /// contract.
-  Future<String?> _requestToken(
+  Future<Map<String, dynamic>?> _requestToken(
     String base,
     String username,
     String password,
@@ -562,7 +586,7 @@ class BackendConnectionService extends ChangeNotifier {
       if (generation != _sessionGeneration || _superseded) return null;
       if (response.statusCode != 200) return null;
       final data = jsonDecode(response.body) as Map<String, dynamic>;
-      return data['access_token'] as String?;
+      return data['access_token'] is String ? data : null;
     } catch (_) {
       return null;
     }
@@ -620,16 +644,16 @@ class BackendConnectionService extends ChangeNotifier {
         return false;
       }
 
-      String? candidateToken;
+      Map<String, dynamic>? candidateSession;
       if (username != null && password != null) {
-        candidateToken = await _requestToken(
+        candidateSession = await _requestToken(
           base,
           username,
           password,
           generation,
         );
         if (generation != _sessionGeneration) return false;
-        if (candidateToken == null) {
+        if (candidateSession == null) {
           _failConnectionAttempt(
             previousUrl: previousUrl,
             previousInfo: previousInfo,
@@ -644,15 +668,18 @@ class BackendConnectionService extends ChangeNotifier {
         // authenticated transport guard. Apply the same scoped public-cleartext
         // refusal before putting the Bearer token on the wire.
         _guardAuthenticatedTransport(base);
-        final authResponse = await http
+        final authUri = Uri.parse('$base/users/me');
+        final candidateClient = ApiClient()..installSession(candidateSession);
+        final rawIdentity = await http
             .get(
-              Uri.parse('$base/users/me'),
+              authUri,
               headers: {
                 'Content-Type': 'application/json',
-                'Authorization': 'Bearer $candidateToken',
+                'Authorization': "Bearer ${candidateSession['access_token']}",
               },
             )
             .timeout(const Duration(seconds: 5));
+        final authResponse = candidateClient.decodeIdentityResponse(rawIdentity, authUri);
         if (generation != _sessionGeneration) return false;
 
         if (authResponse.statusCode != 200) {
@@ -673,7 +700,10 @@ class BackendConnectionService extends ChangeNotifier {
       // belongs to the previous session until the caller performs the explicit
       // hand-off. Installing it early could send backend B's token to backend A.
       _backendInfo = probe.info;
-      if (candidateToken != null) _token = candidateToken;
+      if (candidateSession != null) {
+        _pendingSession = candidateSession;
+        _token = candidateSession['access_token'] as String;
+      }
       _status = ConnectionStatus.connected;
       notifyListeners();
       return true;
@@ -786,6 +816,7 @@ class BackendConnectionService extends ChangeNotifier {
     // token_version, evicting the session that legitimately replaced us.
     _sessionGeneration++;
     _token = null;
+    _pendingSession = null;
     _apiClient?.setToken(null);
     _setDisconnected(error: 'Logged in from another session');
   }
@@ -882,7 +913,7 @@ class BackendConnectionService extends ChangeNotifier {
             notifyListeners();
           }
         } else if (authResponse.statusCode == 401) {
-          if (_isSuperseded(_detailOf(authResponse))) {
+          if (_isSuperseded(_detailOf(_apiClient?.decodeIdentityResponse(authResponse, authUri) ?? authResponse))) {
             _handleSupersession();
             return;
           }
@@ -1003,7 +1034,7 @@ class BackendConnectionService extends ChangeNotifier {
       if (generation != _sessionGeneration) return false;
 
       _token = newToken;
-      _apiClient?.setToken(newToken);
+      _apiClient?.installSession(data);
 
       try {
         await _apiClient!.get('/users/me');
@@ -1057,15 +1088,15 @@ class BackendConnectionService extends ChangeNotifier {
     _sessionGeneration++;
     _superseded = false;
     final generation = _sessionGeneration;
-    final token = await _requestToken(base, username, password, generation);
-    if (token == null) return null;
+    final session = await _requestToken(base, username, password, generation);
+    if (session == null) return null;
 
     // Installing the JWT here is what derives the AES-256-GCM key on the shared
     // ApiClient, so the authenticated tier is ready immediately after a
     // standalone login. tryConnect does not use this path: it verifies the
     // candidate first and lets its caller perform the URL/token hand-off.
-    _apiClient?.setToken(token);
-    return token;
+    _apiClient?.installSession(session);
+    return session['access_token'] as String;
   }
 
   void disconnect() {
@@ -1082,6 +1113,7 @@ class BackendConnectionService extends ChangeNotifier {
     _backendInfo = null;
     _error = null;
     _token = null;
+    _pendingSession = null;
     _apiClient?.setToken(null);
     notifyListeners();
   }

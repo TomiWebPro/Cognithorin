@@ -122,7 +122,7 @@ void main() {
     testWidgets('a reachable saved URL without credentials lands on the '
         'found card, not the dashboard', (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{
-        'backend_url': 'http://backend.test:4464',
+        'backend_url': 'http://127.0.0.1:4464',
       });
       fake.jsonGet('', rootBody);
       registerDashboardRoutes();
@@ -138,7 +138,7 @@ void main() {
       expect(find.widgetWithText(FilledButton, 'Login'), findsOneWidget);
       expect(fake.wasCalled('GET', ''), isTrue);
       final probe = fake.requests.firstWhere((r) => r.url.path == '');
-      expect(probe.url.host, 'backend.test');
+      expect(probe.url.host, '127.0.0.1');
       expect(probe.url.port, 4464);
       expect(fake.callCount('POST', '/token'), 0);
       expect(fake.callCount('GET', '/agents/runtime'), 0);
@@ -171,7 +171,7 @@ void main() {
     testWidgets('saved credentials authenticate prefetch after restore',
         (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{
-        'backend_url': 'http://backend.test:4464',
+        'backend_url': 'http://127.0.0.1:4464',
       });
       secureStore['secure_username'] = 'admin';
       secureStore['secure_password'] = 'pw';
@@ -202,7 +202,7 @@ void main() {
     testWidgets('a rejected token login falls back to prefilled onboarding',
         (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{
-        'backend_url': 'http://backend.test:4464',
+        'backend_url': 'http://127.0.0.1:4464',
       });
       secureStore['secure_username'] = 'admin';
       secureStore['secure_password'] = 'stale-pw';
@@ -231,7 +231,7 @@ void main() {
       // Onboarding is prefilled with the saved address and explains the
       // rejected credentials with the recovery steps.
       expect(tester.widget<TextField>(hostField()).controller!.text,
-          'backend.test');
+          '127.0.0.1');
       expect(tester.widget<TextField>(portField()).controller!.text, '4464');
       expect(
         find.text(
@@ -244,7 +244,7 @@ void main() {
     testWidgets('an unavailable authenticated channel falls back even though '
         'a fresh token was saved', (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{
-        'backend_url': 'http://backend.test:4464',
+        'backend_url': 'http://127.0.0.1:4464',
       });
       secureStore['secure_username'] = 'admin';
       secureStore['secure_password'] = 'pw';
@@ -284,7 +284,7 @@ void main() {
     testWidgets('a saved username without a password restores anonymously '
         'and never attempts a token login', (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{
-        'backend_url': 'http://backend.test:4464',
+        'backend_url': 'http://127.0.0.1:4464',
       });
       secureStore['secure_username'] = 'admin';
       fake.jsonGet('', rootBody);
@@ -309,7 +309,7 @@ void main() {
     testWidgets('a saved password without a username restores anonymously '
         'and never attempts a token login', (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{
-        'backend_url': 'http://backend.test:4464',
+        'backend_url': 'http://127.0.0.1:4464',
       });
       secureStore['secure_password'] = 'pw';
       fake.jsonGet('', rootBody);

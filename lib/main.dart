@@ -240,7 +240,7 @@ class _MyAppState extends State<MyApp> {
       // re-pointed here.
       if (isFlip) {
         if (url != null) _apiClient.setBaseUrl(url);
-        if (token != null) _apiClient.setToken(token);
+        if (token != null) _backendService.installConnectedSession(_apiClient);
         _backendService.startMonitoring();
       }
 
@@ -367,7 +367,7 @@ class _MyAppState extends State<MyApp> {
               )
               .timeout(_authTimeout, onTimeout: () => false);
           if (ok) {
-            _apiClient.setToken(_backendService.token);
+            _backendService.installConnectedSession(_apiClient);
             _backendService.startMonitoring();
             _prefetchDashboard();
             return;
@@ -548,7 +548,7 @@ class _MyAppState extends State<MyApp> {
     _apiClient.setBaseUrl(url);
     final token = _backendService.token;
     if (token != null) {
-      _apiClient.setToken(token);
+      _backendService.installConnectedSession(_apiClient);
     }
     _backendService.startMonitoring();
     _prefetchDashboard();

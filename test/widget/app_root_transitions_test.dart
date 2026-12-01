@@ -117,7 +117,7 @@ void main() {
       // A saved-but-unreachable URL drops us into onboarding prefilled with
       // that address, avoiding autoDetect's concurrent multi-URL probes.
       SharedPreferences.setMockInitialValues(<String, Object>{
-        'backend_url': 'http://backend.test:4464',
+        'backend_url': 'http://127.0.0.1:4464',
       });
       fake.jsonGet('', <String, dynamic>{'detail': 'down'}, statusCode: 503);
 
@@ -157,7 +157,7 @@ void main() {
         (r) => r.url.path == '/agents/runtime',
       );
       expect(runtime.headers['Authorization'], 'Bearer app-jwt');
-      expect(runtime.url.host, 'backend.test');
+      expect(runtime.url.host, '127.0.0.1');
 
       // Login persisted the credentials for next launch. The JWT itself is
       // never written to secure storage (in-memory only, re-minted on
@@ -171,7 +171,7 @@ void main() {
       'disconnect from Settings clears stored auth and drops the session',
       (tester) async {
         SharedPreferences.setMockInitialValues(<String, Object>{
-          'backend_url': 'http://backend.test:4464',
+          'backend_url': 'http://127.0.0.1:4464',
         });
         // Previously stored credentials: MyApp restores with an auto-login,
         // so the dashboard mounts and disconnect has secrets to clear.
@@ -229,7 +229,7 @@ void main() {
       tester,
     ) async {
       SharedPreferences.setMockInitialValues(<String, Object>{
-        'backend_url': 'http://backend.test:4464',
+        'backend_url': 'http://127.0.0.1:4464',
       });
       secureStore['secure_username'] = 'admin';
       secureStore['secure_password'] = 'pw';
@@ -291,7 +291,9 @@ void main() {
       await tester.enterText(fieldByLabel('Username'), 'admin');
       await tester.enterText(fieldByLabel('Password'), 'pw');
       await withFakeHttp(fake, () async {
-        await tester.tap(find.widgetWithText(FilledButton, 'Login'));
+        final login = find.widgetWithText(FilledButton, 'Login');
+        await tester.ensureVisible(login);
+        await tester.tap(login);
         await pumpSettled(tester);
       });
 
@@ -304,7 +306,7 @@ void main() {
         (r) => r.url.path == '/agents/runtime',
       );
       expect(runtime.headers['Authorization'], 'Bearer rotated-jwt');
-      expect(runtime.url.host, 'backend.test');
+      expect(runtime.url.host, '127.0.0.1');
     });
   });
 }

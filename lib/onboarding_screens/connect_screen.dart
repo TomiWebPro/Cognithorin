@@ -1498,7 +1498,7 @@ class _ConnectContentState extends State<ConnectContent> {
         final currentUrl = widget.backendService.currentUrl;
         final token = widget.backendService.token;
         if (currentUrl != null) widget.apiClient.setBaseUrl(currentUrl);
-        if (token != null) widget.apiClient.setToken(token);
+        if (token != null) widget.backendService.installConnectedSession(widget.apiClient);
         // Leaving the reconnect route mid-attempt also skips that route's own
         // `onConnected`, which is the normal place that persists the new
         // session's URL/credentials. Reconciling the in-memory ApiClient above
@@ -1590,7 +1590,7 @@ class _ConnectContentState extends State<ConnectContent> {
           final currentUrl = widget.backendService.currentUrl;
           final token = widget.backendService.token;
           if (currentUrl != null) widget.apiClient.setBaseUrl(currentUrl);
-          if (token != null) widget.apiClient.setToken(token);
+          if (token != null) widget.backendService.installConnectedSession(widget.apiClient);
         }
       } else if (success) {
         // A successful *unauthenticated* probe that is being superseded by a
@@ -1675,7 +1675,7 @@ class _ConnectContentState extends State<ConnectContent> {
               .catchError((_) {});
           widget.backendService.saveUrl(targetUrl).catchError((_) {});
           widget.apiClient.setBaseUrl(targetUrl);
-          widget.apiClient.setToken(widget.backendService.token);
+          widget.backendService.installConnectedSession(widget.apiClient);
         } else {
           // A successful *unauthenticated* probe (plain "Test Connection")
           // carries no session to hand off. tryConnect still repointed the
@@ -1845,7 +1845,7 @@ class _ConnectContentState extends State<ConnectContent> {
         final currentUrl = widget.backendService.currentUrl;
         final token = widget.backendService.token;
         if (currentUrl != null) widget.apiClient.setBaseUrl(currentUrl);
-        if (token != null) widget.apiClient.setToken(token);
+        if (token != null) widget.backendService.installConnectedSession(widget.apiClient);
         // The normal success path persists credentials/URL only after this
         // early return, and the pushed reconnect route's `onConnected` is
         // skipped when this State was disposed mid-login (e.g. the user backed
@@ -1907,12 +1907,12 @@ class _ConnectContentState extends State<ConnectContent> {
           final currentUrl = widget.backendService.currentUrl;
           final token = widget.backendService.token;
           if (currentUrl != null) widget.apiClient.setBaseUrl(currentUrl);
-          if (token != null) widget.apiClient.setToken(token);
+          if (token != null) widget.backendService.installConnectedSession(widget.apiClient);
         }
         return;
       }
       final token = widget.backendService.token;
-      if (token != null) widget.apiClient.setToken(token);
+      if (token != null) widget.backendService.installConnectedSession(widget.apiClient);
       // Hand the successful login off *before any await*. `tryConnect` has
       // already notified main.dart's connection listener and this builder's
       // ListenableBuilder with `connected`, so as soon as the token above is

@@ -31,7 +31,7 @@ void main() {
     final fake = FakeHttp();
     final secureStore = <String, String>{};
     SharedPreferences.setMockInitialValues(<String, Object>{
-      'backend_url': 'http://backend.test:4464',
+      'backend_url': 'http://127.0.0.1:4464',
     });
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
@@ -95,7 +95,7 @@ void main() {
     // The probe went to the restored host, proving the entry point used the
     // saved URL rather than the default base URL baked into the ApiClient.
     final probe = fake.requests.firstWhere((r) => r.url.path == '');
-    expect(probe.url.host, 'backend.test');
+    expect(probe.url.host, '127.0.0.1');
     expect(probe.url.port, 4464);
   });
 }

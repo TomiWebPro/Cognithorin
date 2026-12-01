@@ -415,9 +415,28 @@ class _SecurityTabState extends State<SecurityTab> {
   }
 
   Future<void> _forceRefreshToken() async {
+    String password = '';
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Verify your password'),
+        content: TextField(
+          autofocus: true,
+          obscureText: true,
+          decoration: const InputDecoration(labelText: 'Current password'),
+          onChanged: (value) => password = value,
+          onSubmitted: (_) => Navigator.pop(context, true),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Refresh token')),
+        ],
+      ),
+    );
+    if (!mounted || accepted != true || password.isEmpty) return;
     setState(() => _refreshing = true);
     try {
-      final result = await widget.settingsService.refreshToken();
+      final result = await widget.settingsService.refreshToken(password: password);
       final newToken = result['access_token'] as String?;
       if (newToken == null) {
         // A 200 without an access_token is not a success: no token was rotated
@@ -425,20 +444,6 @@ class _SecurityTabState extends State<SecurityTab> {
         // user gets feedback instead of the button spinning to a silent no-op.
         throw Exception('Refresh response did not contain an access token');
       }
-      // Both holders must see the refreshed JWT. The heartbeat in
-      // BackendConnectionService authenticates with its own token; if it
-      // keeps the old one, that token's expiry triggers a re-login which
-      // bumps token_version and invalidates the JWT ApiClient just received.
-      widget.apiClient.setToken(newToken);
-      widget.backendService.setToken(newToken);
-      // Both holders above are in-memory only by design: the merged
-      // BackendConnectionService documents that the JWT is never written to
-      // secure storage (only the username/password credentials are persisted,
-      // and a fresh JWT is minted from them on restart), so there is no
-      // saveToken/loadToken API and nothing further to persist here. A
-      // storage failure is non-fatal anyway: the in-memory holders are already
-      // rotated, and the heartbeat re-login re-establishes a token once the
-      // old one expires, so do not report the (successful) refresh as failed.
       // POST /settings/token/refresh also reports the active TTL. Parse it
       // defensively (a numeric or numeric-string value) and keep the previous
       // value on a malformed response — the token itself was rotated fine.

@@ -44,13 +44,17 @@ class _RecordingClient extends ApiClient {
 void main() {
   group('human-action allowlist (mirrors backend gateway)', () {
     test('covers exactly the communication apps', () {
-      expect(humanActionAllowlist.keys.toSet(),
-          equals({'agent_mail', 'agent_chat'}));
+      expect(
+        humanActionAllowlist.keys.toSet(),
+        equals({'agent_mail', 'agent_chat'}),
+      );
     });
 
     test('mail excludes destructive ops; chat excludes clear', () {
-      expect(humanActionAllowlist['agent_mail'],
-          equals({'inbox', 'sent', 'read', 'ack', 'send', 'reply'}));
+      expect(
+        humanActionAllowlist['agent_mail'],
+        equals({'inbox', 'sent', 'read', 'ack', 'send', 'reply'}),
+      );
       expect(humanActionAllowlist['agent_chat'], equals({'poll', 'send'}));
     });
 
@@ -63,8 +67,11 @@ void main() {
         'delete',
         'clear',
       ]) {
-        expect(isHumanDrivable(tool), isFalse,
-            reason: '$tool must stay agent-only');
+        expect(
+          isHumanDrivable(tool),
+          isFalse,
+          reason: '$tool must stay agent-only',
+        );
       }
       expect(isHumanDrivable('agent_mail', 'delete'), isFalse);
       expect(isHumanDrivable('agent_mail', 'clear'), isFalse);
@@ -87,11 +94,16 @@ void main() {
         {'to': 'agent-2', 'subject': 'hi', 'body': 'hello'},
       );
 
-      expect(client.lastPath,
-          equals('/agents/agent-1/apps/agent_mail/actions/send'));
-      expect(client.lastBody, equals({
-        'params': {'to': 'agent-2', 'subject': 'hi', 'body': 'hello'}
-      }));
+      expect(
+        client.lastPath,
+        equals('/agents/agent-1/apps/agent_mail/actions/send'),
+      );
+      expect(
+        client.lastBody,
+        equals({
+          'params': {'to': 'agent-2', 'subject': 'hi', 'body': 'hello'},
+        }),
+      );
       expect(result['success'], isTrue);
     });
   });
@@ -108,7 +120,7 @@ void main() {
         'thread': 't3',
         'unread_count': 2,
         'messages': [
-          {'id': 'm7', 'from': 'agent-1', 'subject': 'hi', 'body': 'hello'}
+          {'id': 'm7', 'from': 'agent-1', 'subject': 'hi', 'body': 'hello'},
         ],
       });
       final uiResult = HumanActionResult.fromJson({
@@ -118,7 +130,7 @@ void main() {
         'thread': 't3',
         'unread_count': 2,
         'messages': [
-          {'id': 'm7', 'from': 'agent-1', 'subject': 'hi', 'body': 'hello'}
+          {'id': 'm7', 'from': 'agent-1', 'subject': 'hi', 'body': 'hello'},
         ],
       });
       expect(uiResult.sameVisibleStateAs(agentResult), isTrue);
@@ -130,7 +142,7 @@ void main() {
         'op': 'inbox',
         'unread_count': 1,
         'messages': [
-          {'id': 'm1', 'from': 'agent-2', 'subject': 'a', 'body': 'x'}
+          {'id': 'm1', 'from': 'agent-2', 'subject': 'a', 'body': 'x'},
         ],
       });
       final b = HumanActionResult.fromJson({
@@ -166,18 +178,21 @@ void main() {
       tester.view.physicalSize = const Size(1200, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.resetPhysicalSize);
-      await tester.pumpWidget(MaterialApp(
-        home: MessageComposerScreen(
-          apiClient: ApiClient(),
-          agentId: 'agent-1',
-          agentName: 'Test Agent',
-          runner: runner,
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MessageComposerScreen(
+            apiClient: ApiClient(),
+            agentId: 'agent-1',
+            agentName: 'Test Agent',
+            runner: runner,
+          ),
         ),
-      ));
+      );
     }
 
-    testWidgets('shows schema fields and sends through the gateway',
-        (tester) async {
+    testWidgets('shows schema fields and sends through the gateway', (
+      tester,
+    ) async {
       String? gotApp;
       String? gotAction;
       Map<String, dynamic>? gotParams;
@@ -210,21 +225,60 @@ void main() {
       expect(gotParams?['to'], equals('agent-2'));
       expect(gotParams?['subject'], equals('hi'));
       expect(gotParams?['body'], equals('hello'));
-      expect(find.textContaining('Delivered'), findsOneWidget);
+      expect(find.text('Sent · send'), findsOneWidget);
       expect(find.textContaining('m9'), findsOneWidget);
       expect(find.textContaining('unread 1'), findsOneWidget);
     });
 
-    testWidgets('never offers destructive or agent-only controls',
-        (tester) async {
+    testWidgets('never offers destructive or agent-only controls', (
+      tester,
+    ) async {
       await pumpHost(tester, (_, _, _) async => {'success': true});
       expect(find.text('Delete'), findsNothing);
       expect(find.text('Clear'), findsNothing);
       expect(find.text('Terminal'), findsNothing);
     });
 
-    testWidgets('chat tab polls and shows transcript + wait hint',
-        (tester) async {
+    testWidgets(
+      'chat keeps its transcript and send does not move poll cursor',
+      (tester) async {
+        final cursors = <Object?>[];
+        await pumpHost(tester, (app, action, params) async {
+          if (action == 'send') {
+            return {'success': true, 'op': 'send', 'last_id': 'c9'};
+          }
+          cursors.add(params['last_id']);
+          return {
+            'success': true,
+            'op': 'poll',
+            'last_id': cursors.length == 1 ? 'c1' : 'c2',
+            'messages': [
+              {
+                'id': cursors.length == 1 ? 'c1' : 'c2',
+                'from': 'agent-2',
+                'body': cursors.length == 1 ? 'first ping' : 'second ping',
+              },
+            ],
+          };
+        });
+        await tester.tap(find.text('Chat'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Poll'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('Send'));
+        await tester.pumpAndSettle();
+        expect(find.text('first ping'), findsOneWidget);
+        await tester.tap(find.text('Poll'));
+        await tester.pumpAndSettle();
+        expect(cursors, [null, 'c1']);
+        expect(find.text('first ping'), findsOneWidget);
+        expect(find.text('second ping'), findsOneWidget);
+      },
+    );
+
+    testWidgets('chat tab polls and shows transcript + wait hint', (
+      tester,
+    ) async {
       await pumpHost(tester, (app, action, _) async {
         expect(app, equals('agent_chat'));
         expect(action, equals('poll'));
@@ -235,7 +289,7 @@ void main() {
           'wait_hint': 'check back in 30s',
           'last_id': 'c5',
           'messages': [
-            {'id': 'c5', 'from': 'agent-2', 'body': 'ping'}
+            {'id': 'c5', 'from': 'agent-2', 'body': 'ping'},
           ],
         };
       });

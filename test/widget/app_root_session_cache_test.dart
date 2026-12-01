@@ -121,7 +121,7 @@ void main() {
   /// dashboard. The JWT itself is never persisted — only the credentials are.
   void stubAuthenticatedRestore() {
     SharedPreferences.setMockInitialValues(<String, Object>{
-      'backend_url': 'http://backend.test:4464',
+      'backend_url': 'http://127.0.0.1:4464',
     });
     secureStore['secure_username'] = 'admin';
     secureStore['secure_password'] = 'pw';

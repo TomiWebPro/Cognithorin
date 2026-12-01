@@ -315,11 +315,34 @@ class ApiClient {
     _baseUrl = url.trim().replaceFirst(RegExp(r'/+$'), '');
   }
 
-  void setToken(String? token) {
+  bool _usesEndpointAad = false;
+
+  void installSession(Map<String, dynamic> data) {
+    final token = data['access_token'] as String;
+    final encoded = data['transport_key'] as String?;
+    final key = encoded == null ? null : base64Decode(encoded);
+    if (key != null && key.length != 32) {
+      throw const FormatException('Invalid session transport key');
+    }
     _token = token;
-    _derivedKey = token != null ? EncryptionService.deriveKey(token) : null;
+    _derivedKey = key ?? EncryptionService.deriveKey(token);
+    _usesEndpointAad = key != null;
     onTokenChanged?.call(token);
   }
+
+  void setToken(String? token) {
+    if (token == _token) return;
+    _token = token;
+    _derivedKey = token != null ? EncryptionService.deriveKey(token) : null;
+    _usesEndpointAad = false;
+    onTokenChanged?.call(token);
+  }
+
+  Uint8List? _aad(String method, Uri uri) => _usesEndpointAad
+      ? Uint8List.fromList(
+          utf8.encode('$method:${Uri.decodeComponent(uri.path)}'),
+        )
+      : null;
 
   String? get token => _token;
   Uint8List? get derivedKey => _derivedKey;
@@ -415,13 +438,13 @@ class ApiClient {
         _isEncryptionExcluded(uri.path);
   }
 
-  Map<String, dynamic> _encryptBody(Map<String, dynamic> body) {
-    if (_derivedKey == null) return body;
-    final jsonStr = jsonEncode(body);
-    return Map<String, dynamic>.from(
-      EncryptionService.encrypt(jsonStr, _derivedKey!),
-    );
-  }
+  Map<String, dynamic> _encryptBody(
+    Map<String, dynamic> body,
+    Uint8List? key,
+    Uint8List? aad,
+  ) => key == null
+      ? body
+      : EncryptionService.encrypt(jsonEncode(body), key, aad: aad);
 
   /// True when [body] decodes to an AES-256-GCM `{"iv","data"}` envelope.
   ///
@@ -439,6 +462,49 @@ class ApiClient {
       return false;
     }
   }
+
+  http.Response _decodeEnvelope(
+    http.Response response,
+    Uint8List? key,
+    Uint8List? aad,
+  ) {
+    if (!_isEnvelope(response.body)) {
+      if (aad != null &&
+          response.body.isNotEmpty &&
+          response.statusCode >= 200 &&
+          response.statusCode < 300) {
+        throw ApiIntegrityException(
+          response.statusCode,
+          'Expected an encrypted authenticated response',
+        );
+      }
+      return response;
+    }
+    try {
+      final plaintext = EncryptionService.decrypt(
+        jsonDecode(response.body) as Map<String, dynamic>,
+        key!,
+        aad: aad,
+      );
+      return http.Response.bytes(
+        utf8.encode(plaintext),
+        response.statusCode,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+        reasonPhrase: response.reasonPhrase,
+        request: response.request,
+      );
+    } catch (_) {
+      throw ApiIntegrityException(
+        response.statusCode,
+        'Failed to decrypt authenticated response',
+      );
+    }
+  }
+
+  http.Response decodeIdentityResponse(http.Response response, Uri uri) =>
+      _usesEndpointAad
+          ? _decodeEnvelope(response, _derivedKey, _aad('GET', uri))
+          : response;
 
   Future<Map<String, dynamic>> _decryptResponse(http.Response response) async {
     if (_derivedKey == null || response.body.isEmpty) {
@@ -611,6 +677,8 @@ class ApiClient {
     }
     final uri =
         Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
+    final key = _derivedKey;
+    final aad = _aad('GET', uri);
     final response = await _httpWithCancel(
       () => http.get(uri, headers: headers).timeout(_timeout),
       cancelToken,
@@ -620,6 +688,9 @@ class ApiClient {
     // decryption for them so a caller that reaches this generic method gets
     // the plain-authenticated tier, not a decrypt attempt plus fallback.
     if (_isEncryptionExcluded(path)) return _handleResponse(response);
+    if (aad != null && !_isEncryptionExcluded(path)) {
+      return _handleResponse(_decodeEnvelope(response, key, aad));
+    }
     return _decryptResponse(response);
   }
 
@@ -721,8 +792,10 @@ class ApiClient {
     // [_isEncryptionExcluded]). Send those bodies plain and read their response
     // plain, mirroring [get]/[getList], so the three-tier model is enforced for
     // every verb rather than only for reads.
+    final key = _derivedKey;
+    final aad = _aad('POST', uri);
     final requestBody = body != null
-        ? (excluded ? body : _encryptBody(body))
+        ? (excluded ? body : _encryptBody(body, key, aad))
         : null;
     final encodedBody = requestBody != null ? jsonEncode(requestBody) : null;
     final response = await _httpWithCancel(
@@ -747,6 +820,9 @@ class ApiClient {
               .timeout(_timeout),
       cancelToken,
     );
+    if (aad != null && !excluded) {
+      return _handleResponse(_decodeEnvelope(response, key, aad), notifyUnauthorized: uri.path != '/settings/token/refresh');
+    }
     return excluded ? _handleResponse(response) : _decryptResponse(response);
   }
 
@@ -769,6 +845,8 @@ class ApiClient {
     if (_token != null) {
       headers['Authorization'] = 'Bearer $_token';
     }
+    final key = _derivedKey;
+    final aad = _aad('POST', uri);
     final response = await _httpWithCancel(
       () => _sendCredentialPost(
         uri,
@@ -779,6 +857,9 @@ class ApiClient {
     );
     // Form posts are never AES-wrapped on the request side; read an excluded
     // path's response plain just like the other verbs.
+    if (aad != null && !_isEncryptionExcluded(path)) {
+      return _handleResponse(_decodeEnvelope(response, key, aad));
+    }
     return _isEncryptionExcluded(path)
         ? _handleResponse(response)
         : _decryptResponse(response);
@@ -794,8 +875,10 @@ class ApiClient {
     final uri =
         Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
     final excluded = _isEncryptionExcluded(path);
+    final key = _derivedKey;
+    final aad = _aad('PUT', uri);
     final requestBody = body != null
-        ? (excluded ? body : _encryptBody(body))
+        ? (excluded ? body : _encryptBody(body, key, aad))
         : null;
     final response = await _httpWithCancel(
       () => http
@@ -807,6 +890,9 @@ class ApiClient {
           .timeout(_timeout),
       cancelToken,
     );
+    if (aad != null && !excluded) {
+      return _handleResponse(_decodeEnvelope(response, key, aad));
+    }
     return excluded ? _handleResponse(response) : _decryptResponse(response);
   }
 
@@ -823,8 +909,10 @@ class ApiClient {
     final uri =
         Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
     final excluded = _isEncryptionExcluded(path);
+    final key = _derivedKey;
+    final aad = _aad('PATCH', uri);
     final requestBody = body != null
-        ? (excluded ? body : _encryptBody(body))
+        ? (excluded ? body : _encryptBody(body, key, aad))
         : null;
     final response = await _httpWithCancel(
       () => http
@@ -836,6 +924,9 @@ class ApiClient {
           .timeout(_timeout),
       cancelToken,
     );
+    if (aad != null && !excluded) {
+      return _handleResponse(_decodeEnvelope(response, key, aad));
+    }
     return excluded ? _handleResponse(response) : _decryptResponse(response);
   }
 
@@ -853,13 +944,65 @@ class ApiClient {
     if (_token != null) {
       headers['Authorization'] = 'Bearer $_token';
     }
+    final key = _derivedKey;
+    final aad = _aad('DELETE', uri);
     final response = await _httpWithCancel(
       () => http.delete(uri, headers: headers).timeout(_timeout),
       cancelToken,
     );
+    if (aad != null && !_isEncryptionExcluded(path)) {
+      return _handleResponse(_decodeEnvelope(response, key, aad));
+    }
     return _isEncryptionExcluded(path)
         ? _handleResponse(response)
         : _decryptResponse(response);
+  }
+
+  Stream<Map<String, dynamic>> eventStream(
+    String path, {
+    required int afterSeq,
+    required http.Client client,
+  }) async* {
+    _guardAuthenticatedTransport(path);
+    final uri = Uri.parse(
+      '$_baseUrl$path',
+    ).replace(queryParameters: {'after_seq': '$afterSeq', 'follow': 'true'});
+    final token = _token;
+    final key = _derivedKey;
+    final aad = _aad('GET', uri);
+    final request = http.Request('GET', uri)
+      ..followRedirects = false
+      ..headers.addAll(_headers)
+      ..headers['Accept'] = 'text/event-stream';
+    final response = await client.send(request).timeout(_timeout);
+    if (response.statusCode != 200) {
+      final body = await http.Response.fromStream(response);
+      _handleResponse(
+        _decodeEnvelope(body, key, aad),
+        notifyUnauthorized: token == _token,
+      );
+      return;
+    }
+    if (!(response.headers['content-type'] ?? '').startsWith(
+      'text/event-stream',
+    )) {
+      throw ApiException(response.statusCode, 'Run event stream unavailable');
+    }
+    await for (final line
+        in response.stream
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())) {
+      if (token != _token) {
+        throw ApiException(409, 'Session changed during event replay');
+      }
+      if (!line.startsWith('data: ')) continue;
+      final data = jsonDecode(line.substring(6)) as Map<String, dynamic>;
+      if (key == null || !data.containsKey('iv') || !data.containsKey('data')) {
+        throw ApiIntegrityException(200, 'Expected encrypted run event');
+      }
+      yield jsonDecode(EncryptionService.decrypt(data, key, aad: aad))
+          as Map<String, dynamic>;
+    }
   }
 
   Future<http.Response> _httpWithCancel(
@@ -974,6 +1117,8 @@ class ApiClient {
     }
     final uri =
         Uri.parse('$_baseUrl$path').replace(queryParameters: queryParams);
+    final key = _derivedKey;
+    final aad = _aad('GET', uri);
     final response = await _httpWithCancel(
       () => http.get(uri, headers: headers).timeout(_timeout),
       cancelToken,
@@ -982,6 +1127,9 @@ class ApiClient {
     // Same plain-tier rule as [get]: encryption-excluded routes never wrap
     // their body in an AES envelope, so go straight to status handling.
     if (_isEncryptionExcluded(path)) return _handleListResponse(response);
+    if (aad != null) {
+      return _handleListResponse(_decodeEnvelope(response, key, aad));
+    }
     if (_derivedKey == null || response.body.isEmpty) {
       return _handleListResponse(response);
     }

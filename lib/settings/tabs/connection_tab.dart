@@ -353,7 +353,7 @@ class _ConnectionTabState extends State<ConnectionTab> {
                   widget.apiClient.setBaseUrl(url);
                   final token = widget.backendService.token;
                   if (token != null) {
-                    widget.apiClient.setToken(token);
+                    widget.backendService.installConnectedSession(widget.apiClient);
                   }
                   widget.backendService.saveUrl(url);
                   widget.backendService.startMonitoring();

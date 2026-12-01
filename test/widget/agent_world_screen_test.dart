@@ -28,7 +28,9 @@ void main() {
   late ApiClient apiClient;
 
   setUp(() {
-    fake = FakeHttp();
+    fake = FakeHttp()
+      ..jsonGet('/agents/a1/runs', {'run': null})
+      ..jsonGet('/agents/b2/runs', {'run': null});
     apiClient = ApiClient();
     // An authenticated client proves the reads carry the session bearer token
     // via ApiClient's single header path rather than a hand-rolled request.
@@ -442,7 +444,7 @@ void main() {
     });
   });
 
-  testWidgets('is observation only: no tab or command controls', (tester) async {
+  testWidgets('observes tabs without direct tab or command controls', (tester) async {
     await withFakeHttp(fake, () async {
       await start(tester);
 
@@ -586,11 +588,11 @@ void main() {
       // interface API. Those panes are named and explained, not fabricated and
       // not silently omitted.
       expect(
-        find.text('Live inference lane — unavailable: the backend has no event stream.'),
+        find.text('Live model tokens — unavailable: run events report inference phases.'),
         findsOneWidget,
       );
       expect(
-        find.text('Replayable event history — unavailable: the backend has no event stream.'),
+        find.text('Run history across restarts — unavailable: event replay is in memory.'),
         findsOneWidget,
       );
       expect(
@@ -603,7 +605,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.text('None reported — no live run stream available'),
+        find.text('See Run activity for the latest run'),
         findsOneWidget,
       );
       // App-contributed and tool-observation panes are also absent from the
@@ -777,8 +779,8 @@ void main() {
       await pumpSettled(tester);
       expect(find.text('Recovered alarm'), findsOneWidget);
       expect(find.byType(ErrorWithRetry), findsNothing);
-      // One initial pane read plus the runtime backfill, then one retry.
-      expect(fake.callCount('GET', '/agents/a1/alarms'), 3);
+      // One initial pane read, then one retry. Runtime includes its own alarms.
+      expect(fake.callCount('GET', '/agents/a1/alarms'), 2);
     });
   });
 

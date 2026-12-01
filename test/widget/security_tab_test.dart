@@ -60,11 +60,13 @@ class FakeSettingsService extends SettingsService {
   }
 
   @override
-  Future<Map<String, dynamic>> refreshToken() async {
+  Future<Map<String, dynamic>> refreshToken({String? password}) async {
     refreshCalls++;
     if (refreshGate != null) await refreshGate!;
     if (throwOnRefresh) throw StateError('refresh failed');
-    return refreshResult ?? <String, dynamic>{'access_token': 'fresh-jwt'};
+    final result = refreshResult ?? <String, dynamic>{'access_token': 'fresh-jwt'};
+    if (result['access_token'] is String) apiClient.installSession(result);
+    return result;
   }
 }
 
@@ -345,6 +347,9 @@ void main() {
       await pumpSecurity(tester);
 
       await tester.tap(find.widgetWithText(OutlinedButton, 'Refresh Token Now'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Current password'), 'test-password');
+      await tester.tap(find.widgetWithText(FilledButton, 'Refresh token'));
       await pumpFrames(tester);
 
       expect(settings.refreshCalls, 1);
@@ -361,6 +366,9 @@ void main() {
       await pumpSecurity(tester);
 
       await tester.tap(find.widgetWithText(OutlinedButton, 'Refresh Token Now'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Current password'), 'test-password');
+      await tester.tap(find.widgetWithText(FilledButton, 'Refresh token'));
       await pumpFrames(tester);
 
       expect(settings.refreshCalls, 1);
@@ -381,6 +389,9 @@ void main() {
       await pumpSecurity(tester);
 
       await tester.tap(find.widgetWithText(OutlinedButton, 'Refresh Token Now'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Current password'), 'test-password');
+      await tester.tap(find.widgetWithText(FilledButton, 'Refresh token'));
       await pumpFrames(tester);
 
       expect(settings.refreshCalls, 1);
@@ -399,6 +410,9 @@ void main() {
       await pumpSecurity(tester);
 
       await tester.tap(find.widgetWithText(OutlinedButton, 'Refresh Token Now'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Current password'), 'test-password');
+      await tester.tap(find.widgetWithText(FilledButton, 'Refresh token'));
       await pumpFrames(tester);
 
       expect(settings.refreshCalls, 1);

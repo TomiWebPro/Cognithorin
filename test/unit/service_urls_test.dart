@@ -240,19 +240,17 @@ void main() {
       expect(runtimes.single.enabledAppsCount, 2);
     });
 
-    test('getAgentRuntime uses the per-agent path', () async {
+    test('getAgentRuntime reads alarms directly from the runtime', () async {
       fake.jsonGet('/agents/a7/runtime', {
         'agent': {'agent_id': 'a7', 'name': 'Seven'},
+        'alarms_count': 1,
       });
-      fake.jsonGet('/agents/a7/alarms', {'agent_id': 'a7', 'alarms': []});
 
       final runtime = await withFakeHttp(fake, () => service.getAgentRuntime('a7'));
 
-      // Two requests go out: the runtime read and its alarms backfill.
-      final runtimeReq = fake.requests
-          .firstWhere((r) => r.url.path == '/agents/a7/runtime');
-      expect(runtimeReq.url.path, '/agents/a7/runtime');
-      expect(fake.wasCalled('GET', '/agents/a7/alarms'), isTrue);
+      expect(lastUrl().path, '/agents/a7/runtime');
+      expect(fake.wasCalled('GET', '/agents/a7/alarms'), isFalse);
+      expect(runtime.alarmsCount, 1);
       expect(runtime.agent.agentId, 'a7');
     });
 

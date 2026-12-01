@@ -83,7 +83,7 @@ void main() {
     // tokens, tool events or control affordances are painted.
     expect(
       find.bySemanticsLabel(
-          RegExp('Active run: None reported — no live run stream available')),
+          RegExp('Active run: See Run activity for the latest run')),
       findsOneWidget,
     );
     expect(find.textContaining('Running'), findsNothing);
@@ -164,8 +164,8 @@ void main() {
 
     expect(find.text('Unavailable panes'), findsOneWidget);
     final notices = <String>[
-      'Live inference lane — unavailable: the backend has no event stream.',
-      'Replayable event history — unavailable: the backend has no event stream.',
+      'Live model tokens — unavailable: run events report inference phases.',
+      'Run history across restarts — unavailable: event replay is in memory.',
       'Approvals / confirmations — unavailable: no backend approval API.',
       'Per-tab interface / tab content — unavailable: no backend interface '
           'API (Open Tabs lists metadata only).',
@@ -173,7 +173,7 @@ void main() {
           'unavailable: no backend surface API.',
       'App-contributed tasks and progress — unavailable: no backend surface API.',
       'Tool-call detail (parameters, results, errors, retries) — unavailable: '
-          'no backend tool-history or event API.',
+          'run events report tool completion only.',
       'Reminders and scheduled work beyond alarms — unavailable: no backend '
           'schedule API.',
     ];

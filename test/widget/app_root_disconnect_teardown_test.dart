@@ -131,7 +131,7 @@ void main() {
   /// `backendService` are the exact instances MyApp created and will tear down.
   Future<DashboardScreen> loginToDashboard(WidgetTester tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{
-      'backend_url': 'http://backend.test:4464',
+      'backend_url': 'http://127.0.0.1:4464',
     });
     // An initially down root probe keeps us on onboarding, prefilled with the
     // saved URL, avoiding autoDetect's concurrent multi-URL probes.
@@ -180,7 +180,7 @@ void main() {
 
     // Precondition: a real login installed a token + AES key and pointed the
     // client at the discovered backend, not the localhost default.
-    expect(api.baseUrl, 'http://backend.test:4464');
+    expect(api.baseUrl, 'http://127.0.0.1:4464');
     expect(api.token, 'app-jwt');
     expect(api.derivedKey, isNotNull);
 
@@ -202,7 +202,7 @@ void main() {
     final backend = dashboard.backendService;
 
     expect(backend.status, ConnectionStatus.connected);
-    expect(backend.currentUrl, 'http://backend.test:4464');
+    expect(backend.currentUrl, 'http://127.0.0.1:4464');
     expect(backend.backendInfo, isNotNull);
     expect(backend.token, 'app-jwt');
     // The JWT itself is never written to secure storage (in-memory only and

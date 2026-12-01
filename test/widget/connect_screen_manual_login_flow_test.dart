@@ -105,7 +105,7 @@ void main() {
   late FakeBackendService backend;
   late ApiClient apiClient;
   late String initialBaseUrl;
-  const url = 'http://192.168.1.10:4464';
+  const url = 'http://127.0.0.1:4464';
 
   setUp(() {
     backend = FakeBackendService();

@@ -45,13 +45,13 @@ String humanErrorCopy(Object error, {String? context}) {
           'Wait a moment, then try again.';
     }
     if (code >= 500) {
-      return 'The backend could not answer that request (status $code). '
+      return 'The backend could not process that request (status $code). '
           'It may still be starting — try again shortly.';
     }
     return 'The backend rejected that request (status $code).';
   }
   if (error is TimeoutException) {
-    return 'The backend did not answer in time. '
+    return 'The backend did not respond in time. '
         'Check that it is running, then try again.';
   }
   if (error is FormatException) {

@@ -3,22 +3,16 @@ import 'dart:async';
 import 'api_service/models.dart';
 import 'api_service/runtime_service.dart';
 
-/// Interim live lane for the Agent World (Issues #355/#356).
+/// Snapshot-based activity lane for the Agent World.
 ///
-/// The backend exposes no run-event stream yet (no WebSocket/SSE route, no
-/// versioned run-event schema), so the client cannot observe inference deltas,
-/// tool calls, or approvals as they happen — and it must not fabricate them.
-/// What it *can* do honestly is poll the runtime snapshot it already reads and
-/// reconcile consecutive snapshots into a versioned, monotonically sequenced
-/// event log: run started/ended, tabs changed, memory changed, alarms changed.
-/// When the backend gains a real stream, this type is the client side of its
-/// contract: sequence IDs, replay-from-cursor, and "never invent reasoning"
-/// carry over unchanged.
+/// The backend exposes run-event replay, but this poller does not consume that
+/// stream yet. These events are inferred only from runtime snapshots, so they
+/// can miss changes between polls and do not contain inference or tool deltas.
 class RunEvent {
   /// Monotonic sequence within one poller lifetime. Never reused, never reset.
   final int seq;
 
-  /// `run_started`, `run_ended`, `tabs_changed`, `memory_changed`,
+  /// `status_changed`, `tabs_changed`, `memory_changed`,
   /// `alarms_changed`, `capabilities_changed`, `snapshot`.
   final String kind;
   final String summary;
@@ -49,6 +43,7 @@ class RunEventPoller {
   int _nextSeq = 1;
   bool _running = false;
   AgentRuntime? _previous;
+  Future<void>? _inFlight;
 
   RunEventPoller(
     this._fetch, {
@@ -82,7 +77,15 @@ class RunEventPoller {
 
   /// One poll cycle. Public so the world screen's "Refresh now" reuses the
   /// same reconciled path as the timer.
-  Future<void> poll() async {
+  Future<void> poll() {
+    final pending = _inFlight;
+    if (pending != null) return pending;
+    final future = _pollOnce();
+    _inFlight = future;
+    return future.whenComplete(() => _inFlight = null);
+  }
+
+  Future<void> _pollOnce() async {
     try {
       final current = await _fetch();
       _lastPollAt = DateTime.now();
@@ -102,32 +105,26 @@ class RunEventPoller {
   List<RunEvent> reconcile(AgentRuntime? previous, AgentRuntime current) {
     final out = <RunEvent>[];
     void emit(String kind, String summary) {
-      out.add(RunEvent(
-        seq: _nextSeq++,
-        kind: kind,
-        summary: summary,
-        at: DateTime.now(),
-      ));
+      out.add(
+        RunEvent(
+          seq: _nextSeq++,
+          kind: kind,
+          summary: summary,
+          at: DateTime.now(),
+        ),
+      );
     }
 
     if (previous == null) {
-      emit('snapshot',
-          'Connected to live snapshot polling for ${current.agent.name}.');
+      emit(
+        'snapshot',
+        'Connected to live snapshot polling for ${current.agent.name}.',
+      );
       return out;
     }
     if (previous.agent.status != current.agent.status) {
-      if (_isRunning(current.agent.status) &&
-          !_isRunning(previous.agent.status)) {
-        emit('run_started',
-            '${current.agent.name} started (status ${current.agent.status}).');
-      } else if (!_isRunning(current.agent.status) &&
-          _isRunning(previous.agent.status)) {
-        emit('run_ended',
-            '${current.agent.name} settled (status ${current.agent.status}).');
-      } else {
-        emit('run_ended',
-            'Status changed: ${previous.agent.status} → ${current.agent.status}.');
-      }
+      emit('status_changed',
+          'Status changed: ${previous.agent.status} → ${current.agent.status}.');
     }
     final prevTabs = previous.openTabs.map((t) => t.tabId).toSet();
     final curTabs = current.openTabs.map((t) => t.tabId).toSet();
@@ -142,30 +139,33 @@ class RunEventPoller {
     if (previous.notesCount != current.notesCount ||
         previous.diaryCount != current.diaryCount ||
         previous.recentActions.length != current.recentActions.length) {
-      emit('memory_changed',
-          'Memory changed (notes ${previous.notesCount}→${current.notesCount}, '
-          'diary ${previous.diaryCount}→${current.diaryCount}, '
-          'actions ${previous.recentActions.length}→${current.recentActions.length}).');
+      emit(
+        'memory_changed',
+        'Memory changed (notes ${previous.notesCount}→${current.notesCount}, '
+            'diary ${previous.diaryCount}→${current.diaryCount}, '
+            'actions ${previous.recentActions.length}→${current.recentActions.length}).',
+      );
     }
     final prevAlarms = previous.alarms.map(_alarmKey).toSet();
     final curAlarms = current.alarms.map(_alarmKey).toSet();
     if (prevAlarms.length != curAlarms.length ||
         !prevAlarms.containsAll(curAlarms)) {
-      emit('alarms_changed',
-          'Alarms changed (${prevAlarms.length}→${curAlarms.length}).');
+      emit(
+        'alarms_changed',
+        'Alarms changed (${prevAlarms.length}→${curAlarms.length}).',
+      );
     }
     if (previous.installedAppsCount != current.installedAppsCount ||
         previous.enabledAppsCount != current.enabledAppsCount) {
-      emit('capabilities_changed',
-          'Capabilities changed (installed '
-          '${previous.installedAppsCount}→${current.installedAppsCount}, '
-          'enabled ${previous.enabledAppsCount}→${current.enabledAppsCount}).');
+      emit(
+        'capabilities_changed',
+        'Capabilities changed (installed '
+            '${previous.installedAppsCount}→${current.installedAppsCount}, '
+            'enabled ${previous.enabledAppsCount}→${current.enabledAppsCount}).',
+      );
     }
     return out;
   }
-
-  static bool _isRunning(String status) =>
-      status == 'active' || status == 'running';
 
   static String _alarmKey(AlarmRecord a) =>
       '${a.id}|${a.alarmTime}|${a.message}|${a.triggered}';
@@ -181,11 +181,10 @@ RunEventPoller runtimePoller(
   void Function(List<RunEvent> events)? onEvents,
   void Function(AgentRuntime snapshot)? onSnapshot,
   void Function(Object error)? onError,
-}) =>
-    RunEventPoller(
-      () => service.getAgentRuntime(agentId),
-      interval: interval,
-      onEvents: onEvents,
-      onSnapshot: onSnapshot,
-      onError: onError,
-    );
+}) => RunEventPoller(
+  () => service.getAgentRuntime(agentId),
+  interval: interval,
+  onEvents: onEvents,
+  onSnapshot: onSnapshot,
+  onError: onError,
+);

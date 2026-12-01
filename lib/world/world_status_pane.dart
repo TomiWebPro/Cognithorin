@@ -14,13 +14,8 @@ import '../theme/theme.dart';
 /// snapshot (backup model, memory/time visibility and the past-action budget).
 /// Those fields are shown as backend facts — visibility describes what the
 /// agent sees in its rebuilt context, not a limit on this observer.
-/// The backend has **no** run/event stream, no per-tab interface API and no
-/// approval API, so this pane never invents an active run, inference deltas or
-/// confirmation gates: where that data would appear, it shows an explicit
-/// unavailable notice instead (vision: "never hide agent state" — an absent
-/// capability is itself visible state). The same rule covers app-contributed
-/// surfaces (mailbox, tasks), tool-call detail and reminders, for which the
-/// backend exposes no route at all.
+/// Runtime snapshots show configured agent state. The separate Run Activity
+/// pane displays current runs and events reported by the backend.
 ///
 /// There are no controls here: no run/execute button, no tab open/close and no
 /// settings edit. Every read travels through the typed service layer backed by
@@ -63,7 +58,7 @@ class WorldStatusPane extends StatelessWidget {
                       children: [
                         Text('World Status', style: theme.textTheme.titleSmall),
                         Text(
-                          'Backend snapshot — no live run stream',
+                          'Backend snapshot',
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
@@ -99,7 +94,7 @@ class WorldStatusPane extends StatelessWidget {
                 ),
                 const _SnapshotRow(
                   label: 'Active run',
-                  value: 'None reported — no live run stream available',
+                  value: 'See Run activity for the latest run',
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 _CountsRow(runtime: value),
@@ -262,8 +257,8 @@ class _UnavailablePanes extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final notices = <String>[
-      'Live inference lane — unavailable: the backend has no event stream.',
-      'Replayable event history — unavailable: the backend has no event stream.',
+      'Live model tokens — unavailable: run events report inference phases.',
+      'Run history across restarts — unavailable: event replay is in memory.',
       'Approvals / confirmations — unavailable: no backend approval API.',
       // The backend has no per-tab interface/content route: GET /tabs is an
       // informational hint and GET /agents/{id}/tabs returns metadata only.
@@ -279,7 +274,7 @@ class _UnavailablePanes extends StatelessWidget {
       'unavailable: no backend surface API.',
       'App-contributed tasks and progress — unavailable: no backend surface API.',
       'Tool-call detail (parameters, results, errors, retries) — unavailable: '
-      'no backend tool-history or event API.',
+      'run events report tool completion only.',
       'Reminders and scheduled work beyond alarms — unavailable: no backend '
       'schedule API.',
     ];

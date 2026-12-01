@@ -20,59 +20,10 @@ import '../world/time_alarms_pane.dart';
 import '../world/world_status_pane.dart';
 import 'friendly_error.dart';
 import 'message_composer.dart';
+import 'run_activity_pane.dart';
 
-/// A read-only window into one agent's world.
-///
-/// This is an *observer*, not a control plane. It composes the panes the
-/// backend can actually back today:
-///
-/// * world status / run honesty from `GET /agents/{agent_id}/runtime`, which
-///   also carries memory counts, alarms and installed-app counts
-///   ([WorldStatusPane]) — its past-action excerpts are rendered by
-///   [MemoryPane] instead; panes with no backend API — live inference,
-///   replayable history, approvals, per-tab interface/content, app-contributed
-///   mailbox/task surfaces, tool-call detail and reminders — are shown there as
-///   explicitly unavailable rather than silently omitted (the Open Tabs pane
-///   lists metadata only; the backend has no tab interface route);
-/// * memory: persisted notes (`GET /agents/{agent_id}/notes`), diary entries
-///   (`GET /agents/{agent_id}/diary`) and the backend's truncated past-action
-///   excerpts from the runtime snapshot (`AgentRuntime.recentActions`) — all
-///   three tiers are rendered in [MemoryPane] from real backend state, never
-///   as a replayable event history;
-/// * simulated time and alarms: the clock mapping (`GET /time/config`) and the
-///   agent's owner-scoped alarms (`GET /agents/{agent_id}/alarms`), rendered as
-///   plain snapshots with no ticking, firing or cancellation ([TimeAlarmsPane]);
-/// * installed capabilities: the agent's installation rows
-///   (`GET /agents/{agent_id}/apps`) joined with catalog metadata
-///   (`GET /apps/all`) for the only permission-shaped facts the backend exposes
-///   — a manifest confirmation requirement and timeout ([CapabilitiesPane]).
-///   Each installation's manifest-declared config fields are also projected
-///   read-only from the real `GET /apps/{app_id}/config-schema` endpoint.
-///   Effective permission scopes and editable settings are marked unavailable,
-///   not invented;
-/// * capability shelf: the same installation rows joined with the full catalog
-///   (`GET /apps/all`) so every available, unavailable and source-missing
-///   capability is shown with the reason it is present or absent
-///   ([CapabilityShelfPane]). The richer descriptor lifecycle and revisions are
-///   marked unavailable, never fabricated;
-/// * open tabs (`GET /agents/{agent_id}/tabs`) and persisted rebuilt context
-///   (`GET /agents/{agent_id}/context`), side by side.
-///
-/// No open/execute/close-tab or settings control is offered: those need
-/// backend APIs and a security review first (issue #356 / #354), and adding
-/// them here would turn an observation surface into a second source of truth.
-/// The one exception is human messaging (issue #354): the agent can talk
-/// through the communication apps, so the world offers the same path to the
-/// user via [MessageComposerScreen], which drives the scoped human-action
-/// gateway — the same install gate, handler `execute`, validation, auth and
-/// messaging as agent communication — for `agent_mail` / `agent_chat` only.
-/// Nothing fabricates a live run or an event stream.
-///
-/// Every backend read goes through the typed service layer ([AppService],
-/// [RuntimeService], [NotesService], [DiaryService], [TimeService] and
-/// [AlarmService]), all backed by [ApiClient]. The capabilities pane uses the
-/// same [AppService] for both of its snapshots. No URI, token or encryption
-/// handling is duplicated in this widget (issue #359).
+/// Observes one agent's backend state and exposes bounded run and messaging
+/// actions through the typed services.
 class AgentWorldScreen extends StatefulWidget {
   final ApiClient apiClient;
   final List<AgentRecord> agents;
@@ -563,8 +514,6 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text('Agent World'),
-        // No command/menu actions on this route: it exists to show state,
-        // never to send commands or mutate the agent's world.
       ),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -572,7 +521,7 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _ReadOnlyNotice(agentName: agent?.name ?? ''),
+              _ObserverNotice(agentName: agent?.name ?? ''),
               const SizedBox(height: AppSpacing.md),
               if (widget.agents.isEmpty)
                 const EmptyState(
@@ -605,6 +554,14 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
                   ),
                 ),
                 const SizedBox(height: AppSpacing.md),
+                if (_agentId case final String agentId) ...[
+                  RunActivityPane(
+                    key: ValueKey(agentId),
+                    agentId: agentId,
+                    apiClient: widget.apiClient,
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                ],
                 WorldStatusPane(
                   runtime: _runtime,
                   loading: _runtimeLoading,
@@ -724,10 +681,10 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
   }
 }
 
-class _ReadOnlyNotice extends StatelessWidget {
+class _ObserverNotice extends StatelessWidget {
   final String agentName;
 
-  const _ReadOnlyNotice({required this.agentName});
+  const _ObserverNotice({required this.agentName});
 
   @override
   Widget build(BuildContext context) {
@@ -735,8 +692,8 @@ class _ReadOnlyNotice extends StatelessWidget {
     return Semantics(
       container: true,
       label: agentName.isEmpty
-          ? 'Read-only agent world observer'
-          : 'Read-only observer for $agentName',
+          ? 'Agent world observer'
+          : 'Observer for $agentName',
       child: ExcludeSemantics(
         child: Card(
           color: theme.colorScheme.primaryContainer,
@@ -750,7 +707,7 @@ class _ReadOnlyNotice extends StatelessWidget {
                 Expanded(
                   child: Text(
                     agentName.isEmpty
-                        ? 'Read-only agent world observer'
+                        ? 'Agent world observer'
                         : 'Observing $agentName',
                     style: theme.textTheme.titleMedium?.copyWith(
                       color: theme.colorScheme.onPrimaryContainer,

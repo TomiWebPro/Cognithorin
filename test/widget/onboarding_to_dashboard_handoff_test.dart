@@ -25,7 +25,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/fake_http.dart';
 
-const _connectedUrl = 'http://192.168.1.10:4464';
+const _connectedUrl = 'http://127.0.0.1:4464';
 const _connectedToken = 'connected.jwt.token';
 
 class _HandoffBackend extends BackendConnectionService {
@@ -166,7 +166,7 @@ void main() {
     await tester.enterText(
       fieldByLabel('Paste passkey here'),
       _passkey(
-        host: '192.168.1.10',
+        host: '127.0.0.1',
         port: 4464,
         username: 'admin',
         password: 's3cret',
@@ -233,7 +233,7 @@ void main() {
       final dashboardRequests = fake.requests.skip(requestStart).toList();
       expect(dashboardRequests, isNotEmpty);
       for (final request in dashboardRequests) {
-        expect(request.url.host, '192.168.1.10',
+        expect(request.url.host, '127.0.0.1',
             reason: '${request.url} did not use the connected host');
         expect(request.url.port, 4464);
         expect(request.headers['Authorization'], 'Bearer $_connectedToken');

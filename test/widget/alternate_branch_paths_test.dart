@@ -61,7 +61,7 @@ class _FakeSettingsService extends SettingsService {
   }
 
   @override
-  Future<Map<String, dynamic>> refreshToken() async {
+  Future<Map<String, dynamic>> refreshToken({String? password}) async {
     refreshCalls++;
     return Map<String, dynamic>.from(refreshResult);
   }
@@ -222,6 +222,9 @@ void main() {
       await tester.tap(
         find.widgetWithText(OutlinedButton, 'Refresh Token Now'),
       );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.widgetWithText(TextField, 'Current password'), 'test-password');
+      await tester.tap(find.widgetWithText(FilledButton, 'Refresh token'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 100));
       await tester.pump();
