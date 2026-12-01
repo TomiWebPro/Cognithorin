@@ -1,28 +1,9 @@
-import 'dart:io';
-import 'package:image/image.dart' as img;
-import 'package:zxing2/qrcode.dart';
+/// Web-safe QR decoder dispatcher (Issue #358).
+///
+/// The decoder needs `dart:io` file access off-web, which prevents `flutter
+/// build web` from compiling. This dispatcher re-exports a platform
+/// implementation via conditional import so web builds compile; on web the
+/// caller falls back to bytes-based decoding.
+library;
 
-Future<String?> decodeQrFromFile(String filePath) async {
-  try {
-    final bytes = await File(filePath).readAsBytes();
-    final image = img.decodeImage(bytes);
-    if (image == null) return null;
-
-    final source = RGBLuminanceSource(
-      image.width,
-      image.height,
-      image
-          .convert(numChannels: 4)
-          .getBytes(order: img.ChannelOrder.abgr)
-          .buffer
-          .asInt32List(),
-    );
-    final bitmap = BinaryBitmap(GlobalHistogramBinarizer(source));
-
-    final reader = QRCodeReader();
-    final result = reader.decode(bitmap);
-    return result.text;
-  } catch (_) {
-    return null;
-  }
-}
+export 'qr_scanner_stub.dart' if (dart.library.io) 'qr_scanner_io.dart';

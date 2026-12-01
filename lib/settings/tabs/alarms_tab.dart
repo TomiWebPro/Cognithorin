@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../services/api_service/alarm_service.dart';
 import '../../services/api_service/api_client.dart';
 import '../../services/api_service/models.dart';
 import '../../services/cancel_token.dart';
@@ -137,10 +138,16 @@ class _AlarmsTabState extends State<AlarmsTab> {
   Future<void> _cancelAlarm(String alarmId) async {
     final idx = _alarms.indexWhere((a) => a['id'] == alarmId);
     if (idx < 0) return;
+    final agentId = _selectedAgentId;
+    // The backend owner-scopes cancellation (`DELETE /alarms/{id}` requires
+    // `?agent_id=`; Issue #145) and answers 422 without it. Route through the
+    // typed service so the query param is always supplied.
+    if (agentId == null) return;
     final removed = _alarms.removeAt(idx);
     setState(() {});
     try {
-      await widget.apiClient.delete('/alarms/$alarmId');
+      await AlarmService(widget.apiClient)
+          .cancelAlarm(alarmId, agentId: agentId);
       _loadAlarms();
     } catch (e) {
       _alarms.insert(idx, removed);
