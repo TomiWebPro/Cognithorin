@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
+import '../../services/connection_policy.dart';
 import '../services/api_service/api_client.dart';
 import '../services/backend_service.dart';
 import '../services/qr_scanner.dart';
@@ -80,6 +81,9 @@ class _ConnectContentState extends State<ConnectContent> {
   bool _credentialsFromStorage = false;
   bool _showPasskeyInput = false;
   String _detectStatus = '';
+  // Per-session opt-in for plaintext HTTP to a non-loopback host (Issue #360).
+  // Never persisted: each launch must consciously re-accept the risk.
+  bool _insecureHttpAccepted = false;
 
   @override
   void initState() {
@@ -504,7 +508,59 @@ class _ConnectContentState extends State<ConnectContent> {
         'is running.';
   }
 
+  /// Visible opt-in for plaintext HTTP to a non-loopback host (Issue #360).
+  ///
+  /// Returns true when the user explicitly accepts the development-only
+  /// exception for this session. The dialog names the exact URL and the
+  /// concrete risk (credentials in plaintext) instead of a generic warning.
+  Future<bool> _confirmInsecureHttp(String targetUrl) {
+    return showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Unencrypted connection'),
+        content: Text(
+          '$targetUrl uses plain HTTP outside this device, so your username '
+          'and password would travel the network unencrypted and could be '
+          'captured. Prefer https:// (e.g. behind a TLS reverse proxy).\n\n'
+          'Continue with unencrypted HTTP for this session only?',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Use HTTPS instead'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Continue with HTTP'),
+          ),
+        ],
+      ),
+    ).then((v) => v ?? false);
+  }
+
   Future<void> _testConnection({String? url, bool automatic = false}) async {
+    // Plaintext HTTP to a non-loopback host would post the `/token`
+    // username/password where a network attacker can capture it (Issue #360).
+    // Automatic probes never carry credentials here (see `canUseCreds`), so
+    // they stay silent; an explicit attempt that *can* send credentials stops
+    // for a visible opt-in first. The flag is per-session and never persisted.
+    final targetUrl = url ?? _buildUrl();
+    if (!automatic &&
+        !_insecureHttpAccepted &&
+        requiresInsecureHttpConfirmation(targetUrl)) {
+      final accepted = await _confirmInsecureHttp(targetUrl);
+      if (!mounted) return;
+      if (!accepted) {
+        setState(() {
+          _notice = null;
+          _error = 'Refusing to send credentials over unencrypted HTTP to '
+              '$targetUrl. Use https:// or accept the development-only '
+              'exception to continue.';
+        });
+        return;
+      }
+      setState(() => _insecureHttpAccepted = true);
+    }
     // Only the manual/passkey path builds its URL from the editable fields;
     // explicit URLs (auto-detect, saved restore, scanned QR) are already
     // well-formed and must not be blocked by manual-field validation.
@@ -518,9 +574,7 @@ class _ConnectContentState extends State<ConnectContent> {
         return;
       }
     }
-    final targetUrl = url ?? _buildUrl();
-    if (targetUrl.isEmpty) {
-      // An empty address used to be a silent no-op. That is a dead-end on all
+    if (targetUrl.isEmpty) {      // An empty address used to be a silent no-op. That is a dead-end on all
       // three paths that reach here: "Test Connection" with blank host/port, a
       // scanned QR with no usable host, and a pasted passkey whose decoded JSON
       // has a missing/empty `host` (OnboardingPasskey defaults it to ''). In

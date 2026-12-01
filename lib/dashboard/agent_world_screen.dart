@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import '../services/api_service/api_client.dart';
 import '../services/api_service/models.dart';
 import '../services/api_service/runtime_service.dart';
+import '../services/api_service/run_service.dart';
+import '../services/run_event_stream.dart';
 import 'error_copy.dart';
 import 'page_app_bar.dart';
 
@@ -37,6 +39,20 @@ class AgentWorldScreen extends StatefulWidget {
 class _AgentWorldScreenState extends State<AgentWorldScreen> {
   late final RuntimeService _runtimeService;
   late AgentRuntime _runtime;
+  // Interim live lane (Issues #355/#356): the backend has no event stream, so
+  // this reconciles consecutive runtime snapshots into sequenced events. It
+  // reports what changed between polls and never invents inference deltas.
+  late final RunEventPoller _poller;
+  List<RunEvent> _liveEvents = [];
+  String? _liveError;
+  // Human tasking for the bounded run endpoints the contract test pins
+  // (`POST /agents/{id}/runs`, cancel). The backend executes the goal in a
+  // worker; the client passes the goal through and reports the run record —
+  // it never claims to stream turns the backend does not emit.
+  final TextEditingController _goalController = TextEditingController();
+  AgentRunRecord? _activeRun;
+  bool _startingRun = false;
+  String? _runError;
 
   bool _refreshing = false;
   String? _runtimeError;
@@ -88,8 +104,38 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     super.initState();
     _runtimeService = RuntimeService(widget.apiClient);
     _runtime = widget.initialRuntime;
+    _poller = runtimePoller(
+      _runtimeService,
+      _runtime.agent.agentId,
+      onSnapshot: (snapshot) {
+        if (!mounted) return;
+        setState(() {
+          _runtime = snapshot;
+          _runtimeError = null;
+        });
+      },
+      onEvents: (events) {
+        if (!mounted) return;
+        setState(() {
+          _liveEvents = _poller.events;
+          _liveError = null;
+        });
+      },
+      onError: (e) {
+        if (!mounted) return;
+        setState(() => _liveError = humanErrorCopy(e, context: 'Live lane'));
+      },
+    );
+    _poller.start();
     _loadRuntime();
     _loadContext();
+  }
+
+  @override
+  void dispose() {
+    _poller.dispose();
+    _goalController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadRuntime() async {
@@ -135,15 +181,20 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     }
   }
 
-  /// Pull-to-refresh and the app-bar action both await fresh runtime + context
-  /// so the indicator covers real requests instead of a cached short-circuit.
+  /// Pull-to-refresh and the app-bar action both await a reconciled poll plus a
+  /// fresh context so the indicator covers real requests.
   Future<void> _refresh() async {
     if (_refreshing) return;
     setState(() => _refreshing = true);
     try {
-      await Future.wait([_loadRuntime(), _loadContext()]);
+      await Future.wait([_poller.poll(), _loadContext()]);
     } finally {
-      if (mounted) setState(() => _refreshing = false);
+      if (mounted) {
+        setState(() {
+          _refreshing = false;
+          _liveEvents = _poller.events;
+        });
+      }
     }
   }
 
@@ -359,9 +410,20 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
 
   Widget _liveLaneCard(ThemeData theme) {
     final a = _runtime.agent;
+    final recent = _liveEvents.length <= 5
+        ? _liveEvents
+        : _liveEvents.sublist(_liveEvents.length - 5);
     return _WorldSection(
       icon: Icons.sensors,
       title: 'Current run',
+      trailing: _poller.lastPollAt == null
+          ? null
+          : Text(
+              'Updated ${_clockTime(_poller.lastPollAt!.toIso8601String())}',
+              style: theme.textTheme.labelSmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -370,20 +432,55 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
             style: theme.textTheme.bodyMedium,
           ),
           const SizedBox(height: 6),
-          // The honest limitation: this client has no event stream yet. Saying
-          // so is better than a spinner that suggests a live lane is loading,
-          // and much better than fabricating deltas the backend never sent.
-          // The old copy told desktop users to "pull to refresh", but this
-          // screen is a mouse-wheel list with no pull gesture on desktop: the
-          // only working refresh is the icon at the top right. Name the
-          // affordance that actually exists, and give the card its own button
-          // so the action is not discoverable only by hovering a small glyph.
-          _Note(
-            'This client shows the latest backend snapshot and does not yet '
-            'connect to a live inference/tool event stream. Use Refresh now '
-            'below (or the refresh icon above) to load the newest state. '
-            'Reasoning is never fabricated when the provider does not expose it.',
-          ),
+          if (_liveError != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _InlineError(
+                message: 'Live updates paused. Showing the last snapshot.\n$_liveError',
+                onRetry: () => _poller.poll(),
+              ),
+            ),
+          if (recent.isEmpty)
+            _Note(
+              'Watching for changes every 15 seconds: run status, tabs, '
+              'memory, alarms and capabilities. Live inference and tool '
+              'deltas are not shown because the backend does not stream '
+              'them — reasoning is never fabricated when the provider does '
+              'not expose it.',
+            )
+          else
+            for (final event in recent)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      _liveIcon(event.kind),
+                      size: 16,
+                      color: theme.colorScheme.primary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            event.summary,
+                            style: theme.textTheme.bodyMedium,
+                          ),
+                          Text(
+                            '#${event.seq} · ${_clockTime(event.at.toIso8601String())}',
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
           const SizedBox(height: 8),
           Align(
             alignment: Alignment.centerLeft,
@@ -396,6 +493,68 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
               // minimum used by the header and card controls (UX31 §17).
               style: _actionButtonStyle,
             ),
+          ),
+          const SizedBox(height: 12),
+          const Divider(),
+          const SizedBox(height: 4),
+          Text('Run a goal', style: theme.textTheme.labelLarge),
+          const SizedBox(height: 6),
+          if (_runError != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: _InlineError(
+                message: _runError!,
+                onRetry: _startRun,
+              ),
+            ),
+          if (_activeRun != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Text(
+                'Run ${_activeRun!.runId}: ${_activeRun!.status}'
+                '${_activeRun!.error != null ? ' — ${_activeRun!.error}' : ''}',
+                style: theme.textTheme.bodyMedium,
+              ),
+            ),
+          TextField(
+            controller: _goalController,
+            minLines: 1,
+            maxLines: 3,
+            decoration: const InputDecoration(
+              labelText: 'Goal for this agent',
+              hintText: 'e.g. Summarise the open tabs',
+              border: OutlineInputBorder(),
+              isDense: true,
+            ),
+            style: const TextStyle(fontSize: 14),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              FilledButton.icon(
+                onPressed: _startingRun ? null : _startRun,
+                icon: _startingRun
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.play_arrow, size: 18),
+                label: Text(_startingRun ? 'Running…' : 'Run'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 44),
+                  visualDensity: VisualDensity.standard,
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (_activeRun != null && !_activeRun!.isTerminal)
+                OutlinedButton.icon(
+                  onPressed: _cancelRun,
+                  icon: const Icon(Icons.stop, size: 18),
+                  label: const Text('Cancel run'),
+                  style: _actionButtonStyle,
+                ),
+            ],
           ),
         ],
       ),
@@ -895,6 +1054,63 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     );
   }
 
+  /// Start a bounded run for the goal in [_goalController].
+  ///
+  /// The backend executes synchronously in a worker, so this awaits the
+  /// finished record; the live poller keeps the world fresh meanwhile and the
+  /// Cancel button issues `POST .../cancel` for the in-flight run id.
+  Future<void> _startRun() async {
+    final goal = _goalController.text.trim();
+    if (goal.isEmpty) {
+      setState(() => _runError = 'Enter a goal for the agent to run.');
+      return;
+    }
+    setState(() {
+      _startingRun = true;
+      _runError = null;
+      _activeRun = null;
+    });
+    try {
+      final run = await RunService(widget.apiClient).startRun(
+        _runtime.agent.agentId,
+        goal: goal,
+      );
+      if (!mounted) return;
+      setState(() {
+        _activeRun = run;
+        if (run.error != null && run.error!.isNotEmpty) {
+          _runError = 'Run ${run.status}: ${run.error}';
+        }
+      });
+      await _poller.poll();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _runError = humanErrorCopy(e, context: 'Agent run'));
+    } finally {
+      if (mounted) {
+        setState(() {
+          _startingRun = false;
+          _liveEvents = _poller.events;
+        });
+      }
+    }
+  }
+
+  Future<void> _cancelRun() async {
+    final run = _activeRun;
+    if (run == null || run.isTerminal) return;
+    try {
+      final cancelled = await RunService(widget.apiClient)
+          .cancelRun(_runtime.agent.agentId, run.runId);
+      if (!mounted) return;
+      setState(() => _activeRun = cancelled);
+      await _poller.poll();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _runError = humanErrorCopy(e, context: 'Cancel run'));
+    }
+  }
+
   Widget _historyCard(ThemeData theme) {
     final actions = _runtime.recentActions;
     final limit = _runtime.agent.maxPastActions;
@@ -1084,8 +1300,25 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
 // Shared pieces
 // -----------------------------------------------------------------------------
 
-String _statusLabel(String status) {
-  switch (status) {
+IconData _liveIcon(String kind) {
+  switch (kind) {
+    case 'run_started':
+      return Icons.play_arrow;
+    case 'run_ended':
+      return Icons.stop;
+    case 'tabs_changed':
+      return Icons.tab;
+    case 'memory_changed':
+      return Icons.psychology_outlined;
+    case 'alarms_changed':
+      return Icons.alarm;
+    case 'capabilities_changed':
+      return Icons.extension_outlined;
+    default:
+      return Icons.sensors;
+  }
+}
+String _statusLabel(String status) {  switch (status) {
     case 'active':
       return 'Active';
     case 'paused':
