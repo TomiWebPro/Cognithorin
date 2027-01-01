@@ -56,6 +56,13 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
   bool _saving = false;
   bool _testing = false;
   late final bool _hasStoredKey;
+  // Issue #153: the backend redacts a stored body_template wholesale, so GET
+  // returns the `***redacted***` sentinel instead of the real template. Treat
+  // that sentinel as "kept in the backend": leave the field empty (it is not a
+  // valid JSON template and used to fail validation, blocking every save of an
+  // existing provider) and send '' on save, which the PUT route treats as
+  // "keep the stored template".
+  late final bool _hasStoredBodyTemplate;
   bool get _isNew => widget.existing == null;
 
   @override
@@ -71,10 +78,13 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
     _endpointPathCtrl = TextEditingController(
       text: e?.endpointPath ?? '/chat/completions',
     );
+    _hasStoredBodyTemplate = e?.bodyTemplate == kRedactedSecret;
     _bodyTemplateCtrl = TextEditingController(
-      text: e?.bodyTemplate ??
-          '{"model": "\${model}", "messages": \${messages_json}, '
-              '"temperature": \${temperature}, "max_tokens": \${max_tokens}}',
+      text: _hasStoredBodyTemplate
+          ? ''
+          : (e?.bodyTemplate ??
+              '{"model": "\${model}", "messages": \${messages_json}, '
+                  '"temperature": \${temperature}, "max_tokens": \${max_tokens}}'),
     );
     _contentPathCtrl = TextEditingController(
       text: e?.responseContentPath ?? 'choices.0.message.content',
@@ -203,9 +213,11 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
   // bare '$top' (common in URL query strings) or a '$schema' JSON key pass this
   // form and break the provider long after it reported "saved". Mirror the
   // backend's full template grammar inline, including the '$$' escape.
-  static String? _validateBodyTemplate(String? value) {
+  String? _validateBodyTemplate(String? value) {
     final template = value?.trim() ?? '';
-    if (template.isEmpty) return tr('Required');
+    // A stored template comes back redacted; an empty field means "keep the
+    // stored template" (PUT ignores an empty body_template) and is valid.
+    if (template.isEmpty) return _hasStoredBodyTemplate ? null : tr('Required');
 
     final substituted = StringBuffer();
     var i = 0;
@@ -362,7 +374,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
       // (endpoint/providers.py: auth_header_name or "x-api-key"), and toJson()
       // includes the key whenever the value is non-null.
       authHeaderName: _authHeaderNameCtrl.text.trim(),
-      bodyTemplate: _bodyTemplateCtrl.text.trim(),
+      bodyTemplate: _bodyTemplateCtrl.text.trim(), // '' keeps the stored one
       responseContentPath: _contentPathCtrl.text.trim(),
       responseUsageInputPath: _usageInputPathCtrl.text.trim(),
       responseUsageOutputPath: _usageOutputPathCtrl.text.trim(),

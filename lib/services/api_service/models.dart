@@ -538,7 +538,7 @@ class AgentMutation {
 
   /// Body for `POST /agents`. `name` is always sent (the backend rejects an
   /// empty/missing name with 422); omitted fields fall back to the backend's
-  /// defaults (`context_window=4096`, `max_past_actions=15`, `show_time=true`).
+  /// defaults (`context_window=1000000`, `max_past_actions=2000`, `show_time=true`).
   Map<String, dynamic> toCreateJson() => <String, dynamic>{
         'name': name,
         if (contextWindow != null) 'context_window': contextWindow,
@@ -590,10 +590,10 @@ class AgentRecord {
     this.id,
     required this.agentId,
     required this.name,
-    this.contextWindow = 4096,
+    this.contextWindow = 1000000,
     this.modelRef,
     this.backupModelRef,
-    this.maxPastActions = 15,
+    this.maxPastActions = 2000,
     this.agentCanChangeMaxPastActions = false,
     this.showContextWindow = true,
     this.showNotes = true,
@@ -633,10 +633,10 @@ class AgentRecord {
         id: json['id'] == null ? null : _coerceInt(json['id'], 0),
         agentId: _coerceString(json['agent_id'], ''),
         name: _coerceString(json['name'], ''),
-        contextWindow: _coerceInt(json['context_window'], 4096),
+        contextWindow: _coerceInt(json['context_window'], 1000000),
         modelRef: _coerceStringOrNull(json['model_ref']),
         backupModelRef: _coerceStringOrNull(json['backup_model_ref']),
-        maxPastActions: _coerceInt(json['max_past_actions'], 15),
+        maxPastActions: _coerceInt(json['max_past_actions'], 2000),
         agentCanChangeMaxPastActions: _coerceBoolOrDefault(
             json['agent_can_change_max_past_actions'], false),
         showContextWindow:
@@ -1414,7 +1414,7 @@ class AgentRuntime {
     this.openTabs = const [],
     this.installedAppsCount = 0,
     this.enabledAppsCount = 0,
-    this.contextWindow = 4096,
+    this.contextWindow = 1000000,
   });
 
   /// Return a copy with selected fields replaced.
@@ -1469,7 +1469,7 @@ class AgentRuntime {
       // just like the nested `agent` object that AgentRecord parses. Coerce it
       // the same way so a fractional REAL / numeric string cannot throw a
       // TypeError and take down the whole /agents/runtime decode.
-      contextWindow: _coerceInt(json['context_window'], 4096),
+      contextWindow: _coerceInt(json['context_window'], 1000000),
     );
   }
 }

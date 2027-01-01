@@ -159,8 +159,8 @@ void main() {
         expect(fake.callCount('POST', '/agents'), 1);
         final body = bodyFor('POST', '/agents');
         expect(body['name'], 'Beta');
-        expect(body['context_window'], 4096);
-        expect(body['max_past_actions'], 15);
+        expect(body['context_window'], 1000000);
+        expect(body['max_past_actions'], 2000);
         expect(find.text('Agent Beta created'), findsOneWidget);
         expect(find.textContaining('__temp_'), findsNothing);
         expect(find.text('Beta'), findsOneWidget);
