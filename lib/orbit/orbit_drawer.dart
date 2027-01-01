@@ -15,9 +15,10 @@ IconData orbitSign(OrbitDoing? doing) => switch (doing) {
   null => Icons.circle_outlined,
 };
 
-/// The chain of thought of one agent: how its time was spent, then every step
-/// in plain words along a line, the newest on top.
-class OrbitDrawer extends StatelessWidget {
+/// One agent from close by: how its time was spent, then its chain of thought
+/// in plain words along a line, the newest step on top; below that what it has
+/// around it, and at the bottom the place to write to it.
+class OrbitDrawer extends StatefulWidget {
   const OrbitDrawer({
     super.key,
     required this.name,
@@ -27,6 +28,8 @@ class OrbitDrawer extends StatelessWidget {
     required this.nameOf,
     required this.colorOf,
     required this.onClose,
+    required this.world,
+    required this.composer,
     this.rewordedBy,
     this.withoutModel = false,
   });
@@ -38,6 +41,8 @@ class OrbitDrawer extends StatelessWidget {
   final String Function(String id) nameOf;
   final Color Function(String id) colorOf;
   final VoidCallback onClose;
+  final Widget world;
+  final Widget composer;
 
   /// The light model that reworded the thoughts, if one did.
   final String? rewordedBy;
@@ -46,89 +51,116 @@ class OrbitDrawer extends StatelessWidget {
   final bool withoutModel;
 
   @override
+  State<OrbitDrawer> createState() => _OrbitDrawerState();
+}
+
+class _OrbitDrawerState extends State<OrbitDrawer> {
+  /// So many steps are shown at first, so that the rest is not far away.
+  static const _few = 6;
+  bool _all = false;
+
+  @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context), trail = this.trail;
+    final OrbitDrawer(
+      :name,
+      :model,
+      :color,
+      :trail,
+      :nameOf,
+      :colorOf,
+      :rewordedBy,
+      :withoutModel,
+    ) = widget;
+    final theme = Theme.of(context);
     final quiet = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
     final steps = trail?.steps ?? const <OrbitStep>[];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 14, 8, 0),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const SizedBox(height: 6),
-                    Semantics(
-                      header: true,
-                      child: Text(name, style: theme.textTheme.titleLarge),
+    final shown = _all || steps.length <= _few + 1 ? steps.length : _few;
+    final header = ColoredBox(
+      color: theme.colorScheme.surface,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 14, 8, 0),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const SizedBox(height: 6),
+                  Semantics(
+                    header: true,
+                    child: Text(name, style: theme.textTheme.titleLarge),
+                  ),
+                  if (model.isNotEmpty)
+                    Text(
+                      model,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: quiet,
                     ),
-                    if (model.isNotEmpty)
-                      Text(
-                        model,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: quiet,
-                      ),
-                  ],
-                ),
+                ],
               ),
-              IconButton(
-                icon: const Icon(Icons.close, size: 20),
-                tooltip: tr('Close'),
-                onPressed: onClose,
-              ),
-            ],
-          ),
+            ),
+            IconButton(
+              icon: const Icon(Icons.close, size: 20),
+              tooltip: tr('Close'),
+              onPressed: widget.onClose,
+            ),
+          ],
         ),
+      ),
+    );
+    final thoughts = CustomScrollView(
+      slivers: [
+        PinnedHeaderSliver(child: header),
         if (trail == null || steps.isEmpty)
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Text(
-              tr('This agent has not worked on anything yet.'),
-              style: quiet,
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.all(20),
+              child: Text(
+                tr('This agent has not worked on anything yet.'),
+                style: quiet,
+              ),
             ),
           )
         else ...[
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (trail.goal.isNotEmpty) ...[
-                  Text(
-                    trail.goal,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodyMedium,
-                  ),
-                  const SizedBox(height: 14),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (trail.goal.isNotEmpty) ...[
+                    Text(
+                      trail.goal,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodyMedium,
+                    ),
+                    const SizedBox(height: 14),
+                  ],
+                  _Share(steps: steps, color: color),
+                  if (rewordedBy != null || withoutModel) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      withoutModel
+                          ? tr(
+                              'No light model could be used here, so fixed rules do the wording.',
+                            )
+                          : tr('Put into plain words by {0}', [rewordedBy]),
+                      style: quiet,
+                    ),
+                  ],
                 ],
-                _Share(steps: steps, color: color),
-                if (rewordedBy != null || withoutModel) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    withoutModel
-                        ? tr(
-                            'No light model could be used here, so fixed rules do the wording.',
-                          )
-                        : tr('Put into plain words by {0}', [rewordedBy]),
-                    style: quiet,
-                  ),
-                ],
-              ],
+              ),
             ),
           ),
-          Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
-              itemCount: steps.length,
+          SliverPadding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            sliver: SliverList.builder(
+              itemCount: shown,
               itemBuilder: (context, at) {
                 final index = steps.length - 1 - at, step = steps[index];
                 return _StepTile(
@@ -136,18 +168,53 @@ class OrbitDrawer extends StatelessWidget {
                   step: step,
                   color: color,
                   now: at == 0 && trail.running,
-                  last: index == 0,
+                  last: at == shown - 1,
                   turn: index == 0 || steps[index - 1].turn != step.turn
                       ? step.turn
                       : null,
+                  sender: step.from == null ? null : nameOf(step.from!),
+                  senderColor: step.from == null ? null : colorOf(step.from!),
                   receiver: step.to == null ? null : nameOf(step.to!),
                   receiverColor: step.to == null ? null : colorOf(step.to!),
                 );
               },
             ),
           ),
+          if (shown < steps.length)
+            SliverToBoxAdapter(
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: 44),
+                  child: TextButton(
+                    onPressed: () => setState(() => _all = true),
+                    child: Text(
+                      tr('{0} earlier {0|step|steps}', [steps.length - shown]),
+                    ),
+                  ),
+                ),
+              ),
+            ),
         ],
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+          sliver: SliverToBoxAdapter(child: widget.world),
+        ),
       ],
+    );
+    return LayoutBuilder(
+      builder: (context, box) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: thoughts),
+          const Divider(height: 1, color: Color(0xFF262627)),
+          // With a keyboard on a small screen there may be very little room.
+          ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: box.maxHeight * .7),
+            child: SingleChildScrollView(child: widget.composer),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -266,6 +333,8 @@ class _StepTile extends StatefulWidget {
     required this.now,
     required this.last,
     this.turn,
+    this.sender,
+    this.senderColor,
     this.receiver,
     this.receiverColor,
   });
@@ -277,6 +346,10 @@ class _StepTile extends StatefulWidget {
 
   /// Number of the round of thinking that starts with this step.
   final int? turn;
+
+  /// Whose words these are, when they are not the agent's own.
+  final String? sender;
+  final Color? senderColor;
   final String? receiver;
   final Color? receiverColor;
 
@@ -293,8 +366,15 @@ class _StepTileState extends State<_StepTile> {
     final quiet = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
-    final more = step.raw.isNotEmpty && step.raw.trim() != step.shown;
-    final ink = step.ok ? widget.color : theme.colorScheme.error;
+    // Long words are cut short at first, the agent's own stand behind them.
+    final long =
+        step.shown.length > 280 || '\n'.allMatches(step.shown).length > 7;
+    final original = step.raw.isNotEmpty && step.raw.trim() != step.shown;
+    final more = original || long;
+    final ink = !step.ok
+        ? theme.colorScheme.error
+        : widget.senderColor ?? widget.color;
+    final partner = widget.sender ?? widget.receiver;
     final body = Padding(
       padding: const EdgeInsets.only(bottom: 18),
       child: Column(
@@ -306,6 +386,8 @@ class _StepTileState extends State<_StepTile> {
               Expanded(
                 child: Text(
                   step.shown,
+                  maxLines: long && !_open ? 8 : null,
+                  overflow: long && !_open ? TextOverflow.ellipsis : null,
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: theme.colorScheme.onSurface.withValues(
                       alpha: widget.now ? 1 : .82,
@@ -323,20 +405,35 @@ class _StepTileState extends State<_StepTile> {
             ],
           ),
           if (step.parts.isNotEmpty) _Parts(step.parts, color: widget.color),
-          if (widget.receiver != null)
+          if (partner != null)
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(width: 22, height: 1, color: widget.color),
-                  Container(width: 22, height: 1, color: widget.receiverColor),
+                  Container(
+                    width: 22,
+                    height: 1,
+                    color: widget.senderColor ?? widget.color,
+                  ),
+                  Container(
+                    width: 22,
+                    height: 1,
+                    color: widget.receiverColor ?? widget.color,
+                  ),
                   const SizedBox(width: 8),
-                  Flexible(child: Text(widget.receiver!, style: quiet)),
+                  Flexible(
+                    child: Text(
+                      widget.sender == null
+                          ? partner
+                          : tr('from {0}', [partner]),
+                      style: quiet,
+                    ),
+                  ),
                 ],
               ),
             ),
-          if (more)
+          if (original)
             AnimatedSize(
               duration: const Duration(milliseconds: 180),
               alignment: Alignment.topLeft,

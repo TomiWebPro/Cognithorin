@@ -21,6 +21,8 @@ const Map<String, String> stringsZh = {
       '已保存密钥。留空则保留，输入新密钥则替换。',
   'A light model from each agent\'s own provider puts its thinking into plain sentences and small diagrams. This uses your account there. When off, fixed rules do it for free.':
       '由智能体所在平台的轻量模型，把思考改写得浅显易懂，并配上小图。会用到你在该平台的额度；关闭后，由固定规则改写，不收费用。',
+  'A note, seen at its next step': '写张笔记，它下一步便能看见',
+  'A note: {0}': '笔记：{0}',
   'A value was not in the expected format. Please check it and try again.':
       '某个值的格式不正确。请检查后重试。',
   'Account': '账户',
@@ -88,8 +90,6 @@ const Map<String, String> stringsZh = {
   'All apps are disabled — agent cannot execute commands': '所有应用都已停用，智能体无法执行命令',
   'All fields hidden by the backend': '所有字段都被后端隐藏',
   'Allow unencrypted connection to this local backend': '允许以未加密方式连接此本地后端',
-  'Any more fly beside them as comets, the lightest model first.':
-      '其余的以彗星相伴，轻量模型优先。',
   'Any positive number (e.g. 0.001 or 500)': '任意正数（例如 0.001 或 500）',
   'API error: {0}': 'API 错误：{0}',
   'API Key': 'API 密钥',
@@ -272,6 +272,7 @@ const Map<String, String> stringsZh = {
   'Copy': '复制',
   'Copy Passkey': '复制 passkey',
   'Copy {0}': '复制{0}',
+  'Coral': '珊瑚',
   'Cost': '费用',
   'Cost Path (optional)': '费用的路径（可选）',
   'Could not copy — select the value to copy it manually': '无法复制，请选中内容手动复制',
@@ -458,6 +459,7 @@ const Map<String, String> stringsZh = {
   'Follows the light or dark mode of this device. Saved on this device only.':
       '跟随此设备的浅色或深色模式，仅保存在此设备上。',
   'Force Token Refresh': '强制刷新令牌',
+  'from {0}': '来自 {0}',
   'from {0}{1}{2}': '来自 {0}{1}{2}',
   'General': '常规',
   'Generating': '生成',
@@ -468,6 +470,8 @@ const Map<String, String> stringsZh = {
   'Go to agent data': '前往智能体数据',
   'Go to Agents': '前往智能体',
   'Goal for this agent': '给此智能体的目标',
+  'Goes out when this work is done, as long as Orbit stays open.':
+      '待它忙完便送出，其间请留在星轨。',
   'Harness': '框架',
   'Has configuration': '有配置',
   'Health check failed: {0}': '健康检查失败：{0}',
@@ -476,6 +480,7 @@ const Map<String, String> stringsZh = {
   'Hide value': '隐藏内容',
   'Hide {0}': '隐藏{0}',
   'Host': '主机',
+  'Hue {0}': '色相 {0}',
   'Icon': '图标',
   'ID': 'ID',
   'ID: {0}': 'ID：{0}',
@@ -530,6 +535,10 @@ const Map<String, String> stringsZh = {
   'invalid settings: {0}': '设置无效：{0}',
   'Invalid value': '值无效',
   'IP / Host': 'IP／主机名',
+  'Its apps, its context and its mail with others are there.':
+      '应用、上下文与往来信件，都在那里。',
+  'Jade': '青瓷',
+  'Join the strands': '加入螺旋',
   'JSON list, e.g. ["a", "b"]': 'JSON 列表，例如 ["a", "b"]',
   'JSON object, e.g. {"key": "value"}': 'JSON 对象，例如 {"key": "value"}',
   'JWT signing algorithm: HS256, HS384 or HS512':
@@ -544,8 +553,10 @@ const Map<String, String> stringsZh = {
   'Latency: {0}': '延迟：{0}',
   'Latest Diary': '最新日记',
   'Leave empty if the API reports no cost': '如果 API 不返回费用，请留空',
+  'Leave the strands': '退出螺旋',
   'Lifecycle states beyond installed/enabled/disabled (needs configuration, updating, quarantined) — unavailable: no backend capability API.':
       '除已安装、已启用、未启用之外的状态（需要配置、更新中、已隔离）无法显示，后端没有能力接口。',
+  'Lilac': '丁香',
   'Lines': '线条',
   'Link Backup Model': '关联备用模型',
   'Link Primary Model': '关联主模型',
@@ -602,6 +613,7 @@ const Map<String, String> stringsZh = {
   'Metric': '指标',
   'Min 8 chars, with upper, lower and digit.': '至少 8 个字符，包含大写、小写字母和数字。',
   'missing required settings: {0}': '缺少必填设置：{0}',
+  'Mist': '烟青',
   'Model for plain words': '改写所用的模型',
   'Model': '模型',
   'Model "{0}" needs a model ID': '模型“{0}”需要模型 ID',
@@ -614,6 +626,7 @@ const Map<String, String> stringsZh = {
   'Model: {0} ({1})': '模型：{0}（{1}）',
   'Models': '模型',
   'Models — {0}': '模型：{0}',
+  'Moss': '苔绿',
   'Must be a multiple of {0}': '必须是 {0} 的倍数',
   'Must be at least 3': '不能小于 3',
   'Must be at least {0}': '不能小于 {0}',
@@ -723,6 +736,7 @@ const Map<String, String> stringsZh = {
   'OK': '好',
   'On': '开',
   'on': '开',
+  'On its way…': '正在送出…',
   'On-disk app directory, if any': '磁盘上的应用目录（如有）',
   'One "Name: value" per line': '每行一个 "名称: 值"',
   'One "Name: value" per line — "{0}" has no header name':
@@ -732,6 +746,7 @@ const Map<String, String> stringsZh = {
   'One or two characters or a single emoji only': '只能是一到两个字符或一个表情符号',
   'One or two characters, or a single emoji': '一到两个字符，或一个表情符号',
   'One uppercase letter required': '至少包含一个大写字母',
+  'Open in Agent World': '前往智能体世界',
   'Open message composer': '打开消息编辑器',
   'Open Settings': '打开设置',
   'Open tab {0}, app {1}, {2}, read only': '打开的标签页 {0}，应用 {1}，{2}，只读',
@@ -782,6 +797,7 @@ const Map<String, String> stringsZh = {
   'Paused': '已暂停',
   'paused': '已暂停',
   'Payload Encryption': '传输内容加密',
+  'Pearl': '珠白',
   'Pending': '待触发',
   'Per Agent Breakdown': '按智能体细分',
   'Per-tab interface / tab content — unavailable: no backend interface API (Open Tabs lists metadata only).':
@@ -806,6 +822,7 @@ const Map<String, String> stringsZh = {
       '此公网地址禁止明文登录。请使用 HTTPS 后端地址，或连接局域网内的后端。',
   'Plain-text sign-in to this local backend requires the "{0}" option.':
       '以明文登录此本地后端需要勾选“{0}”。',
+  'Please stop': '请先停下',
   'Poll': '拉取',
   'Poll to read new pings, or send one above.': '点“拉取”读取新消息，或在上方发送。',
   'Port': '端口',
@@ -881,6 +898,7 @@ const Map<String, String> stringsZh = {
   'Reveal': '显示',
   'Revisions and world events — unavailable: the backend has no event stream.':
       '版本记录和世界事件无法显示，后端没有事件流。',
+  'Rose': '蔷薇',
   'Round {0}': '第 {0} 轮',
   'Route agent requests through this provider when no model is individually activated.':
       '没有单独启用模型时，智能体请求通过此提供商发送。',
@@ -900,6 +918,7 @@ const Map<String, String> stringsZh = {
   'Runtime override': '运行时覆盖',
   'Runtime override — read-only (not persisted)': '运行时覆盖，只读（不会保存）',
   'Runtime — {0}': '运行状态：{0}',
+  'Sand': '浅沙',
   'Save': '保存',
   'Save Changes': '保存更改',
   'Save this model before testing it': '请先保存此模型再测试',
@@ -972,6 +991,7 @@ const Map<String, String> stringsZh = {
   'Stats window': '统计时段',
   'Status': '状态',
   'Status: {0}': '状态：{0}',
+  'Stop it': '停下',
   'Stopped — will not run until resumed': '已停止，恢复前不会运行',
   'Stopped': '已停止',
   'Stopping': '正在停止',
@@ -996,9 +1016,10 @@ const Map<String, String> stringsZh = {
   'Tab persistence disabled': '已关闭标签页保留',
   'Tab will persist across restarts': '标签页将在重启后保留',
   'Tabs the agent currently has open': '智能体当前打开的标签页',
+  'Take it back': '收回',
   'Taking the next step': '正在进行下一步',
-  'Tap a ball to follow its thinking. Tap anywhere else for settings and the way back.':
-      '轻点小球，看它此刻所想；点别处，可设置或返回。',
+  'Tap a ball to follow its thinking or to write to it. Tap anywhere else for settings and the way back.':
+      '轻点小球，看它所想，也可与它说话；点别处，可设置或返回。',
   'Template must produce valid JSON after substitution': '模板替换后必须是有效的 JSON',
   'Test': '测试',
   'Test Connection': '测试连接',
@@ -1009,6 +1030,7 @@ const Map<String, String> stringsZh = {
   'Testing...': '正在测试…',
   'That changed elsewhere while this screen was open (409). Refresh and try again.':
       '此页面打开期间，内容已在别处更改（409）。请刷新后重试。',
+  'That is too long for one message.': '这一段太长，请分几次说。',
   'The agent has no persisted notes.': '此智能体没有保存的笔记。',
   'The agent has no scheduled alarms.': '此智能体没有计划中的闹钟。',
   'The agent has no tabs open right now.': '智能体目前没有打开任何标签页。',
@@ -1184,6 +1206,8 @@ const Map<String, String> stringsZh = {
   'Untitled note': '无标题笔记',
   'Up to 3': '至多 3 个',
   'Up to 4': '至多 4 个',
+  'Up to two more fly beside them as comets, the lightest models first.':
+      '此外至多两个化作彗星，轻量模型优先。',
   'Up to {0} excerpts; agent can change the limit': '最多 {0} 条摘录，智能体可以更改上限',
   'Up to {0} excerpts; agent cannot change the limit': '最多 {0} 条摘录，智能体不能更改上限',
   'Updated': '更新时间',
@@ -1235,12 +1259,21 @@ const Map<String, String> stringsZh = {
   'World snapshot counts. {0}': '世界快照计数。{0}',
   'World Status': '世界状态',
   'World status pane, read only': '世界状态面板，只读',
+  'Write something': '说点什么',
+  'Write to': '写给',
+  'Write to {0}': '写给 {0}',
   'Writing a note': '正在写便签',
   'Writing in the diary': '正在写日记',
   'Writing with {0}': '正在用 {0} 写入',
   'Yes': '是',
+  'You': '你',
   'You are not authorised for this action. Please sign in again.':
       '你没有执行此操作的权限。请重新登录。',
+  'You become one more strand, in the middle and never a comet. What you say to an agent goes from yours to its own.':
+      '螺旋正中会多出你的一缕，它不会成为彗星。你说的话，便由此传向它们。',
+  'Your colour': '你的颜色',
+  'Your name': '你的名字',
+  'Your own strand': '你的那一缕',
   'Your session has expired or was replaced by another sign-in. Reconnect in Settings › Connection, then try again.':
       '会话已过期，或已被另一次登录取代。请在“设置 › 连接”中重新连接，然后重试。',
   '{0}  ·  Updated {1}': '{0}  ·  更新于 {1}',
@@ -1252,8 +1285,10 @@ const Map<String, String> stringsZh = {
   '{0} ({1} models)': '{0}（{1} 个模型）',
   '{0} copied to clipboard': '已复制{0}',
   '{0} deleted': '已删除 {0}',
+  '{0} earlier {0|step|steps}': '更早还有 {0} 步',
   '{0} installed capabilities have stored settings a manifest change would leave unreconciled.':
       '有 {0} 个已安装能力保存了设置，清单变化后不会被核对。',
+  '{0} is at work. Your words wait until it is done.': '{0} 正忙，这句话待它忙完再送。',
   '{0} is not available on this device. Enter the address manually or paste a passkey instead.':
       '此设备无法使用{0}。请手动输入地址或粘贴 passkey。',
   '{0} min': '{0} 分钟',

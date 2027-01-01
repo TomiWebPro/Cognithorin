@@ -8,6 +8,7 @@ import 'dart:ui';
 import 'package:cognithor_frontend/orbit/orbit_engine.dart';
 import 'package:cognithor_frontend/orbit/orbit_maker.dart';
 import 'package:cognithor_frontend/orbit/orbit_model.dart';
+import 'package:cognithor_frontend/orbit/orbit_star.dart';
 import 'package:flutter/painting.dart' show HSVColor;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -22,6 +23,66 @@ void run(OrbitEngine e, double seconds, [void Function()? check]) {
 }
 
 void main() {
+  group('programs on this computer', () {
+    OrbitStar star(String id, {String? provider, List<String>? tasks}) =>
+        OrbitStar(id: id, label: id, provider: provider, tasks: tasks ?? []);
+
+    test('at most four, those in use first', () {
+      final all = [
+        star('a'),
+        star('b'),
+        star('c', tasks: ['draw']),
+        star('d'),
+        star('e', provider: 'local'),
+        star('f'),
+      ];
+      List<String> ids(List<OrbitStar> s) => [for (final x in s) x.id];
+      expect(ids(OrbitStar.choose(all, providers: {'local'})), [
+        'a',
+        'b',
+        'c',
+        'e',
+      ]);
+      expect(ids(OrbitStar.choose(all, busy: {'f'})), ['a', 'c', 'e', 'f']);
+    });
+
+    test('a star works while it is used and then rests in its place', () {
+      final e = OrbitEngine()
+        ..cast([agent('a', 'openai/gpt-6-astra')], [])
+        ..castStars([star('comfyui'), star('kokoro')]);
+      run(e, 5);
+      final s = e.stars.first, place = (s.x, s.y);
+      expect(s.work, lessThan(.01));
+      e.useStar('a', 'comfyui', begins: true);
+      run(e, 4);
+      expect(s.work, greaterThan(.9));
+      expect(e.stars.last.work, lessThan(.01));
+      expect(e.busyStars, {'comfyui'});
+      e.useStar('a', 'comfyui', begins: false);
+      run(e, 8);
+      expect((s.work < .02, e.busyStars.isEmpty), (true, true));
+      expect((s.x, s.y), place);
+      // Something very quick is still seen, and a closed program leaves.
+      e.useStar('a', 'kokoro', begins: false);
+      run(e, 1.5);
+      expect(e.stars.last.work, greaterThan(.5));
+      e.castStars([star('comfyui')]);
+      run(e, 4);
+      expect(e.stars.single.star.id, 'comfyui');
+    });
+
+    test('the stars never stand among the strands', () {
+      final e = OrbitEngine()
+        ..layout(const Size(1440, 900))
+        ..castStars([for (final id in 'abcd'.split('')) star(id)]);
+      run(e, 3);
+      for (final s in e.stars) {
+        expect(s.x.abs(), greaterThan(2.5));
+      }
+      expect({for (final s in e.stars) s.x.sign}, {1, -1});
+    });
+  });
+
   test('the maker is read from the model, not from the platform', () {
     for (final (ref, maker) in [
       ('anthropic::claude-opus-5-6', OrbitMaker.claude),
@@ -449,6 +510,94 @@ void main() {
       run(e, 6);
       expect(e.strands.single.agent.id, 'a0');
       expect(e.strands.single.head, closeTo(0, .02));
+    });
+  });
+
+  group('a person among the agents', () {
+    const agents = [
+      ('a', 'claude-opus-5-6'),
+      ('b', 'gpt-6-astra'),
+      ('c', 'gemini-3-pro'),
+      ('d', 'deepseek-v4'),
+    ];
+    OrbitAgent human([List<int> ink = const [212, 190, 136]]) =>
+        OrbitAgent.human(name: 'human', ink: ink);
+    List<OrbitAgent> cast(int n) => [
+      for (final (id, model) in agents.take(n)) agent(id, model),
+    ];
+    OrbitFigure me(OrbitEngine e) => e.strands.firstWhere((f) => f.isHuman);
+
+    test('stands in the middle, and nobody else is moved off centre', () {
+      for (var n = 0; n <= 4; n++) {
+        final e = OrbitEngine()
+          ..layout(const Size(1280, 800))
+          ..cast([...cast(n), human()], const []);
+        run(e, 8);
+        final heads = [for (final f in e.strands) f.head]..sort();
+        expect(heads, hasLength(n + 1));
+        for (var i = 0; i < heads.length; i++) {
+          expect(heads[i] + heads[heads.length - 1 - i], closeTo(0, .02));
+        }
+        if (n.isEven) expect(me(e).head, closeTo(0, .02));
+        expect(e.comets, isEmpty);
+      }
+    });
+
+    test('comes up from below, and its ball stays on the screen', () {
+      final e = OrbitEngine()
+        ..layout(const Size(1280, 800))
+        ..cast(cast(3), const []);
+      run(e, 6);
+      e.cast([...cast(3), human()], const []);
+      double wide() {
+        e.strandAt(me(e), 6);
+        return math.sqrt(e.x * e.x + e.z * e.z);
+      }
+
+      run(e, .2);
+      final low = me(e).ball, loose = wide();
+      expect(e.nameLight(me(e)), 0);
+      run(e, OrbitEngine.climb + 2);
+      // It winds in between the others, closer than it came.
+      expect(wide(), lessThan(loose * .8));
+      expect(me(e).ball, lessThan(low));
+      expect(e.nameLight(me(e)), 1);
+    });
+
+    test('the others close up only after the person has gone', () {
+      final e = OrbitEngine()
+        ..layout(const Size(1280, 800))
+        ..cast([...cast(2), human()], const []);
+      run(e, 6);
+      double gap() {
+        final x = [for (final f in e.strands.where((f) => !f.isHuman)) f.head]
+          ..sort();
+        return x.last - x.first;
+      }
+
+      final apart = gap();
+      e.cast(cast(2), const []);
+      run(e, 1.5);
+      expect(gap(), closeTo(apart, .02));
+      run(e, 8);
+      expect(e.strands, hasLength(2));
+      expect(gap(), lessThan(apart - .5));
+    });
+
+    test('a new colour is faded to', () {
+      final e = OrbitEngine()
+        ..layout(const Size(1280, 800))
+        ..cast([human()], const []);
+      run(e, 5);
+      final before = [...me(e).color];
+      e.cast([
+        human(const [134, 190, 164]),
+      ], const []);
+      run(e, .05);
+      final blue = me(e).color[2];
+      expect(blue, greaterThan(before[2]));
+      run(e, 3);
+      expect(me(e).color[2], greaterThan(blue));
     });
   });
 }

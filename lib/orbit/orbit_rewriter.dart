@@ -91,6 +91,8 @@ class OrbitRewriter extends ChangeNotifier {
       final step = steps[i];
       final thought = step.doing == OrbitDoing.thinking;
       if (!thought && step.doing != OrbitDoing.message) continue;
+      // What is said between a person and an agent stays as it was written.
+      if (step.isTalk) continue;
       if (step.reworded != null || step.raw.trim().length < 12) continue;
       if (!all && !step.live) break;
       // The newest thought may still be growing.

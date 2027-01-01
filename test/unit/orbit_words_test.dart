@@ -3,6 +3,7 @@
 library;
 
 import 'package:cognithor_frontend/orbit/orbit_engine.dart';
+import 'package:cognithor_frontend/orbit/orbit_star.dart';
 import 'package:cognithor_frontend/orbit/orbit_trail.dart';
 import 'package:cognithor_frontend/orbit/orbit_words.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -102,17 +103,26 @@ void main() {
   group('a run', () {
     late OrbitTrail trail;
     var seq = 0;
-    List<OrbitNews> read(String type, [Map<String, dynamic> data = const {}]) =>
-        trail.read({
-          'v': 1,
-          'seq': ++seq,
-          'run_id': 'r',
-          'agent_id': 'a',
-          'type': type,
-          'data': data,
-        }).toList();
+    final uses = <OrbitUse>[];
+    List<OrbitNews> read(String type, [Map<String, dynamic> data = const {}]) {
+      final all = trail.read({
+        'v': 1,
+        'seq': ++seq,
+        'run_id': 'r',
+        'agent_id': 'a',
+        'type': type,
+        'data': data,
+      }).toList();
+      uses.addAll([for (final news in all) ?news.use]);
+      return [
+        for (final news in all)
+          if (news.use == null) news,
+      ];
+    }
+
     setUp(() {
       seq = 0;
+      uses.clear();
       trail = OrbitTrail(
         runId: 'r',
         agentId: 'a',
@@ -166,6 +176,45 @@ void main() {
         read('tool_finished', {'command': 'open', 'ok': true}).single.line,
         'Opening Agent Chat',
       );
+    });
+
+    test('a program on this computer is in use from asking to the answer', () {
+      const stars = [
+        OrbitStar(id: 'ollama', label: 'Ollama', provider: 'ollama'),
+        OrbitStar(
+          id: 'comfyui',
+          label: 'ComfyUI',
+          kind: 'image',
+          app: 'local_tools',
+          tasks: ['draw'],
+        ),
+      ];
+      read('inference_started');
+      read('content_delta', {
+        'text':
+            '{"command": "execute", "app_id": "local_tools", "action": '
+            '{"action": "draw", "prompt": "a lighthouse"}}',
+      });
+      read('inference_finished');
+      read('tool_finished', {
+        'command': 'execute',
+        'app_id': 'local_tools',
+        'ok': true,
+      });
+      expect(
+        [
+          for (final use in uses)
+            (use.among(stars, 'ollama::llama4')?.id, use.begins),
+        ],
+        [
+          ('ollama', true),
+          ('ollama', false),
+          ('comfyui', true),
+          ('comfyui', false),
+        ],
+      );
+      // The model of somebody else is not this star.
+      expect(uses.first.among(stars, 'hub::llama4'), isNull);
     });
 
     test('a failed step says so and delivers nothing', () {

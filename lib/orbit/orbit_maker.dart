@@ -1,5 +1,8 @@
-import 'dart:math' as math;
 import 'dart:typed_data';
+
+import 'orbit_mark.dart';
+
+export 'orbit_mark.dart' show markPoints;
 
 part 'orbit_marks.dart';
 
@@ -110,79 +113,13 @@ enum OrbitMaker {
     [150, 166, 176],
   ];
 
-  static final Map<OrbitMaker, List<Float32List>> _outlines = {};
-  static final Map<OrbitMaker, Float32List> _areas = {};
+  static final Map<OrbitMaker, OrbitMark> _marks = {};
 
-  /// Closed lines of the mark, each [markPoints] points as x, y in -0.5..0.5
-  /// with y upwards.
-  List<Float32List> get outline => _outlines[this] ??= _outline();
-
-  /// Points spread evenly over the mark's area, as x, y pairs.
-  Float32List get area => _areas[this] ??= _area();
-
-  List<Float32List> _outline() {
+  OrbitMark get _mark => _marks[this] ??= () {
     final data = _markData[name];
-    if (data == null) {
-      // No mark of its own: a core and two orbits crossing around it.
-      Float32List loop(double long, double short, double tilt) {
-        final c = math.cos(tilt), s = math.sin(tilt);
-        return Float32List.fromList([
-          for (var k = 0; k < markPoints; k++)
-            for (final up in const [false, true])
-              () {
-                final a = k / markPoints * 2 * math.pi;
-                final x = long * math.cos(a), y = short * math.sin(a);
-                return up ? x * s + y * c : x * c - y * s;
-              }(),
-        ]);
-      }
+    return data == null ? OrbitMark.orbits() : OrbitMark.of(data);
+  }();
 
-      return [
-        loop(.1, .1, 0),
-        for (final tilt in const [.62, -.62]) ...[
-          loop(.49, .2, tilt),
-          loop(.455, .165, tilt),
-        ],
-      ];
-    }
-    const letters =
-        'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
-    return [
-      for (final line in data)
-        Float32List.fromList([
-          for (var k = 0; k < line.length; k += 2)
-            (letters.indexOf(line[k]) * 64 + letters.indexOf(line[k + 1])) /
-                    4095 -
-                .5,
-        ]),
-    ];
-  }
-
-  Float32List _area() {
-    const rows = 72;
-    final points = <double>[];
-    for (var row = 0; row < rows; row++) {
-      final y = (row + .5) / rows - .5, cuts = <double>[];
-      for (final line in outline) {
-        for (var k = 0; k < markPoints; k++) {
-          final n = (k + 1) % markPoints;
-          final y0 = line[k * 2 + 1], y1 = line[n * 2 + 1];
-          if ((y0 > y) == (y1 > y)) continue;
-          final x0 = line[k * 2], x1 = line[n * 2];
-          cuts.add(x0 + (y - y0) / (y1 - y0) * (x1 - x0));
-        }
-      }
-      cuts.sort();
-      for (var i = 0; i + 1 < cuts.length; i += 2) {
-        for (var x = cuts[i] + .5 / rows; x < cuts[i + 1]; x += 1 / rows) {
-          points
-            ..add(x)
-            ..add(y);
-        }
-      }
-    }
-    return Float32List.fromList(points);
-  }
+  List<Float32List> get outline => _mark.outline;
+  Float32List get area => _mark.area;
 }
-
-const int markPoints = 160;

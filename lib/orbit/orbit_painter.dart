@@ -8,7 +8,8 @@ import 'package:flutter/rendering.dart';
 import 'orbit_canvas.dart';
 import 'orbit_choices.dart';
 import 'orbit_engine.dart';
-import 'orbit_maker.dart';
+import 'orbit_mark.dart';
+import 'orbit_star.dart';
 
 /// Draws an [OrbitEngine] as fine lines or as particles.
 ///
@@ -214,7 +215,7 @@ class OrbitBrush {
   // ---- the curve of each strand, worked out once per frame ----
   static const int _n = 240, _f = 12;
   final List<Float64List> _curves = [
-    for (var i = 0; i < 4; i++) Float64List(_n * _f),
+    for (var i = 0; i < 5; i++) Float64List(_n * _f),
   ];
   static const int _cn = 90;
   static const double _tailLength = 6.4;
@@ -292,6 +293,9 @@ class OrbitBrush {
     for (final m in engine.messages) {
       _message(m);
     }
+    for (final s in engine.stars) {
+      if (engine.time >= s.inAt) _star(s);
+    }
     for (final f in engine.figures) {
       final p = _mark(f);
       if (p > 0 && p < 1) _dust ? _markDust(f, p) : _markLines(f, p);
@@ -356,9 +360,17 @@ class OrbitBrush {
 
   /// How far the maker's mark has got: it gathers, stands for a moment and
   /// runs down the strand; the same backwards when the agent leaves.
-  double _mark(OrbitFigure f) => f.leaving
+  ///
+  /// A person has none: the strand itself winds in and comes loose again.
+  double _mark(OrbitFigure f) => f.isHuman
+      ? 1
+      : f.leaving
       ? 1 - unit((_e.time - f.outAt - .9) / OrbitEngine.show)
       : unit((_e.time - f.inAt) / OrbitEngine.show);
+
+  /// Where the grains of a strand begin in their store.
+  static int _firstGrain(OrbitFigure f) =>
+      f.slot < 4 ? f.slot * 14000 : _pool ~/ 8;
 
   // ---- helpers ----
 
@@ -461,18 +473,24 @@ class OrbitBrush {
   void _strand(OrbitFigure f) {
     final e = _e, t = e.time, table = _curves[f.slot];
     final since = t - f.inAt, gone = t - f.outAt;
-    final from = f.leaving ? 11 * ease((gone - .5) / 2.8) : -1.0;
-    final to = since > 4
-        ? 99.0
-        : 10.6 * ease((since - .58 * OrbitEngine.show) / 3.1) - .05;
+    final double from, to;
+    if (f.isHuman) {
+      from = 11 - 12 * ease(since / OrbitEngine.climb);
+      to = f.leaving ? 10.6 - 10.7 * ease((gone - .2) / 2.2) : 99;
+    } else {
+      from = f.leaving ? 11 * ease((gone - .5) / 2.8) : -1;
+      to = since > 4
+          ? 99
+          : 10.6 * ease((since - .58 * OrbitEngine.show) / 3.1) - .05;
+    }
     final gw = e.thick * f.size.width;
     final hot = math.exp(-math.pow(math.max(0, t - f.hitAt) / 3.4, 3));
     final ball =
         (_dust ? .135 * (1 + .14 * hot * math.sin(t * 2.4)) : .08) *
         e.thick *
         mix(f.size.width, 1, .35) *
-        ease((since - .8 * OrbitEngine.show) / .8) *
-        (f.leaving ? 1 - ease(gone / 1.2) : 1);
+        (f.isHuman ? 1 : ease((since - .8 * OrbitEngine.show) / .8)) *
+        (f.leaving ? 1 - ease((gone - (f.isHuman ? 1 : 0)) / 1.2) : 1);
     final news = t - f.lineAt, at = news * 1.9;
     final pulse = news < 4.4 ? 2.2 * math.sin(unit(news / 4.4) * math.pi) : 0.0;
     final strength = f.size.glow * f.lit * f.focus * (_dust ? 1.9 : 1);
@@ -576,7 +594,7 @@ class OrbitBrush {
   }
 
   void _strandDust(OrbitFigure f, Float64List table) {
-    final count = _count, first = f.slot * 14000;
+    final count = _count, first = _firstGrain(f);
     final fair =
         math.pow(count / 105000, -.8) * (_e.tight ? .55 : 1) * _glow * .95;
     final r = f.color[0], g = f.color[1], b = f.color[2];
@@ -662,7 +680,7 @@ class OrbitBrush {
     }
     final run = _e.flow * f.size.speed / 10, weave = f.weave % 4;
     final low = -4.0, high = _h2 * 2 + 4;
-    var k = f.slot * 14000 - 1;
+    var k = _firstGrain(f) - 1;
     for (var c = 0; c < count; c++) {
       if (++k == _pool) k = 0;
       final own = _along[k];
@@ -1320,6 +1338,259 @@ class OrbitBrush {
         _size[q] * 1.5,
       );
     }
+  }
+
+  // ---- programs on this computer ----
+  static const int _starGrains = 1100;
+
+  void _star(OrbitStarFigure s) {
+    final e = _e, t = e.time - s.inAt;
+    final there = ease(t / 1.6) * (1 - ease((e.time - s.outAt) / 1.8));
+    if (there <= .002) return;
+    for (final MapEntry(:key, :value) in s.links.entries) {
+      final f = e.find(key);
+      if (f != null) _link(s, f, value);
+    }
+    final mark = s.star.mark, intro = s.intro(e.time);
+    final work = math.max(s.work, intro);
+    final form = s.work >= intro ? s.star.form : OrbitStarForm.think;
+    final light = there * mix(.62, 1, e.wake);
+    _dust
+        ? _starDust(s, form, mark, work, light)
+        : _starLines(s, form, mark, work, light);
+    _halo(s.x, s.y, 0, mix(.5, 1.7, work), s.color, (.1 + .03 * work) * light);
+  }
+
+  /// 0..1 and back: how far a picture has come out of the noise.
+  double _developed(OrbitStarFigure s) {
+    final p = (_e.time - s.busyAt) / 6.4 % 1;
+    return ease(p / .5) * (1 - ease((p - .84) / .16));
+  }
+
+  double get _starSize => _e.tight ? .62 : .92;
+
+  void _starDust(
+    OrbitStarFigure s,
+    OrbitStarForm form,
+    OrbitMark? mark,
+    double work,
+    double light,
+  ) {
+    final t = _e.time, size = _starSize, c = s.color;
+    final come = form == OrbitStarForm.develop ? _developed(s) : 1.0;
+    final area = mark?.area, lines = mark?.outline;
+    // At rest a few grains make the star. The others are only there for work.
+    final count = work < .01 ? 220 : _starGrains;
+    final fair = math.pow(_starGrains / 8000, -.8) * 1.1;
+    for (var k = 0; k < count; k++) {
+      final q = k + s.slot * _starGrains + 9000, lag = _chance[q + 5000];
+      final rest = k < 220;
+      final go = ease(work * 1.35 - .35 * lag);
+      if (!rest && go <= 0) continue;
+      var x = 0.0, y = 0.0, much = 1.0;
+      if (go > 0) {
+        final edge = _chance[q] < .5, h = _along[q];
+        if (mark != null && form != OrbitStarForm.speak) {
+          final from = edge ? lines![(q * 7) % lines.length] : area!;
+          final i = (h * (from.length ~/ 2)).toInt();
+          x = from[i * 2];
+          y = from[i * 2 + 1];
+          much = edge ? 1.25 : .5;
+          if (form == OrbitStarForm.think) {
+            much *= .5 + 1.1 * bell(((t * .42 + y + .5) % 1.6 - .8) / .22);
+          }
+        } else {
+          final (lx, ly, lit) = orbitStarLine(form, h, t);
+          x = lx + _side[q] * .012;
+          y = ly + _deep[q] * .014;
+          much = lit;
+        }
+        if (form == OrbitStarForm.develop) {
+          // Every grain finds its place at its own moment.
+          final found = ease(come * 1.5 - .5 * lag), away = 1 - found;
+          final a = t * .5 * (lag - .5) + q;
+          x = x * found + away * (_side[q] * .2 + .1 * math.cos(a));
+          y = y * found + away * (_deep[q] * .17 + .1 * math.sin(a));
+          much *= .45 + .55 * found;
+        }
+      }
+      // A loose, slightly uneven grain of light.
+      final sway = .006 * math.sin(t * 1.1 + q);
+      final rx = _side[q] * .05 + sway, ry = _deep[q] * .03;
+      _grain(
+        s.x + mix(rx, x * size, go),
+        s.y + mix(ry, y * size, go),
+        0,
+        mix(c[0], 1, .08),
+        mix(c[1], 1, .08),
+        mix(c[2], 1, .08),
+        light *
+            (rest ? mix(1.5, much, go) : much * go) *
+            (.1 + math.pow(_chance[q + 2000], 2.4)) *
+            fair,
+        _size[q] * 1.5,
+      );
+    }
+  }
+
+  void _starLines(
+    OrbitStarFigure s,
+    OrbitStarForm form,
+    OrbitMark? mark,
+    double work,
+    double light,
+  ) {
+    const points = markPoints + 1;
+    final t = _e.time, size = _starSize, chunk = _chunk(3);
+    final r = mix(s.color[0], 1, .08),
+        g = mix(s.color[1], 1, .08),
+        b = mix(s.color[2], 1, .08);
+    void line(int count, (double, double, double) Function(double u) at) {
+      for (var n = 0; n < count; n++) {
+        final (x, y, lit) = at(n / (count - 1));
+        _lx[n] = _w2 + (s.x + x) * _px;
+        _ly[n] = _h2 - (s.y + y) * _px;
+        _lw[n] = _hair;
+        _lc[n] = _shade(r, g, b, lit * light * _thin);
+      }
+      final v = _ribbon(count);
+      if (v < 0) return;
+      chunk.strips
+        ..add((v, count - 1, 3, 1))
+        ..add((v + 1, count - 1, 3, 1));
+    }
+
+    // At rest: two fine rays crossing, which breathe a little.
+    final calm = 1 - ease(work * 1.6);
+    if (calm > .01) {
+      final long = .13 * (1 + .12 * math.sin(t * .8 + s.slot * 2));
+      for (final up in const [true, false]) {
+        line(13, (u) {
+          final d = (2 * u - 1) * long * (up ? 1 : .68);
+          final lit = calm * 1.15 * math.pow(1 - (2 * u - 1).abs(), 1.7);
+          return up ? (0, d, lit) : (d, 0, lit);
+        });
+      }
+    }
+    final go = ease(work);
+    if (go < .01) return;
+    final come = form == OrbitStarForm.develop ? _developed(s) : 1.0;
+    final away = (1 - come) * .2, grown = size * mix(.3, 1, go);
+    // Loose, slowly waving loops. They stay closed and never get tangled.
+    (double, double) stray(double u, int of) {
+      final a = u * tau, k = of * 1.7 + s.slot;
+      return (
+        away * (math.sin(2 * a + t * .8 + k) + .5 * math.sin(3 * a - t * .6)),
+        away * (math.cos(2 * a - t * .7 + k) + .5 * math.cos(3 * a + t * .9)),
+      );
+    }
+
+    if (mark != null && form != OrbitStarForm.speak) {
+      for (final (of, outline) in mark.outline.indexed) {
+        line(points, (u) {
+          final i = (u * markPoints).round() % markPoints;
+          final (dx, dy) = stray(u, of);
+          final run = form == OrbitStarForm.think
+              ? .42 + .8 * bell(((t * .3 - u) % 1 - .5) / .13)
+              : .16 + .59 * come;
+          return (
+            (outline[i * 2] * mix(.55, 1, come) + dx) * grown,
+            (outline[i * 2 + 1] * mix(.55, 1, come) + dy) * grown,
+            go * run,
+          );
+        });
+      }
+      return;
+    }
+    // A voice is three lines that swing a little apart.
+    final many = form == OrbitStarForm.speak ? 3 : 1;
+    for (var of = 0; of < many; of++) {
+      line(points, (u) {
+        final (x, y, lit) = orbitStarLine(form, u, t - of * .16);
+        final (dx, dy) = form == OrbitStarForm.develop
+            ? stray(u, of)
+            : (0.0, 0.0);
+        return (
+          (x + dx) * grown,
+          (y * (1 - .22 * of) + dy) * grown,
+          go * lit * (.85 - .25 * of),
+        );
+      });
+    }
+  }
+
+  /// The line from the ball of an agent to what it uses.
+  void _link(OrbitStarFigure s, OrbitFigure f, OrbitLink link) {
+    final e = _e, a = e.time - link.from;
+    final held =
+        (1 - ease((e.time - link.until) / 1.2)) *
+        f.focus *
+        (f.leaving ? 1 - unit((e.time - f.outAt) / 1) : 1);
+    if (held <= .01) return;
+    if (f.isComet) {
+      e.cometAt(f, 0, e.cometHead(f));
+    } else {
+      e.strandAt(f, f.ball);
+    }
+    final x0 = e.x, y0 = e.y, z0 = e.z, reach = 1.04 * ease(a / 1.2);
+    // It leaves sideways and comes to the star from above.
+    final cx = mix(x0, s.x, .78), cy = mix(y0, s.y, .12);
+    final ca = f.color, cb = s.color;
+    // What is asked runs out to the star, and what it gives comes back.
+    final beat = a * .42 % 2,
+        pulse = beat < 1 ? beat * 1.3 - .15 : 2.45 - beat * 1.3;
+    var x = 0.0, y = 0.0, z = 0.0, r = 0.0, g = 0.0, b = 0.0, light = 0.0;
+    void at(double q) {
+      final p = 1 - q, w0 = p * p, w1 = 2 * p * q, w2 = q * q;
+      x = x0 * w0 + cx * w1 + s.x * w2;
+      y = y0 * w0 + cy * w1 + s.y * w2;
+      z = z0 * w0;
+      final run = bell((q - pulse) / .1);
+      r = mix(ca[0], cb[0], q) * (1 - .3 * run) + .3 * run;
+      g = mix(ca[1], cb[1], q) * (1 - .3 * run) + .3 * run;
+      b = mix(ca[2], cb[2], q) * (1 - .3 * run) + .3 * run;
+      light =
+          held *
+          ramp(reach + .01, reach - .05, q) *
+          (.2 + .75 * run) *
+          ease(q / .06) *
+          // It ends before it touches the star.
+          ramp(.28, .8, math.sqrt(math.pow(x - s.x, 2) + math.pow(y - s.y, 2)));
+    }
+
+    if (_dust) {
+      const count = 900;
+      for (var k = 0; k < count; k++) {
+        final n = k + s.slot * count + 21000;
+        at(_along[n]);
+        _grain(
+          x + _side[n] * .014,
+          y + _deep[n] * .012,
+          z,
+          r,
+          g,
+          b,
+          light * (.12 + math.pow(_chance[n], 2.2)) * 4.2,
+          _size[n] * 1.4,
+        );
+      }
+      return;
+    }
+    const points = 61;
+    final chunk = _chunk(.5);
+    for (var n = 0; n < points; n++) {
+      at(n / (points - 1));
+      final k = OrbitEngine.camera / (OrbitEngine.camera - z) * _px;
+      _lx[n] = _w2 + x * k;
+      _ly[n] = _h2 - y * k;
+      _lw[n] = _hair;
+      _lc[n] = _shade(r, g, b, light * _thin);
+    }
+    final v = _ribbon(points);
+    if (v < 0) return;
+    chunk.strips
+      ..add((v, points - 1, 3, 1))
+      ..add((v + 1, points - 1, 3, 1));
   }
 
   // ---- all lines at once, from the back to the front ----

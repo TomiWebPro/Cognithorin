@@ -4,6 +4,7 @@
 library;
 
 import 'package:cognithor_frontend/l10n/l10n.dart';
+import 'package:cognithor_frontend/orbit/orbit_bar.dart';
 import 'package:cognithor_frontend/orbit/orbit_choices.dart';
 import 'package:cognithor_frontend/orbit/orbit_drawer.dart';
 import 'package:cognithor_frontend/orbit/orbit_painter.dart';
@@ -17,6 +18,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _Server extends ApiClient {
+  List<Map<String, dynamic>> services = [];
   final Map<String, String> models = {
     'Atlas': 'hub::anthropic/claude-opus-5-6',
     'Beacon': 'hub::openai/gpt-6-astra',
@@ -65,6 +67,7 @@ class _Server extends ApiClient {
     Map<String, String>? queryParams,
     CancelToken? cancelToken,
   }) async {
+    if (path == '/local-services') return services;
     reads++;
     if (down) throw ApiException(503, 'down');
     return [
@@ -127,6 +130,14 @@ class _Server extends ApiClient {
     }
   }
 }
+
+/// A name in the picture. The line below it shows one as well.
+Finder strand(String name) => find.byElementPredicate(
+  (e) =>
+      e.widget is Text &&
+      (e.widget as Text).data == name &&
+      e.findAncestorWidgetOfExactType<OrbitBar>() == null,
+);
 
 void main() {
   late _Server server;
@@ -192,13 +203,23 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
   }
 
+  testWidgets('programs on this computer stand aside as stars', (tester) async {
+    server.services = [
+      {'id': 'comfyui', 'label': 'ComfyUI', 'kind': 'image'},
+    ];
+    await open(tester);
+    await wait(tester, 2);
+    expect(find.text('ComfyUI'), findsOneWidget);
+    await close(tester);
+  });
+
   testWidgets('shows the agents, what they think and what they write', (
     tester,
   ) async {
     server.think('Atlas', 'Old thought. ');
     await open(tester);
     await wait(tester, 6);
-    expect(find.text('Atlas'), findsOneWidget);
+    expect(strand('Atlas'), findsOneWidget);
     expect(find.text('claude-opus-5-6'), findsOneWidget);
     expect(find.text('Old thought'), findsOneWidget);
 
@@ -240,7 +261,7 @@ void main() {
       ..send('Atlas', 'Beacon', 'Two rows are equal.');
     await open(tester);
     await wait(tester, 5);
-    await tester.tap(find.text('Atlas'));
+    await tester.tap(strand('Atlas'));
     await wait(tester, 1);
 
     final drawer = find.byType(OrbitDrawer);
@@ -319,7 +340,7 @@ void main() {
         ..think('Atlas', 'Still at it');
       await open(tester);
       await wait(tester, 3);
-      await tester.tap(find.text('Atlas'));
+      await tester.tap(strand('Atlas'));
       await wait(tester, 3);
 
       expect(server.asked.first['path'], '/agents/Atlas/plain-words');
@@ -358,7 +379,7 @@ void main() {
         ..think('Atlas', 'Still at it');
       await open(tester);
       await wait(tester, 3);
-      await tester.tap(find.text('Atlas'));
+      await tester.tap(strand('Atlas'));
       await wait(tester, 20);
       expect(server.asked, hasLength(1));
       expect(
@@ -377,7 +398,7 @@ void main() {
         ..think('Atlas', 'Still at it');
       await open(tester);
       await wait(tester, 3);
-      await tester.tap(find.text('Atlas'));
+      await tester.tap(strand('Atlas'));
       await wait(tester, 45);
       expect(server.asked, hasLength(3));
       await close(tester);
@@ -391,7 +412,7 @@ void main() {
     server.down = false;
     await wait(tester, 6);
     expect(find.textContaining('not responding'), findsNothing);
-    expect(find.text('Atlas'), findsOneWidget);
+    expect(strand('Atlas'), findsOneWidget);
     await close(tester);
   });
 
@@ -486,7 +507,7 @@ void main() {
         expect(tester.takeException(), isNull);
         expect(find.text('Atlas → Beacon'), findsOneWidget);
 
-        await tester.tap(find.text('Atlas'), warnIfMissed: false);
+        await tester.tap(strand('Atlas'), warnIfMissed: false);
         await wait(tester, 1);
         expect(tester.takeException(), isNull);
         await tester.sendKeyEvent(LogicalKeyboardKey.escape);

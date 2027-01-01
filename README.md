@@ -75,10 +75,17 @@ chosen appearance back.
 - **Orbit**: a full-screen view of all agents at work, opened with the round
   button above the agent list. Each agent is a strand twisting around the middle
   of the screen; thickness, brightness and calm follow the size of its model,
-  the colour its maker. The lightest model flies beside them as a comet once
-  there are more than three or four. Lines between two strands are messages. A
-  tap on a ball or a name opens that agent's chain of thought, a tap anywhere
-  else the settings and the way back.
+  the colour its maker. Once there are more than three or four, up to two of
+  the lightest models fly beside them as comets, so at most six agents are on
+  screen. Lines between two strands are messages. The line below the strands
+  writes to any of them. A tap on a ball or a name opens that agent's chain of thought, what it has
+  around it, and a place to write to it; what does not fit there is one tap away
+  in Agent World. Whoever likes joins as one more strand, with a name and a
+  colour of their own, in the middle and never as a comet. A tap anywhere else
+  opens the settings and the way back. Up to four programs that run on the same
+  computer, such as ComfyUI, Ollama or Kokoro, stand aside as quiet stars. While
+  an agent uses one, a line leads to it and it moves in its own way: a picture
+  comes out of noise, a voice swings, a model lets light run along its mark.
 
 Orbit with made-up agents, in its two styles:
 
@@ -92,8 +99,12 @@ sentences by fixed rules, `orbit_engine.dart` moves everything and
 `orbit_painter.dart` draws it. With **Plain words by a light model** switched on,
 `orbit_rewriter.dart` asks the backend (`POST /agents/{id}/plain-words`) to reword
 thoughts with a light model of the agent's own provider; a backend without that
-endpoint leaves the fixed rules in place. The makers' marks in
-`orbit_marks.dart` come from simple-icons and lobe-icons, see
+endpoint leaves the fixed rules in place. A message to an agent starts a run
+(`POST /agents/{id}/runs`) and waits while one is under way; a note
+(`POST /agents/{id}/notes`) reaches an agent in the middle of its work. The stars are in `orbit_star.dart`
+and come from `GET /local-services`, which only the administrator may ask;
+without an answer there are none. The marks in `orbit_marks.dart` and
+`orbit_star_marks.dart` come from simple-icons and lobe-icons, see
 `lib/orbit/MARKS_LICENSE.txt`; makers without one get a neutral mark.
 
 ## Build targets
