@@ -74,40 +74,40 @@ class ModelsTab extends StatelessWidget {
         child: SingleChildScrollView(
           padding: const EdgeInsets.all(16),
           child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 520),
-              child: local,
-            ),
-            const Icon(Icons.smart_toy, size: 48, color: Colors.grey),
-            const SizedBox(height: 12),
-            Text(noProviders ? tr('No providers configured') : tr('No models configured')),
-            const SizedBox(height: 4),
-            Text(
-              noProviders
-                  ? tr('Add a provider, then manage its models')
-                  : tr('Add models from a provider'),
-              style: const TextStyle(fontSize: 13, color: Colors.grey),
-            ),
-            const SizedBox(height: 16),
-            if (!noProviders && onFindModels != null)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: FilledButton.icon(
-                  icon: const Icon(Icons.search, size: 18),
-                  label: Text(tr('Find models')),
-                  onPressed: onFindModels,
-                ),
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: local,
               ),
-            FilledButton.tonalIcon(
-              icon: Icon(noProviders ? Icons.add : Icons.tune, size: 18),
-              label: Text(noProviders ? tr('Add Provider') : tr('Manage models')),
-              onPressed: () =>
-                  noProviders ? onOpenProviders() : _pickProvider(context),
-            ),
-          ],
-        ),
+              const Icon(Icons.smart_toy, size: 48, color: Colors.grey),
+              const SizedBox(height: 12),
+              Text(noProviders ? tr('No providers configured') : tr('No models configured')),
+              const SizedBox(height: 4),
+              Text(
+                noProviders
+                    ? tr('Add a provider, then manage its models')
+                    : tr('Add models from a provider'),
+                style: const TextStyle(fontSize: 13, color: Colors.grey),
+              ),
+              const SizedBox(height: 16),
+              if (!noProviders && onFindModels != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: FilledButton.icon(
+                    icon: const Icon(Icons.search, size: 18),
+                    label: Text(tr('Find models')),
+                    onPressed: onFindModels,
+                  ),
+                ),
+              FilledButton.tonalIcon(
+                icon: Icon(noProviders ? Icons.add : Icons.tune, size: 18),
+                label: Text(noProviders ? tr('Add Provider') : tr('Manage models')),
+                onPressed: () =>
+                    noProviders ? onOpenProviders() : _pickProvider(context),
+              ),
+            ],
+          ),
         ),
       );
     }
@@ -452,12 +452,12 @@ class _ModelEntryState extends State<_ModelEntry> {
                     widget.onRemove!(widget.providerName, widget.modelName),
               ),
             IconButton(
-          icon: _testing
-              ? const SizedBox(
-                  width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Icon(Icons.wifi_find, size: 20),
-          tooltip: tr('Test connection'),
-          onPressed: _testing ? null : _test,
+              icon: _testing
+                  ? const SizedBox(
+                      width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.wifi_find, size: 20),
+              tooltip: tr('Test connection'),
+              onPressed: _testing ? null : _test,
             ),
           ],
         ),

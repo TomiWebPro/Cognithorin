@@ -1354,11 +1354,21 @@ class OrbitBrush {
     final mark = s.star.mark, intro = s.intro(e.time);
     final work = math.max(s.work, intro);
     final form = s.work >= intro ? s.star.form : OrbitStarForm.think;
-    final light = there * mix(.62, 1, e.wake);
+    // It breathes at rest; at work its own movement takes over.
+    final breath = mix(s.breath(e.time), .62, ease(work));
+    final light = there * mix(.62, 1, e.wake) * mix(.34, 1.4, breath);
     _dust
-        ? _starDust(s, form, mark, work, light)
-        : _starLines(s, form, mark, work, light);
-    _halo(s.x, s.y, 0, mix(.5, 1.7, work), s.color, (.1 + .03 * work) * light);
+        ? _starDust(s, form, mark, work, light, breath)
+        : _starLines(s, form, mark, work, light, breath);
+    final wide = mix(.4, .66, breath);
+    _halo(
+      s.x,
+      s.y,
+      0,
+      mix(wide, 1.7, work),
+      s.color,
+      (.1 + .03 * work) * light,
+    );
   }
 
   /// 0..1 and back: how far a picture has come out of the noise.
@@ -1375,6 +1385,7 @@ class OrbitBrush {
     OrbitMark? mark,
     double work,
     double light,
+    double breath,
   ) {
     final t = _e.time, size = _starSize, c = s.color;
     final come = form == OrbitStarForm.develop ? _developed(s) : 1.0;
@@ -1416,7 +1427,8 @@ class OrbitBrush {
       }
       // A loose, slightly uneven grain of light.
       final sway = .006 * math.sin(t * 1.1 + q);
-      final rx = _side[q] * .05 + sway, ry = _deep[q] * .03;
+      final loose = mix(.72, 1.3, breath);
+      final rx = _side[q] * .05 * loose + sway, ry = _deep[q] * .03 * loose;
       _grain(
         s.x + mix(rx, x * size, go),
         s.y + mix(ry, y * size, go),
@@ -1439,6 +1451,7 @@ class OrbitBrush {
     OrbitMark? mark,
     double work,
     double light,
+    double breath,
   ) {
     const points = markPoints + 1;
     final t = _e.time, size = _starSize, chunk = _chunk(3);
@@ -1460,10 +1473,10 @@ class OrbitBrush {
         ..add((v + 1, count - 1, 3, 1));
     }
 
-    // At rest: two fine rays crossing, which breathe a little.
+    // At rest: two fine rays crossing, which grow and shrink with the breath.
     final calm = 1 - ease(work * 1.6);
     if (calm > .01) {
-      final long = .13 * (1 + .12 * math.sin(t * .8 + s.slot * 2));
+      final long = mix(.085, .175, breath);
       for (final up in const [true, false]) {
         line(13, (u) {
           final d = (2 * u - 1) * long * (up ? 1 : .68);

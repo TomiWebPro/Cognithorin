@@ -71,6 +71,21 @@ void main() {
       expect(e.stars.single.star.id, 'comfyui');
     });
 
+    test('resting stars breathe slowly, each at its own moment', () {
+      final e = OrbitEngine()..castStars([star('a'), star('b')]);
+      final [a, b] = e.stars;
+      var low = 1.0, high = 0.0, apart = 0.0, before = a.breath(0);
+      for (var t = 0.0; t < 6; t += .05) {
+        final now = a.breath(t);
+        low = math.min(low, now);
+        high = math.max(high, now);
+        apart = math.max(apart, (now - b.breath(t)).abs());
+        expect((now - before).abs(), lessThan(.06));
+        before = now;
+      }
+      expect((low < .01, high > .99, apart > .3), (true, true, true));
+    });
+
     test('the stars never stand among the strands', () {
       final e = OrbitEngine()
         ..layout(const Size(1440, 900))
@@ -352,6 +367,32 @@ void main() {
         expect(turned / 2 / math.pi, greaterThan(words == 1 ? 2 : 6));
         expect(e.isFlying(comet), isFalse);
         expect(comet.side, -1);
+      }
+    });
+
+    test('a waiting comet and its name stay above the stars', () {
+      for (final (size, text) in const [
+        (Size(1440, 900), 1.0),
+        (Size(1280, 720), 1.6),
+        (Size(390, 844), 1.0),
+      ]) {
+        final e = engine(4)
+          ..layout(size)
+          ..textScale = text
+          ..castStars([
+            for (final id in 'abcd'.split('')) OrbitStar(id: id, label: id),
+          ]);
+        e.cast(
+          [for (final f in e.strands) f.agent],
+          [agent('k', 'kimi-k3.2-flash')],
+        );
+        run(e, 12);
+        final name = e.tight ? 36 : 59;
+        final below =
+            e.cometHead(e.comets.single) - (12 + name * text) / e.scale;
+        for (final s in e.stars) {
+          expect(below, greaterThan(s.y + .5), reason: '$size');
+        }
       }
     });
 

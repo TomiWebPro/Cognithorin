@@ -98,6 +98,13 @@ class OrbitStarFigure {
   /// 0..1, following whether somebody uses it, and since when.
   double work = 0, busyAt = -99;
 
+  /// 0..1: a resting star swells and fades like a slow breath, in a little
+  /// faster than out, and each one at its own moment.
+  double breath(double time) {
+    final t = (time / 5.8 + slot * .29) % 1;
+    return t < .42 ? ease(t / .42) : 1 - ease((t - .42) / .58);
+  }
+
   /// 0..1: the well-known ones show their mark once when they appear.
   double intro(double time) => star.mark == null
       ? 0
@@ -150,7 +157,7 @@ class OrbitEngine {
   // World units: the screen is 10 high, the axis of the helix is x = 0 and z
   // points at the viewer.
   static const double high = 10, top = 3.55, camera = 24, born = 3.32;
-  static const double cometY = -1.75, show = 2.5;
+  static const double show = 2.5;
   static const double _flow = .3, _spin = .42, _wind = tau / 5.9;
   // The ball stays between these depths, which are always on the screen.
   static const double runFrom = 4.6, runTo = 7.6, _stride = .62, _rise = 1.6;
@@ -756,6 +763,14 @@ class OrbitEngine {
   /// comet began.
   double cometSky(OrbitFigure f) =>
       mix(cometBirth + .1, top, ease((time - f.inAt - .6 * show - 1) / 5));
+
+  /// Where a comet waits: high enough for its name and its line of text to stay
+  /// clear of the stars below, also with large text.
+  double get cometY {
+    final stars = tight ? floor / scale - 5 + 96 / scale + .33 : -2.95;
+    final text = (12 + (tight ? 36 : 59) * textScale) / scale;
+    return math.min(1, math.max(-1.1, stars + text + .35));
+  }
 
   double cometHead(OrbitFigure f) {
     final fall = ease((time - f.inAt - .6 * show) / 3);
