@@ -106,6 +106,10 @@ tool/                  Visual-check harness (visual_backend.py)
 - [CAPABILITY_PLUGIN_API.md](CAPABILITY_PLUGIN_API.md) — app/capability contract
 - [UX-REVIEW.md](UX-REVIEW.md) — running visual/UX review log
 
+## Contributors
+
+- **zyyandrop** — frontend engineer
+
 ## License
 
 MIT License with Geographic Use Restriction Addendum v1.0 (MIT + GURAv1).
