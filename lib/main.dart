@@ -9,6 +9,7 @@ import 'onboarding_screens/connect_screen.dart';
 import 'reuseable_widgets/error_with_retry.dart';
 import 'dashboard/dashboard_screen.dart';
 import 'dashboard/friendly_error.dart';
+import 'orbit/orbit_choices.dart';
 import 'theme/app_look.dart';
 import 'theme/app_look_style.dart';
 import 'theme/experimental_mode.dart';
@@ -100,6 +101,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     };
     ExperimentalMode.instance.addListener(_onLookChanged);
     ExperimentalMode.instance.load();
+    OrbitChoices.instance.addListener(_onLookChanged);
+    OrbitChoices.instance.load();
     AppLookChoice.instance.addListener(_onLookChanged);
     AppLookChoice.instance.load();
     final language = AppLanguageChoice.instance;
@@ -615,6 +618,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     ExperimentalMode.instance.removeListener(_onLookChanged);
+    OrbitChoices.instance.removeListener(_onLookChanged);
     AppLookChoice.instance.removeListener(_onLookChanged);
     AppLanguageChoice.instance.removeListener(_onLanguageChanged);
     WidgetsBinding.instance.removeObserver(this);
@@ -625,7 +629,9 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    final experimental = ExperimentalMode.instance.value;
+    final look1999 =
+        ExperimentalMode.instance.value &&
+        OrbitChoices.instance.view == ExperimentalView.look1999;
     final look = AppLookChoice.instance.value;
     return MaterialApp(
       title: 'Cognithor',
@@ -637,11 +643,11 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       navigatorKey: _navigatorKey,
       debugShowCheckedModeBanner: false,
       // The 1999 look is one dark room in both system modes.
-      theme: experimental ? Theme1999.data : look.light,
-      darkTheme: experimental ? Theme1999.data : look.dark,
+      theme: look1999 ? Theme1999.data : look.light,
+      darkTheme: look1999 ? Theme1999.data : look.dark,
       themeMode: ThemeMode.system,
       builder: (context, child) =>
-          FilmLayer1999(enabled: experimental, child: child!),
+          FilmLayer1999(enabled: look1999, child: child!),
       home: !_ready
           ? const Scaffold(
               body: Center(child: CircularProgressIndicator()),

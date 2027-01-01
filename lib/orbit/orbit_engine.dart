@@ -1,0 +1,546 @@
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' show Offset, Size;
+
+import 'orbit_model.dart';
+
+const double tau = math.pi * 2;
+
+double unit(double x) => x < 0 ? 0 : (x > 1 ? 1 : x);
+double mix(double a, double b, double t) => a + (b - a) * t;
+
+/// A very soft start and stop.
+double ease(double x) {
+  x = unit(x);
+  return x * x * x * (x * (6 * x - 15) + 10);
+}
+
+double ramp(double a, double b, double x) {
+  x = unit((x - a) / (b - a));
+  return x * x * (3 - 2 * x);
+}
+
+double bell(double x) => math.exp(-x * x);
+
+/// What an agent is doing, shown as a small sign next to its line of text.
+enum OrbitDoing { thinking, message, note, search, tool, done, failed }
+
+/// One agent on screen, either as a strand or as a comet.
+class OrbitFigure {
+  OrbitFigure._(this.agent, this.isComet, this.slot, this.inAt);
+
+  OrbitAgent agent;
+  final bool isComet;
+
+  /// Fixed place among the strands (or comets) for as long as it is on screen.
+  final int slot;
+  double inAt;
+  double outAt = double.infinity;
+  bool get leaving => outAt.isFinite;
+
+  /// Which agent of its maker this is, from 0: decides its shade.
+  int nth = 0;
+
+  /// How many others with nearly the same colour came before it. Each of them
+  /// is wound differently, so that they can be told apart.
+  int weave = 0;
+  List<int> get rgb => agent.maker.shade(nth);
+
+  /// The colour in linear light, its strongest part being 1.
+  final Float64List color = Float64List(3);
+  OrbitSize get size => agent.size;
+
+  OrbitDoing? doing;
+  String line = '';
+  double lineAt = -9;
+  bool running = false;
+
+  /// 0..1, following [running] slowly.
+  double lit = .6;
+
+  /// 1, or more for the agent that is looked at and nearly 0 for the others.
+  double focus = 1;
+
+  // --- strand ---
+  double head = 0, _headTo = 0, turn = 0, _turnTo = 0;
+
+  /// Depth of the ball along the strand, and what moves it.
+  double ball = .9, _push = 0, rush = 0, hitAt = -9;
+  int lap = 0;
+
+  // --- comet ---
+  double side = 1, _from = 1, _to = 1, _sweep = 0, flyAt = -99;
+}
+
+/// A message between two agents, moving down with the strands.
+class OrbitMessage {
+  OrbitMessage._(
+    this.id,
+    this.from,
+    this.to,
+    this.text,
+    this.bornAt,
+    this.flow,
+    this.left,
+  );
+
+  final int id;
+  final OrbitFigure from;
+  final OrbitFigure to;
+  String text;
+  final double bornAt;
+  final double flow;
+
+  /// Side of the helix its text stands on.
+  final bool left;
+}
+
+class _Waiting {
+  _Waiting(this.from, this.to, this.text, this.since);
+  final String from, to, text;
+  final double since;
+}
+
+/// Time, places and motion of the Orbit view. It knows nothing about widgets
+/// or the network, and moves only when [step] is called.
+class OrbitEngine {
+  // World units: the screen is 10 high, the axis of the helix is x = 0 and z
+  // points at the viewer.
+  static const double high = 10, top = 3.55, camera = 24, born = 3.32;
+  static const double cometY = -1.75, show = 2.5, flight = 8, _meet = 2.2;
+  static const double _flow = .3, _spin = .42, _wind = tau / 5.9;
+  static const double runFrom = 4.7, runTo = 9, _pace = .6, _stride = .9;
+  static const int maxMessages = 6;
+
+  double time = 0, flow = 0, spin = 0, drift = 0, wake = 1;
+  final List<OrbitFigure> strands = [];
+  final List<OrbitFigure> comets = [];
+  final List<OrbitMessage> messages = [];
+  final List<_Waiting> _waiting = [];
+  ({List<OrbitAgent> strands, List<OrbitAgent> comets}) _cast = (
+    strands: const [],
+    comets: const [],
+  );
+  int _ids = 0;
+  double _lastMessage = -9, _lastLeft = -9, _lastRight = -9, _busyUntil = 6;
+  double _nextEnter = .5;
+  String? focused;
+
+  /// Set while something covers the right side: new messages then stand left.
+  bool rightCovered = false;
+
+  /// 0..1, following [rightCovered].
+  double covered = 0;
+
+  /// On narrow screens all texts stand together, away from the comet, and
+  /// change sides while it flies: 1 left, 0 right, between them invisible.
+  double textsLeft = 1;
+  bool isLeft(OrbitMessage m) => tight ? textsLeft > .5 : m.left;
+
+  /// Where a narrow screen has room for the texts of now.
+  bool get _leftIsFree => comets.every((c) {
+    if (c.leaving) return true;
+    final flown = time - c.flyAt;
+    return (flown < flight / 2 && flown >= 0 ? c._from : _parked(c)) > 0;
+  });
+
+  Iterable<OrbitFigure> get figures => strands.followedBy(comets);
+
+  // ---- layout ----
+  double width = 1280, height = 800, wide = 16, scale = 80;
+  bool tight = false;
+  double radius = 1.62, thick = 1, cometX = 6.6;
+
+  void layout(Size size) {
+    if (size.isEmpty || size.width == width && size.height == height) return;
+    width = size.width;
+    height = size.height;
+    scale = height / high;
+    wide = width / scale;
+    tight = width < 720 || wide < 9;
+    final k = _k;
+    radius = tight ? math.min(.95, wide * .135) : 1.62 * math.min(1, k * 1.08);
+    thick = tight ? .8 : 1;
+    cometX = tight ? .42 * wide : 6.6 * k;
+    _place(now: true);
+  }
+
+  double get _k => math.min(1.15, math.max(.5, wide / 16));
+
+  /// Distance between the upper ends of two neighbouring strands.
+  double get headGap {
+    final n = figures.where((f) => !f.isComet && !f.leaving).length;
+    return tight ? (n > 3 ? .26 : .3) * wide : 2.9 * _k;
+  }
+
+  static const _turns = [
+    [0.0],
+    [0.0, .5],
+    [0.0, 1 / 3, 2 / 3],
+    // The outer two and the inner two stand opposite each other, so the left
+    // half mirrors the right half at every moment.
+    [0.0, .25, .75, .5],
+  ];
+
+  void _place({bool now = false}) {
+    final standing = strands.where((f) => !f.leaving).toList()
+      ..sort((a, b) => a.agent.id.compareTo(b.agent.id));
+    final n = standing.length;
+    for (var i = 0; i < n; i++) {
+      final f = standing[i], place = i - (n - 1) / 2;
+      f._headTo = place * headGap;
+      // The shorter way round.
+      final to = _turns[n - 1][i];
+      f._turnTo = to + (f.turn - to).roundToDouble();
+      if (now || time - f.inAt < .1) {
+        f.head = f._headTo;
+        f.turn = f._turnTo;
+      }
+    }
+    final done = <OrbitFigure>[];
+    for (final f
+        in figures.where((f) => !f.leaving).toList()..sort(_byWeight)) {
+      f.nth = done.where((o) => o.agent.maker == f.agent.maker).length;
+      final rgb = f.rgb;
+      f.weave = done.where((o) => !o.isComet && _alike(o, f)).length;
+      done.add(f);
+      var most = 0.0;
+      for (var c = 0; c < 3; c++) {
+        f.color[c] = math.pow(rgb[c] / 255, 2.2).toDouble();
+        most = math.max(most, f.color[c]);
+      }
+      for (var c = 0; c < 3; c++) {
+        f.color[c] /= most;
+      }
+    }
+  }
+
+  static int _byWeight(OrbitFigure a, OrbitFigure b) {
+    final heavy = b.agent.weight - a.agent.weight;
+    return heavy != 0 ? heavy : a.agent.id.compareTo(b.agent.id);
+  }
+
+  static bool _alike(OrbitFigure a, OrbitFigure b) {
+    if (a.agent.maker == b.agent.maker) return true;
+    final x = a.rgb, y = b.rgb;
+    return (x[0] - y[0]).abs() + (x[1] - y[1]).abs() + (x[2] - y[2]).abs() < 50;
+  }
+
+  // ---- what happens ----
+
+  /// Sets who is on screen. Newcomers enter one after another.
+  void cast(List<OrbitAgent> strands, List<OrbitAgent> comets) {
+    _cast = (strands: strands, comets: comets);
+    for (final (now, next) in [
+      (this.strands, strands),
+      (this.comets, comets),
+    ]) {
+      for (final f in now) {
+        final still = next.where((a) => a.id == f.agent.id).firstOrNull;
+        if (still == null) {
+          if (!f.leaving) f.outAt = time;
+        } else {
+          f.agent = still;
+        }
+      }
+    }
+    _fill();
+    _place();
+  }
+
+  void _fill() {
+    var changed = false;
+    for (final (now, next, slots, comet) in [
+      (strands, _cast.strands, 4, false),
+      (comets, _cast.comets, 2, true),
+    ]) {
+      for (final agent in next) {
+        if (figures.any((f) => f.agent.id == agent.id)) continue;
+        final free = [
+          for (var s = 0; s < slots; s++)
+            if (now.every((f) => f.slot != s)) s,
+        ];
+        if (free.isEmpty) continue;
+        final at = math.max(time + .1, _nextEnter);
+        _nextEnter = at + .9;
+        final f = OrbitFigure._(agent, comet, free.first, at);
+        if (comet) f.side = f._from = f._to = _freeSide(f);
+        now.add(f);
+        _busyUntil = math.max(_busyUntil, at + 5);
+        changed = true;
+      }
+    }
+    if (changed) _place();
+  }
+
+  double _freeSide(OrbitFigure f) =>
+      comets.any((o) => o != f && !o.leaving && _parked(o) > 0) ? -1 : 1;
+
+  /// Where a comet stands, or is heading to.
+  double _parked(OrbitFigure f) => time < f.flyAt + flight ? f._to : f.side;
+
+  OrbitFigure? find(String id) =>
+      figures.where((f) => f.agent.id == id && !f.leaving).firstOrNull;
+
+  /// The agent does something new; [step] marks a finished step, which throws
+  /// its ball further down.
+  void act(String id, {OrbitDoing? doing, String? line, bool step = false}) {
+    final f = find(id);
+    if (f == null) return;
+    if (line != null && (line != f.line || doing != f.doing)) {
+      f.line = line;
+      f.doing = doing;
+      f.lineAt = time;
+    }
+    if (step) {
+      f._push += _stride;
+      f.hitAt = time;
+    }
+  }
+
+  void setRunning(String id, bool running, {bool restart = false}) {
+    final f = find(id);
+    if (f == null) return;
+    f.running = running;
+    if (restart) {
+      f.lap = 0;
+      f._push = f.rush = 0;
+      f.ball = runFrom - 1.4;
+    }
+  }
+
+  void send(String from, String to, String text) {
+    if (from == to || find(from) == null || find(to) == null) return;
+    _waiting.add(_Waiting(from, to, text, time));
+    if (_waiting.length > 12) _waiting.removeAt(0);
+  }
+
+  /// Lets one waiting message out when there is room for it. A comet has to
+  /// wind in first.
+  void _deliver() {
+    OrbitFigure? leaving;
+    for (final w in _waiting.toList()) {
+      final from = find(w.from), to = find(w.to);
+      if (from == null || to == null || time - w.since > 40) {
+        _waiting.remove(w);
+        continue;
+      }
+      var ready = true;
+      for (final f in [from, to]) {
+        if (time < f.inAt + 4) ready = false;
+        if (!f.isComet || !ready) continue;
+        final since = time - f.flyAt;
+        if (since > flight + 4) {
+          leaving = f;
+          if (_clear(f)) _launch(f);
+        }
+        if (time - f.flyAt < _meet || time - f.flyAt > 5.4) ready = false;
+      }
+      // At the start of a flight the tail still sweeps over one side.
+      if (comets.any((c) => time - c.flyAt < 2.6 && time >= c.flyAt)) {
+        ready = ready && (from.isComet || to.isComet);
+      }
+      if (!ready || time - _lastMessage < 1.1) continue;
+      final flying = comets
+          .where((c) => time - c.flyAt < flight && c._to != c._from)
+          .firstOrNull;
+      // The text stands where no comet sweeps over it.
+      final bool left;
+      if (tight) {
+        left = _leftIsFree;
+      } else if (rightCovered) {
+        left = true;
+      } else if (flying != null) {
+        left = flying._from < 0;
+      } else if (leaving != null) {
+        left = leaving.side > 0;
+      } else {
+        left = _lastLeft <= _lastRight;
+      }
+      if (time - (left ? _lastLeft : _lastRight) < 2) continue;
+      _waiting.remove(w);
+      _lastMessage = time;
+      left ? _lastLeft = time : _lastRight = time;
+      messages.add(OrbitMessage._(_ids++, from, to, w.text, time, flow, left));
+      if (messages.length > maxMessages) messages.removeAt(0);
+      _busyUntil = math.max(_busyUntil, time + 6);
+      return;
+    }
+  }
+
+  /// Whether the texts on the side of a comet are out of the way of its tail.
+  bool _clear(OrbitFigure f) =>
+      tight || messages.every((m) => m.left != f.side < 0 || depth(m) > 5.9);
+
+  void _launch(OrbitFigure f) {
+    final from = f.side;
+    final free = comets.every((o) => o == f || o.leaving || _parked(o) == from);
+    f
+      ..flyAt = time
+      .._from = from
+      .._to = free ? -from : from
+      // One turn and a half to change sides, two to come back to its own.
+      .._sweep = free ? 8.9 : 12.1;
+  }
+
+  // ---- time ----
+  void step(double dt) {
+    time += dt;
+    final busy =
+        time < _busyUntil ||
+        _waiting.isNotEmpty ||
+        figures.any((f) => f.running);
+    wake += ((busy ? 1 : 0) - wake) * (1 - math.exp(-dt / 1.3));
+    final pace = mix(.24, 1, wake);
+    flow += _flow * pace * dt;
+    spin += _spin * pace * dt;
+    drift += mix(.4, 1, wake) * dt;
+    for (final list in [strands, comets]) {
+      list.removeWhere((f) => time - f.outAt > 5);
+    }
+    _fill();
+    _deliver();
+    messages.removeWhere((m) => depth(m) > 9.6);
+    double toward(double now, double to, double s) =>
+        now + (to - now) * (1 - math.exp(-dt / s));
+    covered = toward(covered, rightCovered ? 1 : 0, .12);
+    textsLeft = toward(textsLeft, _leftIsFree ? 1 : 0, .3);
+    for (final f in figures) {
+      f.lit = toward(f.lit, f.running ? 1 : .62, .8);
+      f.focus = toward(
+        f.focus,
+        focused == null ? 1 : (focused == f.agent.id ? 1.3 : .1),
+        .25,
+      );
+      if (f.isComet) {
+        if (time >= f.flyAt + flight && f.side != f._to) f.side = f._to;
+        continue;
+      }
+      f.head = toward(f.head, f._headTo, .9);
+      f.turn = toward(f.turn, f._turnTo, 1.2);
+      if (time < f.inAt + .85 * show) {
+        f.ball = .9;
+        f.lap = 0;
+        f._push = f.rush = 0;
+        continue;
+      }
+      // The ball always slides down. A finished step throws it further, and
+      // below the edge of the screen it starts again.
+      final shove = f._push * (1 - math.exp(-dt / .38));
+      f._push -= shove;
+      f.rush = toward(f.rush, unit(shove / dt / 1.6), .18);
+      final speed = _pace * f.size.speed * (f.running ? 1 : .3);
+      f.ball +=
+          (speed + 1.1 * math.max(0, runFrom - f.ball)) * pace * dt + shove;
+      if (f.ball > runTo) {
+        f.ball = runFrom;
+        f.lap++;
+      }
+    }
+  }
+
+  // ---- places ----
+  double x = 0, y = 0, z = 0;
+
+  /// Puts the point at depth [s] of strand [f] into [x], [y], [z].
+  void strandAt(OrbitFigure f, double s) {
+    final m = ease(s / 3.1), a = f.size.sway, t = drift, i = f.slot;
+    final lead =
+        a *
+        (.2 * math.sin(1.15 * s - t * .95 + i * 2.1) +
+            .17 * math.sin(t * .43 + i * 1.7));
+    final r =
+        radius *
+        (1 +
+            a *
+                (.13 * math.sin(.8 * s - t * .7 + i * 2.6) +
+                    .07 * math.sin(1.9 * s - t * 1.25 + i)));
+    final th = _wind * (s - flow) - spin + .55 + f.turn * tau + lead;
+    x = mix(f.head, r * math.sin(th), m);
+    y = top - s;
+    z = r * math.cos(th) * m;
+  }
+
+  double cometHead(OrbitFigure f) {
+    final fall = ease((time - f.inAt - .6 * show) / 3);
+    final out = math.max(0.0, time - f.outAt);
+    return mix(top - .1, cometY, fall) +
+        .05 * math.sin(time * .55 + f.slot) -
+        .55 * out * out -
+        .25 * out;
+  }
+
+  double cometLight(OrbitFigure f) =>
+      unit((time - f.inAt - .58 * show) / .8) * unit((cometHead(f) + 11) / 2);
+
+  /// 0 beside the helix, 1 wound in.
+  double wound(OrbitFigure f, [double back = 0]) {
+    final p = (time - back - f.flyAt) / flight;
+    return p <= 0 || p >= 1 ? 0 : ease(p / .28) * ease((1 - p) / .3);
+  }
+
+  /// A comet's tail is where its head was a moment ago: [d] is the distance
+  /// behind the head.
+  void cometAt(OrbitFigure f, double d, double head) {
+    final back = d / 1.7, p = unit((time - back - f.flyAt) / flight);
+    final flown = time - f.flyAt < flight + 4;
+    final side = !flown ? f.side : (p < .5 ? f._from : f._to);
+    final j = flown ? wound(f, back) : 0.0;
+    final th = f._from * tau / 4 - f._sweep * p;
+    x = mix(side * cometX, 1.3 * radius * math.sin(th), j);
+    y = head + d;
+    z = 1.3 * radius * math.cos(th) * j;
+  }
+
+  void pointAt(OrbitFigure f, double s) {
+    if (!f.isComet) return strandAt(f, s);
+    final head = cometHead(f);
+    cometAt(f, math.max(0, top - s - head), head);
+  }
+
+  double depth(OrbitMessage m) => born + flow - m.flow;
+
+  Offset toScreen(double x, double y, double z) {
+    final f = camera / (camera - z) * scale;
+    return Offset(width / 2 + x * f, height / 2 - y * f);
+  }
+
+  Offset ballOnScreen(OrbitFigure f) {
+    strandAt(f, f.ball);
+    return toScreen(x, y, z);
+  }
+
+  /// The agent whose ball, comet or upper strand is at [at].
+  OrbitFigure? hit(Offset at) {
+    OrbitFigure? best;
+    var near = 30.0;
+    for (final f in figures) {
+      if (f.leaving || time < f.inAt + show) continue;
+      if (f.isComet) {
+        final head = cometHead(f);
+        for (var d = 0.0; d < 1.6; d += .2) {
+          cometAt(f, d, head);
+          final gap = (toScreen(x, y, z) - at).distance;
+          if (gap < near) (near, best) = (gap, f);
+        }
+      } else {
+        final gap = (ballOnScreen(f) - at).distance;
+        if (gap < near) (near, best) = (gap, f);
+      }
+    }
+    return best;
+  }
+
+  /// Brightness of the light shaft at a point.
+  double pool(double x, double y) {
+    final a = width / height, x0 = 3.6 * a;
+    final dx = -x0, dy = -10.1, l = math.sqrt(dx * dx + dy * dy);
+    final along = ((x - x0) * dx + (y - 8.5) * dy) / l;
+    final across = ((x - x0) * dy - (y - 8.5) * dx) / l;
+    return .055 +
+        1.25 *
+            bell(across / (1.25 + along * .125)) *
+            (.62 + .38 * ramp(-radius, radius, x)) *
+            ramp(-6.2, -3.4, y);
+  }
+}

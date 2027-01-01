@@ -13,16 +13,20 @@ const Map<String, String> stringsJa = {
       '保存済み設定を持つ機能が 1 件あり、マニフェストが変わっても照合されません。',
   '1 open tab for this app': 'このアプリの開いているタブ：1 件',
   '1.0× normal': '1.0 倍（通常）',
+  '1999 look': '1999 の外観',
   '1–{0} seconds': '1～{0} 秒',
   'A configuration is stored for this installation, but the backend exposes no fields to inspect or edit here. Stored values are never shown.':
       'このインストールには設定が保存されていますが、確認や編集ができる項目はバックエンドから提供されていません。保存済みの値は表示されません。',
   'A key is stored. Leave empty to keep it, or enter a new key to rotate it.':
       'キーは保存済みです。空欄ならそのまま、新しいキーを入力すると置き換えます。',
+  'A light model from each agent\'s own provider puts its thinking into plain sentences and small diagrams. This uses your account there. When off, fixed rules do it for free.':
+      '各エージェントのプロバイダーにある軽量モデルが、思考をわかりやすい文と小さな図にします。そのプロバイダーのアカウントを使用します。オフのときは固定ルールが無料で行います。',
   'A value was not in the expected format. Please check it and try again.':
       '値の形式が正しくありません。確認してもう一度お試しください。',
   'Account': 'アカウント',
   'Acknowledge': '確認',
   'Action': 'アクション',
+  'Actions': '操作',
   'Active': 'アクティブ',
   'ACTIVE': '使用中',
   'active': 'アクティブ',
@@ -72,6 +76,7 @@ const Map<String, String> stringsJa = {
   'Agent {0} details': 'エージェント {0} の詳細',
   'Agent {0}, {1}': 'エージェント {0}、{1}',
   'Agent-time alarms fire against this clock': 'エージェント時間のアラームはこの時計に従います',
+  'Agents twisting together': '一緒に巻き付くエージェント',
   'Agents': 'エージェント',
   'Agents: {0}': 'エージェント：{0}',
   'Agents: {0} of {1} active': 'エージェント：{1} 体中 {0} 体がアクティブ',
@@ -88,6 +93,8 @@ const Map<String, String> stringsJa = {
   'All fields hidden by the backend': 'すべての項目がバックエンドにより非表示です',
   'Allow unencrypted connection to this local backend':
       'このローカルバックエンドへの暗号化なしの接続を許可',
+  'Any more fly beside them as comets, the lightest model first.':
+      'それ以上は彗星として横を飛びます。最も軽いモデルが先です。',
   'Any positive number (e.g. 0.001 or 500)': '任意の正の数（例：0.001、500）',
   'API error: {0}': 'API エラー：{0}',
   'API Key': 'API キー',
@@ -151,6 +158,8 @@ const Map<String, String> stringsJa = {
       '上に表示：確認の要否、実行タイムアウト、マニフェストで宣言された設定項目、このエージェントの保存済みの値。',
   'Available apps: {0}': '利用可能なアプリ：{0}',
   'Available: {0}': '利用可能：{0}',
+  'Back to the app': 'アプリに戻る',
+  'Back to the picture': '画面に戻る',
   'Backend caps timeout at {0} seconds': 'バックエンドのタイムアウト上限は {0} 秒です',
   'Backend Found': 'バックエンドが見つかりました',
   'Backend installations and catalog hints — no controls':
@@ -175,6 +184,8 @@ const Map<String, String> stringsJa = {
   'Body': '本文',
   'Built-in apps are auto-discovered; use + to register a custom app':
       '内蔵アプリは自動で検出されます。+ でカスタムアプリを登録できます',
+  'By names like Flash, Mini or Haiku first, then by price.':
+      'まず Flash、Mini、Haiku などの名前、次に価格で選びます。',
   'Camera access was denied. Enable camera permission in your device settings to scan QR codes.':
       'カメラへのアクセスが拒否されました。QR コードをスキャンするには、端末の設定でカメラを許可してください。',
   'Camera error: {0}': 'カメラのエラー：{0}',
@@ -210,13 +221,17 @@ const Map<String, String> stringsJa = {
   'Check Liveness (no auth)': '死活チェック（認証なし）',
   'Choose a model': 'モデルを選ぶ',
   'Choose a valid option': '有効な選択肢を選んでください',
+  'Choose automatically': '自動で選ぶ',
   'Choose Different': '別のものを選ぶ',
+  'Choose model': 'モデルを選択',
+  'Chosen automatically': '自動で選択',
   'Cipher Available': '暗号ライブラリが利用可能',
   'Clear': 'クリア',
   'Clear active flag': '使用中の指定を解除',
   'Clear backend connection?': 'バックエンドの接続情報を消去しますか？',
   'Close': '閉じる',
   'Close context': 'コンテキストを閉じる',
+  'Closing {0}': '{0} を閉じています',
   'Collapse sidebar': 'サイドバーを折りたたむ',
   'Comma-separated values': 'カンマ区切りの値',
   'Communication / mailbox surfaces from enabled capabilities — unavailable: no backend surface API.':
@@ -355,6 +370,7 @@ const Map<String, String> stringsJa = {
   'Diary entry for {0}, {1}, read only': '{0} の日記、{1}、読み取り専用',
   'Diary Tab': '日記のタブ',
   'Diary: {0}': '日記：{0}',
+  'Did not work: {0}': 'うまくいきませんでした: {0}',
   'Directory': 'ディレクトリ',
   'Disable streaming': 'ストリーミングをオフ',
   'Disabled': '無効',
@@ -364,6 +380,7 @@ const Map<String, String> stringsJa = {
   'disabled — excluded from the agent context': '無効。エージェントのコンテキストには含まれません',
   'Disconnect': '切断',
   'Disconnected': '未接続',
+  'Done': '完了',
   'Duplicate model name "{0}"': 'モデル名「{0}」が重複しています',
   'Duration cannot be negative': '時間に負の値は使えません',
   'e.g. [{"name":"goal","type":"string"}]':
@@ -447,6 +464,7 @@ const Map<String, String> stringsJa = {
   'Failed: {0}': '失敗しました：{0}',
   'Failed{0}': '失敗{0}',
   'Filter': '絞り込み',
+  'Finished': '終了',
   'Fixed at registration': '登録時に固定',
   'Fleet Runtime Overview': '全エージェントの実行状況',
   'Follow the system': 'システムに合わせる',
@@ -542,6 +560,7 @@ const Map<String, String> stringsJa = {
   'Leave empty if the API reports no cost': 'API がコストを返さない場合は空欄にしてください',
   'Lifecycle states beyond installed/enabled/disabled (needs configuration, updating, quarantined) — unavailable: no backend capability API.':
       'インストール済み・有効・無効以外の状態（要設定、更新中、隔離中）は表示できません。バックエンドに機能の API がありません。',
+  'Lines': '線',
   'Link Backup Model': '予備モデルを関連付け',
   'Link Primary Model': 'メインモデルを関連付け',
   'Live model tokens — unavailable: run events report inference phases.':
@@ -597,6 +616,7 @@ const Map<String, String> stringsJa = {
   'Metric': '指標',
   'Min 8 chars, with upper, lower and digit.': '8 文字以上、大文字・小文字・数字を含めてください。',
   'missing required settings: {0}': '必須の設定がありません：{0}',
+  'Model for plain words': '言い換えに使うモデル',
   'Model': 'モデル',
   'Model "{0}" needs a model ID': 'モデル「{0}」にはモデル ID が必要です',
   'Model failed': 'モデルのテストに失敗しました',
@@ -629,6 +649,10 @@ const Map<String, String> stringsJa = {
   'New token expires in': '新しいトークンの有効期間',
   'new {0}': '新着 {0}',
   'new {0} → {1}': '新着 {0} → {1}',
+  'No active agents yet. Create or resume one to see it here.':
+      'アクティブなエージェントがありません。作成または再開すると、ここに表示されます。',
+  'No light model could be used here, so fixed rules do the wording.':
+      'ここでは軽量モデルを使えないため、固定ルールで言い換えています。',
   'No': 'いいえ',
   'No active router — agent requests fall back to the first provider in the backend list.':
       '使用中のルーターがないため、リクエストはバックエンドの一覧の先頭にあるプロバイダーへ送られます。',
@@ -735,9 +759,13 @@ const Map<String, String> stringsJa = {
   'Open tabs could not be checked': '開いているタブを確認できませんでした',
   'Opening camera...': 'カメラを起動中…',
   'Opening file picker...': 'ファイル選択を開いています…',
+  'Opening {0}': '{0} を開いています',
   'Operation Failed': '操作に失敗しました',
   'Optional — derived from the name if left empty': '任意。空欄の場合は名前から作られます',
   'options: {0}': '選択肢：{0}',
+  'Orbit shows all agents at work on one full screen. Open it with the round button at the top of the agent list.':
+      '星軌は作業中のすべてのエージェントを全画面で表示します。エージェント一覧の上にある丸いボタンから開きます。',
+  'Orbit': '星軌',
   'Other values': 'その他の値',
   'Output': '出力',
   'Output tokens': '出力トークン',
@@ -752,6 +780,7 @@ const Map<String, String> stringsJa = {
   'Parameters ({0})': 'パラメーター（{0}）',
   "Part of this agent's live world; settings apply.":
       'このエージェントの世界で使われており、設定が適用されています。',
+  'Particles': '粒子',
   'Passkey': 'パスキー',
   'Passkey loaded': 'パスキーを読み込みました',
   'Passkey QR Code': 'パスキーの QR コード',
@@ -792,6 +821,7 @@ const Map<String, String> stringsJa = {
   'Placeholders: \${model}, \${messages_json}, \${temperature}, \${max_tokens}, \${system_prompt} (optional — extracts system messages when present). Escape a literal \$ as \$\$.':
       'プレースホルダー：\${model}、\${messages_json}、\${temperature}、\${max_tokens}、\${system_prompt}（任意。システムメッセージがあれば取り出します）。\$ そのものは \$\$ と書きます。',
   'Plain groups, blue controls, the system font.': 'シンプルなグループ、青いボタン、システムフォント。',
+  'Plain words by a light model': '軽量モデルでわかりやすく',
   'Plain-text sign-in is blocked for this public address. Use an HTTPS backend URL, or connect to a local-network backend.':
       'この公開アドレスへの暗号化なしのログインはブロックされています。HTTPS の URL を使うか、ローカルネットワーク上のバックエンドに接続してください。',
   'Plain-text sign-in to this local backend requires the "{0}" option.':
@@ -813,6 +843,7 @@ const Map<String, String> stringsJa = {
   'Provider OK': 'プロバイダーは正常です',
   'Provider: {0}': 'プロバイダー：{0}',
   'Providers': 'プロバイダー',
+  'Put into plain words by {0}': '{0} がわかりやすく言い換えました',
   'quarantined — not executable': '隔離中。実行できません',
   'Ratio must be greater than 0': '比率は 0 より大きくしてください',
   'Read': '読む',
@@ -821,6 +852,7 @@ const Map<String, String> stringsJa = {
   'Read-only — never applies': '読み取り専用。適用されることはありません',
   'Read-only — unsupported field type': '読み取り専用。未対応の項目タイプです',
   'Read-only — unsupported section scope': '読み取り専用。未対応のセクション範囲です',
+  'Reading with {0}': '{0} で読み取り中',
   'real': '実',
   'Real Epoch': '実時間の起点',
   'Real epoch': '実時間の起点',
@@ -870,6 +902,7 @@ const Map<String, String> stringsJa = {
   'Reveal': '表示',
   'Revisions and world events — unavailable: the backend has no event stream.':
       'リビジョンと世界のイベントは表示できません。バックエンドにイベントストリームがありません。',
+  'Round {0}': '{0} 巡目',
   'Route agent requests through this provider when no model is individually activated.':
       '個別に有効なモデルがないとき、エージェントのリクエストをこのプロバイダーに送ります。',
   'Run a goal': '目標を実行',
@@ -906,6 +939,8 @@ const Map<String, String> stringsJa = {
   'Scanning common ports...': '一般的なポートをスキャン中…',
   'Scheduled': '予定',
   'Scope: {0}': '範囲：{0}',
+  'Search': '検索',
+  'Searching with {0}': '{0} で検索中',
   'Security': 'セキュリティ',
   'See Run activity for the latest run': '最新の実行は「実行アクティビティ」をご覧ください',
   'Select at least {0} items': '{0} 件以上選んでください',
@@ -914,6 +949,7 @@ const Map<String, String> stringsJa = {
   'Send': '送信',
   'Send and read agent mail and chat as this agent, through the same backend path the agent itself uses. Delivery status and the resulting world changes are shown with each message.':
       'このエージェントとして、エージェント自身と同じバックエンド経路でメールとチャットを送受信します。各メッセージには配信状況と世界の変化が表示されます。',
+  'Sent a message': 'メッセージを送信',
   'Sent': '送信済み',
   'Server returned status {0}': 'サーバーがステータス {0} を返しました',
   'Server Time': 'サーバー時刻',
@@ -921,6 +957,7 @@ const Map<String, String> stringsJa = {
   'session only': 'このセッションのみ',
   'Set': '設定済み',
   'set (value hidden)': '設定済み（値は非表示）',
+  'Setting an alarm': 'リマインダーを設定中',
   'Settings': '設定',
   'Settings for {0}': '{0} の設定',
   'Settings loaded': '設定を読み込みました',
@@ -929,11 +966,13 @@ const Map<String, String> stringsJa = {
   'Setup': 'セットアップ',
   'Shelf limits': '棚の制限',
   'Show older events ({0})': '以前のイベントを表示（{0}）',
+  'Show the original words': '元の文章を表示',
+  'Show the thinking of {0}': '{0} の思考を表示',
   'Show value': '値を表示',
   'Show {0}': '{0}を表示',
   'shown': '表示',
-  'Shows the app in the 1999 look. Saved on this device only.':
-      'アプリを 1999 の外観で表示します。この端末にのみ保存されます。',
+  'Shows the 1999 look or the Orbit view. Saved on this device only.':
+      '1999 の外観または星軌ビューを表示します。この端末にのみ保存されます。',
   'Simulated Clock': 'シミュレーション時計',
   'Simulated clock': 'シミュレーション時計',
   'Simulated clock and owner-scoped alarms': 'シミュレーション時計とこのエージェントのアラーム',
@@ -941,6 +980,7 @@ const Map<String, String> stringsJa = {
       'スリープ中。アラームが鳴ると自動で起動します',
   'Something went wrong while loading this from the backend. Check the connection and try again.':
       'バックエンドからの読み込み中に問題が発生しました。接続を確認して、もう一度お試しください。',
+  'Something went wrong': '問題が発生しました',
   'Something went wrong. Please try again.': '問題が発生しました。もう一度お試しください。',
   'Source missing': 'ソースなし',
   'Source missing: {0}': 'ソースなし：{0}',
@@ -955,6 +995,7 @@ const Map<String, String> stringsJa = {
   'Status': '状態',
   'Status: {0}': '状態：{0}',
   'Stopped — will not run until resumed': '停止中。再開するまで動作しません',
+  'Stopped': '停止しました',
   'Stopping': '停止中',
   'Stored config unreadable: {0}.': '保存済みの設定を読み取れません：{0}。',
   'Stored config:': '保存済みの設定：',
@@ -964,6 +1005,7 @@ const Map<String, String> stringsJa = {
   'Stored settings are retained but cannot be inspected without the source.':
       '保存済みの設定は残りますが、ソースがないと確認できません。',
   'Stored URL': '保存済みの URL',
+  'Strands made of': 'ストランドの素材',
   'Streaming': 'ストリーミング',
   'Subject': '件名',
   'Success': '成功',
@@ -976,6 +1018,9 @@ const Map<String, String> stringsJa = {
   'Tab persistence disabled': 'タブの保持をオフにしました',
   'Tab will persist across restarts': 'タブは再起動後も保持されます',
   'Tabs the agent currently has open': 'エージェントが現在開いているタブ',
+  'Taking the next step': '次の手順へ進んでいます',
+  'Tap a ball to follow its thinking. Tap anywhere else for settings and the way back.':
+      '球をタップすると思考を追えます。それ以外の場所をタップすると設定と戻るボタンが開きます。',
   'Template must produce valid JSON after substitution':
       'テンプレートは置換後に有効な JSON になる必要があります',
   'Test': 'テスト',
@@ -992,6 +1037,8 @@ const Map<String, String> stringsJa = {
   'The agent has no tabs open right now.': 'エージェントは現在タブを開いていません。',
   'The agent has not saved a context yet.': 'エージェントはまだコンテキストを保存していません。',
   'The agent has not written a diary entry yet.': 'エージェントはまだ日記を書いていません。',
+  'The agents as strands winding around each other. Lines between two strands are messages.':
+      'エージェントが互いに巻き付くストランドとして表示されます。ストランド同士を結ぶ線はメッセージです。',
   'The app as it comes.': 'アプリ本来の外観です。',
   'The backend address is invalid. Check the host and port.':
       'バックエンドのアドレスが無効です。ホストとポートを確認してください。',
@@ -1028,6 +1075,7 @@ const Map<String, String> stringsJa = {
       'カメラの準備ができていません。もう一度お試しください。',
   'The camera scanner': 'カメラスキャナー',
   'The file picker': 'ファイル選択',
+  'The list of models could not be read.': 'モデルの一覧を読み込めませんでした。',
   'The request could not be completed right now. Please try again.':
       '現在リクエストを完了できません。もう一度お試しください。',
   'The request could not be completed. Please try again.':
@@ -1041,11 +1089,14 @@ const Map<String, String> stringsJa = {
       '保存済みのセッションキーがこのバックエンドと一致しません。「設定 › 接続」で再接続してから、もう一度お試しください。',
   'The server had a problem. Please try again shortly.':
       'サーバーで問題が発生しました。しばらくしてからもう一度お試しください。',
+  'The server is not responding. Trying again…': 'サーバーが応答しません。再試行しています…',
   'the stored configuration will be removed': '保存済みの設定は削除されます',
   'The usual purple with lit edges and depth.': 'いつもの紫に、光る縁と奥行きを加えました。',
+  'Thinking': '考えています',
   'This account is not allowed to read that from the backend (403).':
       'このアカウントにはバックエンドから読み取る権限がありません（403）。',
   'This agent has no installed capabilities.': 'このエージェントにインストール済みの機能はありません。',
+  'This agent has not worked on anything yet.': 'このエージェントはまだ何も作業していません。',
   'This app declares no configurable fields, so there is no form to edit.':
       'このアプリには設定できる項目がないため、編集フォームはありません。',
   'This app has no configurable settings': 'このアプリに設定できる項目はありません',
@@ -1071,6 +1122,9 @@ const Map<String, String> stringsJa = {
       '既存のデータベースファイルをすべて復号します。処理中はサービスを一時的に利用できません。続けますか？',
   'This will encrypt all existing database files. The service will be temporarily unavailable during this process. Continue?':
       '既存のデータベースファイルをすべて暗号化します。処理中はサービスを一時的に利用できません。続けますか？',
+  'Thought it over. This model keeps its thinking to itself.':
+      'よく考えました。このモデルは思考の内容を公開しません。',
+  'Thoughts': '思考',
   'Thread (optional — blank starts a new thread)': 'スレッド（任意。空欄なら新規作成）',
   'Time': '時刻',
   'Time & Alarms': '時刻とアラーム',
@@ -1162,6 +1216,8 @@ const Map<String, String> stringsJa = {
   'Unsupported type: {0} — read-only': '未対応のタイプ：{0}（読み取り専用）',
   'unsupported: {0}': '未対応：{0}',
   'Untitled note': '無題のノート',
+  'Up to 3': '最大 3',
+  'Up to 4': '最大 4',
   'Up to {0} excerpts; agent can change the limit':
       '抜粋は {0} 件まで。エージェントが上限を変更できます',
   'Up to {0} excerpts; agent cannot change the limit':
@@ -1183,6 +1239,8 @@ const Map<String, String> stringsJa = {
       'ドット区切りのキーを使ってください（例：choices.0.message.content）',
   'Use HS256, HS384 or HS512': 'HS256、HS384、HS512 のいずれかにしてください',
   'Use YYYY-MM-DD': 'YYYY-MM-DD の形式で入力してください',
+  'Used for every agent. Their thinking is sent to {0}.':
+      'すべてのエージェントに使います。思考の内容は {0} に送られます。',
   'User': 'ユーザー',
   'user': 'ユーザー',
   'User {0} created': 'ユーザー {0} を作成しました',
@@ -1204,15 +1262,20 @@ const Map<String, String> stringsJa = {
   'Waiting gap': '待機間隔',
   'Warning': '警告',
   'Warning: {0}': '警告：{0}',
+  'What it shows': '表示する内容',
   'What the backend last persisted for this agent':
       'バックエンドがこのエージェントについて最後に保存した内容',
   'Will be cleared on save': '保存時にクリアされます',
   'Will be set on save': '保存時に設定されます',
   'Window (e.g. 6h, 30d, 0.5h, all)': '期間（例：6h、30d、0.5h、all）',
+  'Working with {0}': '{0} を使用中',
   'World changes: {0}{1}': '世界の変化：{0}{1}',
   'World snapshot counts. {0}': '世界のスナップショットの件数。{0}',
   'World Status': '世界の状態',
   'World status pane, read only': '世界の状態パネル、読み取り専用',
+  'Writing a note': 'メモを書いています',
+  'Writing in the diary': '日記を書いています',
+  'Writing with {0}': '{0} で書き込み中',
   'Yes': 'はい',
   'You are not authorised for this action. Please sign in again.':
       'この操作を行う権限がありません。もう一度ログインしてください。',
@@ -1253,6 +1316,7 @@ const Map<String, String> stringsJa = {
   '{0} tokens: no data': '{0} のトークン：データなし',
   '{0} was denied access. Enter the address manually, use the other QR option, or paste a passkey instead.':
       '{0}へのアクセスが拒否されました。アドレスを手動で入力するか、もう一方の QR の方法を使うか、パスキーを貼り付けてください。',
+  '{0} {0|agent|agents} not shown': 'ほか {0} 体のエージェントは非表示',
   '{0} · via {1}': '{0} · {1} 経由',
   '{0}. Changed on server: {1}. Review before retrying.':
       '{0}。サーバー側で変更：{1}。確認してからやり直してください。',
