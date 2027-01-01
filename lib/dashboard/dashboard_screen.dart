@@ -18,10 +18,9 @@ import '../reuseable_widgets/shimmer_widget.dart';
 import '../reuseable_widgets/state_announcer.dart';
 import '../settings/settings_screen.dart';
 import '../theme/theme.dart';
-import '../theme/theme_1999.dart';
 import 'agent_card.dart';
-import 'cast_poster.dart';
 import 'friendly_error.dart';
+import 'look_header.dart';
 import 'stats_screen.dart';
 
 class DashboardScreen extends StatefulWidget {
@@ -2038,7 +2037,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final poster = Theme1999.isActive(context);
+    final header = lookHeader(context, [
+      for (final r in _runtimes)
+        (name: r.agent.name, active: r.agent.status == 'active'),
+    ]);
     return Scaffold(
       appBar: AppBar(
         title: Column(
@@ -2250,19 +2252,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         // list and this screen's own refreshable empty state.
                         physics: const AlwaysScrollableScrollPhysics(),
                         padding: const EdgeInsets.only(top: 8, bottom: 24),
-                        itemCount: _runtimes.length + (poster ? 1 : 0),
+                        itemCount: _runtimes.length + (header == null ? 0 : 1),
                         itemBuilder: (context, index) {
-                          if (poster && index == 0) {
-                            return CastPoster(
-                              names: [
-                                for (final r in _runtimes) r.agent.name,
-                              ],
-                              active: _runtimes
-                                  .where((r) => r.agent.status == 'active')
-                                  .length,
-                            );
-                          }
-                          final r = _runtimes[index - (poster ? 1 : 0)];
+                          if (header != null && index == 0) return header;
+                          final r = _runtimes[index - (header == null ? 0 : 1)];
                           return AgentCard(
                             runtime: r,
                             onStatusChange: _setAgentStatus,

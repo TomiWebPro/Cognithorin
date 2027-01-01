@@ -99,8 +99,8 @@ abstract final class AppTheme {
 
   /// Builds the app's component themes from any [colorScheme].
   ///
-  /// The default look uses the seeded scheme; the experimental 1999 look passes
-  /// its own scheme and type so both share every state and tap-target rule.
+  /// The default look uses the seeded scheme; the other looks pass
+  /// their own scheme and type so all share every state and tap-target rule.
   static ThemeData fromScheme(
     ColorScheme colorScheme, {
     TextTheme textTheme = AppTypography.textTheme,

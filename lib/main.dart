@@ -7,6 +7,8 @@ import 'onboarding_screens/connect_screen.dart';
 import 'reuseable_widgets/error_with_retry.dart';
 import 'dashboard/dashboard_screen.dart';
 import 'dashboard/friendly_error.dart';
+import 'theme/app_look.dart';
+import 'theme/app_look_style.dart';
 import 'theme/experimental_mode.dart';
 import 'theme/theme.dart';
 import 'theme/theme_1999.dart';
@@ -95,12 +97,14 @@ class _MyAppState extends State<MyApp> {
     _backendService.onReconnected = () {
       if (mounted) setState(() {});
     };
-    ExperimentalMode.instance.addListener(_onExperimentalModeChanged);
+    ExperimentalMode.instance.addListener(_onLookChanged);
     ExperimentalMode.instance.load();
+    AppLookChoice.instance.addListener(_onLookChanged);
+    AppLookChoice.instance.load();
     _init();
   }
 
-  void _onExperimentalModeChanged() => setState(() {});
+  void _onLookChanged() => setState(() {});
 
   void _onConnectionChanged() {
     // `tryConnect` emits `connecting` at the start of every (re)connection
@@ -588,7 +592,8 @@ class _MyAppState extends State<MyApp> {
 
   @override
   void dispose() {
-    ExperimentalMode.instance.removeListener(_onExperimentalModeChanged);
+    ExperimentalMode.instance.removeListener(_onLookChanged);
+    AppLookChoice.instance.removeListener(_onLookChanged);
     _backendService.removeListener(_onConnectionChanged);
     _backendService.disconnect();
     super.dispose();
@@ -597,13 +602,14 @@ class _MyAppState extends State<MyApp> {
   @override
   Widget build(BuildContext context) {
     final experimental = ExperimentalMode.instance.value;
+    final look = AppLookChoice.instance.value;
     return MaterialApp(
       title: 'Cognithor',
       navigatorKey: _navigatorKey,
       debugShowCheckedModeBanner: false,
       // The 1999 look is one dark room in both system modes.
-      theme: experimental ? Theme1999.data : AppTheme.light,
-      darkTheme: experimental ? Theme1999.data : AppTheme.dark,
+      theme: experimental ? Theme1999.data : look.light,
+      darkTheme: experimental ? Theme1999.data : look.dark,
       themeMode: ThemeMode.system,
       builder: (context, child) =>
           FilmLayer1999(enabled: experimental, child: child!),

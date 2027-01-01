@@ -40,13 +40,22 @@ address is kept as typed.
 > also be reachable over HTTPS (for example behind a reverse proxy that serves
 > the bundle and forwards API paths to the backend on one origin).
 
+## Appearance
+
+**Settings > Connection > Appearance** chooses the app's look: *Default*,
+*Apple Default* or *Default Premium*. All three follow the system's light or dark
+mode, and the choice is saved on the device. Each look is a skin over the shared
+component themes in `lib/theme/app_theme.dart`; the two added ones live in
+`lib/theme/theme_apple.dart` and `lib/theme/theme_premium.dart`, their dashboard
+headers in `lib/dashboard/look_header.dart`.
+
 ## Experimental mode
 
 Off by default. **Settings > Connection > Experimental mode** switches the whole
-app to the 1999 look; switching it off brings the normal light and dark themes
-back. The choice is saved on the device. The look lives in
-`lib/theme/theme_1999.dart` and `lib/dashboard/cast_poster.dart`, its fonts and
-their licence in `assets/re1999/`.
+app to the 1999 look; switching it off brings the chosen appearance back. The
+choice is saved on the device. The look lives in `lib/theme/theme_1999.dart` and
+`lib/dashboard/cast_poster.dart`, its fonts and their licence in
+`assets/re1999/`.
 
 ## Build targets
 
