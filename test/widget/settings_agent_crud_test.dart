@@ -159,7 +159,7 @@ void main() {
         expect(fake.callCount('POST', '/agents'), 1);
         final body = bodyFor('POST', '/agents');
         expect(body['name'], 'Beta');
-        expect(body['context_window'], 4096);
+        expect(body['context_window'], 1000000);
         expect(body['max_past_actions'], 15);
         expect(find.text('Agent Beta created'), findsOneWidget);
         expect(find.textContaining('__temp_'), findsNothing);
@@ -381,7 +381,7 @@ void main() {
         await expandFirstAgent(tester);
         await tapChip(tester, 'Primary');
 
-        final option = find.text('Acme::gpt-4o');
+        final option = find.widgetWithText(ListTile, 'gpt-4o');
         await tester.ensureVisible(option);
         await settle(tester);
         await tester.tap(option);

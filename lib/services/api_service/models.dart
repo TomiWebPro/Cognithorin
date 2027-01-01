@@ -538,7 +538,7 @@ class AgentMutation {
 
   /// Body for `POST /agents`. `name` is always sent (the backend rejects an
   /// empty/missing name with 422); omitted fields fall back to the backend's
-  /// defaults (`context_window=4096`, `max_past_actions=15`, `show_time=true`).
+  /// defaults (`context_window=1000000`, `max_past_actions=15`, `show_time=true`).
   Map<String, dynamic> toCreateJson() => <String, dynamic>{
         'name': name,
         if (contextWindow != null) 'context_window': contextWindow,

@@ -23,6 +23,7 @@ class OrbitDrawer extends StatefulWidget {
     super.key,
     required this.name,
     required this.model,
+    this.onModel,
     required this.color,
     required this.trail,
     required this.nameOf,
@@ -36,6 +37,10 @@ class OrbitDrawer extends StatefulWidget {
 
   final String name;
   final String model;
+
+  /// Lets the person choose another model; called with a context that has the
+  /// look of the view.
+  final ValueChanged<BuildContext>? onModel;
   final Color color;
   final OrbitTrail? trail;
   final String Function(String id) nameOf;
@@ -93,7 +98,37 @@ class _OrbitDrawerState extends State<OrbitDrawer> {
                     header: true,
                     child: Text(name, style: theme.textTheme.titleLarge),
                   ),
-                  if (model.isNotEmpty)
+                  if (widget.onModel case final onModel?)
+                    Tooltip(
+                      message: tr('Choose a model'),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: () => onModel(context),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  model.isEmpty ? tr('Choose a model') : model,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: quiet,
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(
+                                Icons.unfold_more,
+                                size: 14,
+                                color: quiet?.color,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    )
+                  else if (model.isNotEmpty)
                     Text(
                       model,
                       maxLines: 1,

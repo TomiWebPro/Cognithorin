@@ -15,6 +15,7 @@ const Map<String, String> stringsDe = {
   '1.0× normal': '1.0× normal',
   '1999 look': '1999-Look',
   '1–{0} seconds': '1–{0} Sekunden',
+  '2nd flagship': 'Zweites Flaggschiff',
   'A configuration is stored for this installation, but the backend exposes no fields to inspect or edit here. Stored values are never shown.':
       'Für diese Installation ist eine Konfiguration gespeichert, das Backend stellt hier aber keine Felder zum Ansehen oder Bearbeiten bereit. Gespeicherte Werte werden nie angezeigt.',
   'A key is stored. Leave empty to keep it, or enter a new key to rotate it.':
@@ -50,10 +51,13 @@ const Map<String, String> stringsDe = {
       'Fügen Sie einen Agenten hinzu und kommen Sie zurück, um seine Daten hier zu sehen.',
   'Add Model': 'Modell hinzufügen',
   'Add models from a provider': 'Modelle eines Anbieters hinzufügen',
+  'Add new models': 'Neue Modelle hinzufügen',
   'Add Provider': 'Anbieter hinzufügen',
   'Add provider': 'Anbieter hinzufügen',
   'Add User': 'Benutzer hinzufügen',
   'Add user': 'Benutzer hinzufügen',
+  'Add {0}': '{0} hinzufügen',
+  'Added': 'Hinzugefügt',
   'Advanced': 'Erweitert',
   'Agent': 'Agent',
   'agent': 'Agenten',
@@ -83,6 +87,8 @@ const Map<String, String> stringsDe = {
   'Agent {0}, {1}': 'Agent {0}, {1}',
   'Agent-time alarms fire against this clock':
       'Alarme in Agentenzeit richten sich nach dieser Uhr',
+  'Agents can draw with it': 'Agenten können damit zeichnen',
+  'Agents can speak with it': 'Agenten können damit sprechen',
   'Agents twisting together': 'Gemeinsam verdrehte Agenten',
   'Agents': 'Agenten',
   'Agents: {0}': 'Agenten: {0}',
@@ -153,6 +159,7 @@ const Map<String, String> stringsDe = {
   'Assistant': 'Assistent',
   'assistant': 'Assistent',
   'At least 8 characters': 'Mindestens 8 Zeichen',
+  'Audio': 'Audio',
   'Auth Header Name': 'Name des Auth-Headers',
   'Auth Type': 'Authentifizierungsart',
   'Authenticated': 'Authentifiziert',
@@ -246,6 +253,7 @@ const Map<String, String> stringsDe = {
   'Clear': 'Löschen',
   'Clear active flag': 'Aktiv-Markierung entfernen',
   'Clear backend connection?': 'Backend-Verbindung löschen?',
+  'Clear search': 'Suche leeren',
   'Close': 'Schließen',
   'Close context': 'Kontext schließen',
   'Closing {0}': 'Schließt {0}',
@@ -266,6 +274,7 @@ const Map<String, String> stringsDe = {
   'Confirm new password': 'Neues Passwort bestätigen',
   'Confirm password': 'Passwort bestätigen',
   'Confirmation: {0}': 'Bestätigung: {0}',
+  'Connect': 'Verbinden',
   'Connect manually instead': 'Stattdessen manuell verbinden',
   'Connect to your backend': 'Mit Ihrem Backend verbinden',
   'Connected': 'Verbunden',
@@ -428,6 +437,7 @@ const Map<String, String> stringsDe = {
   'Edit Past Actions Limit — {0}':
       'Limit für frühere Aktionen bearbeiten – {0}',
   'Edit Provider': 'Anbieter bearbeiten',
+  'Embeddings': 'Einbettungen',
   'empty': 'leer',
   'Enable or disable {0} for {1}': '{0} für {1} aktivieren oder deaktivieren',
   'Enable streaming': 'Streaming einschalten',
@@ -506,13 +516,16 @@ const Map<String, String> stringsDe = {
   'Failed: {0}': 'Fehlgeschlagen: {0}',
   'Failed{0}': 'Fehlgeschlagen{0}',
   'Filter': 'Filtern',
+  'Find models': 'Modelle finden',
   'Finished': 'Beendet',
   'Fixed at registration': 'Bei der Registrierung festgelegt',
+  'Flagship': 'Flaggschiff',
   'Fleet Runtime Overview': 'Laufzeitübersicht aller Agenten',
   'Follow the system': 'Wie im System',
   'Follows the light or dark mode of this device. Saved on this device only.':
       'Folgt dem hellen oder dunklen Modus dieses Geräts. Nur auf diesem Gerät gespeichert.',
   'Force Token Refresh': 'Token-Erneuerung erzwingen',
+  'free': 'kostenlos',
   'from {0}': 'von {0}',
   'from {0}{1}{2}': 'von {0}{1}{2}',
   'General': 'Allgemein',
@@ -544,6 +557,7 @@ const Map<String, String> stringsDe = {
   'Idle (sleep)': 'Ruhend (schläft)',
   'Idle breakdown ({0})': 'Leerlauf im Detail ({0})',
   'Idle gap': 'Leerlauf',
+  'Images': 'Bilder',
   'In progress': 'Wird ausgeführt',
   'In the catalog, not installed for this agent.':
       'Im Katalog, für diesen Agenten nicht installiert.',
@@ -681,6 +695,8 @@ const Map<String, String> stringsDe = {
   'Model failed': 'Modell fehlgeschlagen',
   'Model ID': 'Modell-ID',
   'Model linked': 'Modell verknüpft',
+  'Model linked, context set to {0}':
+      'Modell verknüpft, Kontext auf {0} gesetzt',
   'Model Name': 'Modellname',
   'Model OK': 'Modell in Ordnung',
   'Model unlinked': 'Modellverknüpfung aufgehoben',
@@ -757,6 +773,7 @@ const Map<String, String> stringsDe = {
   'No models configured': 'Keine Modelle eingerichtet',
   'No models configured yet — add models to a provider first.':
       'Noch keine Modelle eingerichtet – fügen Sie zuerst einem Anbieter Modelle hinzu.',
+  'No models installed yet': 'Noch keine Modelle installiert',
   'No notes': 'Keine Notizen',
   'No open tabs': 'Keine offenen Tabs',
   'No open tabs for this agent': 'Keine offenen Tabs für diesen Agenten',
@@ -782,6 +799,7 @@ const Map<String, String> stringsDe = {
   'None (unlink)': 'Keines (Verknüpfung aufheben)',
   'not a JSON object': 'kein JSON-Objekt',
   'Not configured': 'Nicht eingerichtet',
+  'not for agents': 'nicht für Agenten',
   'not required': 'nicht erforderlich',
   'Not set': 'Nicht gesetzt',
   'not set': 'nicht gesetzt',
@@ -797,6 +815,7 @@ const Map<String, String> stringsDe = {
       'Notizen, Tagebuch und frühere Aktionen – nur Auszüge aus dem Backend',
   'Notes: {0}': 'Notizen: {0}',
   'Nothing here yet.': 'Hier ist noch nichts.',
+  'Nothing matches.': 'Nichts passt dazu.',
   'Nothing scheduled for this agent. Tap + to create its first alarm.':
       'Für diesen Agenten ist nichts geplant. Tippen Sie auf +, um den ersten Alarm zu erstellen.',
   'Nothing to copy': 'Nichts zu kopieren',
@@ -841,6 +860,7 @@ const Map<String, String> stringsDe = {
   'Orbit shows all agents at work on one full screen. Open it with the round button at the top of the agent list.':
       'Orbit zeigt alle arbeitenden Agenten auf einem ganzen Bildschirm. Öffnen Sie es mit der runden Schaltfläche über der Agentenliste.',
   'Orbit': 'Orbit',
+  'Other': 'Andere',
   'Other values': 'Weitere Werte',
   'Output': 'Ausgabe',
   'Output tokens': 'Ausgabe-Tokens',
@@ -957,8 +977,11 @@ const Map<String, String> stringsDe = {
   'Register app': 'App registrieren',
   'Reminders and scheduled work beyond alarms — unavailable: no backend schedule API.':
       'Nicht verfügbar: Erinnerungen und geplante Arbeiten außer Alarmen. Das Backend hat keine API dafür.',
+  'Remove': 'Entfernen',
   'Remove "{0}" ({1}) from the registry? Installations on agents will remain but may stop working.':
       '„{0}“ ({1}) aus der Registry entfernen? Installationen bei Agenten bleiben bestehen, funktionieren aber möglicherweise nicht mehr.',
+  'Remove {0}': '{0} entfernen',
+  'Remove {0}?': '{0} entfernen?',
   'Rename': 'Umbenennen',
   'Rename Agent': 'Agent umbenennen',
   'Renews the note: the interaction counter resets to 0.':
@@ -1003,6 +1026,7 @@ const Map<String, String> stringsDe = {
   'Run started': 'Lauf gestartet',
   'Running': 'Läuft',
   'Running normally': 'Läuft normal',
+  'Running on this computer': 'Läuft auf diesem Computer',
   'Runs': 'Läufe',
   'Runtime': 'Laufzeit',
   'Runtime override': 'Laufzeit-Überschreibung',
@@ -1031,6 +1055,8 @@ const Map<String, String> stringsDe = {
   'Scheduled': 'Geplant',
   'Scope: {0}': 'Bereich: {0}',
   'Search': 'Suchen',
+  'Search by name or maker': 'Nach Name oder Hersteller suchen',
+  'Search your models': 'Eigene Modelle durchsuchen',
   'Searching with {0}': 'Sucht mit {0}',
   'Security': 'Sicherheit',
   'See Run activity for the latest run':
@@ -1057,12 +1083,15 @@ const Map<String, String> stringsDe = {
   'Settings were rejected': 'Die Einstellungen wurden abgelehnt',
   'Setup': 'Einrichtung',
   'Shelf limits': 'Grenzen des Regals',
+  'Show all': 'Alle zeigen',
   'Show older events ({0})': 'Ältere Ereignisse anzeigen ({0})',
   'Show the original words': 'Originaltext anzeigen',
   'Show the thinking of {0}': 'Gedanken von {0} anzeigen',
   'Show value': 'Wert anzeigen',
   'Show {0}': '{0} anzeigen',
   'shown': 'sichtbar',
+  'Shown in Orbit, not used by agents yet':
+      'In Orbit zu sehen, von Agenten noch nicht genutzt',
   'Shows the 1999 look or the Orbit view. Saved on this device only.':
       'Zeigt den 1999-Look oder die Orbit-Ansicht. Nur auf diesem Gerät gespeichert.',
   'Simulated Clock': 'Simulierte Uhr',
@@ -1235,6 +1264,8 @@ const Map<String, String> stringsDe = {
       'Dieser Passkey enthält keine Adresse. Geben Sie die tatsächliche IP bzw. den Host des Backends ein, um sich mit seinen Zugangsdaten zu verbinden.',
   "This passkey uses the placeholder address {0}, which can't be reached from here. Enter the backend's real IP/host to connect using its credentials.":
       'Dieser Passkey verwendet die Platzhalteradresse {0}, die von hier nicht erreichbar ist. Geben Sie die tatsächliche IP bzw. den Host des Backends ein, um sich mit seinen Zugangsdaten zu verbinden.',
+  'This server is too old to list models.':
+      'Dieser Server ist zu alt, um Modelle aufzulisten.',
   'This will decrypt all existing database files. The service will be temporarily unavailable during this process. Continue?':
       'Alle vorhandenen Datenbankdateien werden entschlüsselt. Der Dienst ist währenddessen vorübergehend nicht verfügbar. Fortfahren?',
   'This will encrypt all existing database files. The service will be temporarily unavailable during this process. Continue?':
@@ -1366,6 +1397,8 @@ const Map<String, String> stringsDe = {
       'Verwenden Sie durch Punkte getrennte Schlüssel, z. B. choices.0.message.content',
   'Use HS256, HS384 or HS512': 'Verwenden Sie HS256, HS384 oder HS512',
   'Use YYYY-MM-DD': 'Verwenden Sie JJJJ-MM-TT, z. B. 2026-01-31',
+  'Used by {0}, who cannot work until another model is chosen.':
+      'Wird von {0} genutzt. Weiter geht es dort erst mit einem anderen Modell.',
   'Used for every agent. Their thinking is sent to {0}.':
       'Wird für alle Agenten verwendet. Ihre Gedanken gehen an {0}.',
   'User': 'Benutzer',
@@ -1377,6 +1410,7 @@ const Map<String, String> stringsDe = {
   'Users': 'Benutzer',
   'Verify your password': 'Passwort überprüfen',
   'Version': 'Version',
+  'Video': 'Video',
   'View agent context': 'Agentenkontext anzeigen',
   'View alarms': 'Alarme anzeigen',
   'View full screen': 'Vollbild anzeigen',
@@ -1401,6 +1435,7 @@ const Map<String, String> stringsDe = {
   'World snapshot counts. {0}': 'Anzahlen der Weltmomentaufnahme. {0}',
   'World Status': 'Weltstatus',
   'World status pane, read only': 'Bereich „Weltstatus“, schreibgeschützt',
+  'Write models by hand': 'Modelle von Hand eintragen',
   'Write something': 'Etwas schreiben',
   'Write to': 'Schreiben an',
   'Write to {0}': 'An {0} schreiben',
@@ -1426,9 +1461,11 @@ const Map<String, String> stringsDe = {
       '{0}: "required" muss true oder false sein',
   '{0} ({1} enabled)': '{0} ({1} aktiviert)',
   '{0} ({1} models)': '{0} ({1} {1|Modell|Modelle})',
+  '{0} context': '{0} Kontext',
   '{0} copied to clipboard': '{0} in die Zwischenablage kopiert',
   '{0} deleted': '{0} gelöscht',
   '{0} earlier {0|step|steps}': '{0} {0|früherer Schritt|frühere Schritte}',
+  '{0} in, {1} out per million tokens': '{0} rein, {1} raus je Million Token',
   '{0} installed capabilities have stored settings a manifest change would leave unreconciled.':
       '{0} installierte Fähigkeiten haben gespeicherte Einstellungen, die nach einer Manifeständerung nicht abgeglichen würden.',
   '{0} is at work. Your words wait until it is done.':
@@ -1458,6 +1495,7 @@ const Map<String, String> stringsDe = {
   '{0} was denied access. Enter the address manually, use the other QR option, or paste a passkey instead.':
       '{0} hat keinen Zugriff erhalten. Geben Sie die Adresse manuell ein, nutzen Sie die andere QR-Option oder fügen Sie einen Passkey ein.',
   '{0} {0|agent|agents} not shown': '{0} {0|Agent|Agenten} nicht gezeigt',
+  '{0} {0|model|models}': '{0} {0|Modell|Modelle}',
   '{0} · via {1}': '{0} · über {1}',
   '{0}. Changed on server: {1}. Review before retrying.':
       '{0}. Auf dem Server geändert: {1}. Bitte vor dem erneuten Versuch prüfen.',

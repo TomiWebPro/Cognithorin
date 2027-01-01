@@ -202,7 +202,7 @@ void main() {
 
       expect(bodyFor('POST', '/agents'), {
         'name': 'Gamma',
-        'context_window': 4096,
+        'context_window': 1000000,
         'max_past_actions': 15,
         'agent_can_change_max_past_actions': false,
         'show_time': true,

@@ -498,7 +498,8 @@ class OrbitEngine {
       if (tight) {
         s
           .._xTo = side * wide * (outer ? .42 : .27)
-          .._yTo = low - 5 + (outer ? .62 : .5);
+          // Above the line of text over the place to write, name included.
+          .._yTo = low - 5 + (outer ? 96 : 84) / scale;
       } else {
         final inner = math.max(.29 * wide, 280 / scale + .9);
         s

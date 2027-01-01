@@ -1,10 +1,6 @@
 /// Regression coverage for the Add-Agent dialog's model pickers: a long
 /// `provider::model` ref must stay inside the field at narrow widths / large
-/// text scaling. With the default `isExpanded: false` the closed dropdown laid
-/// its selected item out at intrinsic width inside an unconstrained Row, so a
-/// long ref threw `A RenderFlex overflowed ... on the right` and its name was
-/// clipped/unreadable — the user could not confirm which model they were about
-/// to link. Hermetic [FakeHttp] widget tests; no socket, plugin or timer.
+/// text scaling, both there and in the list it is chosen from. Hermetic [FakeHttp] widget tests; no socket, plugin or timer.
 library;
 
 import 'package:cognithor_frontend/services/api_service/api_client.dart';
@@ -38,7 +34,6 @@ void main() {
   // wrap and its intrinsic width far exceeds a 320dp phone's dialog field.
   const longModel =
       'an-extremely-long-model-identifier-that-never-wraps-anywhere-0123456789';
-  final longRef = 'Acme::$longModel';
 
   late FakeHttp fake;
   late ApiClient apiClient;
@@ -61,7 +56,7 @@ void main() {
   }
 
   testWidgets(
-      'Add-Agent model dropdowns keep a long ref inside the field on a '
+      'Add-Agent model fields keep a long ref inside the field on a '
       'narrow screen', (tester) async {
     await tester.binding.setSurfaceSize(const Size(320, 800));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -99,27 +94,22 @@ void main() {
       await tester.tap(find.text('Add Agent'));
       await settle(tester);
 
-      final dropdowns = find.byType(DropdownButtonFormField<String>);
-      expect(dropdowns, findsNWidgets(2),
-          reason: 'the Add-Agent dialog exposes Primary + Backup model pickers');
-
-      // Select the long ref in both pickers. The menu item is the only
-      // DropdownMenuItem with that text, so it is unambiguous even after the
-      // first picker's closed field starts showing the same ref.
-      for (final index in [0, 1]) {
-        await tester.ensureVisible(dropdowns.at(index));
+      // Each field opens the list of models, where the long one is picked.
+      for (final label in ['Primary Model', 'Backup Model']) {
+        final field = find.widgetWithText(InputDecorator, label);
+        expect(field, findsOneWidget);
+        await tester.ensureVisible(field);
         await settle(tester);
-        await tester.tap(dropdowns.at(index));
+        await tester.tap(field);
         await settle(tester);
-        await tester.tap(
-            find.widgetWithText(DropdownMenuItem<String>, longRef).last);
+        await tester.tap(find.widgetWithText(ListTile, longModel));
         await settle(tester);
       }
 
       expect(tester.takeException(), isNull,
           reason: 'a long model ref must not overflow the Add-Agent dialog');
       // Both closed fields show the chosen ref without throwing.
-      expect(find.text(longRef), findsNWidgets(2));
+      expect(find.text('Acme — $longModel'), findsNWidgets(2));
     });
   });
 }

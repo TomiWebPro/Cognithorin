@@ -72,7 +72,8 @@ class ProviderService {
   /// on the same computer as the backend.
   Future<List<LocalService>> getLocalServices() async => [
         for (final e in await _client.getList('/local-services'))
-          LocalService.fromJson(e as Map<String, dynamic>),
+          if (e is Map<String, dynamic> && e['id'] is String && e['label'] is String)
+            LocalService.fromJson(e),
       ];
 
   /// `POST /local-services/{id}/connect`: makes one of them a provider, or adds

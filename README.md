@@ -72,6 +72,13 @@ chosen appearance back.
 - **1999 look**: the whole app in that look. It lives in
   `lib/theme/theme_1999.dart` and `lib/dashboard/cast_poster.dart`, its fonts and
   their licence in `assets/re1999/`.
+- **Find models**: in Settings, Models, the list of what each provider offers
+  right now, the most used first, with a short description, context and price.
+  It can be searched and filtered by what a model makes (chat, images, video,
+  audio) and by its size (flagship, 2nd flagship, Flash, Flash-Lite); one tap
+  adds or removes a model. The same list opens wherever an agent gets a model,
+  also from the model's name in Orbit. Programs such as Ollama or LM Studio that
+  run on the backend's computer are found and connected there as well.
 - **Orbit**: a full-screen view of all agents at work, opened with the round
   button above the agent list. Each agent is a strand twisting around the middle
   of the screen; thickness, brightness and calm follow the size of its model,

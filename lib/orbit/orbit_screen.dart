@@ -6,8 +6,13 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
 import '../dashboard/agent_world_screen.dart';
+import '../dashboard/error_copy.dart';
 import '../l10n/l10n.dart';
+import '../models/model_browser.dart';
+import '../services/api_service/agent_service.dart';
 import '../services/api_service/api_client.dart';
+import '../services/api_service/models.dart';
+import '../services/api_service/provider_service.dart';
 import 'orbit_bar.dart';
 import 'orbit_choices.dart';
 import 'orbit_composer.dart';
@@ -241,6 +246,7 @@ class _OrbitScreenState extends State<OrbitScreen>
     );
     return base.copyWith(
       scaffoldBackgroundColor: Colors.black,
+      dialogTheme: const DialogThemeData(backgroundColor: Color(0xFF121213)),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: SegmentedButton.styleFrom(
           selectedBackgroundColor: const Color(0xFFE6E5E2),
@@ -250,6 +256,37 @@ class _OrbitScreenState extends State<OrbitScreen>
       ),
     );
   }();
+
+  /// The agent works with the new model from its next run on, at the latest; its
+  /// strand takes the colour of the new maker.
+  Future<void> _chooseModel(BuildContext context, AgentRecord agent) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    try {
+      final service = ProviderService(widget.apiClient);
+      final providers = await service.getProviders();
+      if (!context.mounted) return;
+      final choice = await showModelBrowser(
+        context,
+        service: service,
+        providers: providers,
+        choose: true,
+        current: agent.modelRef,
+        usedBy: (ref) => [
+          for (final a in _feed.agents)
+            if (a.modelRef == ref) a.name,
+        ],
+      );
+      if (choice == null) return;
+      final holds = choice.context;
+      await AgentService(widget.apiClient).updateAgent(agent.agentId, {
+        'model_ref': choice.ref,
+        if (holds != null && holds < agent.contextWindow)
+          'context_window': holds,
+      });
+    } catch (error) {
+      messenger?.showSnackBar(SnackBar(content: Text(humanErrorCopy(error))));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -461,6 +498,7 @@ class _OrbitScreenState extends State<OrbitScreen>
                         key: ValueKey(id),
                         name: agent.name,
                         model: (agent.modelRef ?? '').split('::').last,
+                        onModel: (context) => _chooseModel(context, agent),
                         color: _colorOf(agent.agentId),
                         trail: _feed.trail(agent.agentId),
                         nameOf: _feed.nameOf,
