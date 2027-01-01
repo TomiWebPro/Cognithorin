@@ -6,6 +6,7 @@ import '../../services/api_service/api_client.dart';
 import '../../services/api_service/settings_service.dart';
 import '../../services/backend_service.dart';
 import '../../onboarding_screens/connect_screen.dart';
+import '../experimental_mode_card.dart';
 import '../test_result_format.dart';
 
 class ConnectionTab extends StatefulWidget {
@@ -966,6 +967,8 @@ class _ConnectionTabState extends State<ConnectionTab> {
             ),
           ),
         ],
+        const SizedBox(height: 12),
+        const ExperimentalModeCard(),
       ],
     );
   }

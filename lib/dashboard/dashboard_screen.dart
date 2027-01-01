@@ -18,7 +18,9 @@ import '../reuseable_widgets/shimmer_widget.dart';
 import '../reuseable_widgets/state_announcer.dart';
 import '../settings/settings_screen.dart';
 import '../theme/theme.dart';
+import '../theme/theme_1999.dart';
 import 'agent_card.dart';
+import 'cast_poster.dart';
 import 'friendly_error.dart';
 import 'stats_screen.dart';
 
@@ -2036,6 +2038,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final poster = Theme1999.isActive(context);
     return Scaffold(
       appBar: AppBar(
         title: Column(
@@ -2247,9 +2250,19 @@ class _DashboardScreenState extends State<DashboardScreen> {
                         // list and this screen's own refreshable empty state.
                         physics: const AlwaysScrollableScrollPhysics(),
                         padding: const EdgeInsets.only(top: 8, bottom: 24),
-                        itemCount: _runtimes.length,
+                        itemCount: _runtimes.length + (poster ? 1 : 0),
                         itemBuilder: (context, index) {
-                          final r = _runtimes[index];
+                          if (poster && index == 0) {
+                            return CastPoster(
+                              names: [
+                                for (final r in _runtimes) r.agent.name,
+                              ],
+                              active: _runtimes
+                                  .where((r) => r.agent.status == 'active')
+                                  .length,
+                            );
+                          }
+                          final r = _runtimes[index - (poster ? 1 : 0)];
                           return AgentCard(
                             runtime: r,
                             onStatusChange: _setAgentStatus,

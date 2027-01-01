@@ -7,7 +7,9 @@ import 'onboarding_screens/connect_screen.dart';
 import 'reuseable_widgets/error_with_retry.dart';
 import 'dashboard/dashboard_screen.dart';
 import 'dashboard/friendly_error.dart';
+import 'theme/experimental_mode.dart';
 import 'theme/theme.dart';
+import 'theme/theme_1999.dart';
 
 void main() {
   runApp(const MyApp());
@@ -93,8 +95,12 @@ class _MyAppState extends State<MyApp> {
     _backendService.onReconnected = () {
       if (mounted) setState(() {});
     };
+    ExperimentalMode.instance.addListener(_onExperimentalModeChanged);
+    ExperimentalMode.instance.load();
     _init();
   }
+
+  void _onExperimentalModeChanged() => setState(() {});
 
   void _onConnectionChanged() {
     // `tryConnect` emits `connecting` at the start of every (re)connection
@@ -582,6 +588,7 @@ class _MyAppState extends State<MyApp> {
 
   @override
   void dispose() {
+    ExperimentalMode.instance.removeListener(_onExperimentalModeChanged);
     _backendService.removeListener(_onConnectionChanged);
     _backendService.disconnect();
     super.dispose();
@@ -589,13 +596,17 @@ class _MyAppState extends State<MyApp> {
 
   @override
   Widget build(BuildContext context) {
+    final experimental = ExperimentalMode.instance.value;
     return MaterialApp(
       title: 'Cognithor',
       navigatorKey: _navigatorKey,
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
-      darkTheme: AppTheme.dark,
+      // The 1999 look is one dark room in both system modes.
+      theme: experimental ? Theme1999.data : AppTheme.light,
+      darkTheme: experimental ? Theme1999.data : AppTheme.dark,
       themeMode: ThemeMode.system,
+      builder: (context, child) =>
+          FilmLayer1999(enabled: experimental, child: child!),
       home: !_ready
           ? const Scaffold(
               body: Center(child: CircularProgressIndicator()),

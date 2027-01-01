@@ -93,12 +93,18 @@ abstract final class AppTheme {
   /// replaces; this is a *new* token, not a change to [disabledContentAlpha].
   static const double disabledLabelAlpha = 0.6;
 
-  static ThemeData _build(Brightness brightness) {
-    final colorScheme = ColorScheme.fromSeed(
-      seedColor: _seedColor,
-      brightness: brightness,
-    );
+  static ThemeData _build(Brightness brightness) => fromScheme(
+        ColorScheme.fromSeed(seedColor: _seedColor, brightness: brightness),
+      );
 
+  /// Builds the app's component themes from any [colorScheme].
+  ///
+  /// The default look uses the seeded scheme; the experimental 1999 look passes
+  /// its own scheme and type so both share every state and tap-target rule.
+  static ThemeData fromScheme(
+    ColorScheme colorScheme, {
+    TextTheme textTheme = AppTypography.textTheme,
+  }) {
     return ThemeData(
       colorScheme: colorScheme,
       useMaterial3: true,
@@ -136,10 +142,10 @@ abstract final class AppTheme {
           borderRadius: BorderRadius.circular(AppSpacing.radiusLg),
           side: BorderSide(color: colorScheme.outlineVariant),
         ),
-        titleTextStyle: AppTypography.textTheme.titleLarge?.copyWith(
+        titleTextStyle: textTheme.titleLarge?.copyWith(
           color: colorScheme.onSurface,
         ),
-        contentTextStyle: AppTypography.textTheme.bodyMedium?.copyWith(
+        contentTextStyle: textTheme.bodyMedium?.copyWith(
           color: colorScheme.onSurfaceVariant,
         ),
       ),
@@ -219,7 +225,7 @@ abstract final class AppTheme {
         overlayColor:
             WidgetStatePropertyAll(colorScheme.primary.withValues(alpha: 0.12)),
       ),
-      textTheme: AppTypography.textTheme,
+      textTheme: textTheme,
       // Progress indicators inherit themed colours instead of falling back to
       // the default accent, and get a visible track in both themes.
       progressIndicatorTheme: ProgressIndicatorThemeData(
@@ -231,7 +237,7 @@ abstract final class AppTheme {
       // SnackBar colour. Screens with bespoke feedback can still override it.
       snackBarTheme: SnackBarThemeData(
         backgroundColor: colorScheme.inverseSurface,
-        contentTextStyle: AppTypography.textTheme.bodyMedium?.copyWith(
+        contentTextStyle: textTheme.bodyMedium?.copyWith(
           color: colorScheme.onInverseSurface,
         ),
         closeIconColor: colorScheme.onInverseSurface,
@@ -257,8 +263,8 @@ abstract final class AppTheme {
       // already inherit the same `labelLarge` token via `textTheme` above, so
       // only their selected checkmark needs an explicit on-container colour.
       tabBarTheme: TabBarThemeData(
-        labelStyle: AppTypography.textTheme.labelLarge,
-        unselectedLabelStyle: AppTypography.textTheme.labelLarge,
+        labelStyle: textTheme.labelLarge,
+        unselectedLabelStyle: textTheme.labelLarge,
         labelColor: colorScheme.primary,
         unselectedLabelColor: colorScheme.onSurfaceVariant,
         indicatorColor: colorScheme.primary,
@@ -281,7 +287,7 @@ abstract final class AppTheme {
           horizontal: AppSpacing.sm,
           vertical: AppSpacing.xs,
         ),
-        textStyle: AppTypography.textTheme.bodySmall?.copyWith(
+        textStyle: textTheme.bodySmall?.copyWith(
           color: colorScheme.onInverseSurface,
         ),
       ),
@@ -294,22 +300,22 @@ abstract final class AppTheme {
       // its own `labelStyle`/`border`/`contentPadding` (e.g. AppTextField)
       // still wins, so bespoke and shared fields are unaffected.
       inputDecorationTheme: InputDecorationTheme(
-        labelStyle: AppTypography.textTheme.bodyMedium?.copyWith(
+        labelStyle: textTheme.bodyMedium?.copyWith(
           color: colorScheme.onSurfaceVariant,
         ),
-        floatingLabelStyle: AppTypography.textTheme.bodyMedium?.copyWith(
+        floatingLabelStyle: textTheme.bodyMedium?.copyWith(
           color: colorScheme.primary,
         ),
-        hintStyle: AppTypography.textTheme.bodyMedium?.copyWith(
+        hintStyle: textTheme.bodyMedium?.copyWith(
           color: colorScheme.onSurfaceVariant,
         ),
-        helperStyle: AppTypography.textTheme.labelSmall?.copyWith(
+        helperStyle: textTheme.labelSmall?.copyWith(
           color: colorScheme.onSurfaceVariant,
         ),
-        errorStyle: AppTypography.textTheme.labelSmall?.copyWith(
+        errorStyle: textTheme.labelSmall?.copyWith(
           color: colorScheme.error,
         ),
-        counterStyle: AppTypography.textTheme.labelSmall?.copyWith(
+        counterStyle: textTheme.labelSmall?.copyWith(
           color: colorScheme.onSurfaceVariant,
         ),
         // Roomy inset that supports a >= 48dp target without pinning raw pixel
