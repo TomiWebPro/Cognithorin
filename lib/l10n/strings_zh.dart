@@ -20,7 +20,7 @@ const Map<String, String> stringsZh = {
   'A key is stored. Leave empty to keep it, or enter a new key to rotate it.':
       '已保存密钥。留空则保留，输入新密钥则替换。',
   'A light model from each agent\'s own provider puts its thinking into plain sentences and small diagrams. This uses your account there. When off, fixed rules do it for free.':
-      '由每个智能体自己平台上的轻量模型，把它的思考改写成大白话和小图示。这会用到你在该平台的账户额度。关闭时由固定规则免费完成。',
+      '由智能体所在平台的轻量模型，把思考改写得浅显易懂，并配上小图。会用到你在该平台的额度；关闭后，由固定规则改写，不收费用。',
   'A value was not in the expected format. Please check it and try again.':
       '某个值的格式不正确。请检查后重试。',
   'Account': '账户',
@@ -73,7 +73,7 @@ const Map<String, String> stringsZh = {
   'Agent {0} details': '智能体 {0} 的详情',
   'Agent {0}, {1}': '智能体 {0}，{1}',
   'Agent-time alarms fire against this clock': '按智能体时间设置的闹钟以此时钟为准',
-  'Agents twisting together': '一起缠绕的智能体',
+  'Agents twisting together': '相绕的智能体',
   'Agents': '智能体',
   'Agents: {0}': '智能体：{0}',
   'Agents: {0} of {1} active': '智能体：{0}/{1} 活跃',
@@ -89,7 +89,7 @@ const Map<String, String> stringsZh = {
   'All fields hidden by the backend': '所有字段都被后端隐藏',
   'Allow unencrypted connection to this local backend': '允许以未加密方式连接此本地后端',
   'Any more fly beside them as comets, the lightest model first.':
-      '超出的会变成彗星在旁边飞，模型最轻的先当彗星。',
+      '其余的以彗星相伴，轻量模型优先。',
   'Any positive number (e.g. 0.001 or 500)': '任意正数（例如 0.001 或 500）',
   'API error: {0}': 'API 错误：{0}',
   'API Key': 'API 密钥',
@@ -179,7 +179,7 @@ const Map<String, String> stringsZh = {
   'Built-in apps are auto-discovered; use + to register a custom app':
       '内置应用会自动发现；用 + 注册自定义应用',
   'By names like Flash, Mini or Haiku first, then by price.':
-      '先看名字里有没有 Flash、Mini、Haiku 这类字样，再看价格。',
+      '先看名称里有无 Flash、Mini、Haiku 等字样，再比价格。',
   'Camera access was denied. Enable camera permission in your device settings to scan QR codes.':
       '相机权限被拒绝。请在设备设置中开启相机权限，以便扫描二维码。',
   'Camera error: {0}': '相机错误：{0}',
@@ -357,7 +357,7 @@ const Map<String, String> stringsZh = {
   'Diary entry for {0}, {1}, read only': '{0} 的日记，{1}，只读',
   'Diary Tab': '日记标签页',
   'Diary: {0}': '日记：{0}',
-  'Did not work: {0}': '没有成功：{0}',
+  'Did not work: {0}': '未能完成：{0}',
   'Directory': '目录',
   'Disable streaming': '关闭流式传输',
   'Disabled': '未启用',
@@ -602,7 +602,7 @@ const Map<String, String> stringsZh = {
   'Metric': '指标',
   'Min 8 chars, with upper, lower and digit.': '至少 8 个字符，包含大写、小写字母和数字。',
   'missing required settings: {0}': '缺少必填设置：{0}',
-  'Model for plain words': '用来改写的模型',
+  'Model for plain words': '改写所用的模型',
   'Model': '模型',
   'Model "{0}" needs a model ID': '模型“{0}”需要模型 ID',
   'Model failed': '模型测试失败',
@@ -635,9 +635,9 @@ const Map<String, String> stringsZh = {
   'new {0}': '新消息 {0}',
   'new {0} → {1}': '新消息 {0} → {1}',
   'No active agents yet. Create or resume one to see it here.':
-      '还没有活跃的智能体。创建或恢复一个，就会出现在这里。',
+      '暂时没有活跃的智能体，新建或恢复后，会在这里出现。',
   'No light model could be used here, so fixed rules do the wording.':
-      '这里没有可用的轻量模型，所以由固定规则来改写。',
+      '暂无可用的轻量模型，现由固定规则改写。',
   'No': '否',
   'No active router — agent requests fall back to the first provider in the backend list.':
       '没有指定路由提供商，智能体请求会使用后端列表中的第一个提供商。',
@@ -745,7 +745,7 @@ const Map<String, String> stringsZh = {
   'Optional — derived from the name if left empty': '可选，留空则根据名称生成',
   'options: {0}': '选项：{0}',
   'Orbit shows all agents at work on one full screen. Open it with the round button at the top of the agent list.':
-      '星轨用一整屏显示所有正在工作的智能体。点智能体列表顶部的圆形按钮打开。',
+      '星轨以一整屏呈现工作中的智能体。点智能体列表顶部的圆形按钮，即可进入。',
   'Orbit': '星轨',
   'Other values': '其他值',
   'Output': '输出',
@@ -801,7 +801,7 @@ const Map<String, String> stringsZh = {
   'Placeholders: \${model}, \${messages_json}, \${temperature}, \${max_tokens}, \${system_prompt} (optional — extracts system messages when present). Escape a literal \$ as \$\$.':
       '占位符：\${model}、\${messages_json}、\${temperature}、\${max_tokens}、\${system_prompt}（可选，有系统消息时会提取）。要输入 \$ 请写 \$\$。',
   'Plain groups, blue controls, the system font.': '简洁分组、蓝色控件、系统字体。',
-  'Plain words by a light model': '用轻量模型改写成大白话',
+  'Plain words by a light model': '用轻量模型改写思考',
   'Plain-text sign-in is blocked for this public address. Use an HTTPS backend URL, or connect to a local-network backend.':
       '此公网地址禁止明文登录。请使用 HTTPS 后端地址，或连接局域网内的后端。',
   'Plain-text sign-in to this local backend requires the "{0}" option.':
@@ -823,7 +823,7 @@ const Map<String, String> stringsZh = {
   'Provider OK': '提供商正常',
   'Provider: {0}': '提供商：{0}',
   'Providers': '提供商',
-  'Put into plain words by {0}': '由 {0} 改写成大白话',
+  'Put into plain words by {0}': '由 {0} 改写',
   'quarantined — not executable': '已隔离，不可执行',
   'Ratio must be greater than 0': '比率必须大于 0',
   'Read': '读取',
@@ -928,7 +928,7 @@ const Map<String, String> stringsZh = {
   'Send': '发送',
   'Send and read agent mail and chat as this agent, through the same backend path the agent itself uses. Delivery status and the resulting world changes are shown with each message.':
       '以此智能体的身份收发邮件和聊天，走的是智能体自己使用的后端路径。每条消息都会显示送达状态和由此产生的世界变化。',
-  'Sent a message': '发了一条消息',
+  'Sent a message': '发出一条消息',
   'Sent': '已发送',
   'Server returned status {0}': '服务器返回状态 {0}',
   'Server Time': '服务器时间',
@@ -936,7 +936,7 @@ const Map<String, String> stringsZh = {
   'session only': '仅本次会话',
   'Set': '已设置',
   'set (value hidden)': '已设置（内容隐藏）',
-  'Setting an alarm': '正在设提醒',
+  'Setting an alarm': '正在设置提醒',
   'Settings': '设置',
   'Settings for {0}': '{0} 的设置',
   'Settings loaded': '设置已加载',
@@ -945,7 +945,7 @@ const Map<String, String> stringsZh = {
   'Setup': '初始设置',
   'Shelf limits': '能力架的限制',
   'Show older events ({0})': '显示更早的事件（{0}）',
-  'Show the original words': '查看原话',
+  'Show the original words': '查看原文',
   'Show the thinking of {0}': '查看 {0} 的思考',
   'Show value': '显示内容',
   'Show {0}': '显示{0}',
@@ -958,7 +958,7 @@ const Map<String, String> stringsZh = {
   'Sleeping — wakes automatically when an alarm fires': '休眠中，闹钟响起时自动唤醒',
   'Something went wrong while loading this from the backend. Check the connection and try again.':
       '从后端加载时出错。请检查连接后重试。',
-  'Something went wrong': '出了点问题',
+  'Something went wrong': '出了一点问题',
   'Something went wrong. Please try again.': '出了点问题。请重试。',
   'Source missing': '来源缺失',
   'Source missing: {0}': '来源缺失：{0}',
@@ -983,7 +983,7 @@ const Map<String, String> stringsZh = {
   'Stored settings are retained but cannot be inspected without the source.':
       '已保存的设置会保留，但没有来源就无法查看。',
   'Stored URL': '已保存的网址',
-  'Strands made of': '链条的材质',
+  'Strands made of': '链条质感',
   'Streaming': '流式传输',
   'Subject': '主题',
   'Success': '成功',
@@ -998,7 +998,7 @@ const Map<String, String> stringsZh = {
   'Tabs the agent currently has open': '智能体当前打开的标签页',
   'Taking the next step': '正在进行下一步',
   'Tap a ball to follow its thinking. Tap anywhere else for settings and the way back.':
-      '点小球看它在想什么，点其他地方打开设置和返回。',
+      '轻点小球，看它此刻所想；点别处，可设置或返回。',
   'Template must produce valid JSON after substitution': '模板替换后必须是有效的 JSON',
   'Test': '测试',
   'Test Connection': '测试连接',
@@ -1015,7 +1015,7 @@ const Map<String, String> stringsZh = {
   'The agent has not saved a context yet.': '此智能体还没有保存过上下文。',
   'The agent has not written a diary entry yet.': '此智能体还没有写过日记。',
   'The agents as strands winding around each other. Lines between two strands are messages.':
-      '智能体像链条一样互相缠绕，两条链之间的连线是消息。',
+      '智能体如链条相互缠绕，两链之间的连线是消息。',
   'The app as it comes.': '应用原本的样子。',
   'The backend address is invalid. Check the host and port.':
       '后端地址无效。请检查主机名和端口。',
@@ -1046,7 +1046,7 @@ const Map<String, String> stringsZh = {
   'The camera is not ready yet. Please try again.': '相机尚未就绪。请重试。',
   'The camera scanner': '相机扫描',
   'The file picker': '文件选择器',
-  'The list of models could not be read.': '无法读取模型列表。',
+  'The list of models could not be read.': '模型列表暂时无法读取。',
   'The request could not be completed right now. Please try again.':
       '目前无法完成请求。请重试。',
   'The request could not be completed. Please try again.': '请求无法完成。请重试。',
@@ -1056,14 +1056,14 @@ const Map<String, String> stringsZh = {
   'The saved session key no longer matches this backend. Reconnect in Settings › Connection, then try again.':
       '保存的会话密钥与此后端不再匹配。请在“设置 › 连接”中重新连接，然后重试。',
   'The server had a problem. Please try again shortly.': '服务器出了问题。请稍后再试。',
-  'The server is not responding. Trying again…': '服务器没有响应，正在重试…',
+  'The server is not responding. Trying again…': '服务器暂无响应，正在重试…',
   'the stored configuration will be removed': '已保存的配置将被删除',
   'The usual purple with lit edges and depth.': '熟悉的紫色，加上亮边和层次感。',
   'Thinking': '思考中',
   'This account is not allowed to read that from the backend (403).':
       '此账户无权从后端读取该内容（403）。',
   'This agent has no installed capabilities.': '此智能体没有安装任何能力。',
-  'This agent has not worked on anything yet.': '这个智能体还没有做过任何工作。',
+  'This agent has not worked on anything yet.': '这个智能体还没有开始工作。',
   'This app declares no configurable fields, so there is no form to edit.':
       '此应用没有声明可配置字段，因此没有可编辑的表单。',
   'This app has no configurable settings': '此应用没有可配置的设置',
@@ -1090,7 +1090,7 @@ const Map<String, String> stringsZh = {
   'This will encrypt all existing database files. The service will be temporarily unavailable during this process. Continue?':
       '将加密所有现有数据库文件。过程中服务会暂时不可用。是否继续？',
   'Thought it over. This model keeps its thinking to itself.':
-      '想了一遍。这个模型不公开它的思考内容。',
+      '已经想过，只是这个模型不公开思考过程。',
   'Thoughts': '思考',
   'Thread (optional — blank starts a new thread)': '会话串（可选，留空则新建）',
   'Time': '时间',
@@ -1182,8 +1182,8 @@ const Map<String, String> stringsZh = {
   'Unsupported type: {0} — read-only': '不支持的类型：{0}，只读',
   'unsupported: {0}': '不支持：{0}',
   'Untitled note': '无标题笔记',
-  'Up to 3': '最多 3 个',
-  'Up to 4': '最多 4 个',
+  'Up to 3': '至多 3 个',
+  'Up to 4': '至多 4 个',
   'Up to {0} excerpts; agent can change the limit': '最多 {0} 条摘录，智能体可以更改上限',
   'Up to {0} excerpts; agent cannot change the limit': '最多 {0} 条摘录，智能体不能更改上限',
   'Updated': '更新时间',
@@ -1203,7 +1203,7 @@ const Map<String, String> stringsZh = {
   'Use HS256, HS384 or HS512': '请使用 HS256、HS384 或 HS512',
   'Use YYYY-MM-DD': '请使用 YYYY-MM-DD 格式',
   'Used for every agent. Their thinking is sent to {0}.':
-      '用于所有智能体，它们的思考内容会发送给 {0}。',
+      '所有智能体都会用它，思考内容将发送给 {0}。',
   'User': '用户',
   'user': '用户',
   'User {0} created': '已创建用户 {0}',
@@ -1277,7 +1277,7 @@ const Map<String, String> stringsZh = {
   '{0} tokens: no data': '{0} token：没有数据',
   '{0} was denied access. Enter the address manually, use the other QR option, or paste a passkey instead.':
       '{0}没有访问权限。请手动输入地址、改用另一种二维码方式，或粘贴 passkey。',
-  '{0} {0|agent|agents} not shown': '还有 {0} 个智能体没有显示',
+  '{0} {0|agent|agents} not shown': '另有 {0} 个智能体未显示',
   '{0} · via {1}': '{0} · 通过 {1}',
   '{0}. Changed on server: {1}. Review before retrying.':
       '{0}。服务器上已更改：{1}。请检查后重试。',
