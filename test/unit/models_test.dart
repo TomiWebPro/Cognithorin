@@ -107,8 +107,8 @@ void main() {
     test('constructor defaults', () {
       final agent = AgentRecord(agentId: 'a1', name: 'Alpha');
 
-      expect(agent.contextWindow, 4096);
-      expect(agent.maxPastActions, 15);
+      expect(agent.contextWindow, 1000000);
+      expect(agent.maxPastActions, 2000);
       expect(agent.showContextWindow, isTrue);
       expect(agent.showNotes, isTrue);
       expect(agent.showDiary, isTrue);
@@ -231,7 +231,7 @@ void main() {
       expect(runtime.openTabs, hasLength(1));
       expect(runtime.installedAppsCount, 10);
       expect(runtime.enabledAppsCount, 6);
-      expect(runtime.contextWindow, 4096);
+      expect(runtime.contextWindow, 1000000);
     });
 
     test('fromJson handles an empty payload without throwing', () {
@@ -242,7 +242,7 @@ void main() {
       expect(runtime.notes, isEmpty);
       expect(runtime.alarms, isEmpty);
       expect(runtime.openTabs, isEmpty);
-      expect(runtime.contextWindow, 4096);
+      expect(runtime.contextWindow, 1000000);
     });
   });
 
@@ -521,7 +521,7 @@ void main() {
       expect(full.showContextWindow, isTrue);
 
       final bare = AgentRecord.fromJson({});
-      expect(bare.maxPastActions, 15);
+      expect(bare.maxPastActions, 2000);
       expect(bare.agentCanChangeMaxPastActions, isFalse);
       expect(bare.modelRef, isNull);
       expect(bare.backupModelRef, isNull);

@@ -393,10 +393,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
         id: _rawInt(a, 'id'),
         agentId: _rawString(a, 'agent_id') ?? '',
         name: _rawString(a, 'name') ?? '',
-        contextWindow: _rawInt(a, 'context_window') ?? 4096,
+        contextWindow: _rawInt(a, 'context_window') ?? 1000000,
         modelRef: _rawString(a, 'model_ref'),
         backupModelRef: _rawString(a, 'backup_model_ref'),
-        maxPastActions: _rawInt(a, 'max_past_actions') ?? 15,
+        maxPastActions: _rawInt(a, 'max_past_actions') ?? 2000,
         agentCanChangeMaxPastActions: _rawBool(
           a,
           'agent_can_change_max_past_actions',
@@ -458,7 +458,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       ],
       installedAppsCount: _rawInt(json, 'installed_apps_count') ?? 0,
       enabledAppsCount: _rawInt(json, 'enabled_apps_count') ?? 0,
-      contextWindow: _rawInt(json, 'context_window') ?? 4096,
+      contextWindow: _rawInt(json, 'context_window') ?? 1000000,
     );
   }
 

@@ -636,8 +636,8 @@ class _SettingsScreenState extends State<SettingsScreen>
     // intentionally left out of the payload and the backend applies defaults.)
     final formKey = GlobalKey<FormState>();
     final nameCtrl = TextEditingController();
-    final cwCtrl = TextEditingController(text: '4096');
-    final paCtrl = TextEditingController(text: '15');
+    final cwCtrl = TextEditingController(text: '1000000');
+    final paCtrl = TextEditingController(text: '2000');
 
     // Reuse the same "provider::model" refs the link dialog builds, so a model
     // picked here is exactly what the Agents tab would have stored later.
@@ -839,8 +839,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                     : () async {
                         if (!formKey.currentState!.validate()) return;
                         final name = nameCtrl.text.trim();
-                        final cw = int.tryParse(cwCtrl.text.trim()) ?? 4096;
-                        final pa = int.tryParse(paCtrl.text.trim()) ?? 15;
+                        final cw = int.tryParse(cwCtrl.text.trim()) ?? 1000000;
+                        final pa = int.tryParse(paCtrl.text.trim()) ?? 2000;
                         final primaryRef = primaryModel.isEmpty
                             ? null
                             : primaryModel;
