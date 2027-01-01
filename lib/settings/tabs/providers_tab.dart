@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../l10n/l10n.dart';
 import '../../services/api_service/models.dart';
 import '../../services/api_service/provider_service.dart';
 import '../test_result_format.dart';
@@ -63,11 +64,11 @@ class ProvidersTab extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('No providers configured'),
+            Text(tr('No providers configured')),
             const SizedBox(height: 12),
             FilledButton.icon(
               icon: const Icon(Icons.add),
-              label: const Text('Add Provider'),
+              label: Text(tr('Add Provider')),
               onPressed: onAdd,
             ),
           ],
@@ -114,22 +115,17 @@ class ProvidersTab extends StatelessWidget {
                           children: [
                             Text(
                               activeRouter == null
-                                  ? 'No active router — agent requests fall '
-                                      'back to the first provider in the '
-                                      'backend list.'
-                                  : 'Active router: $activeRouter. The backend '
-                                      'routes through the first provider with '
-                                      'an active model (or marked active), by '
-                                      'name.',
+                                  ? tr('No active router — agent requests fall back to the first provider in the backend list.')
+                                  : tr('Active router: {0}. The backend routes through the first provider with an active model (or marked active), by name.', [activeRouter]),
                               style: const TextStyle(fontSize: 12),
                             ),
                             if (activeModelNames.isNotEmpty)
                               Padding(
                                 padding: const EdgeInsets.only(top: 6),
                                 child: Text(
-                                  'Active model'
-                                  '${activeModelNames.length == 1 ? '' : 's'}: '
-                                  '${activeModelNames.join(', ')}',
+                                  activeModelNames.length == 1
+                                      ? tr('Active model: {0}', activeModelNames)
+                                      : tr('Active models: {0}', [activeModelNames.join(', ')]),
                                   style: const TextStyle(
                                       fontSize: 11,
                                       color: Colors.green),
@@ -141,8 +137,8 @@ class ProvidersTab extends StatelessWidget {
                                 onPressed: () => onManageModels(routerTarget),
                                 icon: const Icon(Icons.tune, size: 16),
                                 label: Text(activeRouter == null
-                                    ? 'Choose a model'
-                                    : 'Manage routing'),
+                                    ? tr('Choose a model')
+                                    : tr('Manage routing')),
                               ),
                             ),
                           ],
@@ -178,7 +174,7 @@ class ProvidersTab extends StatelessWidget {
                           color: Colors.green.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(4),
                         ),
-                        child: const Text('ACTIVE',
+                        child: Text(tr('ACTIVE'),
                             style: TextStyle(
                                 fontSize: 10,
                                 color: Colors.green,
@@ -188,10 +184,7 @@ class ProvidersTab extends StatelessWidget {
                   ],
                 ),
                 subtitle: Text(
-                  '${p.baseUrl}${p.endpointPath}\n'
-                  'Auth: ${p.authType} | Models: ${p.models.length}'
-                  ' | Streaming: ${p.isStreaming ? 'on' : 'off'}'
-                  '${!isActiveRouter && (anyActive || p.isActive) ? ' | Marked active, not selected' : ''}',
+                  tr('{0}{1}\nAuth: {2} | Models: {3} | Streaming: {4}{5}', [p.baseUrl, p.endpointPath, tr(p.authType), p.models.length, p.isStreaming ? tr('on') : tr('off'), !isActiveRouter && (anyActive || p.isActive) ? tr(' | Marked active, not selected') : '']),
                   style: const TextStyle(fontSize: 12),
                 ),
                 isThreeLine: true,
@@ -213,22 +206,22 @@ class ProvidersTab extends StatelessWidget {
                     }
                   },
                   itemBuilder: (_) => [
-                    const PopupMenuItem(value: 'edit', child: Text('Edit')),
-                    const PopupMenuItem(value: 'models', child: Text('Manage Models')),
-                    const PopupMenuItem(value: 'test', child: Text('Test')),
+                    PopupMenuItem(value: 'edit', child: Text(tr('Edit'))),
+                    PopupMenuItem(value: 'models', child: Text(tr('Manage Models'))),
+                    PopupMenuItem(value: 'test', child: Text(tr('Test'))),
                     PopupMenuItem(
                       value: 'toggle-active',
                       child: Text(p.isActive
-                          ? 'Clear active flag'
-                          : 'Mark as active router'),
+                          ? tr('Clear active flag')
+                          : tr('Mark as active router')),
                     ),
                     PopupMenuItem(
                       value: 'toggle-streaming',
                       child: Text(p.isStreaming
-                          ? 'Disable streaming'
-                          : 'Enable streaming'),
+                          ? tr('Disable streaming')
+                          : tr('Enable streaming')),
                     ),
-                    const PopupMenuItem(value: 'delete', child: Text('Delete')),
+                    PopupMenuItem(value: 'delete', child: Text(tr('Delete'))),
                   ],
                 ),
               ),
@@ -240,7 +233,7 @@ class ProvidersTab extends StatelessWidget {
           bottom: 16,
           child: FloatingActionButton(
             heroTag: 'add_provider',
-            tooltip: 'Add provider',
+            tooltip: tr('Add provider'),
             onPressed: onAdd,
             child: const Icon(Icons.add),
           ),
@@ -269,7 +262,7 @@ class ProvidersTab extends StatelessWidget {
       builder: (ctx) {
         progressCtx = ctx;
         return AlertDialog(
-          title: const Text('Testing Provider...'),
+          title: Text(tr('Testing Provider...')),
           content: const SizedBox(
             height: 60,
             child: Center(child: CircularProgressIndicator()),
@@ -305,14 +298,14 @@ class ProvidersTab extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(available ? 'Provider OK' : 'Provider failed',
+              Text(available ? tr('Provider OK') : tr('Provider failed'),
                   style: const TextStyle(fontWeight: FontWeight.w600)),
               const SizedBox(height: 8),
-              Text('Provider: ${provider.name}'),
+              Text(tr('Provider: {0}', [provider.name])),
               if (lastChecked != null && lastChecked.isNotEmpty)
-                Text('Last checked: $lastChecked',
+                Text(tr('Last checked: {0}', [lastChecked]),
                     style: const TextStyle(fontSize: 12, color: Colors.grey)),
-              if (latencyText != null) Text('Latency: $latencyText'),
+              if (latencyText != null) Text(tr('Latency: {0}', [latencyText])),
               if (result['error'] != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
@@ -322,7 +315,7 @@ class ProvidersTab extends StatelessWidget {
             ],
           ),
           actions: [
-            FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
+            FilledButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('OK'))),
           ],
         ),
       );
@@ -330,7 +323,7 @@ class ProvidersTab extends StatelessWidget {
       closeProgress();
       if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Test failed: $e')),
+        SnackBar(content: Text(tr('Test failed: {0}', [e]))),
       );
     }
   }
@@ -339,17 +332,17 @@ class ProvidersTab extends StatelessWidget {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete Provider'),
-        content: Text('Are you sure you want to delete "$name"?'),
+        title: Text(tr('Delete Provider')),
+        content: Text(tr('Are you sure you want to delete "{0}"?', [name])),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Cancel'))),
           FilledButton(
             onPressed: () {
               Navigator.pop(ctx);
               onDelete(name);
             },
             style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
-            child: const Text('Delete'),
+            child: Text(tr('Delete')),
           ),
         ],
       ),

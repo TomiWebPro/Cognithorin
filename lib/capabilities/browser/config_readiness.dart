@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../../l10n/l10n.dart';
 import '../../services/api_service/models.dart';
 
 /// A truthful, read-only observation about whether an installation has stored
@@ -41,23 +42,21 @@ class ConfigReadiness {
   /// Short label for the lifecycle row. The full, honest explanation is in the
   /// tooltip so a narrow row never truncates the backend-gap caveat.
   String get label => needsAttention
-      ? 'Needs configuration: ${missingFields.join(', ')}'
+      ? tr('Needs configuration: {0}', [missingFields.join(', ')])
       : '';
 
   /// Compact label for a collapsed catalog row, where listing every field key
   /// would crowd out the lifecycle chip. Only the count is shown here; the
   /// field names and the backend-gap caveat stay in [explanation]'s tooltip.
   String get chipLabel =>
-      needsAttention ? 'Needs config (${missingFields.length})' : '';
+      needsAttention ? tr('Needs config ({0})', [missingFields.length]) : '';
 
-  static const String missingConfigNotice =
-      'This backend does not validate settings or block enablement — review '
-      'these fields in Configure.';
+  static String get missingConfigNotice =>
+      tr('This backend does not validate settings or block enablement — review these fields in Configure.');
 
   /// The full explanation, including the backend gap. Never includes values.
   String get explanation => needsAttention
-      ? 'No stored value or declared default for: ${missingFields.join(', ')}. '
-          '$missingConfigNotice'
+      ? tr('No stored value or declared default for: {0}. {1}', [missingFields.join(', '), missingConfigNotice])
       : '';
 }
 

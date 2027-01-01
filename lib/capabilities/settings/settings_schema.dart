@@ -9,6 +9,8 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../../l10n/l10n.dart';
+
 /// When a saved value takes effect. Mirrors the capability plugin contract:
 /// `immediate`, `next_turn`, `restart`, `enable`, `never`.
 enum SettingsApplyTiming { immediate, nextTurn, restart, enable, never, unknown }
@@ -35,17 +37,17 @@ SettingsApplyTiming parseApplyTiming(dynamic raw) {
 String applyTimingLabel(SettingsApplyTiming timing) {
   switch (timing) {
     case SettingsApplyTiming.immediate:
-      return 'Applies immediately';
+      return tr('Applies immediately');
     case SettingsApplyTiming.nextTurn:
-      return 'Applies next turn';
+      return tr('Applies next turn');
     case SettingsApplyTiming.restart:
-      return 'Restart required';
+      return tr('Restart required');
     case SettingsApplyTiming.enable:
-      return 'Applied when enabled';
+      return tr('Applied when enabled');
     case SettingsApplyTiming.never:
-      return 'Read-only';
+      return tr('Read-only');
     case SettingsApplyTiming.unknown:
-      return 'Timing unknown';
+      return tr('Timing unknown');
   }
 }
 
@@ -659,7 +661,7 @@ class SettingsValueCodec {
         // fractional value is still an error, never silently truncated.
         final value = int.tryParse(trimmed) ?? _wholeInt(double.tryParse(trimmed));
         return value == null
-            ? (value: null, error: 'Enter a whole number')
+            ? (value: null, error: tr('Enter a whole number'))
             : (value: value, error: null);
       case SettingsFieldType.number:
       case SettingsFieldType.duration:
@@ -670,7 +672,7 @@ class SettingsValueCodec {
         // the backend ever saw a request. Treat them as parse errors, the same
         // way the integer branch rejects non-finite values via `_wholeInt`.
         if (value == null || !value.isFinite) {
-          return (value: null, error: 'Enter a number');
+          return (value: null, error: tr('Enter a number'));
         }
         return (value: value, error: null);
       case SettingsFieldType.boolean:
@@ -686,7 +688,7 @@ class SettingsValueCodec {
         } catch (_) {}
         return (
           value: null,
-          error: 'Enter a JSON list, e.g. ["a", "b"]'
+          error: tr('Enter a JSON list, e.g. ["a", "b"]')
         );
       case SettingsFieldType.object:
         try {
@@ -695,14 +697,14 @@ class SettingsValueCodec {
         } catch (_) {}
         return (
           value: null,
-          error: 'Enter a JSON object, e.g. {"key": "value"}'
+          error: tr('Enter a JSON object, e.g. {"key": "value"}')
         );
       case SettingsFieldType.json:
         try {
           jsonDecode(trimmed);
           return (value: text, error: null); // keep the user's exact text
         } catch (_) {
-          return (value: null, error: 'Invalid JSON');
+          return (value: null, error: tr('Invalid JSON'));
         }
       case SettingsFieldType.hostList:
       case SettingsFieldType.stringList:
@@ -731,44 +733,44 @@ class SettingsValidator {
     // Empty collections are still checked against min_items; only null and
     // blank strings short-circuit as "absent".
     if (value == null || (value is String && value.trim().isEmpty)) {
-      return requiredFlag ? 'Required' : null;
+      return requiredFlag ? tr('Required') : null;
     }
 
     switch (spec.type) {
       case SettingsFieldType.integer:
         // A whole-number double is still an integer value; a fractional one is
         // not. Keep the typed result an int (the codec normalises text input).
-        if (_wholeInt(value) == null) return 'Enter a whole number';
+        if (_wholeInt(value) == null) return tr('Enter a whole number');
         break;
       case SettingsFieldType.number:
       case SettingsFieldType.duration:
         // A programmatic value (merged resolved read, cached config) can reach
         // the validator without passing through the text codec. Guard here too
         // so an unsendable double cannot enter a snapshot or a payload.
-        if (value is! num || !value.isFinite) return 'Enter a number';
+        if (value is! num || !value.isFinite) return tr('Enter a number');
         break;
       case SettingsFieldType.boolean:
-        if (value is! bool) return 'Expected a checkbox value';
+        if (value is! bool) return tr('Expected a checkbox value');
         break;
       case SettingsFieldType.enumType:
         if (spec.options.isNotEmpty &&
             !spec.options.any((o) => _valuesEqual(o.value, value))) {
-          return 'Choose a valid option';
+          return tr('Choose a valid option');
         }
         break;
       case SettingsFieldType.list:
       case SettingsFieldType.array:
-        if (value is! List) return 'Enter a JSON list';
+        if (value is! List) return tr('Enter a JSON list');
         break;
       case SettingsFieldType.object:
-        if (value is! Map) return 'Enter a JSON object';
+        if (value is! Map) return tr('Enter a JSON object');
         break;
       case SettingsFieldType.json:
-        if (value is! String) return 'Enter JSON';
+        if (value is! String) return tr('Enter JSON');
         try {
           jsonDecode(value);
         } catch (_) {
-          return 'Invalid JSON';
+          return tr('Invalid JSON');
         }
         break;
       default:
@@ -777,13 +779,13 @@ class SettingsValidator {
 
     if (value is num) {
       if (spec.type == SettingsFieldType.duration && value < 0) {
-        return 'Duration cannot be negative';
+        return tr('Duration cannot be negative');
       }
       if (spec.min != null && value < spec.min!) {
-        return 'Must be at least ${_formatNum(spec.min!)}';
+        return tr('Must be at least {0}', [_formatNum(spec.min!)]);
       }
       if (spec.max != null && value > spec.max!) {
-        return 'Must be at most ${_formatNum(spec.max!)}';
+        return tr('Must be at most {0}', [_formatNum(spec.max!)]);
       }
       // CAPABILITY_PLUGIN_API.md §5.1 declares `step` for integer/number and
       // `decimals` for number. Enforce them with the same defensiveness as
@@ -801,9 +803,8 @@ class SettingsValidator {
         final base = spec.min != null && spec.min!.isFinite ? spec.min! : 0;
         if (!_isOnStep(value, spec.step!, base)) {
           return base == 0
-              ? 'Must be a multiple of ${_formatNum(spec.step!)}'
-              : 'Must start at ${_formatNum(base)} and increase in steps of '
-                  '${_formatNum(spec.step!)}';
+              ? tr('Must be a multiple of {0}', [_formatNum(spec.step!)])
+              : tr('Must start at {0} and increase in steps of {1}', [_formatNum(base), _formatNum(spec.step!)]);
         }
       }
       if (spec.type == SettingsFieldType.number &&
@@ -811,20 +812,20 @@ class SettingsValidator {
           spec.decimals! >= 0 &&
           spec.decimals! <= _maxConstrainedDecimals &&
           _exceedsDecimals(value, spec.decimals!)) {
-        return 'Use at most ${spec.decimals} decimal places';
+        return tr('Use at most {0} decimal places', [spec.decimals]);
       }
     }
 
     if (value is String) {
       if (spec.minLength != null && value.length < spec.minLength!) {
-        return 'Must be at least ${spec.minLength} characters';
+        return tr('Must be at least {0} characters', [spec.minLength]);
       }
       if (spec.maxLength != null && value.length > spec.maxLength!) {
-        return 'Must be at most ${spec.maxLength} characters';
+        return tr('Must be at most {0} characters', [spec.maxLength]);
       }
       if (spec.pattern != null && spec.pattern!.isNotEmpty) {
         try {
-          if (!RegExp(spec.pattern!).hasMatch(value)) return 'Invalid format';
+          if (!RegExp(spec.pattern!).hasMatch(value)) return tr('Invalid format');
         } catch (_) {
           // A malformed descriptor pattern is ignored, never crashes the form.
         }
@@ -834,10 +835,10 @@ class SettingsValidator {
     final length = value is List ? value.length : null;
     if (length != null) {
       if (spec.minItems != null && length < spec.minItems!) {
-        return 'Select at least ${spec.minItems} items';
+        return tr('Select at least {0} items', [spec.minItems]);
       }
       if (spec.maxItems != null && length > spec.maxItems!) {
-        return 'Select at most ${spec.maxItems} items';
+        return tr('Select at most {0} items', [spec.maxItems]);
       }
     }
 
@@ -925,19 +926,19 @@ class SettingsResolvedField {
 String settingsSourceLabel(String? source) {
   switch (source) {
     case 'manifest_default':
-      return 'Manifest default';
+      return tr('Manifest default');
     case 'global_policy':
-      return 'Global policy';
+      return tr('Global policy');
     case 'agent_override':
-      return 'Agent override';
+      return tr('Agent override');
     case 'runtime_override':
-      return 'Runtime override';
+      return tr('Runtime override');
     case 'derived':
-      return 'Derived (read-only)';
+      return tr('Derived (read-only)');
     case null:
       return '';
     default:
-      return 'Unknown source ($source)';
+      return tr('Unknown source ({0})', [source]);
   }
 }
 
@@ -987,7 +988,7 @@ class SettingsSaveException implements Exception {
       }
     }
     final code = _coerceString(detailMap['code'], '');
-    final message = code.isEmpty ? fallbackMessage : '$fallbackMessage ($code)';
+    final message = code.isEmpty ? tr(fallbackMessage) : '${tr(fallbackMessage)} ($code)';
     final Map<String, String> fieldErrors = Map.unmodifiable(errors);
     if (code == 'revision_conflict') {
       // A 409 carries no per-field reasons, but it does carry the revision the
@@ -1700,7 +1701,7 @@ class SettingsFormController extends ChangeNotifier {
       // stale is_set as satisfying 'required' would clear a required credential
       // and leave the capability needing configuration.
       final remainsSet = isSecretSet(key) && !hasSecretClear(key);
-      if (isRequired(key) && !remainsSet) return 'Required';
+      if (isRequired(key) && !remainsSet) return tr('Required');
       return null;
     }
     return SettingsValidator.validate(spec, text, required: isRequired(key));

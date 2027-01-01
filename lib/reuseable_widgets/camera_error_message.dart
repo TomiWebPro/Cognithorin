@@ -1,5 +1,7 @@
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../l10n/l10n.dart';
+
 /// Human-readable, actionable wording for camera scanner failures.
 ///
 /// `MobileScannerException.toString()` renders as
@@ -18,22 +20,28 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 /// This formatter is intentionally exhaustive over the enum so a future error
 /// code cannot silently reintroduce a raw string: adding a code makes the
 /// `switch` non-exhaustive and fails analysis until it is worded here.
-String friendlyCameraError(MobileScannerException error) =>
-    switch (error.errorCode) {
-      MobileScannerErrorCode.permissionDenied =>
-        'Camera access was denied. Enable camera permission in your device '
-            'settings to scan QR codes.',
-      MobileScannerErrorCode.unsupported =>
-        'This device cannot scan QR codes. No camera is available.',
-      MobileScannerErrorCode.controllerAlreadyInitialized =>
-        'The camera is already in use. Please try again in a moment.',
-      MobileScannerErrorCode.controllerDisposed =>
-        'The camera became unavailable. Please try again.',
-      MobileScannerErrorCode.controllerUninitialized =>
-        'The camera is not ready yet. Please try again.',
-      MobileScannerErrorCode.genericError =>
-        'The camera could not be started. Please try again.',
-    };
+String friendlyCameraError(
+  MobileScannerException error,
+) => switch (error.errorCode) {
+  MobileScannerErrorCode.permissionDenied => tr(
+    'Camera access was denied. Enable camera permission in your device settings to scan QR codes.',
+  ),
+  MobileScannerErrorCode.unsupported => tr(
+    'This device cannot scan QR codes. No camera is available.',
+  ),
+  MobileScannerErrorCode.controllerAlreadyInitialized => tr(
+    'The camera is already in use. Please try again in a moment.',
+  ),
+  MobileScannerErrorCode.controllerDisposed => tr(
+    'The camera became unavailable. Please try again.',
+  ),
+  MobileScannerErrorCode.controllerUninitialized => tr(
+    'The camera is not ready yet. Please try again.',
+  ),
+  MobileScannerErrorCode.genericError => tr(
+    'The camera could not be started. Please try again.',
+  ),
+};
 
 /// Actionable wording for a platform where the camera-scanner plugin has **no
 /// implementation at all** (Windows/Linux for `mobile_scanner` 6.x, which
@@ -44,6 +52,6 @@ String friendlyCameraError(MobileScannerException error) =>
 /// through its errorBuilder — so the scanner screen uses this message directly
 /// instead of leaving a blank camera view. It points at the working
 /// alternatives so the user is not stranded with only an unlabelled Back.
-const String cameraUnavailableMessage =
-    'Camera scanning is not available on this device. Enter the connection '
-    'details manually or load a QR code from a file instead.';
+String get cameraUnavailableMessage => tr(
+  'Camera scanning is not available on this device. Enter the connection details manually or load a QR code from a file instead.',
+);

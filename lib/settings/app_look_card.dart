@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../theme/app_look.dart';
 import '../theme/app_look_style.dart';
 import '../theme/experimental_mode.dart';
@@ -32,17 +33,19 @@ class AppLookCard extends StatelessWidget {
                   Semantics(
                     header: true,
                     child: Text(
-                      'Appearance',
+                      tr('Appearance'),
                       style: theme.textTheme.titleMedium,
                     ),
                   ),
                   const SizedBox(height: AppSpacing.xxs),
                   Text(
                     ExperimentalMode.instance.value
-                        ? 'Experimental mode is on and shows the 1999 look. '
-                              'Your choice here returns when you turn it off.'
-                        : 'Follows the light or dark mode of this device. '
-                              'Saved on this device only.',
+                        ? tr(
+                            'Experimental mode is on and shows the 1999 look. Your choice here returns when you turn it off.',
+                          )
+                        : tr(
+                            'Follows the light or dark mode of this device. Saved on this device only.',
+                          ),
                     style: theme.textTheme.bodySmall?.copyWith(
                       color: theme.colorScheme.onSurfaceVariant,
                     ),

@@ -2,10 +2,12 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import '../../l10n/l10n.dart';
 import '../../services/api_service/api_client.dart';
 import '../../services/api_service/settings_service.dart';
 import '../../services/backend_service.dart';
 import '../../onboarding_screens/connect_screen.dart';
+import '../app_language_card.dart';
 import '../app_look_card.dart';
 import '../experimental_mode_card.dart';
 import '../test_result_format.dart';
@@ -246,11 +248,11 @@ class _ConnectionTabState extends State<ConnectionTab> {
 
   String? _validateSetting(String key, String? value) {
     final text = value?.trim() ?? '';
-    if (text.isEmpty) return 'Required';
+    if (text.isEmpty) return tr('Required');
     if (key == 'api_port') {
       final port = int.tryParse(text);
       if (port == null || port < 1 || port > 65535) {
-        return 'Enter a port between 1 and 65535';
+        return tr('Enter a port between 1 and 65535');
       }
     }
     // The backend does not validate `algorithm` on PUT /settings: any string is
@@ -258,17 +260,17 @@ class _ConnectionTabState extends State<ConnectionTab> {
     // shared secret actually supports here so a bad value is caught in the form
     // instead of locking everyone out of the backend.
     if (key == 'algorithm' && !_supportedAlgorithms.contains(text)) {
-      return 'Use HS256, HS384 or HS512';
+      return tr('Use HS256, HS384 or HS512');
     }
     return null;
   }
 
   String? _helperFor(String key) {
     if (key == 'api_host' || key == 'api_port') {
-      return 'Applied after the backend restarts';
+      return tr('Applied after the backend restarts');
     }
     if (key == 'algorithm') {
-      return 'JWT signing algorithm: HS256, HS384 or HS512';
+      return tr('JWT signing algorithm: HS256, HS384 or HS512');
     }
     return null;
   }
@@ -287,7 +289,7 @@ class _ConnectionTabState extends State<ConnectionTab> {
       if (value != (_loadedSettings[key] ?? '')) changed[key] = value;
     }
     if (changed.isEmpty) {
-      _showMessage('No changes to save');
+      _showMessage(tr('No changes to save'));
       return;
     }
     // The connection card above encodes api_host/api_port into the passkey and
@@ -308,12 +310,12 @@ class _ConnectionTabState extends State<ConnectionTab> {
         }
         _savingSettings = false;
       });
-      _showMessage('Settings saved');
+      _showMessage(tr('Settings saved'));
       if (refreshPasskey) _fetchPasskey();
     } catch (e) {
       if (!mounted) return;
       setState(() => _savingSettings = false);
-      _showMessage('Failed to save settings: $e', isError: true);
+      _showMessage(tr('Failed to save settings: {0}', [e]), isError: true);
     }
   }
 
@@ -343,7 +345,7 @@ class _ConnectionTabState extends State<ConnectionTab> {
       context,
       MaterialPageRoute(
         builder: (_) => Scaffold(
-          appBar: AppBar(title: const Text('Reconnect')),
+          appBar: AppBar(title: Text(tr('Reconnect'))),
           body: Center(
             child: ConnectContent(
               backendService: widget.backendService,
@@ -377,7 +379,7 @@ class _ConnectionTabState extends State<ConnectionTab> {
     Clipboard.setData(ClipboardData(text: text));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$label copied to clipboard'), backgroundColor: Colors.green.shade600),
+      SnackBar(content: Text(tr('{0} copied to clipboard', [label])), backgroundColor: Colors.green.shade600),
     );
   }
 
@@ -397,7 +399,7 @@ class _ConnectionTabState extends State<ConnectionTab> {
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Passkey QR — scan to connect'),
+        title: Text(tr('Passkey QR — scan to connect')),
         content: SizedBox(
           width: 320,
           height: 320,
@@ -408,9 +410,9 @@ class _ConnectionTabState extends State<ConnectionTab> {
             loadingBuilder: (_, child, progress) => progress == null
                 ? child
                 : const Center(child: CircularProgressIndicator()),
-            errorBuilder: (_, _, _) => const Center(
+            errorBuilder: (_, _, _) => Center(
               child: Text(
-                'Could not load QR code from the backend',
+                tr('Could not load QR code from the backend'),
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 13),
               ),
@@ -420,7 +422,7 @@ class _ConnectionTabState extends State<ConnectionTab> {
         actions: [
           FilledButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('Close'),
+            child: Text(tr('Close')),
           ),
         ],
       ),
@@ -447,7 +449,7 @@ class _ConnectionTabState extends State<ConnectionTab> {
         _healthCheckFailed = true;
         _checkingHealth = false;
       });
-      _showMessage('Health check failed: $e', isError: true);
+      _showMessage(tr('Health check failed: {0}', [e]), isError: true);
     }
   }
 
@@ -471,7 +473,7 @@ class _ConnectionTabState extends State<ConnectionTab> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _checkingLiveness = false);
-      _showMessage('Liveness check failed: $e', isError: true);
+      _showMessage(tr('Liveness check failed: {0}', [e]), isError: true);
     }
   }
 
@@ -500,21 +502,21 @@ class _ConnectionTabState extends State<ConnectionTab> {
                     ),
                     const SizedBox(width: 8),
                     Text(
-                      connected ? 'Connected' : 'Disconnected',
+                      connected ? tr('Connected') : tr('Disconnected'),
                       style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ],
                 ),
                 if (info != null) ...[
                   const SizedBox(height: 12),
-                  _infoRow('Backend URL', url ?? '-'),
-                  _infoRow('Name', info.message),
-                  _infoRow('Version', info.version),
-                  _infoRow('Status', info.status),
-                  _infoRow('Server Time', info.timestamp),
+                  _infoRow(tr('Backend URL'), url ?? '-'),
+                  _infoRow(tr('Name'), info.message),
+                  _infoRow(tr('Version'), info.version),
+                  _infoRow(tr('Status'), info.status),
+                  _infoRow(tr('Server Time'), info.timestamp),
                 ] else if (url != null) ...[
                   const SizedBox(height: 12),
-                  _infoRow('Stored URL', url),
+                  _infoRow(tr('Stored URL'), url),
                 ],
                 if (service.error != null && !connected) ...[
                   const SizedBox(height: 8),
@@ -529,7 +531,7 @@ class _ConnectionTabState extends State<ConnectionTab> {
                         Icon(Icons.warning, size: 16, color: Theme.of(context).colorScheme.error),
                         const SizedBox(width: 6),
                         Expanded(
-                          child: Text(service.error!,
+                          child: Text(tr(service.error!),
                               style: TextStyle(
                                   fontSize: 12, color: Theme.of(context).colorScheme.onErrorContainer)),
                         ),
@@ -544,7 +546,7 @@ class _ConnectionTabState extends State<ConnectionTab> {
                       child: OutlinedButton.icon(
                         onPressed: _doReconnect,
                         icon: const Icon(Icons.wifi_find, size: 18),
-                        label: const Text('Reconnect'),
+                        label: Text(tr('Reconnect')),
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -554,25 +556,25 @@ class _ConnectionTabState extends State<ConnectionTab> {
                           showDialog(
                             context: context,
                             builder: (ctx) => AlertDialog(
-                              title: const Text('Disconnect'),
-                              content: const Text('Clear backend connection?'),
+                              title: Text(tr('Disconnect')),
+                              content: Text(tr('Clear backend connection?')),
                               actions: [
                                 TextButton(
                                     onPressed: () => Navigator.pop(ctx),
-                                    child: const Text('Cancel')),
+                                    child: Text(tr('Cancel'))),
                                 FilledButton(
                                   onPressed: () {
                                     Navigator.pop(ctx);
                                     widget.onDisconnect();
                                   },
-                                  child: const Text('Disconnect'),
+                                  child: Text(tr('Disconnect')),
                                 ),
                               ],
                             ),
                           );
                         },
                         icon: const Icon(Icons.link_off, size: 18),
-                        label: const Text('Disconnect'),
+                        label: Text(tr('Disconnect')),
                       ),
                     ),
                   ],
@@ -589,7 +591,7 @@ class _ConnectionTabState extends State<ConnectionTab> {
                               height: 16,
                               child: CircularProgressIndicator(strokeWidth: 2))
                           : const Icon(Icons.monitor_heart, size: 18),
-                      label: const Text('Check Health'),
+                      label: Text(tr('Check Health')),
                     ),
                   ),
                   if (_healthData != null) ...[
@@ -603,18 +605,18 @@ class _ConnectionTabState extends State<ConnectionTab> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _infoRow('Status', _healthData!['status']?.toString() ?? '-'),
+                          _infoRow(tr('Status'), _healthData!['status']?.toString() ?? '-'),
                           // base.py emits a real bool, but a cached/proxied
                           // payload can carry "true"/"1". A bare `== true`
                           // would then falsely report "No" for a working
                           // authenticated probe. Reuse the shared defensive
                           // flag reader every other capability row uses.
-                          _infoRow('Authenticated',
+                          _infoRow(tr('Authenticated'),
                               parseBoolFlag(_healthData!['authenticated'])
-                                  ? 'Yes'
-                                  : 'No'),
-                          _infoRow('Version', _healthData!['version']?.toString() ?? '-'),
-                          _infoRow('Server Time', _healthData!['timestamp']?.toString() ?? '-'),
+                                  ? tr('Yes')
+                                  : tr('No')),
+                          _infoRow(tr('Version'), _healthData!['version']?.toString() ?? '-'),
+                          _infoRow(tr('Server Time'), _healthData!['timestamp']?.toString() ?? '-'),
                         ],
                       ),
                     ),
@@ -630,7 +632,7 @@ class _ConnectionTabState extends State<ConnectionTab> {
                               height: 16,
                               child: CircularProgressIndicator(strokeWidth: 2))
                           : const Icon(Icons.favorite_border, size: 18),
-                      label: const Text('Check Liveness (no auth)'),
+                      label: Text(tr('Check Liveness (no auth)')),
                     ),
                   ),
                   if (_livenessData != null) ...[
@@ -644,9 +646,9 @@ class _ConnectionTabState extends State<ConnectionTab> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          _infoRow('Status', _livenessData!['status']?.toString() ?? '-'),
-                          _infoRow('Version', _livenessData!['version']?.toString() ?? '-'),
-                          _infoRow('Server Time', _livenessData!['timestamp']?.toString() ?? '-'),
+                          _infoRow(tr('Status'), _livenessData!['status']?.toString() ?? '-'),
+                          _infoRow(tr('Version'), _livenessData!['version']?.toString() ?? '-'),
+                          _infoRow(tr('Server Time'), _livenessData!['timestamp']?.toString() ?? '-'),
                         ],
                       ),
                     ),
@@ -669,9 +671,7 @@ class _ConnectionTabState extends State<ConnectionTab> {
                             children: [
                               Expanded(
                                 child: Text(
-                                  'Backend is reachable but rejected the '
-                                  'authenticated check — refresh the token '
-                                  'in the Security tab.',
+                                  tr('Backend is reachable but rejected the authenticated check — refresh the token in the Security tab.'),
                                   style: TextStyle(
                                       fontSize: 11,
                                       color: Colors.orange.shade800),
@@ -703,14 +703,14 @@ class _ConnectionTabState extends State<ConnectionTab> {
                       Icon(Icons.vpn_key, size: 20, color: Theme.of(context).colorScheme.primary),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: Text('Connection Info', style: Theme.of(context).textTheme.titleMedium),
+                        child: Text(tr('Connection Info'), style: Theme.of(context).textTheme.titleMedium),
                       ),
                       // The passkey/QR is a live view of the backend's current
                       // host/port/credential. Offer an explicit refresh so a
                       // change made elsewhere (e.g. the password edited in the
                       // Security tab) does not leave a stale credential here.
                       IconButton(
-                        tooltip: 'Refresh passkey',
+                        tooltip: tr('Refresh passkey'),
                         icon: const Icon(Icons.refresh, size: 18),
                         onPressed: _loadingPasskey ? null : _fetchPasskey,
                       ),
@@ -723,26 +723,26 @@ class _ConnectionTabState extends State<ConnectionTab> {
                     )
                   else if (_passkeyData != null) ...[
                     const SizedBox(height: 12),
-                    _infoRow('Host', '${_passkeyData!['host'] ?? '-'}:${_passkeyData!['port'] ?? '-'}'),
-                    _infoRow('Username', _passkeyData!['username']?.toString() ?? '-'),
+                    _infoRow(tr('Host'), '${_passkeyData!['host'] ?? '-'}:${_passkeyData!['port'] ?? '-'}'),
+                    _infoRow(tr('Username'), _passkeyData!['username']?.toString() ?? '-'),
                     // The passkey payload also carries the backend's SQLCipher
                     // capability flag. Surface it here alongside the other
                     // decoded fields so the connection card reflects every
                     // value GET /onboarding/passkey offers, not just the
                     // credential fields.
                     _infoRow(
-                      'Encryption Available',
+                      tr('Encryption Available'),
                       // onboarding_router.py emits a real bool, but the
                       // passkey is a base64 JSON blob that may be cached or
                       // re-serialised by a proxy with a stringified flag.
                       parseBoolFlag(_passkeyData!['encryption_available'])
-                          ? 'Yes'
-                          : 'No',
+                          ? tr('Yes')
+                          : tr('No'),
                     ),
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text('Password', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                        Text(tr('Password'), style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
@@ -759,9 +759,9 @@ class _ConnectionTabState extends State<ConnectionTab> {
                               ),
                             ),
                             TextButton.icon(
-                              onPressed: () => _copyToClipboard(_passkeyData!['password']?.toString() ?? '', 'Password'),
+                              onPressed: () => _copyToClipboard(_passkeyData!['password']?.toString() ?? '', tr('Password')),
                               icon: const Icon(Icons.copy, size: 14),
-                              label: const Text('Copy', style: TextStyle(fontSize: 12)),
+                              label: Text(tr('Copy'), style: TextStyle(fontSize: 12)),
                               style: TextButton.styleFrom(
                                 padding: const EdgeInsets.symmetric(horizontal: 4),
                                 minimumSize: Size.zero,
@@ -777,11 +777,11 @@ class _ConnectionTabState extends State<ConnectionTab> {
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceBetween,
                         children: [
-                          const Text('Passkey', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
+                          Text(tr('Passkey'), style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
                           TextButton.icon(
                             onPressed: () => setState(() => _passkeyVisible = !_passkeyVisible),
                             icon: Icon(_passkeyVisible ? Icons.visibility_off : Icons.visibility, size: 14),
-                            label: Text(_passkeyVisible ? 'Hide' : 'Reveal',
+                            label: Text(_passkeyVisible ? tr('Hide') : tr('Reveal'),
                                 style: const TextStyle(fontSize: 12)),
                             style: TextButton.styleFrom(
                               padding: const EdgeInsets.symmetric(horizontal: 4),
@@ -808,7 +808,7 @@ class _ConnectionTabState extends State<ConnectionTab> {
                                 // Show only the shape while masked: a prefix
                                 // plus the length, so the row no longer
                                 // dominates the card with 8 lines of secret.
-                                '${_passkeyString!.substring(0, _passkeyString!.length.clamp(0, 8))}… (${_passkeyString!.length} chars, hidden)',
+                                tr('{0}… ({1} chars, hidden)', [_passkeyString!.substring(0, _passkeyString!.length.clamp(0, 8)), _passkeyString!.length]),
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontFamily: 'monospace',
@@ -820,15 +820,15 @@ class _ConnectionTabState extends State<ConnectionTab> {
                       Align(
                         alignment: Alignment.centerRight,
                         child: TextButton.icon(
-                          onPressed: () => _copyToClipboard(_passkeyString!, 'Passkey'),
+                          onPressed: () => _copyToClipboard(_passkeyString!, tr('Passkey')),
                           icon: const Icon(Icons.copy, size: 14),
-                          label: const Text('Copy Passkey', style: TextStyle(fontSize: 12)),
+                          label: Text(tr('Copy Passkey'), style: TextStyle(fontSize: 12)),
                         ),
                       ),
                     ],
                     if (_passkeyQr != null) ...[
                       const Divider(height: 16),
-                      const Text('Passkey QR Code',
+                      Text(tr('Passkey QR Code'),
                           style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
                       const SizedBox(height: 8),
                       Center(
@@ -856,21 +856,21 @@ class _ConnectionTabState extends State<ConnectionTab> {
                         child: TextButton.icon(
                           onPressed: _showFullScreenQr,
                           icon: const Icon(Icons.fullscreen, size: 16),
-                          label: const Text('View full screen',
+                          label: Text(tr('View full screen'),
                               style: TextStyle(fontSize: 12)),
                         ),
                       ),
-                      const Center(
+                      Center(
                         child: Text(
-                          'Scan with another device to connect',
+                          tr('Scan with another device to connect'),
                           style: TextStyle(fontSize: 11, color: Colors.grey),
                         ),
                       ),
                     ],
                   ] else
-                    const Padding(
+                    Padding(
                       padding: EdgeInsets.only(top: 8),
-                      child: Text('Could not load passkey', style: TextStyle(fontSize: 13, color: Colors.grey)),
+                      child: Text(tr('Could not load passkey'), style: TextStyle(fontSize: 13, color: Colors.grey)),
                     ),
                 ],
               ),
@@ -890,7 +890,7 @@ class _ConnectionTabState extends State<ConnectionTab> {
                       Icon(Icons.tune,
                           size: 20, color: Theme.of(context).colorScheme.primary),
                       const SizedBox(width: 8),
-                      Text('Backend Settings',
+                      Text(tr('Backend Settings'),
                           style: Theme.of(context).textTheme.titleMedium),
                     ],
                   ),
@@ -938,7 +938,7 @@ class _ConnectionTabState extends State<ConnectionTab> {
                                       height: 16,
                                       child: CircularProgressIndicator(strokeWidth: 2))
                                   : const Icon(Icons.save, size: 16),
-                              label: const Text('Save'),
+                              label: Text(tr('Save')),
                             ),
                           ),
                         ],
@@ -946,7 +946,7 @@ class _ConnectionTabState extends State<ConnectionTab> {
                     ),
                     if (_settings.isNotEmpty) ...[
                       const Divider(height: 16),
-                      const Text('Other values',
+                      Text(tr('Other values'),
                           style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
                       const SizedBox(height: 4),
                       for (final entry in (_settings.entries.toList()
@@ -970,6 +970,8 @@ class _ConnectionTabState extends State<ConnectionTab> {
         ],
         const SizedBox(height: 12),
         const AppLookCard(),
+        const SizedBox(height: 12),
+        const AppLanguageCard(),
         const SizedBox(height: 12),
         const ExperimentalModeCard(),
       ],

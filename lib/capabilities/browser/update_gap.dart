@@ -1,3 +1,4 @@
+import '../../l10n/l10n.dart';
 import '../../services/api_service/models.dart';
 
 /// The truthful absence of the capability API's `updating` state.
@@ -23,27 +24,22 @@ class UpdateGap {
   bool get hasStoredSettings => installationsWithConfig > 0;
 
   /// Short label for the browser's one explainable row.
-  static const String label = 'Updates are not reconciled';
+  static String get label => tr('Updates are not reconciled');
 
   /// Full explanation. It states the backend gap instead of rendering a dead
   /// "Update"/"Reconcile" action that cannot succeed.
-  static const String explanation =
-      'This backend overwrites app metadata when a manifest changes and does '
-      'not migrate stored settings, archive tabs, or revalidate enablement. '
-      'A capability cannot be reconciled here, so no Update or Reconcile '
-      'control is shown.';
+  static String get explanation =>
+      tr('This backend overwrites app metadata when a manifest changes and does not migrate stored settings, archive tabs, or revalidate enablement. A capability cannot be reconciled here, so no Update or Reconcile control is shown.');
 
   /// State-aware summary derived only from installation records. Counts rows;
   /// never prints stored values. An unknown/empty config is not guessed at.
   String get summary {
     if (installationsWithConfig == 0) {
-      return 'No stored settings are in scope for these installations.';
+      return tr('No stored settings are in scope for these installations.');
     }
     return installationsWithConfig == 1
-        ? '1 installed capability has stored settings a manifest change would '
-            'leave unreconciled.'
-        : '$installationsWithConfig installed capabilities have stored settings '
-            'a manifest change would leave unreconciled.';
+        ? tr('1 installed capability has stored settings a manifest change would leave unreconciled.')
+        : tr('{0} installed capabilities have stored settings a manifest change would leave unreconciled.', [installationsWithConfig]);
   }
 }
 

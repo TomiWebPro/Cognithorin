@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../../l10n/l10n.dart';
 import '../../capabilities/browser/capability_lifecycle.dart';
 import '../../capabilities/browser/capability_state_badge.dart';
 import '../../capabilities/browser/capability_state_chip.dart';
@@ -256,25 +257,25 @@ class _AppsTabState extends State<AppsTab> {
           child: ListView(
             shrinkWrap: true,
             children: [
-              _detailRow('App ID', app.appId),
-              _detailRow('Name', app.name),
-              _detailRow('Description', app.description),
-              _detailRow('Version', app.version),
-              _detailRow('Author', app.author),
-              _detailRow('Type', app.type),
-              _detailRow('Available', app.isAvailable ? 'Yes' : 'No'),
-              _detailRow('Requires Confirm', app.requiresConfirmation ? 'Yes' : 'No'),
-              _detailRow('Timeout', '${app.timeoutSeconds}s'),
-              _detailRow('Directory', app.directory ?? '\u2014'),
+              _detailRow(tr('App ID'), app.appId),
+              _detailRow(tr('Name'), app.name),
+              _detailRow(tr('Description'), app.description),
+              _detailRow(tr('Version'), app.version),
+              _detailRow(tr('Author'), app.author),
+              _detailRow(tr('Type'), app.type),
+              _detailRow(tr('Available'), app.isAvailable ? tr('Yes') : tr('No')),
+              _detailRow(tr('Requires Confirm'), app.requiresConfirmation ? tr('Yes') : tr('No')),
+              _detailRow(tr('Timeout'), '${app.timeoutSeconds}s'),
+              _detailRow(tr('Directory'), app.directory ?? '\u2014'),
               // Both timestamps are returned by GET /apps. The creation and
               // update times had no surface anywhere in the Apps tab; render
               // them alongside the other registry fields, matching the Notes,
               // Alarms, Diary and Agents tabs' timestamp style.
-              _detailRow('Created', _formatTimestamp(app.createdAt)),
-              _detailRow('Updated', _formatTimestamp(app.updatedAt)),
+              _detailRow(tr('Created'), _formatTimestamp(app.createdAt)),
+              _detailRow(tr('Updated'), _formatTimestamp(app.updatedAt)),
               if (params.isNotEmpty) ...[
                 const Divider(),
-                Text('Parameters (${params.length})',
+                Text(tr('Parameters ({0})', [params.length]),
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                 ...params.map((p) => Text(
                       _manifestEntryLine(p),
@@ -283,7 +284,7 @@ class _AppsTabState extends State<AppsTab> {
               ],
               if (outputs.isNotEmpty) ...[
                 const Divider(),
-                Text('Outputs (${outputs.length})',
+                Text(tr('Outputs ({0})', [outputs.length]),
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                 ...outputs.map((o) => Text(
                       _manifestEntryLine(o),
@@ -292,7 +293,7 @@ class _AppsTabState extends State<AppsTab> {
               ],
               if (configSchema.isNotEmpty) ...[
                 const Divider(),
-                Text('Config Schema (${configSchema.length})',
+                Text(tr('Config Schema ({0})', [configSchema.length]),
                     style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
                 ...configSchema.map((c) => Text(
                       _manifestEntryLine(c),
@@ -303,7 +304,7 @@ class _AppsTabState extends State<AppsTab> {
           ),
         ),
         actions: [
-          FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+          FilledButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Close'))),
         ],
       ),
     );
@@ -480,25 +481,25 @@ class _AppsTabState extends State<AppsTab> {
     final ftype = _schemaText(field, 'type', 'string');
     final required = _schemaRequired(field);
     final value = text.trim();
-    if (value.isEmpty) return required ? 'Required' : null;
+    if (value.isEmpty) return required ? tr('Required') : null;
     switch (ftype) {
       case 'integer':
-        return int.tryParse(value) == null ? 'Enter a whole number' : null;
+        return int.tryParse(value) == null ? tr('Enter a whole number') : null;
       case 'number':
       case 'float':
-        return double.tryParse(value) == null ? 'Enter a number' : null;
+        return double.tryParse(value) == null ? tr('Enter a number') : null;
       case 'list':
       case 'array':
         try {
           if (jsonDecode(value) is List) return null;
         } catch (_) {}
-        return 'Enter a JSON list, e.g. ["a", "b"]';
+        return tr('Enter a JSON list, e.g. ["a", "b"]');
       case 'object':
       case 'dict':
         try {
           if (jsonDecode(value) is Map) return null;
         } catch (_) {}
-        return 'Enter a JSON object, e.g. {"key": "value"}';
+        return tr('Enter a JSON object, e.g. {"key": "value"}');
       default:
         return null;
     }
@@ -542,7 +543,7 @@ class _AppsTabState extends State<AppsTab> {
       // A manifest that declared a non-list schema is a malformed payload,
       // not a schema-less capability: keep its existing defensive error.
       if (_hasMalformedConfigSchema(app)) {
-        _showError('This app has no configurable settings');
+        _showError(tr('This app has no configurable settings'));
         return;
       }
       // Configure is offered on every installed capability, including those
@@ -616,7 +617,7 @@ class _AppsTabState extends State<AppsTab> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(title ?? 'Configure ${app.name} for ${agent.name}'),
+        title: Text(title ?? tr('Configure {0} for {1}', [app.name, agent.name])),
         content: SizedBox(
           width: double.maxFinite,
           child: Form(
@@ -673,7 +674,7 @@ class _AppsTabState extends State<AppsTab> {
                                       hidden ? Icons.visibility : Icons.visibility_off,
                                       size: 18,
                                     ),
-                                    tooltip: hidden ? 'Show value' : 'Hide value',
+                                    tooltip: hidden ? tr('Show value') : tr('Hide value'),
                                     onPressed: () =>
                                         setInnerState(() => obscured[fname] = !hidden),
                                   ),
@@ -712,8 +713,8 @@ class _AppsTabState extends State<AppsTab> {
                                     hintText: fdesc,
                                     helperText: _isJsonType(ftype)
                                         ? ((ftype == 'list' || ftype == 'array')
-                                            ? 'JSON list, e.g. ["a", "b"]'
-                                            : 'JSON object, e.g. {"key": "value"}')
+                                            ? tr('JSON list, e.g. ["a", "b"]')
+                                            : tr('JSON object, e.g. {"key": "value"}'))
                                         : null,
                                     helperMaxLines: 2,
                                     border: const OutlineInputBorder(),
@@ -737,7 +738,7 @@ class _AppsTabState extends State<AppsTab> {
                       ? const SizedBox.shrink()
                       : Padding(
                           padding: const EdgeInsets.only(top: 8),
-                          child: Text('Failed to save: $message',
+                          child: Text(tr('Failed to save: {0}', [message]),
                               style: TextStyle(
                                   fontSize: 12,
                                   color: Theme.of(ctx).colorScheme.error)),
@@ -752,7 +753,7 @@ class _AppsTabState extends State<AppsTab> {
             valueListenable: saving,
             builder: (ctx, busy, _) => TextButton(
               onPressed: busy ? null : () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
+              child: Text(tr('Cancel')),
             ),
           ),
           ValueListenableBuilder(
@@ -782,7 +783,7 @@ class _AppsTabState extends State<AppsTab> {
                           await onSave(values);
                         } else {
                           await widget.appService.setAppConfig(agent.agentId, app.appId, values);
-                          _showSuccess('Configuration saved');
+                          _showSuccess(tr('Configuration saved'));
                           _backgroundRefresh();
                         }
                       } catch (e) {
@@ -801,7 +802,7 @@ class _AppsTabState extends State<AppsTab> {
                       width: 16,
                       height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2))
-                  : Text(saveLabel ?? 'Save'),
+                  : Text(saveLabel ?? tr('Save')),
             ),
           ),
         ],
@@ -812,7 +813,7 @@ class _AppsTabState extends State<AppsTab> {
   @override
   Widget build(BuildContext context) {
     if (_loading && _apps.isEmpty) {
-      return const Padding(
+      return Padding(
         padding: EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -820,7 +821,7 @@ class _AppsTabState extends State<AppsTab> {
             // A bare trio of green bars with no text or spinner reads as an
             // empty/broken page on a slow backend (VUX31-10). Name the state
             // so the shimmer reads as loading.
-            Text('Loading apps…', style: TextStyle(fontSize: 13, color: Colors.grey)),
+            Text(tr('Loading apps…'), style: TextStyle(fontSize: 13, color: Colors.grey)),
             SizedBox(height: 12),
             ShimmerWidget(height: 14, borderRadius: 4),
             SizedBox(height: 16),
@@ -841,14 +842,14 @@ class _AppsTabState extends State<AppsTab> {
           children: [
             const Icon(Icons.apps, size: 48, color: Colors.grey),
             const SizedBox(height: 12),
-            const Text('No apps registered'),
+            Text(tr('No apps registered')),
             const SizedBox(height: 4),
-            const Text('Built-in apps are auto-discovered; use + to register a custom app', style: TextStyle(fontSize: 13, color: Colors.grey)),
+            Text(tr('Built-in apps are auto-discovered; use + to register a custom app'), style: TextStyle(fontSize: 13, color: Colors.grey)),
             const SizedBox(height: 16),
             OutlinedButton.icon(
               onPressed: _fullLoad,
               icon: const Icon(Icons.refresh, size: 18),
-              label: const Text('Refresh'),
+              label: Text(tr('Refresh')),
             ),
           ],
         ),
@@ -903,16 +904,16 @@ class _AppsTabState extends State<AppsTab> {
                                 size: 20,
                                 color: Theme.of(context).colorScheme.primary),
                             const SizedBox(width: 8),
-                            const Expanded(
+                            Expanded(
                               child: Text(
-                                'No agents to install apps on',
+                                tr('No agents to install apps on'),
                                 style: TextStyle(fontSize: 13),
                               ),
                             ),
                             TextButton.icon(
                               onPressed: widget.onOpenAgents,
                               icon: const Icon(Icons.person_add, size: 16),
-                              label: const Text('Go to Agents',
+                              label: Text(tr('Go to Agents'),
                                   style: TextStyle(fontSize: 12)),
                             ),
                           ],
@@ -1022,11 +1023,11 @@ class _AppsTabState extends State<AppsTab> {
                               child: Text(app.description, style: const TextStyle(fontSize: 13, height: 1.4)),
                             ),
                           ),
-                        Text('Author: ${app.author}', style: const TextStyle(fontSize: 12)),
+                        Text(tr('Author: {0}', [app.author]), style: const TextStyle(fontSize: 12)),
                         // Colors.green/red on the card fill only reach ~2.5–3.3:1
                         // (VUX31-03); the darker pair stays above 4.5:1 while
                         // keeping the available/unavailable meaning.
-                        Text('Available: ${app.isAvailable ? 'Yes' : 'No'}',
+                        Text(tr('Available: {0}', [app.isAvailable ? tr('Yes') : tr('No')]),
                             style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w600,
@@ -1035,12 +1036,12 @@ class _AppsTabState extends State<AppsTab> {
                                     : const Color(0xFFB71C1C))),
                         Row(
                           children: [
-                            Text('Type: ${app.type}', style: const TextStyle(fontSize: 12)),
+                            Text(tr('Type: {0}', [app.type]), style: const TextStyle(fontSize: 12)),
                             const Spacer(),
                             TextButton.icon(
                               onPressed: () => _showAppDetails(app),
                               icon: const Icon(Icons.info_outline, size: 16),
-                              label: const Text('Details', style: TextStyle(fontSize: 12)),
+                              label: Text(tr('Details'), style: TextStyle(fontSize: 12)),
                               style: TextButton.styleFrom(
                                 padding: const EdgeInsets.symmetric(horizontal: 8),
                                 minimumSize: Size.zero,
@@ -1049,13 +1050,13 @@ class _AppsTabState extends State<AppsTab> {
                             ),
                             IconButton(
                               icon: const Icon(Icons.edit, size: 16),
-                              tooltip: 'Edit app',
+                              tooltip: tr('Edit app'),
                               visualDensity: VisualDensity.compact,
                               onPressed: () => _openAppForm(app),
                             ),
                             IconButton(
                               icon: const Icon(Icons.delete_outline, size: 16),
-                              tooltip: 'Unregister app',
+                              tooltip: tr('Unregister app'),
                               color: Colors.red,
                               visualDensity: VisualDensity.compact,
                               onPressed: () => _unregisterApp(app),
@@ -1064,7 +1065,7 @@ class _AppsTabState extends State<AppsTab> {
                         ),
                         const SizedBox(height: 8),
                         if (widget.agents.isEmpty)
-                          const Text('No agents to install on', style: TextStyle(fontSize: 13, color: Colors.grey))
+                          Text(tr('No agents to install on'), style: TextStyle(fontSize: 13, color: Colors.grey))
                         else
                           ...widget.agents.map((agent) {
                             final installedList = _agentApps[agent.agentId]
@@ -1123,8 +1124,7 @@ class _AppsTabState extends State<AppsTab> {
                                         // created at install time) renders as a dash.
                                         if (installed != null)
                                           Text(
-                                            'Installed ${_formatTimestamp(installed.installedAt)}  ·  '
-                                            'Updated ${_formatTimestamp(installed.updatedAt)}',
+                                            tr('Installed {0}  ·  Updated {1}', [_formatTimestamp(installed.installedAt), _formatTimestamp(installed.updatedAt)]),
                                             style: const TextStyle(
                                                 fontSize: 10, color: Colors.grey),
                                             overflow: TextOverflow.ellipsis,
@@ -1143,7 +1143,7 @@ class _AppsTabState extends State<AppsTab> {
                                     // The tooltip explains the disabled switch.
                                     Tooltip(
                                       message: lifecycle.canToggle
-                                          ? 'Enable or disable ${app.name} for ${agent.name}'
+                                          ? tr('Enable or disable {0} for {1}', [app.name, agent.name])
                                           : lifecycle.reason,
                                       child: SizedBox(
                                         height: 32,
@@ -1167,7 +1167,7 @@ class _AppsTabState extends State<AppsTab> {
                                           _configureApp(agent, installed, app);
                                         },
                                         visualDensity: VisualDensity.compact,
-                                        tooltip: 'Configure',
+                                        tooltip: tr('Configure'),
                                       ),
                                     if (lifecycle.canUninstall)
                                       IconButton(
@@ -1188,7 +1188,7 @@ class _AppsTabState extends State<AppsTab> {
                                     // PUT /apps/{id} control for that flag).
                                     Tooltip(
                                       message: lifecycle.canInstall
-                                          ? 'Install for ${agent.name}'
+                                          ? tr('Install for {0}', [agent.name])
                                           : lifecycle.reason,
                                       child: IconButton(
                                         icon: Icon(
@@ -1225,7 +1225,7 @@ class _AppsTabState extends State<AppsTab> {
               FloatingActionButton(
                 heroTag: 'add_app',
                 mini: true,
-                tooltip: 'Register app',
+                tooltip: tr('Register app'),
                 onPressed: () => _openAppForm(null),
                 child: const Icon(Icons.add),
               ),
@@ -1233,7 +1233,7 @@ class _AppsTabState extends State<AppsTab> {
               FloatingActionButton(
                 heroTag: 'refresh_apps',
                 mini: true,
-                tooltip: 'Refresh apps',
+                tooltip: tr('Refresh apps'),
                 onPressed: _fullLoad,
                 child: const Icon(Icons.refresh),
               ),
@@ -1281,8 +1281,8 @@ class _AppsTabState extends State<AppsTab> {
       placeholder,
       app,
       configSchema,
-      title: 'Configure & install ${app.name} for ${agent.name}',
-      saveLabel: 'Install',
+      title: tr('Configure & install {0} for {1}', [app.name, agent.name]),
+      saveLabel: tr('Install'),
       onSave: (values) => _installApp(agent.agentId, app.appId, config: values),
     );
   }
@@ -1331,14 +1331,14 @@ class _AppsTabState extends State<AppsTab> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Uninstall app'),
+        title: Text(tr('Uninstall app')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(impact.summary, style: const TextStyle(fontSize: 13)),
             const SizedBox(height: 8),
-            const Text(
+            Text(
               UninstallImpact.retentionNotice,
               style: TextStyle(fontSize: 12, color: Colors.grey),
             ),
@@ -1347,11 +1347,11 @@ class _AppsTabState extends State<AppsTab> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
+            child: Text(tr('Cancel')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Uninstall'),
+            child: Text(tr('Uninstall')),
           ),
         ],
       ),
@@ -1362,7 +1362,7 @@ class _AppsTabState extends State<AppsTab> {
     setState(() {});
     try {
       await widget.appService.uninstallApp(agentId, appId);
-      _showSuccess('App uninstalled');
+      _showSuccess(tr('App uninstalled'));
       _backgroundRefresh();
     } catch (e) {
       agentApps.insert(idx, removed);
@@ -1441,19 +1441,18 @@ class _AppsTabState extends State<AppsTab> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Unregister App'),
+        title: Text(tr('Unregister App')),
         content: Text(
-          'Remove "${app.name}" (${app.appId}) from the registry? '
-          'Installations on agents will remain but may stop working.',
+          tr('Remove "{0}" ({1}) from the registry? Installations on agents will remain but may stop working.', [app.name, app.appId]),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancel'),
+            child: Text(tr('Cancel')),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Unregister'),
+            child: Text(tr('Unregister')),
           ),
         ],
       ),
@@ -1466,7 +1465,7 @@ class _AppsTabState extends State<AppsTab> {
     if (mounted) setState(() {});
     try {
       await widget.appService.unregisterApp(app.appId);
-      _showSuccess('App unregistered');
+      _showSuccess(tr('App unregistered'));
       await _fullLoad();
       widget.onRefresh();
     } catch (e) {
@@ -1504,7 +1503,7 @@ class _AppsTabState extends State<AppsTab> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('App installed'),
+            Text(tr('App installed')),
             if (notice != null) ...[
               const SizedBox(height: 4),
               Text(notice, style: const TextStyle(fontSize: 11)),
@@ -1559,7 +1558,7 @@ class _MissingSourcesCard extends StatelessWidget {
                 Icon(Icons.extension_off,
                     size: 18, color: Theme.of(context).colorScheme.error),
                 const SizedBox(width: 8),
-                Text('Unavailable installations',
+                Text(tr('Unavailable installations'),
                     style: Theme.of(context).textTheme.titleSmall),
               ],
             ),
@@ -1576,13 +1575,12 @@ class _MissingSourcesCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${_agentLabel(entry.agentId)}  ·  Updated '
-                        '${_AppsTabState._formatTimestamp(entry.installation.updatedAt)}',
+                        tr('{0}  ·  Updated {1}', [_agentLabel(entry.agentId), _AppsTabState._formatTimestamp(entry.installation.updatedAt)]),
                         style: const TextStyle(fontSize: 11, color: Colors.grey),
                       ),
                       CapabilityStateBadge(lifecycle: entry.lifecycle),
                       if (entry.hasStoredConfig)
-                        const Padding(
+                        Padding(
                           padding: EdgeInsets.only(top: 2),
                           child: Text(
                             MissingSourceInstallation.configNotice,
@@ -1594,7 +1592,7 @@ class _MissingSourcesCard extends StatelessWidget {
                   trailing: IconButton(
                     icon: const Icon(Icons.delete_outline,
                         size: 18, color: Colors.red),
-                    tooltip: 'Uninstall',
+                    tooltip: tr('Uninstall'),
                     onPressed: () => onUninstall(
                         entry.agentId, entry.installation.appId),
                   ),
@@ -1741,14 +1739,14 @@ class _OpenTabsSectionState extends State<_OpenTabsSection> {
       }
       _showSnack(
         persistent
-            ? 'Tab will persist across restarts'
-            : 'Tab persistence disabled',
+            ? tr('Tab will persist across restarts')
+            : tr('Tab persistence disabled'),
         success: true,
       );
     } catch (e) {
       tab['is_persistent'] = old;
       if (mounted) setState(() {});
-      _showSnack('Failed to update tab: $e', success: false);
+      _showSnack(tr('Failed to update tab: {0}', [e]), success: false);
     } finally {
       _toggling.remove(tabId);
     }
@@ -1797,15 +1795,15 @@ class _OpenTabsSectionState extends State<_OpenTabsSection> {
                 Icon(Icons.tab,
                     size: 18, color: Theme.of(context).colorScheme.primary),
                 const SizedBox(width: 8),
-                Text('Open Tabs', style: Theme.of(context).textTheme.titleSmall),
+                Text(tr('Open Tabs'), style: Theme.of(context).textTheme.titleSmall),
               ],
             ),
             const SizedBox(height: 8),
             DropdownButtonFormField<String>(
               initialValue: _agentId,
               isDense: true,
-              decoration: const InputDecoration(
-                labelText: 'Agent',
+              decoration: InputDecoration(
+                labelText: tr('Agent'),
                 border: OutlineInputBorder(),
                 isDense: true,
               ),
@@ -1832,9 +1830,9 @@ class _OpenTabsSectionState extends State<_OpenTabsSection> {
                 child: LinearProgressIndicator(),
               )
             else if (_tabs.isEmpty)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
-                child: Text('No open tabs for this agent',
+                child: Text(tr('No open tabs for this agent'),
                     style: TextStyle(fontSize: 12, color: Colors.grey)),
               )
             else
@@ -2047,7 +2045,7 @@ class _EnabledAppsSectionState extends State<_EnabledAppsSection> {
                 Icon(Icons.play_circle_outline,
                     size: 18, color: Theme.of(context).colorScheme.primary),
                 const SizedBox(width: 8),
-                Text('Enabled Apps',
+                Text(tr('Enabled Apps'),
                     style: Theme.of(context).textTheme.titleSmall),
               ],
             ),
@@ -2055,8 +2053,8 @@ class _EnabledAppsSectionState extends State<_EnabledAppsSection> {
             DropdownButtonFormField<String>(
               initialValue: _agentId,
               isDense: true,
-              decoration: const InputDecoration(
-                labelText: 'Agent',
+              decoration: InputDecoration(
+                labelText: tr('Agent'),
                 border: OutlineInputBorder(),
                 isDense: true,
               ),
@@ -2085,14 +2083,14 @@ class _EnabledAppsSectionState extends State<_EnabledAppsSection> {
             else if (_error != null)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Text('Failed to load: $_error',
+                child: Text(tr('Failed to load: {0}', [_error]),
                     style: TextStyle(
                         fontSize: 12, color: Theme.of(context).colorScheme.error)),
               )
             else if (_enabledApps.isEmpty)
-              const Padding(
+              Padding(
                 padding: EdgeInsets.symmetric(vertical: 8),
-                child: Text('No enabled apps for this agent',
+                child: Text(tr('No enabled apps for this agent'),
                     style: TextStyle(fontSize: 12, color: Colors.grey)),
               )
             else
@@ -2108,7 +2106,7 @@ class _EnabledAppsSectionState extends State<_EnabledAppsSection> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                          '${installed.appId}  ·  Updated ${_AppsTabState._formatTimestamp(installed.updatedAt)}',
+                          tr('{0}  ·  Updated {1}', [installed.appId, _AppsTabState._formatTimestamp(installed.updatedAt)]),
                           style: const TextStyle(
                               fontSize: 11, color: Colors.grey)),
                       // An enabled row is not necessarily a healthy one: the
@@ -2128,8 +2126,8 @@ class _EnabledAppsSectionState extends State<_EnabledAppsSection> {
                   ),
                   trailing: installed.config != null &&
                           installed.config!.isNotEmpty
-                      ? const Tooltip(
-                          message: 'Has configuration',
+                      ? Tooltip(
+                          message: tr('Has configuration'),
                           child: Icon(Icons.tune, size: 16),
                         )
                       : null,
@@ -2140,7 +2138,7 @@ class _EnabledAppsSectionState extends State<_EnabledAppsSection> {
               child: TextButton.icon(
                 onPressed: _loading ? null : _load,
                 icon: const Icon(Icons.refresh, size: 16),
-                label: const Text('Refresh', style: TextStyle(fontSize: 12)),
+                label: Text(tr('Refresh'), style: TextStyle(fontSize: 12)),
               ),
             ),
           ],

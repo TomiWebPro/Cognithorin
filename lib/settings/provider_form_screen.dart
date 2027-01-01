@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../l10n/l10n.dart';
 import '../services/api_service/models.dart';
 import '../services/api_service/provider_service.dart';
 import 'test_result_format.dart';
@@ -140,13 +141,13 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
   // the shape inline, mirroring the other provider-field checks.
   static String? _validateBaseUrl(String? value) {
     final text = value?.trim() ?? '';
-    if (text.isEmpty) return 'Required';
+    if (text.isEmpty) return tr('Required');
     final uri = Uri.tryParse(text);
     if (uri == null ||
         (uri.scheme != 'http' && uri.scheme != 'https') ||
         !uri.hasAuthority ||
         uri.host.isEmpty) {
-      return 'Use an absolute http:// or https:// URL';
+      return tr('Use an absolute http:// or https:// URL');
     }
     return null;
   }
@@ -157,7 +158,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
   // breaks request routing.
   static String? _validatePositiveInt(String? value) {
     final parsed = int.tryParse(value?.trim() ?? '');
-    if (parsed == null || parsed < 1) return 'Enter a positive whole number';
+    if (parsed == null || parsed < 1) return tr('Enter a positive whole number');
     return null;
   }
 
@@ -172,7 +173,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
     if (error != null) return error;
     final parsed = int.parse(value!.trim());
     if (parsed > _maxTimeoutSeconds) {
-      return 'Backend caps timeout at $_maxTimeoutSeconds seconds';
+      return tr('Backend caps timeout at {0} seconds', [_maxTimeoutSeconds]);
     }
     return null;
   }
@@ -204,7 +205,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
   // backend's full template grammar inline, including the '$$' escape.
   static String? _validateBodyTemplate(String? value) {
     final template = value?.trim() ?? '';
-    if (template.isEmpty) return 'Required';
+    if (template.isEmpty) return tr('Required');
 
     final substituted = StringBuffer();
     var i = 0;
@@ -227,14 +228,14 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
       if (i + 1 < template.length && template[i + 1] == '{') {
         final close = template.indexOf('}', i + 2);
         if (close == -1) {
-          return "Unclosed '\${' placeholder — terminate it with '}'";
+          return tr("Unclosed '\${' placeholder — terminate it with '}'");
         }
         name = template.substring(i + 2, close);
         end = close + 1;
       } else {
         if (i + 1 >= template.length ||
             !_templateNameStart.hasMatch(template[i + 1])) {
-          return "Invalid '\$' — write '\$\$' for a literal dollar sign";
+          return tr("Invalid '\$' — write '\$\$' for a literal dollar sign");
         }
         var j = i + 2;
         while (j < template.length && _templateNameRest.hasMatch(template[j])) {
@@ -245,8 +246,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
       }
 
       if (!_bodyPlaceholders.contains(name)) {
-        return 'Unknown placeholder \$$name. Allowed: '
-            '${_bodyPlaceholders.join(', ')}';
+        return tr('Unknown placeholder \${0}. Allowed: {1}', [name, _bodyPlaceholders.join(', ')]);
       }
       // Substitute representative values the way the backend does.
       // `messages_json` is injected unquoted, so use a JSON list here; the
@@ -263,7 +263,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
     try {
       jsonDecode(substituted.toString());
     } catch (_) {
-      return 'Template must produce valid JSON after substitution';
+      return tr('Template must produce valid JSON after substitution');
     }
     return null;
   }
@@ -277,10 +277,10 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
   // use one, e.g. /chat/completions) or a fully-qualified http(s) URL.
   static String? _validateEndpointPath(String? value) {
     final text = value?.trim() ?? '';
-    if (text.isEmpty) return 'Required';
+    if (text.isEmpty) return tr('Required');
     // httpx percent-encodes raw spaces, so a stray one silently changes the
     // target path rather than failing here. Reject it inline.
-    if (text.contains(RegExp(r'\s'))) return 'Cannot contain spaces';
+    if (text.contains(RegExp(r'\s'))) return tr('Cannot contain spaces');
     if (text.startsWith('/')) return null;
     final uri = Uri.tryParse(text);
     if (uri != null &&
@@ -288,7 +288,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
         uri.host.isNotEmpty) {
       return null;
     }
-    return 'Use a path starting with "/" or an absolute http(s) URL';
+    return tr('Use a path starting with "/" or an absolute http(s) URL');
   }
 
   // HttpProvider._navigate() splits a response path on "." and walks dict keys /
@@ -302,7 +302,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
     final text = value?.trim() ?? '';
     if (text.isEmpty) return null;
     if (text.split('.').any((segment) => segment.isEmpty)) {
-      return 'Use dot-separated keys, e.g. choices.0.message.content';
+      return tr('Use dot-separated keys, e.g. choices.0.message.content');
     }
     return null;
   }
@@ -320,7 +320,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
       final trimmed = line.trim();
       if (trimmed.isEmpty) continue;
       if (trimmed.indexOf(':') <= 0) {
-        return 'One "Name: value" per line — "$trimmed" has no header name';
+        return tr('One "Name: value" per line — "{0}" has no header name', [trimmed]);
       }
     }
     return null;
@@ -443,12 +443,12 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                available ? 'Connection successful' : 'Connection failed',
+                available ? tr('Connection successful') : tr('Connection failed'),
               ),
               if (lastChecked != null && lastChecked.isNotEmpty)
-                Text('Last checked: $lastChecked',
+                Text(tr('Last checked: {0}', [lastChecked]),
                     style: const TextStyle(fontSize: 12, color: Colors.grey)),
-              if (latencyText != null) Text('Latency: $latencyText'),
+              if (latencyText != null) Text(tr('Latency: {0}', [latencyText])),
               if (error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
@@ -462,7 +462,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
           actions: [
             FilledButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('OK'),
+              child: Text(tr('OK')),
             ),
           ],
         ),
@@ -481,7 +481,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(_isNew ? 'Add Provider' : 'Edit Provider'),
+        title: Text(_isNew ? tr('Add Provider') : tr('Edit Provider')),
         actions: [
           if (!_isNew)
             TextButton.icon(
@@ -493,7 +493,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
                   : const Icon(Icons.wifi_find, size: 18),
-              label: const Text('Test'),
+              label: Text(tr('Test')),
             ),
         ],
       ),
@@ -502,23 +502,23 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            _section('General', [
+            _section(tr('General'), [
               TextFormField(
                 controller: _nameCtrl,
-                decoration: const InputDecoration(labelText: 'Name *'),
+                decoration: InputDecoration(labelText: tr('Name *')),
                 readOnly: !_isNew,
                 validator: (v) =>
-                    v == null || v.trim().isEmpty ? 'Required' : null,
+                    v == null || v.trim().isEmpty ? tr('Required') : null,
               ),
               TextFormField(
                 controller: _baseUrlCtrl,
-                decoration: const InputDecoration(labelText: 'Base URL *'),
+                decoration: InputDecoration(labelText: tr('Base URL *')),
                 validator: _validateBaseUrl,
               ),
               TextFormField(
                 controller: _endpointPathCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Endpoint Path',
+                decoration: InputDecoration(
+                  labelText: tr('Endpoint Path'),
                   helperText: 'e.g. /chat/completions',
                 ),
                 validator: _validateEndpointPath,
@@ -526,20 +526,18 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
               TextFormField(
                 controller: _apiKeyCtrl,
                 decoration: InputDecoration(
-                  labelText: 'API Key',
+                  labelText: tr('API Key'),
                   helperText: _hasStoredKey
-                      ? 'A key is stored. Leave empty to keep it, '
-                          'or enter a new key to rotate it.'
+                      ? tr('A key is stored. Leave empty to keep it, or enter a new key to rotate it.')
                       : null,
                   helperMaxLines: 2,
                 ),
                 obscureText: true,
               ),
               SwitchListTile(
-                title: const Text('Active provider'),
-                subtitle: const Text(
-                  'Route agent requests through this provider when no model '
-                  'is individually activated.',
+                title: Text(tr('Active provider')),
+                subtitle: Text(
+                  tr('Route agent requests through this provider when no model is individually activated.'),
                   style: TextStyle(fontSize: 12),
                 ),
                 value: _isActive,
@@ -547,37 +545,34 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
                 contentPadding: EdgeInsets.zero,
               ),
             ]),
-            _section('Authentication', [
+            _section(tr('Authentication'), [
               DropdownButtonFormField<String>(
                 initialValue: _authType,
-                decoration: const InputDecoration(labelText: 'Auth Type'),
-                items: const [
-                  DropdownMenuItem(value: 'bearer', child: Text('Bearer Token')),
-                  DropdownMenuItem(value: 'header', child: Text('Custom Header')),
-                  DropdownMenuItem(value: 'none', child: Text('None')),
+                decoration: InputDecoration(labelText: tr('Auth Type')),
+                items: [
+                  DropdownMenuItem(value: 'bearer', child: Text(tr('Bearer Token'))),
+                  DropdownMenuItem(value: 'header', child: Text(tr('Custom Header'))),
+                  DropdownMenuItem(value: 'none', child: Text(tr('None'))),
                 ],
                 onChanged: (v) => setState(() => _authType = v ?? 'bearer'),
               ),
               if (_authType == 'header')
                 TextFormField(
                   controller: _authHeaderNameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Auth Header Name',
+                  decoration: InputDecoration(
+                    labelText: tr('Auth Header Name'),
                     hintText: 'x-api-key',
                   ),
                 ),
             ]),
 
-            _section('Request Mapping', [
+            _section(tr('Request Mapping'), [
               TextFormField(
                 controller: _bodyTemplateCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Request Body Template',
+                decoration: InputDecoration(
+                  labelText: tr('Request Body Template'),
                   helperText:
-                      'Placeholders: \${model}, \${messages_json}, '
-                      '\${temperature}, \${max_tokens}, \${system_prompt} '
-                      '(optional — extracts system messages when present). '
-                      'Escape a literal \$ as \$\$.',
+                      tr('Placeholders: \${model}, \${messages_json}, \${temperature}, \${max_tokens}, \${system_prompt} (optional — extracts system messages when present). Escape a literal \$ as \$\$.'),
                   helperMaxLines: 4,
                 ),
                 maxLines: 4,
@@ -586,9 +581,9 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
               ),
               TextFormField(
                 controller: _headerTemplateCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Custom Headers',
-                  helperText: 'One "Name: value" per line',
+                decoration: InputDecoration(
+                  labelText: tr('Custom Headers'),
+                  helperText: tr('One "Name: value" per line'),
                 ),
                 maxLines: 3,
                 keyboardType: TextInputType.multiline,
@@ -596,12 +591,12 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
               ),
             ]),
 
-            _section('Response Mapping', [
+            _section(tr('Response Mapping'), [
               TextFormField(
                 controller: _contentPathCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Content JSON Path',
-                  helperText: 'e.g. choices.0.message.content',
+                decoration: InputDecoration(
+                  labelText: tr('Content JSON Path'),
+                  helperText: tr('e.g. choices.0.message.content'),
                 ),
                 validator: _validateResponsePath,
               ),
@@ -610,8 +605,8 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
                   Expanded(
                     child: TextFormField(
                       controller: _usageInputPathCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Input Tokens Path',
+                      decoration: InputDecoration(
+                        labelText: tr('Input Tokens Path'),
                         helperText: 'e.g. usage.prompt_tokens',
                       ),
                       validator: _validateResponsePath,
@@ -621,8 +616,8 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
                   Expanded(
                     child: TextFormField(
                       controller: _usageOutputPathCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Output Tokens Path',
+                      decoration: InputDecoration(
+                        labelText: tr('Output Tokens Path'),
                         helperText: 'e.g. usage.completion_tokens',
                       ),
                       validator: _validateResponsePath,
@@ -632,22 +627,22 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
               ),
               TextFormField(
                 controller: _usageCostPathCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Cost Path (optional)',
-                  helperText: 'Leave empty if the API reports no cost',
+                decoration: InputDecoration(
+                  labelText: tr('Cost Path (optional)'),
+                  helperText: tr('Leave empty if the API reports no cost'),
                 ),
                 validator: _validateResponsePath,
               ),
             ]),
 
-            _section('Advanced', [
+            _section(tr('Advanced'), [
               Row(
                 children: [
                   Expanded(
                     child: TextFormField(
                       controller: _maxRetriesCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Max Retries',
+                      decoration: InputDecoration(
+                        labelText: tr('Max Retries'),
                       ),
                       keyboardType: TextInputType.number,
                       validator: _validatePositiveInt,
@@ -657,9 +652,9 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
                   Expanded(
                     child: TextFormField(
                       controller: _timeoutCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Timeout (sec)',
-                        helperText: '1–$_maxTimeoutSeconds seconds',
+                      decoration: InputDecoration(
+                        labelText: tr('Timeout (sec)'),
+                        helperText: tr('1–{0} seconds', [_maxTimeoutSeconds]),
                       ),
                       keyboardType: TextInputType.number,
                       validator: _validateTimeout,
@@ -669,8 +664,8 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
                   Expanded(
                     child: TextFormField(
                       controller: _maxConcurrentCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Max Concurrent',
+                      decoration: InputDecoration(
+                        labelText: tr('Max Concurrent'),
                       ),
                       keyboardType: TextInputType.number,
                       validator: _validatePositiveInt,
@@ -679,7 +674,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
                 ],
               ),
               SwitchListTile(
-                title: const Text('Streaming'),
+                title: Text(tr('Streaming')),
                 value: _isStreaming,
                 onChanged: (v) => setState(() => _isStreaming = v),
                 contentPadding: EdgeInsets.zero,
@@ -696,7 +691,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
                         height: 20,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : Text(_isNew ? 'Add Provider' : 'Save Changes'),
+                    : Text(_isNew ? tr('Add Provider') : tr('Save Changes')),
               ),
             ),
             const SizedBox(height: 32),

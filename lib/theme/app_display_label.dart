@@ -1,3 +1,5 @@
+import '../l10n/l10n.dart';
+
 /// Human-readable labels for the backend's raw internal token values.
 ///
 /// Several backend fields arrive as implementation tokens that are meaningful
@@ -37,10 +39,10 @@ abstract final class AppDisplayLabel {
     final key = _key(raw);
     if (key.isEmpty) return fallback;
     return switch (key) {
-      'active' => 'Active',
-      'paused' => 'Paused',
-      'idle' => 'Idle',
-      final value => _humanize(value, fallback: 'Unknown status'),
+      'active' => tr('Active'),
+      'paused' => tr('Paused'),
+      'idle' => tr('Idle'),
+      final value => _humanize(value, fallback: tr('Unknown status')),
     };
   }
 
@@ -53,11 +55,11 @@ abstract final class AppDisplayLabel {
     final key = _key(raw);
     if (key.isEmpty) return fallback;
     return switch (key) {
-      'bearer' => 'Bearer Token',
-      'header' => 'Custom Header',
-      'basic' => 'Basic Auth',
-      'none' => 'None',
-      final value => _humanize(value, fallback: 'Unknown authentication'),
+      'bearer' => tr('Bearer Token'),
+      'header' => tr('Custom Header'),
+      'basic' => tr('Basic Auth'),
+      'none' => tr('None'),
+      final value => _humanize(value, fallback: tr('Unknown authentication')),
     };
   }
 
@@ -67,9 +69,9 @@ abstract final class AppDisplayLabel {
     final key = _key(raw);
     if (key.isEmpty) return fallback;
     return switch (key) {
-      'agent' => 'Agent Time',
-      'real' => 'Real Time',
-      final value => _humanize(value, fallback: 'Unknown time type'),
+      'agent' => tr('Agent Time'),
+      'real' => tr('Real Time'),
+      final value => _humanize(value, fallback: tr('Unknown time type')),
     };
   }
 

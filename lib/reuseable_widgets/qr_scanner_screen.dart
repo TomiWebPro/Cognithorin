@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../l10n/l10n.dart';
 import '../theme/theme.dart';
 import 'camera_error_message.dart';
 import 'state_view.dart';
@@ -57,7 +58,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
           Semantics(
             container: true,
             liveRegion: true,
-            label: 'Camera error: $message',
+            label: tr('Camera error: {0}', [message]),
             child: ExcludeSemantics(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -69,7 +70,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                   ),
                   const SizedBox(height: AppSpacing.md),
                   Text(
-                    'Camera error: $message',
+                    tr('Camera error: {0}', [message]),
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyMedium?.copyWith(
                       color: theme.colorScheme.onSurface,
@@ -88,7 +89,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
             style: FilledButton.styleFrom(
               minimumSize: AppTheme.buttonMinimumSize,
             ),
-            child: const Text('Go Back'),
+            child: Text(tr('Go Back')),
           ),
         ],
       ),
@@ -109,14 +110,14 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
         (defaultTargetPlatform == TargetPlatform.windows ||
             defaultTargetPlatform == TargetPlatform.linux)) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Scan QR Code')),
+        appBar: AppBar(title: Text(tr('Scan QR Code'))),
         body: _buildCameraError(context, cameraUnavailableMessage),
       );
     }
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Scan QR Code'),
+        title: Text(tr('Scan QR Code')),
         actions: [
           // The torch control must mirror the controller's real state: a
           // static "flash on" glyph with a generic "Toggle torch" label gave
@@ -136,10 +137,10 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
               return IconButton(
                 icon: Icon(isOn ? Icons.flash_on : Icons.flash_off),
                 tooltip: unavailable
-                    ? 'Torch unavailable'
+                    ? tr('Torch unavailable')
                     : isOn
-                    ? 'Turn torch off'
-                    : 'Turn torch on',
+                    ? tr('Turn torch off')
+                    : tr('Turn torch on'),
                 // main.dart does not wire AppTheme's iconButtonTheme, so an M3
                 // IconButton falls back to a 40dp minimum target. Guarantee the
                 // 48dp target locally, like this dept's other icon actions.
@@ -158,7 +159,7 @@ class _QrScannerScreenState extends State<QrScannerScreen> {
                 return IconButton(
                   icon: const Icon(Icons.flip_camera_ios),
                   // Tooltip doubles as the Semantics label for this icon-only action.
-                  tooltip: 'Switch camera',
+                  tooltip: tr('Switch camera'),
                   // Guarantee the 48dp target locally (main.dart does not wire
                   // AppTheme's 48dp iconButtonTheme; M3 defaults to 40dp).
                   style: IconButton.styleFrom(

@@ -1,3 +1,4 @@
+import '../../l10n/l10n.dart';
 import '../../services/api_service/models.dart';
 
 /// The essential lifecycle states the current backend can report honestly.
@@ -73,9 +74,8 @@ class CapabilityLifecycle {
   /// stay in context. Saying the disabled app is simply "absent from the
   /// context" would hide that gap, so the [CapabilityLifecycleState.installedDisabled]
   /// explanation carries this honest caveat instead.
-  static const String disabledTabsNotice =
-      'This backend does not archive open tabs on disable, so existing tabs '
-      'can remain in the agent\'s rebuilt context.';
+  static String get disabledTabsNotice =>
+      tr("This backend does not archive open tabs on disable, so existing tabs can remain in the agent's rebuilt context.");
 
   /// A capability whose registry record has disappeared (for example after an
   /// app was unregistered while its installations remained). This is the same
@@ -89,10 +89,8 @@ class CapabilityLifecycle {
     final enabled = installation.isEnabled;
     return CapabilityLifecycle(
       state: CapabilityLifecycleState.unavailable,
-      label: 'Unavailable',
-      reason: 'Capability source is missing from the registry. Its installation '
-          'and history remain, but it cannot be enabled or configured. Stored '
-          'settings cannot be inspected without the source.',
+      label: tr('Unavailable'),
+      reason: tr('Capability source is missing from the registry. Its installation and history remain, but it cannot be enabled or configured. Stored settings cannot be inspected without the source.'),
       installed: true,
       enabled: enabled,
       available: false,
@@ -125,11 +123,10 @@ CapabilityLifecycle resolveCapabilityLifecycle(
   if (!available) {
     return CapabilityLifecycle(
       state: CapabilityLifecycleState.unavailable,
-      label: 'Unavailable',
+      label: tr('Unavailable'),
       reason: installed
-          ? "App is unavailable in the registry. Its installation and history "
-                "remain, but it cannot be enabled."
-          : "App is unavailable in the registry and cannot be installed.",
+          ? tr('App is unavailable in the registry. Its installation and history remain, but it cannot be enabled.')
+          : tr('App is unavailable in the registry and cannot be installed.'),
       installed: installed,
       enabled: enabled,
       available: false,
@@ -147,10 +144,10 @@ CapabilityLifecycle resolveCapabilityLifecycle(
   }
 
   if (!installed) {
-    return const CapabilityLifecycle(
+    return CapabilityLifecycle(
       state: CapabilityLifecycleState.available,
-      label: 'Available',
-      reason: "In the catalog, not installed for this agent.",
+      label: tr('Available'),
+      reason: tr('In the catalog, not installed for this agent.'),
       installed: false,
       enabled: false,
       available: true,
@@ -164,10 +161,10 @@ CapabilityLifecycle resolveCapabilityLifecycle(
   }
 
   if (enabled) {
-    return const CapabilityLifecycle(
+    return CapabilityLifecycle(
       state: CapabilityLifecycleState.enabled,
-      label: 'Enabled',
-      reason: "Part of this agent's live world; settings apply.",
+      label: tr('Enabled'),
+      reason: tr("Part of this agent's live world; settings apply."),
       installed: true,
       enabled: true,
       available: true,
@@ -180,11 +177,10 @@ CapabilityLifecycle resolveCapabilityLifecycle(
     );
   }
 
-  return const CapabilityLifecycle(
+  return CapabilityLifecycle(
     state: CapabilityLifecycleState.installedDisabled,
-    label: 'Installed, disabled',
-    reason: 'Installed but disabled — its tool surface is inactive. '
-        '${CapabilityLifecycle.disabledTabsNotice} Settings stay inspectable.',
+    label: tr('Installed, disabled'),
+    reason: tr('Installed but disabled — its tool surface is inactive. {0} Settings stay inspectable.', [CapabilityLifecycle.disabledTabsNotice]),
     installed: true,
     enabled: false,
     available: true,

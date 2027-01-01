@@ -1,6 +1,7 @@
 import 'dart:ui' show SemanticsRole;
 
 import 'package:flutter/material.dart';
+import '../l10n/l10n.dart';
 import 'agent_world_screen.dart';
 import 'package:flutter/services.dart';
 import '../services/api_service/api_client.dart';
@@ -293,7 +294,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         // session (see [_committedSessionFingerprint]).
         _dataSessionFingerprint = _committedSessionFingerprint();
         _error =
-            'Connection changed while loading agents. Tap Retry to load the current session.';
+            tr('Connection changed while loading agents. Tap Retry to load the current session.');
       });
     }
     return true;
@@ -769,7 +770,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         });
         AppSnackBar.show(
           context,
-          message: 'Could not refresh agents — ${friendlyFetchError(e)}',
+          message: tr('Could not refresh agents — {0}', [friendlyFetchError(e)]),
           kind: AppFeedback.error,
         );
       } else {
@@ -841,7 +842,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       // this screen (state is announced, not just shown by colour).
       AppSnackBar.show(
         context,
-        message: 'Could not refresh agents — ${friendlyFetchError(e)}',
+        message: tr('Could not refresh agents — {0}', [friendlyFetchError(e)]),
         kind: AppFeedback.error,
       );
     }
@@ -934,7 +935,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
       if (!_isFetchCurrent(generation)) return;
       AppSnackBar.show(
         context,
-        message: 'Could not refresh agents — ${friendlyFetchError(e)}',
+        message: tr('Could not refresh agents — {0}', [friendlyFetchError(e)]),
         kind: AppFeedback.error,
       );
     } finally {
@@ -1101,7 +1102,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               // also tells a screen-reader user this is a failure, not a benign
               // notice. The title and icon are excluded below so this one name
               // is not read out twice (the same pattern as `ResultDialog`).
-              semanticLabel: 'Error: Operation Failed',
+              semanticLabel: tr('Error: Operation Failed'),
               icon: ExcludeSemantics(
                 child: Icon(
                   Icons.warning_amber_rounded,
@@ -1109,7 +1110,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   size: 36,
                 ),
               ),
-              title: const ExcludeSemantics(child: Text('Operation Failed')),
+              title: ExcludeSemantics(child: Text(tr('Operation Failed'))),
               // `friendlyFetchError` passes an ApiException's backend `detail`
               // through verbatim, so a verbose validation message can be longer
               // than the dialog's height budget. A bare `Text` here overflowed
@@ -1134,7 +1135,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                     _isErrorDialogClosing = true;
                     Navigator.pop(ctx);
                   },
-                  child: const Text('OK'),
+                  child: Text(tr('OK')),
                 ),
               ],
             );
@@ -1195,11 +1196,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
   String _statusMessage(String status) {
     switch (status) {
       case 'paused':
-        return 'Agent paused';
+        return tr('Agent paused');
       case 'idle':
-        return 'Agent set to idle';
+        return tr('Agent set to idle');
       default:
-        return 'Agent resumed';
+        return tr('Agent resumed');
     }
   }
 
@@ -1345,9 +1346,9 @@ class _DashboardScreenState extends State<DashboardScreen> {
         context: context,
         builder: (ctx) => AlertDialog(
           icon: const Icon(Icons.link_off),
-          title: const Text('Disconnect'),
-          content: const Text(
-            'Are you sure you want to disconnect from the backend?',
+          title: Text(tr('Disconnect')),
+          content: Text(
+            tr('Are you sure you want to disconnect from the backend?'),
           ),
           // Both actions measured 32 px tall inside the dialog — under the
           // 44 px touch target. A button style's minimumSize is reduced
@@ -1367,7 +1368,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   _isDisconnectCancelling = true;
                   Navigator.pop(ctx);
                 },
-                child: const Text('Cancel'),
+                child: Text(tr('Cancel')),
               ),
             ),
             SizedBox(
@@ -1384,7 +1385,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   Navigator.pop(ctx);
                   widget.onDisconnect();
                 },
-                child: const Text('Disconnect'),
+                child: Text(tr('Disconnect')),
               ),
             ),
           ],
@@ -1503,7 +1504,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
         // (UX-REVIEW #172). Name the route for the spoken agent and exclude the
         // whole visual title — icon plus visually duplicated name — so the
         // spoken name is heard exactly once, mirroring the error dialog below.
-        semanticLabel: 'Agent ${a.name} details',
+        semanticLabel: tr('Agent {0} details', [a.name]),
         title: ExcludeSemantics(
           child: Row(
             children: [
@@ -1526,13 +1527,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: [
-                _detailRow('ID', a.agentId),
+                _detailRow(tr('ID'), a.agentId),
                 // The card shows a friendly status label, so keep the detail
                 // dialog consistent instead of leaking the raw backend token
                 // (`active`/`paused`/`idle`) here. Uses the same shared helper
                 // the card does — no new widget needed.
-                _detailRow('Status', AgentCard.statusLabel(a.status)),
-                _detailRow('Context Window', '${a.contextWindow}'),
+                _detailRow(tr('Status'), AgentCard.statusLabel(a.status)),
+                _detailRow(tr('Context Window'), '${a.contextWindow}'),
                 // Humanise the backend's internal `provider::model` keys here
                 // too, so the detail dialog matches the card's wording instead
                 // of printing the raw `openai::gpt-4o-mini` delimiter (UX-REVIEW
@@ -1541,13 +1542,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 // degrade to a meaningful label instead of a dangling dash. The
                 // raw values stay on the model; only labels change.
                 if (a.modelRef != null)
-                  _detailRow('Model', AppDisplayLabel.modelRef(a.modelRef)),
+                  _detailRow(tr('Model'), AppDisplayLabel.modelRef(a.modelRef)),
                 if (a.backupModelRef != null)
                   _detailRow(
-                    'Backup',
+                    tr('Backup'),
                     AppDisplayLabel.modelRef(a.backupModelRef),
                   ),
-                _detailRow('Past Actions', '${a.maxPastActions}'),
+                _detailRow(tr('Past Actions'), '${a.maxPastActions}'),
                 // The backend includes `created_at` and `updated_at` on every
                 // agent record, and the runtime parser already reads them into
                 // the model, but the connected UI never showed them: the only
@@ -1561,21 +1562,21 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 // Only existing widgets/helpers are involved — no new widget.
                 if (a.createdAt != null)
                   _detailRow(
-                    'Created',
+                    tr('Created'),
                     _AgentContextDialogState.formatContextTime(a.createdAt),
                   ),
                 if (a.updatedAt != null)
                   _detailRow(
-                    'Updated',
+                    tr('Updated'),
                     _AgentContextDialogState.formatContextTime(a.updatedAt),
                   ),
                 const Divider(),
-                _detailRow('Notes', '${runtime.notesCount}'),
-                _detailRow('Diary Entries', '${runtime.diaryCount}'),
-                _detailRow('Active Alarms', '${runtime.alarmsCount}'),
-                _detailRow('Open Tabs', '${runtime.openTabs.length}'),
-                _detailRow('Installed Apps', '${runtime.installedAppsCount}'),
-                _detailRow('Apps Enabled', '${runtime.enabledAppsCount}'),
+                _detailRow(tr('Notes'), '${runtime.notesCount}'),
+                _detailRow(tr('Diary Entries'), '${runtime.diaryCount}'),
+                _detailRow(tr('Active Alarms'), '${runtime.alarmsCount}'),
+                _detailRow(tr('Open Tabs'), '${runtime.openTabs.length}'),
+                _detailRow(tr('Installed Apps'), '${runtime.installedAppsCount}'),
+                _detailRow(tr('Apps Enabled'), '${runtime.enabledAppsCount}'),
                 // The backend deliberately includes a short `recent_actions`
                 // timeline in every runtime snapshot (and it is already parsed
                 // into `AgentRuntime.recentActions`), but the detail dialog only
@@ -1590,13 +1591,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 // or large OS text scaling.
                 const Divider(),
                 Text(
-                  'Recent Activity',
+                  tr('Recent Activity'),
                   style: Theme.of(context).textTheme.labelLarge,
                 ),
                 const SizedBox(height: 4),
                 if (runtime.recentActions.isEmpty)
                   Text(
-                    'No recent activity',
+                    tr('No recent activity'),
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
@@ -1615,11 +1616,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 // titles/content cannot blow up the layout at narrow widths or
                 // large OS text scaling.
                 const Divider(),
-                Text('Notes', style: Theme.of(context).textTheme.labelLarge),
+                Text(tr('Notes'), style: Theme.of(context).textTheme.labelLarge),
                 const SizedBox(height: 4),
                 if (runtime.notes.isEmpty)
                   Text(
-                    'No notes',
+                    tr('No notes'),
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
@@ -1637,11 +1638,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 // overflow-safe row pattern as Recent Activity/Notes/Open Tabs
                 // so unbounded backend messages cannot blow up the layout.
                 const Divider(),
-                Text('Alarms', style: Theme.of(context).textTheme.labelLarge),
+                Text(tr('Alarms'), style: Theme.of(context).textTheme.labelLarge),
                 const SizedBox(height: 4),
                 if (runtime.alarms.isEmpty)
                   Text(
-                    'No alarms',
+                    tr('No alarms'),
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
@@ -1658,13 +1659,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 // empty state for agents that have no tabs open.
                 const Divider(),
                 Text(
-                  'Open Tabs',
+                  tr('Open Tabs'),
                   style: Theme.of(context).textTheme.labelLarge,
                 ),
                 const SizedBox(height: 4),
                 if (runtime.openTabs.isEmpty)
                   Text(
-                    'No open tabs',
+                    tr('No open tabs'),
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
                       color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
@@ -1674,7 +1675,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                 if (runtime.latestDiary != null) ...[
                   const Divider(),
                   Text(
-                    'Latest Diary',
+                    tr('Latest Diary'),
                     style: Theme.of(context).textTheme.labelLarge,
                   ),
                   const SizedBox(height: 4),
@@ -1711,7 +1712,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               _isDetailDialogClosing = true;
               Navigator.pop(ctx);
             },
-            child: const Text('Close'),
+            child: Text(tr('Close')),
           ),
         ],
       ),
@@ -1746,11 +1747,11 @@ class _DashboardScreenState extends State<DashboardScreen> {
   String _activityRoleLabel(String role) {
     switch (role) {
       case 'user':
-        return 'User';
+        return tr('User');
       case 'assistant':
-        return 'Assistant';
+        return tr('Assistant');
       case 'system':
-        return 'System';
+        return tr('System');
       default:
         return role;
     }
@@ -1773,7 +1774,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // role label, then a generic label when the backend sends neither.
     final title = summary.isNotEmpty
         ? summary
-        : (roleLabel.isNotEmpty ? roleLabel : 'Action');
+        : (roleLabel.isNotEmpty ? roleLabel : tr('Action'));
     // Show the raw content only when it actually adds information over the
     // headline, so a backend that repeats the summary in `content` does not
     // render the same text twice.
@@ -1840,7 +1841,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     // actually adds information over the headline.
     final headline = title.isNotEmpty
         ? title
-        : (content.isNotEmpty ? content : 'Note');
+        : (content.isNotEmpty ? content : tr('Note'));
     final showContent = content.isNotEmpty && content != headline;
 
     return Padding(
@@ -1903,14 +1904,14 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final theme = Theme.of(context);
     final message = alarm.message.trim();
     final alarmTime = alarm.alarmTime.trim();
-    final timeType = alarm.timeType.trim();
+    final timeType = tr(alarm.timeType.trim());
     final createdAt = alarm.createdAt;
     final triggered = alarm.triggered;
-    final headline = message.isNotEmpty ? message : 'Alarm';
+    final headline = message.isNotEmpty ? message : tr('Alarm');
     final timeLabel = alarmTime.isNotEmpty
         ? (timeType.isNotEmpty ? '$alarmTime ($timeType)' : alarmTime)
         : timeType;
-    final statusLabel = triggered ? 'Triggered' : 'Pending';
+    final statusLabel = triggered ? tr('Triggered') : tr('Pending');
     final statusColor = triggered
         ? theme.colorScheme.onSurfaceVariant
         : theme.colorScheme.primary;
@@ -1984,7 +1985,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
     final label = (tab.tabLabel ?? '').trim();
     final appId = tab.appId.trim();
     final persistent = tab.isPersistent;
-    final title = label.isNotEmpty ? label : (appId.isNotEmpty ? appId : 'Tab');
+    final title = label.isNotEmpty ? label : (appId.isNotEmpty ? appId : tr('Tab'));
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
@@ -2021,7 +2022,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
                     child: Text(
-                      'Persistent',
+                      tr('Persistent'),
                       style: theme.textTheme.labelSmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                       ),
@@ -2104,28 +2105,28 @@ class _DashboardScreenState extends State<DashboardScreen> {
           // in a SnackBar instead of blanking the accessible state.
           IconButton(
             icon: const Icon(Icons.refresh),
-            tooltip: 'Refresh',
+            tooltip: tr('Refresh'),
             // Greyed out while a refresh is in flight (see [_isRefreshing]).
             onPressed: _isRefreshing ? null : _refresh,
           ),
           IconButton(
             icon: const Icon(Icons.visibility),
-            tooltip: 'Agent World',
+            tooltip: tr('Agent World'),
             onPressed: _openAgentWorld,
           ),
           IconButton(
             icon: const Icon(Icons.bar_chart),
-            tooltip: 'Token Stats',
+            tooltip: tr('Token Stats'),
             onPressed: _openStats,
           ),
           IconButton(
             icon: const Icon(Icons.settings),
-            tooltip: 'Settings',
+            tooltip: tr('Settings'),
             onPressed: _openSettings,
           ),
           IconButton(
             icon: const Icon(Icons.link_off),
-            tooltip: 'Disconnect',
+            tooltip: tr('Disconnect'),
             onPressed: _confirmDisconnect,
           ),
         ],
@@ -2137,10 +2138,10 @@ class _DashboardScreenState extends State<DashboardScreen> {
         message: _loading
             ? ''
             : _error != null
-            ? 'Failed to load dashboard'
+            ? tr('Failed to load dashboard')
             : _runtimes.isEmpty
-            ? 'No agents configured'
-            : 'Dashboard loaded',
+            ? tr('No agents configured')
+            : tr('Dashboard loaded'),
         child: _loading
             ? const DashboardShimmer()
             : _error != null
@@ -2188,7 +2189,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             ),
                             const SizedBox(height: 16),
                             Text(
-                              'No agents configured',
+                              tr('No agents configured'),
                               style: Theme.of(context).textTheme.titleMedium,
                             ),
                             const SizedBox(height: 8),
@@ -2200,7 +2201,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             // now deep-links to the Agents tab, so the
                             // instruction and the landing page agree.
                             Text(
-                              'Create agents in Settings to get started',
+                              tr('Create agents in Settings to get started'),
                               textAlign: TextAlign.center,
                               style: Theme.of(context).textTheme.bodyMedium
                                   ?.copyWith(
@@ -2212,7 +2213,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             const SizedBox(height: 16),
                             FilledButton.icon(
                               icon: const Icon(Icons.settings),
-                              label: const Text('Open Settings'),
+                              label: Text(tr('Open Settings')),
                               onPressed: () => _openSettings(
                                 tab: SettingsScreen.agentsTabIndex,
                               ),
@@ -2220,7 +2221,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
                             TextButton.icon(
                               icon: const Icon(Icons.refresh, size: 18),
                               label: Text(
-                                _isRefreshing ? 'Refreshing...' : 'Refresh',
+                                _isRefreshing ? tr('Refreshing...') : tr('Refresh'),
                               ),
                               onPressed: _isRefreshing ? null : _refresh,
                             ),
@@ -2300,8 +2301,8 @@ class _PageFooter extends StatelessWidget {
     final version = backendInfo?.version.trim() ?? '';
     final url = backendUrl?.trim() ?? '';
     final label = version.isEmpty
-        ? 'Connected · Cognithor API'
-        : 'Connected · Cognithor API v$version';
+        ? tr('Connected · Cognithor API')
+        : tr('Connected · Cognithor API v{0}', [version]);
     final style = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
       fontSize: 12,
@@ -2558,7 +2559,7 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
         child: Semantics(
           role: SemanticsRole.dialog,
           namesRoute: true,
-          label: 'Context — ${widget.agentName}',
+          label: tr('Context — {0}', [widget.agentName]),
           child: Dialog(
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(16),
@@ -2599,7 +2600,7 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'Context — ${widget.agentName}',
+                            tr('Context — {0}', [widget.agentName]),
                             // Agent names come from the backend and are unbounded.
                             // `Expanded` bounds the width, but a single unbreakable
                             // name (no spaces) still overflows its box at narrow widths
@@ -2624,7 +2625,7 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                           // user out of a modal they cannot tap away. A tooltip names
                           // the action for both audiences. Uses only the existing
                           // button — no new widget (UX-REVIEW #62).
-                          tooltip: 'Close context',
+                          tooltip: tr('Close context'),
                           onPressed: _close,
                         ),
                       ],
@@ -2639,12 +2640,12 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                     // an ExcludeSemantics wrapper would strip them from the tree.
                     child: StateAnnouncer(
                       message: _loading
-                          ? 'Loading context…'
+                          ? tr('Loading context…')
                           : _error != null
-                          ? 'Failed to load context'
+                          ? tr('Failed to load context')
                           : _content!.isEmpty
-                          ? 'Context is empty'
-                          : 'Context loaded',
+                          ? tr('Context is empty')
+                          : tr('Context loaded'),
                       child: _loading
                           ? Padding(
                               padding: const EdgeInsets.all(40),
@@ -2665,7 +2666,7 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                                       ),
                                     ),
                                     const SizedBox(height: 16),
-                                    const Text('Loading context...'),
+                                    Text(tr('Loading context...')),
                                   ],
                                 ),
                               ),
@@ -2698,7 +2699,7 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Text(
-                                    'Context is empty',
+                                    tr('Context is empty'),
                                     style: Theme.of(
                                       context,
                                     ).textTheme.bodyMedium,
@@ -2707,7 +2708,7 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                                   OutlinedButton.icon(
                                     onPressed: _retry,
                                     icon: const Icon(Icons.refresh, size: 18),
-                                    label: const Text('Refresh'),
+                                    label: Text(tr('Refresh')),
                                   ),
                                 ],
                               ),
@@ -2721,7 +2722,7 @@ class _AgentContextDialogState extends State<_AgentContextDialog> {
                                     Padding(
                                       padding: const EdgeInsets.only(bottom: 8),
                                       child: Text(
-                                        'Last updated: ${_AgentContextDialogState.formatContextTime(_lastUpdated)}',
+                                        tr('Last updated: {0}', [_AgentContextDialogState.formatContextTime(_lastUpdated)]),
                                         // UX-REVIEW #213/#74: derive the metadata
                                         // size from the text theme (bodySmall)
                                         // instead of a raw fontSize: 11 literal.

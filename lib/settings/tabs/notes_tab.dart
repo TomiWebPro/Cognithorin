@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../l10n/l10n.dart';
 import '../agent_section_nav.dart';
 import '../no_agents_view.dart';
 import '../../services/api_service/api_client.dart';
@@ -47,7 +48,7 @@ class _NotesTabState extends State<NotesTab> {
   static String? _validateMaxInteractions(String? value) {
     final parsed = int.tryParse(value?.trim() ?? '');
     if (parsed == null || parsed < 1) {
-      return 'Enter a whole number of at least 1';
+      return tr('Enter a whole number of at least 1');
     }
     return null;
   }
@@ -126,7 +127,7 @@ class _NotesTabState extends State<NotesTab> {
 
   static String _noteTitle(Map<String, dynamic> note) {
     final title = _noteText(note, 'title');
-    return title.isEmpty ? 'Note' : title;
+    return title.isEmpty ? tr('Note') : title;
   }
 
   /// First 80 characters of a note's content for the list row, with an ellipsis
@@ -222,7 +223,7 @@ class _NotesTabState extends State<NotesTab> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Create Note'),
+          title: Text(tr('Create Note')),
           content: Form(
             key: formKey,
             child: Column(
@@ -230,28 +231,28 @@ class _NotesTabState extends State<NotesTab> {
               children: [
                 TextFormField(
                     controller: titleCtrl,
-                    decoration: const InputDecoration(
-                        labelText: 'Title', border: OutlineInputBorder(), isDense: true),
+                    decoration: InputDecoration(
+                        labelText: tr('Title'), border: OutlineInputBorder(), isDense: true),
                     autofocus: true,
                     validator: (v) => v == null || v.trim().isEmpty
-                        ? 'Required'
+                        ? tr('Required')
                         : null),
                 const SizedBox(height: 8),
                 TextFormField(
                     controller: contentCtrl,
-                    decoration: const InputDecoration(
-                        labelText: 'Content', border: OutlineInputBorder(), isDense: true),
+                    decoration: InputDecoration(
+                        labelText: tr('Content'), border: OutlineInputBorder(), isDense: true),
                     maxLines: 3),
                 const SizedBox(height: 8),
                 TextFormField(
                     controller: maxIntCtrl,
-                    decoration: const InputDecoration(
-                        labelText: 'Max Interactions', border: OutlineInputBorder(), isDense: true),
+                    decoration: InputDecoration(
+                        labelText: tr('Max Interactions'), border: OutlineInputBorder(), isDense: true),
                     keyboardType: TextInputType.number,
                     validator: _validateMaxInteractions),
                 if (error != null) ...[
                   const SizedBox(height: 8),
-                  Text('Failed to create note: $error',
+                  Text(tr('Failed to create note: {0}', [error]),
                       style: TextStyle(
                           fontSize: 12, color: Theme.of(ctx).colorScheme.error)),
                 ],
@@ -261,7 +262,7 @@ class _NotesTabState extends State<NotesTab> {
           actions: [
             TextButton(
                 onPressed: saving ? null : () => Navigator.pop(ctx),
-                child: const Text('Cancel')),
+                child: Text(tr('Cancel'))),
             FilledButton(
               onPressed: saving
                   ? null
@@ -308,7 +309,7 @@ class _NotesTabState extends State<NotesTab> {
                       width: 16,
                       height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('Create'),
+                  : Text(tr('Create')),
             ),
           ],
         ),
@@ -376,25 +377,25 @@ class _NotesTabState extends State<NotesTab> {
               children: [
                 TextField(
                     controller: titleCtrl,
-                    decoration: const InputDecoration(
-                        labelText: 'Title', border: OutlineInputBorder(), isDense: true)),
+                    decoration: InputDecoration(
+                        labelText: tr('Title'), border: OutlineInputBorder(), isDense: true)),
                 const SizedBox(height: 8),
                 TextField(
                     controller: contentCtrl,
-                    decoration: const InputDecoration(
-                        labelText: 'Content', border: OutlineInputBorder(), isDense: true),
+                    decoration: InputDecoration(
+                        labelText: tr('Content'), border: OutlineInputBorder(), isDense: true),
                     maxLines: 5),
                 const SizedBox(height: 8),
-                Text('Interactions: ${note['interaction_count']}/${note['max_interactions']}',
+                Text(tr('Interactions: {0}/{1}', [note['interaction_count'], note['max_interactions']]),
                     style: const TextStyle(fontSize: 12, color: Colors.grey)),
                 const SizedBox(height: 4),
-                Text('Created: ${_formatTimestamp(note['created_at'])}',
+                Text(tr('Created: {0}', [_formatTimestamp(note['created_at'])]),
                     style: const TextStyle(fontSize: 11, color: Colors.grey)),
-                Text('Updated: ${_formatTimestamp(note['updated_at'])}',
+                Text(tr('Updated: {0}', [_formatTimestamp(note['updated_at'])]),
                     style: const TextStyle(fontSize: 11, color: Colors.grey)),
                 if (error != null) ...[
                   const SizedBox(height: 8),
-                  Text('Failed to save note: $error',
+                  Text(tr('Failed to save note: {0}', [error]),
                       style: TextStyle(
                           fontSize: 12, color: Theme.of(ctx).colorScheme.error)),
                 ],
@@ -404,10 +405,10 @@ class _NotesTabState extends State<NotesTab> {
           actions: [
             TextButton(
                 onPressed: saving ? null : () => Navigator.pop(ctx),
-                child: const Text('Cancel')),
+                child: Text(tr('Cancel'))),
             TextButton.icon(
               icon: const Icon(Icons.update, size: 16),
-              label: const Text('Extend'),
+              label: Text(tr('Extend')),
               onPressed: saving
                   ? null
                   : () {
@@ -475,7 +476,7 @@ class _NotesTabState extends State<NotesTab> {
                       width: 16,
                       height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('Save'),
+                  : Text(tr('Save')),
             ),
           ],
         ),
@@ -508,22 +509,22 @@ class _NotesTabState extends State<NotesTab> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Extend Note'),
+          title: Text(tr('Extend Note')),
           content: Form(
             key: formKey,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Renews the note: the interaction counter resets to 0.',
+                Text(
+                  tr('Renews the note: the interaction counter resets to 0.'),
                   style: TextStyle(fontSize: 12, color: Colors.grey),
                 ),
                 const SizedBox(height: 12),
                 TextFormField(
                   controller: maxCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'New Max Interactions',
+                  decoration: InputDecoration(
+                    labelText: tr('New Max Interactions'),
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
@@ -533,7 +534,7 @@ class _NotesTabState extends State<NotesTab> {
                 ),
                 if (error != null) ...[
                   const SizedBox(height: 8),
-                  Text('Failed to extend note: $error',
+                  Text(tr('Failed to extend note: {0}', [error]),
                       style: TextStyle(
                           fontSize: 12, color: Theme.of(ctx).colorScheme.error)),
                 ],
@@ -543,7 +544,7 @@ class _NotesTabState extends State<NotesTab> {
           actions: [
             TextButton(
                 onPressed: saving ? null : () => Navigator.pop(ctx),
-                child: const Text('Cancel')),
+                child: Text(tr('Cancel'))),
             FilledButton(
               onPressed: saving
                   ? null
@@ -568,7 +569,7 @@ class _NotesTabState extends State<NotesTab> {
                         if (ctx.mounted) Navigator.pop(ctx);
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-                            content: Text('Note extended to $newMax interactions'),
+                            content: Text(tr('Note extended to {0} interactions', [newMax])),
                             backgroundColor: Colors.green.shade600,
                           ));
                         }
@@ -593,7 +594,7 @@ class _NotesTabState extends State<NotesTab> {
                       width: 16,
                       height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('Extend'),
+                  : Text(tr('Extend')),
             ),
           ],
         ),
@@ -637,8 +638,8 @@ class _NotesTabState extends State<NotesTab> {
                   padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
                   child: DropdownButtonFormField<String>(
                     initialValue: _selectedAgentId,
-                    decoration: const InputDecoration(
-                        labelText: 'Agent', border: OutlineInputBorder(), isDense: true),
+                    decoration: InputDecoration(
+                        labelText: tr('Agent'), border: OutlineInputBorder(), isDense: true),
                     items: widget.agents
                         .map((a) => DropdownMenuItem(value: a.agentId, child: Text('${a.name} (${a.agentId})')))
                         .toList(),
@@ -660,7 +661,7 @@ class _NotesTabState extends State<NotesTab> {
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
                   : _notes.isEmpty
-                      ? const Center(child: Text('No notes'))
+                      ? Center(child: Text(tr('No notes')))
                       : ListView.builder(
                           // Bottom inset clears the FAB (VUX31-09).
                           padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
@@ -692,7 +693,7 @@ class _NotesTabState extends State<NotesTab> {
                                         Padding(
                                           padding: const EdgeInsets.only(top: 2),
                                           child: Text(
-                                            'Exhausted — no longer active; extend to renew',
+                                            tr('Exhausted — no longer active; extend to renew'),
                                             style: TextStyle(
                                                 fontSize: 11,
                                                 color: Colors.orange.shade800),
@@ -713,7 +714,7 @@ class _NotesTabState extends State<NotesTab> {
                                           icon: Icon(Icons.update,
                                               size: 18,
                                               color: Colors.orange.shade800),
-                                          tooltip: 'Extend note lifetime',
+                                          tooltip: tr('Extend note lifetime'),
                                           onPressed: () =>
                                               _showExtendDialog(noteId, note),
                                         ),
@@ -741,7 +742,7 @@ class _NotesTabState extends State<NotesTab> {
           bottom: 16,
           child: FloatingActionButton(
             heroTag: 'add_note',
-            tooltip: 'Create note',
+            tooltip: tr('Create note'),
             onPressed: _createNote,
             child: const Icon(Icons.add),
           ),

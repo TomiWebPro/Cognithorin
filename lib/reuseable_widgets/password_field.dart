@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../theme/theme.dart';
 
 /// A themed secret input with an accessible show/hide toggle.
@@ -115,8 +116,8 @@ class _PasswordFieldState extends State<PasswordField> {
     // IconButton, and is the only label this control needs — so the icon itself
     // is excluded from the semantics tree to avoid a duplicate read-out.
     final toggleLabel = _obscured
-        ? 'Show ${widget.secretLabel}'
-        : 'Hide ${widget.secretLabel}';
+        ? tr('Show {0}', [tr(widget.secretLabel)])
+        : tr('Hide {0}', [tr(widget.secretLabel)]);
 
     return TextFormField(
       controller: widget.controller,
@@ -135,7 +136,7 @@ class _PasswordFieldState extends State<PasswordField> {
       readOnly: widget.readOnly,
       style: theme.textTheme.bodyLarge,
       decoration: InputDecoration(
-        labelText: widget.labelText,
+        labelText: tr(widget.labelText),
         hintText: widget.hintText,
         prefixIcon: widget.prefixIcon == null
             ? null

@@ -205,7 +205,11 @@ void main() {
         // are wiped and the connection status falls back to disconnected.
         expect(secureStore['secure_username'], isNull);
         expect(secureStore['secure_password'], isNull);
-        expect(find.text('Disconnected'), findsWidgets);
+        // The status line may be scrolled above the button that was tapped.
+        expect(
+          find.text('Disconnected', skipOffstage: false),
+          findsWidgets,
+        );
       },
     );
   });

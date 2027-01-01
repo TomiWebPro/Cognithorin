@@ -1,3 +1,4 @@
+import '../../l10n/l10n.dart';
 import '../../services/api_service/models.dart';
 import 'capability_lifecycle.dart';
 
@@ -27,8 +28,8 @@ class MissingSourceInstallation {
   bool get hasStoredConfig =>
       installation.config != null && installation.config!.isNotEmpty;
 
-  static const String configNotice =
-      'Stored settings are retained but cannot be inspected without the source.';
+  static String get configNotice =>
+      tr('Stored settings are retained but cannot be inspected without the source.');
 }
 
 /// Find installations whose app id is absent from [catalog].

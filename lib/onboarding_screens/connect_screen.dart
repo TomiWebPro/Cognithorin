@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
+import '../l10n/l10n.dart';
 import '../services/api_service/api_client.dart';
 import '../services/backend_service.dart';
 import '../services/qr_scanner.dart';
@@ -335,12 +336,12 @@ class _ConnectContentState extends State<ConnectContent> {
         contentPadding: EdgeInsets.zero,
         dense: true,
         controlAffinity: ListTileControlAffinity.leading,
-        title: const Text(
+        title: Text(
           lanCleartextOptInLabel,
           style: TextStyle(fontSize: 13),
         ),
-        subtitle: const Text(
-          'Development only. Your username and password travel over plain HTTP.',
+        subtitle: Text(
+          tr('Development only. Your username and password travel over plain HTTP.'),
           style: TextStyle(fontSize: 12),
         ),
       ),
@@ -417,7 +418,7 @@ class _ConnectContentState extends State<ConnectContent> {
         // busy state synchronously so the manual form does not flash for a
         // frame before the probe's own spinner state is applied.
         _isDetecting = true;
-        _detectStatus = 'Scanning common ports...';
+        _detectStatus = tr('Scanning common ports...');
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _autoDetect();
         });
@@ -439,7 +440,7 @@ class _ConnectContentState extends State<ConnectContent> {
     final uri = Uri.tryParse(widget.initialUrl!);
     if (uri == null || uri.host.isEmpty) {
       setState(() => _error =
-          'Saved connection address is invalid. Enter the address manually or scan/paste a passkey.');
+          tr('Saved connection address is invalid. Enter the address manually or scan/paste a passkey.'));
       return;
     }
 
@@ -473,7 +474,7 @@ class _ConnectContentState extends State<ConnectContent> {
   Future<void> _reconnect() async {
     setState(() {
       _isDetecting = true;
-      _detectStatus = 'Connecting...';
+      _detectStatus = tr('Connecting...');
     });
 
     try {
@@ -535,7 +536,7 @@ class _ConnectContentState extends State<ConnectContent> {
       _errorFromPasskey = false;
       _detectedUrl = null;
       _detectedInfo = null;
-      _detectStatus = 'Scanning common ports...';
+      _detectStatus = tr('Scanning common ports...');
     });
 
     String? detected;
@@ -562,7 +563,7 @@ class _ConnectContentState extends State<ConnectContent> {
         // same translation here so the error banner stays consistent and every
         // recovery path (manual entry, camera/file QR, passkey) is still framed
         // as the way forward.
-        _error = 'Auto-detection failed: ${_friendlyConnectionError(e.toString())}';
+        _error = tr('Auto-detection failed: {0}', [_friendlyConnectionError(e.toString())]);
       });
       return;
     }
@@ -586,7 +587,7 @@ class _ConnectContentState extends State<ConnectContent> {
           _isDetecting = false;
           _detectStatus = '';
           _error =
-              'Auto-detection found an invalid address. Enter the address manually or scan/paste a passkey.';
+              tr('Auto-detection found an invalid address. Enter the address manually or scan/paste a passkey.');
         });
         return;
       }
@@ -637,7 +638,7 @@ class _ConnectContentState extends State<ConnectContent> {
         // secret for the "type the real host" recovery in [_processPasskey].
         // Uses only existing state — no new widget.
         _pendingPasskey = null;
-        _detectStatus = 'Connecting...';
+        _detectStatus = tr('Connecting...');
       });
       // This re-probe is part of the auto-detect flow that already holds
       // [_isConnectAttemptActive], so call the unguarded worker directly —
@@ -650,7 +651,7 @@ class _ConnectContentState extends State<ConnectContent> {
       _isDetecting = false;
       _detectStatus = '';
       _error =
-          'No backend found on common ports. Enter address manually or scan/paste a passkey.';
+          tr('No backend found on common ports. Enter address manually or scan/paste a passkey.');
     });
   }
 
@@ -748,7 +749,7 @@ class _ConnectContentState extends State<ConnectContent> {
         _processPasskey(passkey);
       } else {
         setState(() {
-          _error = 'Scanned QR does not contain a valid URL or passkey';
+          _error = tr('Scanned QR does not contain a valid URL or passkey');
         });
       }
     }
@@ -809,8 +810,8 @@ class _ConnectContentState extends State<ConnectContent> {
       // that control (the user is editing this field with the keyboard open).
       _errorFromPasskey = true;
       _error = host.isEmpty
-          ? "This passkey has no address. Enter the backend's real IP/host to connect using its credentials."
-          : "This passkey uses the placeholder address $host, which can't be reached from here. Enter the backend's real IP/host to connect using its credentials.";
+          ? tr("This passkey has no address. Enter the backend's real IP/host to connect using its credentials.")
+          : tr("This passkey uses the placeholder address {0}, which can't be reached from here. Enter the backend's real IP/host to connect using its credentials.", [host]);
       setState(() {});
       return;
     }
@@ -872,7 +873,7 @@ class _ConnectContentState extends State<ConnectContent> {
         // banner — implementation detail that reads like a crash and says nothing
         // about the recovery paths still on screen. Every other onboarding failure
         // is translated through a friendly message; do the same here.
-        _error = _friendlyQrInputError(e, source: 'The camera scanner');
+        _error = _friendlyQrInputError(e, source: tr('The camera scanner'));
       });
       return;
     } finally {
@@ -925,7 +926,7 @@ class _ConnectContentState extends State<ConnectContent> {
           // used to surface as raw `$e`, unlike the friendly text the rest of
           // onboarding shows. Keep the banner consistent and point at the
           // recovery paths that remain available.
-          _error = _friendlyQrInputError(e, source: 'The file picker');
+          _error = _friendlyQrInputError(e, source: tr('The file picker'));
         });
         return;
       }
@@ -946,7 +947,7 @@ class _ConnectContentState extends State<ConnectContent> {
         final path = picked.path;
         if (path == null) {
           setState(() {
-            _error = 'Could not decode QR code from file';
+            _error = tr('Could not decode QR code from file');
           });
           return;
         }
@@ -959,7 +960,7 @@ class _ConnectContentState extends State<ConnectContent> {
         _processQrText(text);
       } else {
         setState(() {
-          _error = 'Could not decode QR code from file';
+          _error = tr('Could not decode QR code from file');
         });
       }
     } finally {
@@ -991,7 +992,7 @@ class _ConnectContentState extends State<ConnectContent> {
         // revealed), keeping every recovery path reachable.
         setState(() {
           _errorFromPasskey = true;
-          _error = 'Enter a passkey to apply.';
+          _error = tr('Enter a passkey to apply.');
         });
         return;
       }
@@ -1017,7 +1018,7 @@ class _ConnectContentState extends State<ConnectContent> {
         setState(() {
           // Keep this beside the field the user is correcting (keyboard open).
           _errorFromPasskey = true;
-          _error = 'Invalid passkey format';
+          _error = tr('Invalid passkey format');
         });
       }
     } finally {
@@ -1106,7 +1107,7 @@ class _ConnectContentState extends State<ConnectContent> {
     if (port.isEmpty) return null;
     final value = int.tryParse(port);
     if (value == null || value < 1 || value > 65535) {
-      return 'Port must be a number between 1 and 65535';
+      return tr('Port must be a number between 1 and 65535');
     }
     return null;
   }
@@ -1359,7 +1360,7 @@ class _ConnectContentState extends State<ConnectContent> {
       // it through the existing error banner, keeping manual entry, Retry
       // Auto-Detect, camera/file QR and paste-passkey all reachable.
       _abortProbeWithError(
-          'Enter a backend address (IP / host) or scan/paste a passkey.');
+          tr('Enter a backend address (IP / host) or scan/paste a passkey.'));
       return;
     }
     // Apply the user's visible decision to both credential paths before any
@@ -1391,7 +1392,7 @@ class _ConnectContentState extends State<ConnectContent> {
         _detectStatus = '';
       } else {
         _isDetecting = true;
-        _detectStatus = 'Connecting...';
+        _detectStatus = tr('Connecting...');
       }
       _error = null;
       // A new probe supersedes any "Backend Found" card left by an earlier one.
@@ -1774,7 +1775,7 @@ class _ConnectContentState extends State<ConnectContent> {
     // "Login failed" banner. Keep the credential byte-for-byte as entered.
     final password = _passwordController.text;
     if (username.isEmpty || password.isEmpty) {
-      setState(() => _error = 'Username and password are required');
+      setState(() => _error = tr('Username and password are required'));
       return;
     }
 
@@ -1968,8 +1969,8 @@ class _ConnectContentState extends State<ConnectContent> {
           final reason = failureReason?.toString() ?? widget.backendService.error;
           final isAuthRejection = (reason ?? '').toLowerCase().contains('authentication');
           _error = isAuthRejection
-              ? 'Login failed. Check your username and password, and that the backend is still reachable.'
-              : 'Login failed — ${_friendlyConnectionError(reason)}';
+              ? tr('Login failed. Check your username and password, and that the backend is still reachable.')
+              : tr('Login failed — {0}', [_friendlyConnectionError(reason)]);
         });
       }
     }
@@ -1993,7 +1994,7 @@ class _ConnectContentState extends State<ConnectContent> {
           ),
           const SizedBox(height: 4),
           Text(
-            'Connect to your backend',
+            tr('Connect to your backend'),
             style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: Theme.of(context).colorScheme.onSurfaceVariant,
                 ),
@@ -2024,7 +2025,7 @@ class _ConnectContentState extends State<ConnectContent> {
         Icon(Icons.check_circle, color: Colors.green.shade600, size: 48),
         const SizedBox(height: 8),
         Text(
-          'Backend Found',
+          tr('Backend Found'),
           style: Theme.of(context).textTheme.titleMedium,
         ),
         const SizedBox(height: 4),
@@ -2056,17 +2057,17 @@ class _ConnectContentState extends State<ConnectContent> {
             _passkeyAppliesTo(_detectedUrl!, _pendingPasskey!)) ...[
           const SizedBox(height: 4),
           Text(
-            'Passkey loaded',
+            tr('Passkey loaded'),
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   color: Colors.green.shade600,
                 ),
           ),
         ],
         const Divider(height: 24),
-        _infoRow('Name', info.message),
-        _infoRow('Version', info.version),
-        _infoRow('Status', info.status),
-        _infoRow('Time', info.timestamp),
+        _infoRow(tr('Name'), info.message),
+        _infoRow(tr('Version'), info.version),
+        _infoRow(tr('Status'), info.status),
+        _infoRow(tr('Time'), info.timestamp),
         const SizedBox(height: 16),
         // Login failures set `_error`, but this connected view is a different
         // branch from manual entry — without rendering it here a bad login
@@ -2074,8 +2075,8 @@ class _ConnectContentState extends State<ConnectContent> {
         if (_error != null) _errorBanner(),
         TextField(
           controller: _usernameController,
-          decoration: const InputDecoration(
-            labelText: 'Username',
+          decoration: InputDecoration(
+            labelText: tr('Username'),
             border: OutlineInputBorder(),
             isDense: true,
             contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
@@ -2103,8 +2104,8 @@ class _ConnectContentState extends State<ConnectContent> {
         const SizedBox(height: 8),
         TextField(
           controller: _passwordController,
-          decoration: const InputDecoration(
-            labelText: 'Password',
+          decoration: InputDecoration(
+            labelText: tr('Password'),
             border: OutlineInputBorder(),
             isDense: true,
             contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 12),
@@ -2137,7 +2138,7 @@ class _ConnectContentState extends State<ConnectContent> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : const Icon(Icons.login),
-          label: Text(_isLoggingIn ? 'Logging in...' : 'Login'),
+          label: Text(_isLoggingIn ? tr('Logging in...') : tr('Login')),
         ),
         const SizedBox(height: 8),
         TextButton.icon(
@@ -2165,7 +2166,7 @@ class _ConnectContentState extends State<ConnectContent> {
             _isLoggingIn = false;
           }),
           icon: const Icon(Icons.close, size: 18),
-          label: const Text('Choose Different'),
+          label: Text(tr('Choose Different')),
         ),
         // Last, so the Login and Choose Different controls keep their positions.
         _buildLanCleartextOptIn(_detectedUrl!),
@@ -2198,7 +2199,7 @@ class _ConnectContentState extends State<ConnectContent> {
         // the existing [_errorBanner] widget.
         if (_error != null && !_showErrorNearPasskey) _errorBanner(),
         Text(
-          'Manual Entry',
+          tr('Manual Entry'),
           style: Theme.of(context).textTheme.titleSmall,
         ),
         const SizedBox(height: 8),
@@ -2207,8 +2208,8 @@ class _ConnectContentState extends State<ConnectContent> {
             Expanded(
               child: TextField(
                 controller: _hostController,
-                decoration: const InputDecoration(
-                  labelText: 'IP / Host',
+                decoration: InputDecoration(
+                  labelText: tr('IP / Host'),
                   hintText: '192.168.1.100',
                   border: OutlineInputBorder(),
                   isDense: true,
@@ -2259,8 +2260,8 @@ class _ConnectContentState extends State<ConnectContent> {
                 // the cause (UX-REVIEW #71). Auto-detect still probes both
                 // ports for non-default setups. Uses only this field's
                 // existing hint — no new widget.
-                decoration: const InputDecoration(
-                  labelText: 'Port',
+                decoration: InputDecoration(
+                  labelText: tr('Port'),
                   hintText: '4464',
                   border: OutlineInputBorder(),
                   isDense: true,
@@ -2303,42 +2304,42 @@ class _ConnectContentState extends State<ConnectContent> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : const Icon(Icons.wifi_find, size: 18),
-          label: Text(_isManualTestActive ? 'Testing...' : 'Test Connection'),
+          label: Text(_isManualTestActive ? tr('Testing...') : tr('Test Connection')),
         ),
         const SizedBox(height: 8),
         TextButton.icon(
           onPressed: _autoDetect,
           icon: const Icon(Icons.refresh, size: 18),
-          label: const Text('Retry Auto-Detect'),
+          label: Text(tr('Retry Auto-Detect')),
         ),
         if (_cameraScanningSupported) ...[
           const SizedBox(height: 4),
           TextButton.icon(
             onPressed: _isScanning ? null : _scanWithCamera,
             icon: const Icon(Icons.camera_alt, size: 18),
-            label: Text(_isScanning ? 'Opening camera...' : 'Scan with Camera'),
+            label: Text(_isScanning ? tr('Opening camera...') : tr('Scan with Camera')),
           ),
         ],
         const SizedBox(height: 4),
         TextButton.icon(
           onPressed: _isPickingFile ? null : _pickAndScanQr,
           icon: const Icon(Icons.folder_open, size: 18),
-          label: Text(_isPickingFile ? 'Opening file picker...' : 'Load QR from File'),
+          label: Text(_isPickingFile ? tr('Opening file picker...') : tr('Load QR from File')),
         ),
         const SizedBox(height: 4),
         TextButton.icon(
           onPressed: () =>
               setState(() => _showPasskeyInput = !_showPasskeyInput),
           icon: const Icon(Icons.vpn_key, size: 18),
-          label: const Text('Paste Passkey'),
+          label: Text(tr('Paste Passkey')),
         ),
         if (_showPasskeyInput) ...[
           const SizedBox(height: 8),
           TextField(
             controller: _passkeyController,
-            decoration: const InputDecoration(
-              labelText: 'Paste passkey here',
-              hintText: 'Base64-encoded passkey from server',
+            decoration: InputDecoration(
+              labelText: tr('Paste passkey here'),
+              hintText: tr('Base64-encoded passkey from server'),
               border: OutlineInputBorder(),
               isDense: true,
               contentPadding:
@@ -2359,7 +2360,7 @@ class _ConnectContentState extends State<ConnectContent> {
           OutlinedButton.icon(
             onPressed: _applyPasskey,
             icon: const Icon(Icons.key, size: 18),
-            label: const Text('Apply Passkey'),
+            label: Text(tr('Apply Passkey')),
           ),
           // Surface passkey failures here, beside the control that produced
           // them (see the top-of-form banner's comment). The passkey field is
@@ -2385,8 +2386,8 @@ class _ConnectContentState extends State<ConnectContent> {
   /// Label of the visible cleartext-LAN development opt-in. Shared with the
   /// refusal guidance below so the banner can name the exact control the user
   /// must tick, and it cannot drift from the checkbox when either is reworded.
-  static const String lanCleartextOptInLabel =
-      'Allow unencrypted connection to this local backend';
+  static String get lanCleartextOptInLabel =>
+      tr('Allow unencrypted connection to this local backend');
 
   /// Turn a raw connection failure into a short, user-facing message.
   ///
@@ -2400,7 +2401,7 @@ class _ConnectContentState extends State<ConnectContent> {
   /// string, and every recovery path (manual entry, Retry Auto-Detect, camera /
   /// file QR, passkey) stays reachable from the banner's view.
   String _friendlyConnectionError(String? message) {
-    if (message == null || message.isEmpty) return 'Connection failed';
+    if (message == null || message.isEmpty) return tr('Connection failed');
     final lower = message.toLowerCase();
     // #360: the transport guard refuses a plaintext password before a socket is
     // opened. Its exception text is precise for logs and tests, but on screen
@@ -2411,14 +2412,12 @@ class _ConnectContentState extends State<ConnectContent> {
     // exact exception in `error`, so no diagnostic is lost.
     if (lower.contains('refusing to send credentials')) {
       if (lower.contains('publicnetwork')) {
-        return 'Plain-text sign-in is blocked for this public address. Use an '
-            'HTTPS backend URL, or connect to a local-network backend.';
+        return tr('Plain-text sign-in is blocked for this public address. Use an HTTPS backend URL, or connect to a local-network backend.');
       }
-      return 'Plain-text sign-in to this local backend requires the '
-          '"$lanCleartextOptInLabel" option.';
+      return tr('Plain-text sign-in to this local backend requires the "{0}" option.', [lanCleartextOptInLabel]);
     }
     if (lower.contains('timeout') || lower.contains('timed out')) {
-      return 'The backend did not respond in time. Check the address and try again.';
+      return tr('The backend did not respond in time. Check the address and try again.');
     }
     if (lower.contains('socketexception') ||
         lower.contains('connection refused') ||
@@ -2427,18 +2426,18 @@ class _ConnectContentState extends State<ConnectContent> {
         lower.contains('no route to host') ||
         lower.contains('connection reset') ||
         lower.contains('httpexception')) {
-      return 'Could not reach the backend. Check the address and that it is running.';
+      return tr('Could not reach the backend. Check the address and that it is running.');
     }
     if (lower.contains('format') ||
         lower.contains('invalid port') ||
         lower.contains('invalid url')) {
-      return 'The backend address is invalid. Check the host and port.';
+      return tr('The backend address is invalid. Check the host and port.');
     }
     if (lower.contains('handshake') ||
         lower.contains('certificate') ||
         lower.contains('tls') ||
         lower.contains('ssl')) {
-      return 'Could not establish a secure connection to the backend.';
+      return tr('Could not establish a secure connection to the backend.');
     }
     // Any other exception text is implementation detail — never surface it
     // verbatim. Dart network/parse errors all end in "Exception", while the
@@ -2469,9 +2468,9 @@ class _ConnectContentState extends State<ConnectContent> {
         RegExp(r'(bad state:|rangeerror:|nosuchmethoderror:|unsupported operation:|'
                 r'invalid argument\(s\)|assertion failed:|concurrent modification)')
             .hasMatch(lower)) {
-      return 'Connection failed. Check the address and try again.';
+      return tr('Connection failed. Check the address and try again.');
     }
-    return message;
+    return tr(message);
   }
 
   /// Turn a raw platform/plugin failure from a QR *input* path — pushing the
@@ -2490,7 +2489,7 @@ class _ConnectContentState extends State<ConnectContent> {
     if (text.contains('permission') ||
         text.contains('denied') ||
         text.contains('unauthorized')) {
-      return '$source was denied access. Enter the address manually, use the other QR option, or paste a passkey instead.';
+      return tr('{0} was denied access. Enter the address manually, use the other QR option, or paste a passkey instead.', [source]);
     }
     if (text.contains('missingpluginexception') ||
         text.contains('platformexception') ||
@@ -2498,9 +2497,9 @@ class _ConnectContentState extends State<ConnectContent> {
         text.contains('not implemented') ||
         text.contains('not supported') ||
         text.contains('no implementation')) {
-      return '$source is not available on this device. Enter the address manually or paste a passkey instead.';
+      return tr('{0} is not available on this device. Enter the address manually or paste a passkey instead.', [source]);
     }
-    return 'Could not open $source. Enter the address manually or paste a passkey instead.';
+    return tr('Could not open {0}. Enter the address manually or paste a passkey instead.', [source]);
   }
 
   Widget _errorBanner() {

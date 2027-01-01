@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../theme/app_look.dart';
 import '../theme/look_tag.dart';
 import '../theme/theme.dart';
@@ -33,7 +34,7 @@ Widget? lookHeader(BuildContext context, List<HeaderAgent> agents) {
   return Semantics(
     container: true,
     header: true,
-    label: 'Agents: $active of ${agents.length} active',
+    label: tr('Agents: {0} of {1} active', [active, agents.length]),
     child: ExcludeSemantics(child: header),
   );
 }
@@ -59,7 +60,7 @@ class _LargeTitle extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Agents',
+                  tr('Agents'),
                   style: theme.textTheme.titleLarge?.copyWith(
                     fontSize: 34,
                     height: 1.15,
@@ -69,7 +70,7 @@ class _LargeTitle extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '$active of $total active',
+                  tr('{0} of {1} active', [active, total]),
                   style: theme.textTheme.bodyLarge?.copyWith(
                     color: theme.colorScheme.onSurfaceVariant,
                   ),
@@ -143,7 +144,7 @@ class _ValvePlate extends StatelessWidget {
   String get _names {
     final rest = agents.length - _named;
     return '${agents.take(_named).map((agent) => agent.name).join(', ')}'
-        '${rest > 0 ? ' and $rest more' : ''}';
+        '${rest > 0 ? tr(' and {0} more', [rest]) : ''}';
   }
 
   @override
@@ -196,7 +197,7 @@ class _ValvePlate extends StatelessWidget {
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            'of ${agents.length} agents active',
+                            tr('of {0} agents active', [agents.length]),
                             style: text.titleMedium?.copyWith(
                               color: const Color(0xFFDCD2FA),
                             ),

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import '../l10n/l10n.dart';
 import '../capabilities/browser/availability_impact.dart';
 import '../capabilities/browser/availability_notice.dart';
 import '../services/api_service/app_service.dart';
@@ -112,26 +113,26 @@ class _AppFormScreenState extends State<AppFormScreen> {
     if (trimmed.isEmpty) return null;
     try {
       final decoded = jsonDecode(trimmed);
-      if (decoded is! List) return '$label must be a JSON list';
+      if (decoded is! List) return tr('{0} must be a JSON list', [label]);
       for (final item in decoded) {
-        if (item is! Map) return 'Every $label entry must be a JSON object';
+        if (item is! Map) return tr('Every {0} entry must be a JSON object', [label]);
         final keys = item.keys.map((k) => k.toString()).toSet();
         final unknown = keys.difference(_paramKeys);
         if (unknown.isNotEmpty) {
-          return 'Unknown $label field: ${unknown.first}';
+          return tr('Unknown {0} field: {1}', [label, unknown.first]);
         }
         final enumValue = item['enum'];
         if (enumValue != null && enumValue is! List) {
-          return '$label "enum" must be a list';
+          return tr('{0} "enum" must be a list', [label]);
         }
         final required = item['required'];
         if (required != null && required is! bool) {
-          return '$label "required" must be true or false';
+          return tr('{0} "required" must be true or false', [label]);
         }
       }
       return null;
     } catch (_) {
-      return '$label must be valid JSON';
+      return tr('{0} must be valid JSON', [label]);
     }
   }
 
@@ -197,32 +198,32 @@ class _AppFormScreenState extends State<AppFormScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(_isNew ? 'Register App' : 'Edit App'),
+        title: Text(_isNew ? tr('Register App') : tr('Edit App')),
       ),
       body: Form(
         key: _formKey,
         child: ListView(
           padding: const EdgeInsets.all(16),
           children: [
-            _section('General', [
+            _section(tr('General'), [
               TextFormField(
                 controller: _nameCtrl,
-                decoration: const InputDecoration(labelText: 'Name *'),
+                decoration: InputDecoration(labelText: tr('Name *')),
                 validator: (v) => v == null || v.trim().isEmpty
-                    ? 'Required'
+                    ? tr('Required')
                     : null,
               ),
               if (_isNew)
                 TextFormField(
                   controller: _appIdCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'App ID',
-                    helperText: 'Optional — derived from the name if left empty',
+                  decoration: InputDecoration(
+                    labelText: tr('App ID'),
+                    helperText: tr('Optional — derived from the name if left empty'),
                   ),
                 ),
               TextFormField(
                 controller: _descriptionCtrl,
-                decoration: const InputDecoration(labelText: 'Description'),
+                decoration: InputDecoration(labelText: tr('Description')),
                 maxLines: 2,
               ),
               Row(
@@ -230,7 +231,7 @@ class _AppFormScreenState extends State<AppFormScreen> {
                   Expanded(
                     child: TextFormField(
                       controller: _versionCtrl,
-                      decoration: const InputDecoration(labelText: 'Version'),
+                      decoration: InputDecoration(labelText: tr('Version')),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -238,12 +239,12 @@ class _AppFormScreenState extends State<AppFormScreen> {
                     child: TextFormField(
                       controller: _authorCtrl,
                       decoration: InputDecoration(
-                        labelText: 'Author',
+                        labelText: tr('Author'),
                         // The backend sets `author` only at registration:
                         // PUT /apps/{app_id} ignores it. Keep the value visible
                         // when editing but read-only, so a change is not
                         // silently discarded after a successful-looking save.
-                        helperText: _isNew ? null : 'Fixed at registration',
+                        helperText: _isNew ? null : tr('Fixed at registration'),
                       ),
                       readOnly: !_isNew,
                     ),
@@ -252,40 +253,40 @@ class _AppFormScreenState extends State<AppFormScreen> {
               ),
               TextFormField(
                 controller: _iconCtrl,
-                decoration: const InputDecoration(
-                  labelText: 'Icon',
-                  helperText: 'One or two characters, or a single emoji',
+                decoration: InputDecoration(
+                  labelText: tr('Icon'),
+                  helperText: tr('One or two characters, or a single emoji'),
                 ),
                 validator: (v) {
                   final icon = v ?? '';
-                  if (icon.isEmpty) return 'Required';
-                  if (icon.trim() != icon) return 'No leading/trailing spaces';
+                  if (icon.isEmpty) return tr('Required');
+                  if (icon.trim() != icon) return tr('No leading/trailing spaces');
                   // Mirror the backend's validate_icon(): it counts Unicode
                   // code points (Python len), while Dart's String.length counts
                   // UTF-16 code units. A flag emoji or two single-code-point
                   // emoji is 2 code points (accepted by the backend) but 4
                   // UTF-16 units, so a length check here wrongly blocked them.
                   if (icon.runes.length > 2) {
-                    return 'One or two characters or a single emoji only';
+                    return tr('One or two characters or a single emoji only');
                   }
                   return null;
                 },
               ),
             ]),
-            _section('Behavior', [
+            _section(tr('Behavior'), [
               Row(
                 children: [
                   Expanded(
                     child: TextFormField(
                       controller: _timeoutCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Timeout (sec)',
+                      decoration: InputDecoration(
+                        labelText: tr('Timeout (sec)'),
                       ),
                       keyboardType: TextInputType.number,
                       validator: (v) {
                         final value = int.tryParse(v?.trim() ?? '');
                         if (value == null || value <= 0) {
-                          return 'Enter a positive number';
+                          return tr('Enter a positive number');
                         }
                         return null;
                       },
@@ -294,14 +295,14 @@ class _AppFormScreenState extends State<AppFormScreen> {
                 ],
               ),
               SwitchListTile(
-                title: const Text('Requires confirmation'),
+                title: Text(tr('Requires confirmation')),
                 value: _requiresConfirmation,
                 onChanged: (v) => setState(() => _requiresConfirmation = v),
                 contentPadding: EdgeInsets.zero,
               ),
               if (!_isNew) ...[
                 SwitchListTile(
-                  title: const Text('Available'),
+                  title: Text(tr('Available')),
                   value: _isAvailable,
                   onChanged: (v) => setState(() => _isAvailable = v),
                   contentPadding: EdgeInsets.zero,
@@ -317,35 +318,35 @@ class _AppFormScreenState extends State<AppFormScreen> {
               ],
             ]),
             if (_isNew)
-              _section('Manifest (optional)', [
+              _section(tr('Manifest (optional)'), [
                 TextFormField(
                   controller: _directoryCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Directory',
-                    helperText: 'On-disk app directory, if any',
+                  decoration: InputDecoration(
+                    labelText: tr('Directory'),
+                    helperText: tr('On-disk app directory, if any'),
                   ),
                 ),
                 TextFormField(
                   controller: _parametersCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Parameters (JSON list)',
-                    helperText: 'e.g. [{"name":"goal","type":"string"}]',
+                  decoration: InputDecoration(
+                    labelText: tr('Parameters (JSON list)'),
+                    helperText: tr('e.g. [{"name":"goal","type":"string"}]'),
                     helperMaxLines: 2,
                   ),
                   maxLines: 4,
                   keyboardType: TextInputType.multiline,
-                  validator: (v) => _validateParamList(v, 'Parameters'),
+                  validator: (v) => _validateParamList(v, tr('Parameters')),
                 ),
                 TextFormField(
                   controller: _outputsCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Outputs (JSON list)',
-                    helperText: 'e.g. [{"name":"result","type":"string"}]',
+                  decoration: InputDecoration(
+                    labelText: tr('Outputs (JSON list)'),
+                    helperText: tr('e.g. [{"name":"result","type":"string"}]'),
                     helperMaxLines: 2,
                   ),
                   maxLines: 4,
                   keyboardType: TextInputType.multiline,
-                  validator: (v) => _validateParamList(v, 'Outputs'),
+                  validator: (v) => _validateParamList(v, tr('Outputs')),
                 ),
               ]),
             const SizedBox(height: 8),
@@ -359,7 +360,7 @@ class _AppFormScreenState extends State<AppFormScreen> {
                         height: 20,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
-                    : Text(_isNew ? 'Register App' : 'Save Changes'),
+                    : Text(_isNew ? tr('Register App') : tr('Save Changes')),
               ),
             ),
             const SizedBox(height: 32),

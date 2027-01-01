@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../l10n/l10n.dart';
 import '../services/api_service/api_client.dart';
 
 /// Product copy for a backend failure.
@@ -20,43 +21,54 @@ import '../services/api_service/api_client.dart';
 String humanErrorCopy(Object error, {String? context}) {
   debugPrint('${context ?? 'Backend error'}: $error');
   if (error is ApiIntegrityException) {
-    return 'The saved session key no longer matches this backend. '
-        'Reconnect in Settings › Connection, then try again.';
+    return tr(
+      'The saved session key no longer matches this backend. Reconnect in Settings › Connection, then try again.',
+    );
   }
   if (error is ApiException) {
     final code = error.statusCode;
     if (code == 401) {
-      return 'Your session has expired or was replaced by another sign-in. '
-          'Reconnect in Settings › Connection, then try again.';
+      return tr(
+        'Your session has expired or was replaced by another sign-in. Reconnect in Settings › Connection, then try again.',
+      );
     }
     if (code == 403) {
-      return 'This account is not allowed to read that from the backend (403).';
+      return tr(
+        'This account is not allowed to read that from the backend (403).',
+      );
     }
     if (code == 404) {
-      return 'The backend no longer has that record (404). '
-          'Refresh to load the current state.';
+      return tr(
+        'The backend no longer has that record (404). Refresh to load the current state.',
+      );
     }
     if (code == 409) {
-      return 'That changed elsewhere while this screen was open (409). '
-          'Refresh and try again.';
+      return tr(
+        'That changed elsewhere while this screen was open (409). Refresh and try again.',
+      );
     }
     if (code == 429) {
-      return 'The backend is rate-limiting requests (429). '
-          'Wait a moment, then try again.';
+      return tr(
+        'The backend is rate-limiting requests (429). Wait a moment, then try again.',
+      );
     }
     if (code >= 500) {
-      return 'The backend could not process that request (status $code). '
-          'It may still be starting — try again shortly.';
+      return tr(
+        'The backend could not process that request (status {0}). It may still be starting — try again shortly.',
+        [code],
+      );
     }
-    return 'The backend rejected that request (status $code).';
+    return tr('The backend rejected that request (status {0}).', [code]);
   }
   if (error is TimeoutException) {
-    return 'The backend did not respond in time. '
-        'Check that it is running, then try again.';
+    return tr(
+      'The backend did not respond in time. Check that it is running, then try again.',
+    );
   }
   if (error is FormatException) {
-    return 'The backend sent a response this client could not read. '
-        'Check that the frontend and backend versions match.';
+    return tr(
+      'The backend sent a response this client could not read. Check that the frontend and backend versions match.',
+    );
   }
   final text = error.toString();
   // Web/IO transport failures do not share a common type in Flutter web, so
@@ -66,9 +78,11 @@ String humanErrorCopy(Object error, {String? context}) {
       text.contains('ClientException') ||
       text.contains('Failed to fetch') ||
       text.contains('XMLHttpRequest')) {
-    return 'Could not reach the backend. '
-        'Check that it is running and the address is right.';
+    return tr(
+      'Could not reach the backend. Check that it is running and the address is right.',
+    );
   }
-  return 'Something went wrong while loading this from the backend. '
-      'Check the connection and try again.';
+  return tr(
+    'Something went wrong while loading this from the backend. Check the connection and try again.',
+  );
 }

@@ -5,6 +5,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../../l10n/l10n.dart';
 import 'settings_schema.dart';
 
 /// A reusable form for capability installation settings.
@@ -226,7 +227,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
             Padding(
               padding: const EdgeInsets.only(bottom: 8),
               child: Text(
-                'Unsaved changes',
+                tr('Unsaved changes'),
                 style: TextStyle(
                   fontSize: 12,
                   color: Theme.of(context).colorScheme.tertiary,
@@ -254,10 +255,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
               key: const ValueKey('dynamic-preserved-fields'),
               padding: const EdgeInsets.only(bottom: 8),
               child: Text(
-                'Preserved by backend (not editable): '
-                '${_c.preservedFieldNames.join(', ')}. '
-                'These fields are no longer in the descriptor but are kept '
-                'on the server and are never written back by this form.',
+                tr('Preserved by backend (not editable): {0}. These fields are no longer in the descriptor but are kept on the server and are never written back by this form.', [_c.preservedFieldNames.join(', ')]),
                 style: TextStyle(
                   fontSize: 11,
                   color: Theme.of(context).colorScheme.outline,
@@ -268,7 +266,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: Text(
-                'Failed to save: $_submitError',
+                tr('Failed to save: {0}', [_submitError]),
                 style: TextStyle(
                   fontSize: 12,
                   color: Theme.of(context).colorScheme.error,
@@ -285,7 +283,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
                       height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2),
                     )
-                  : Text(widget.submitLabel),
+                  : Text(tr(widget.submitLabel)),
             ),
           ],
         ],
@@ -342,7 +340,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(
-                'Source: $source',
+                tr('Source: {0}', [source]),
                 style: TextStyle(
                     fontSize: 11, color: Theme.of(context).colorScheme.outline),
               ),
@@ -356,7 +354,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(
-                'Changed: $changedAt',
+                tr('Changed: {0}', [changedAt]),
                 style: TextStyle(
                     fontSize: 11, color: Theme.of(context).colorScheme.outline),
               ),
@@ -372,7 +370,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(
-                'Deprecated',
+                tr('Deprecated'),
                 style: TextStyle(
                     fontSize: 11,
                     color: Theme.of(context).colorScheme.tertiary),
@@ -382,7 +380,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(
-                'Replaced by: ${spec.replacedBy}',
+                tr('Replaced by: {0}', [spec.replacedBy]),
                 style: TextStyle(
                     fontSize: 11,
                     color: Theme.of(context).colorScheme.tertiary),
@@ -392,7 +390,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(
-                'Saved value needs attention',
+                tr('Saved value needs attention'),
                 style: TextStyle(
                     fontSize: 11, color: Theme.of(context).colorScheme.error),
               ),
@@ -409,7 +407,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Text(
-                  'Problem: $problem',
+                  tr('Problem: {0}', [problem]),
                   style: TextStyle(
                       fontSize: 11, color: Theme.of(context).colorScheme.error),
                 ),
@@ -418,7 +416,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(
-                'Locked: $lockedReason',
+                tr('Locked: {0}', [lockedReason]),
                 style: TextStyle(
                     fontSize: 11, color: Theme.of(context).colorScheme.error),
               ),
@@ -430,7 +428,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(
-                'Locked by: ${spec.lockedBy.join(', ')}',
+                tr('Locked by: {0}', [spec.lockedBy.join(', ')]),
                 style: TextStyle(
                     fontSize: 11, color: Theme.of(context).colorScheme.error),
               ),
@@ -439,7 +437,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(
-                'Disabled by current settings',
+                tr('Disabled by current settings'),
                 style: TextStyle(
                     fontSize: 11, color: Theme.of(context).colorScheme.outline),
               ),
@@ -536,7 +534,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
         Row(
           children: [
             Chip(
-              label: Text(isSet ? 'Set' : 'Not set'),
+              label: Text(isSet ? tr('Set') : tr('Not set')),
               visualDensity: VisualDensity.compact,
               labelStyle: const TextStyle(fontSize: 11),
             ),
@@ -548,7 +546,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
                         controller.clear();
                         _c.clearSecret(spec.key);
                       }),
-                child: const Text('Clear'),
+                child: Text(tr('Clear')),
               ),
           ],
         ),
@@ -556,7 +554,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
           Padding(
             padding: const EdgeInsets.only(bottom: 4),
             child: Text(
-              pendingClear ? 'Will be cleared on save' : 'Will be set on save',
+              pendingClear ? tr('Will be cleared on save') : tr('Will be set on save'),
               style: TextStyle(
                 fontSize: 11,
                 color: Theme.of(context).colorScheme.tertiary,
@@ -581,7 +579,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
             suffixIcon: IconButton(
               icon: Icon(hidden ? Icons.visibility : Icons.visibility_off,
                   size: 18),
-              tooltip: hidden ? 'Show value' : 'Hide value',
+              tooltip: hidden ? tr('Show value') : tr('Hide value'),
               onPressed: () =>
                   setState(() => _obscured[spec.key] = !hidden),
             ),
@@ -616,9 +614,9 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
       decoration: _decoration(spec).copyWith(
         helperText: structured
             ? (spec.type == SettingsFieldType.object
-                ? 'JSON object, e.g. {"key": "value"}'
-                : 'JSON list, e.g. ["a", "b"]')
-            : (spec.isStringList ? 'Comma-separated values' : null),
+                ? tr('JSON object, e.g. {"key": "value"}')
+                : tr('JSON list, e.g. ["a", "b"]'))
+            : (spec.isStringList ? tr('Comma-separated values') : null),
         helperMaxLines: 2,
       ),
       style: const TextStyle(fontSize: 13),
@@ -648,13 +646,13 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
     // type the host has never heard of. Either way the value is preserved and
     // explained, never silently coerced into an editable string.
     final reason = spec.type == SettingsFieldType.enumType
-        ? 'Enum has no declared choices'
-        : 'Unsupported field type (${spec.type.name})';
+        ? tr('Enum has no declared choices')
+        : tr('Unsupported field type ({0})', [spec.type.name]);
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(8),
         child: Text(
-          '$reason. Value preserved: ${jsonEncode(_c.value(spec.key))}',
+          tr('{0}. Value preserved: {1}', [reason, jsonEncode(_c.value(spec.key))]),
           style: const TextStyle(fontSize: 11),
         ),
       ),
@@ -707,8 +705,7 @@ class _DynamicSettingsFormState extends State<DynamicSettingsForm> {
       final changed = conflict?.changedFields ?? const <String>[];
       setState(() => _submitError = changed.isEmpty
           ? e.message
-          : '${e.message}. Changed on server: ${changed.join(', ')}. '
-              'Review before retrying.');
+          : tr('{0}. Changed on server: {1}. Review before retrying.', [e.message, changed.join(', ')]));
     } catch (e) {
       if (mounted) setState(() => _submitError = e.toString());
     } finally {

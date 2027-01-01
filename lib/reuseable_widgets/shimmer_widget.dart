@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../theme/theme.dart';
 
 /// Drives every [ShimmerWidget] below it from a **single** animation controller.
@@ -234,7 +235,7 @@ class DashboardShimmer extends StatelessWidget {
       child: Semantics(
         container: true,
         liveRegion: true,
-        label: 'Loading dashboard…',
+        label: tr('Loading dashboard…'),
         child: ExcludeSemantics(
           child: ListView.builder(
             padding: const EdgeInsets.only(
@@ -353,7 +354,7 @@ class SettingsShimmer extends StatelessWidget {
       child: Semantics(
         container: true,
         liveRegion: true,
-        label: 'Loading settings…',
+        label: tr('Loading settings…'),
         child: const ExcludeSemantics(
           // Keep the top-aligned layout but let it scroll when the viewport is
           // shorter than the skeleton (see the class doc). Moving the page inset

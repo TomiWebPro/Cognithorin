@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../l10n/l10n.dart';
 import '../agent_section_nav.dart';
 import '../no_agents_view.dart';
 import '../../services/api_service/api_client.dart';
@@ -52,14 +53,14 @@ class _DiaryTabState extends State<DiaryTab> {
     final text = value?.trim() ?? '';
     if (text.isEmpty) return null;
     if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(text)) {
-      return 'Use YYYY-MM-DD';
+      return tr('Use YYYY-MM-DD');
     }
     final parsed = DateTime.tryParse(text);
     if (parsed == null ||
         parsed.year.toString().padLeft(4, '0') != text.substring(0, 4) ||
         parsed.month.toString().padLeft(2, '0') != text.substring(5, 7) ||
         parsed.day.toString().padLeft(2, '0') != text.substring(8, 10)) {
-      return 'Enter a valid date';
+      return tr('Enter a valid date');
     }
     return null;
   }
@@ -156,7 +157,7 @@ class _DiaryTabState extends State<DiaryTab> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Append Diary Entry'),
+          title: Text(tr('Append Diary Entry')),
           content: Form(
             key: formKey,
             child: Column(
@@ -165,19 +166,19 @@ class _DiaryTabState extends State<DiaryTab> {
               children: [
                 TextFormField(
                   controller: contentCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Content',
+                  decoration: InputDecoration(
+                    labelText: tr('Content'),
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
                   maxLines: 5,
                   autofocus: true,
                   validator: (v) =>
-                      v == null || v.trim().isEmpty ? 'Required' : null,
+                      v == null || v.trim().isEmpty ? tr('Required') : null,
                 ),
                 if (error != null) ...[
                   const SizedBox(height: 8),
-                  Text('Failed to append entry: $error',
+                  Text(tr('Failed to append entry: {0}', [error]),
                       style: TextStyle(
                           fontSize: 12, color: Theme.of(ctx).colorScheme.error)),
                 ],
@@ -187,7 +188,7 @@ class _DiaryTabState extends State<DiaryTab> {
           actions: [
             TextButton(
               onPressed: saving ? null : () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
+              child: Text(tr('Cancel')),
             ),
             FilledButton(
               onPressed: saving
@@ -224,8 +225,8 @@ class _DiaryTabState extends State<DiaryTab> {
                         if (ctx.mounted) Navigator.pop(ctx);
                         if (mounted) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('Diary entry appended'),
+                            SnackBar(
+                              content: Text(tr('Diary entry appended')),
                               backgroundColor: Colors.green,
                             ),
                           );
@@ -248,7 +249,7 @@ class _DiaryTabState extends State<DiaryTab> {
                       width: 16,
                       height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('Append'),
+                  : Text(tr('Append')),
             ),
           ],
         ),
@@ -313,8 +314,8 @@ class _DiaryTabState extends State<DiaryTab> {
                   Expanded(
                     child: DropdownButtonFormField<String>(
                       initialValue: _selectedAgentId,
-                      decoration: const InputDecoration(
-                        labelText: 'Agent',
+                      decoration: InputDecoration(
+                        labelText: tr('Agent'),
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -351,8 +352,8 @@ class _DiaryTabState extends State<DiaryTab> {
                     Expanded(
                       child: TextFormField(
                         controller: _dateCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'Date filter (YYYY-MM-DD)',
+                        decoration: InputDecoration(
+                          labelText: tr('Date filter (YYYY-MM-DD)'),
                           border: OutlineInputBorder(),
                           isDense: true,
                         ),
@@ -367,7 +368,7 @@ class _DiaryTabState extends State<DiaryTab> {
                       padding: const EdgeInsets.only(top: 4),
                       child: FilledButton(
                         onPressed: _applyDateFilter,
-                        child: const Text('Filter'),
+                        child: Text(tr('Filter')),
                       ),
                     ),
                     if (_dateCtrl.text.isNotEmpty)
@@ -379,7 +380,7 @@ class _DiaryTabState extends State<DiaryTab> {
                             _dateFilterFormKey.currentState?.reset();
                             _loadEntries();
                           },
-                          child: const Text('Clear'),
+                          child: Text(tr('Clear')),
                         ),
                       ),
                   ],
@@ -390,7 +391,7 @@ class _DiaryTabState extends State<DiaryTab> {
               child: _loading
                   ? const Center(child: CircularProgressIndicator())
                   : _entries.isEmpty
-                  ? const Center(child: Text('No diary entries'))
+                  ? Center(child: Text(tr('No diary entries')))
                   : ListView.builder(
                       padding: const EdgeInsets.all(16),
                       itemCount: _entries.length,
@@ -423,7 +424,7 @@ class _DiaryTabState extends State<DiaryTab> {
                                       children: [
                                         if (e.createdAt != null)
                                           Text(
-                                            'Created: ${_formatTimestamp(e.createdAt)}',
+                                            tr('Created: {0}', [_formatTimestamp(e.createdAt)]),
                                             style: const TextStyle(
                                               fontSize: 10,
                                               color: Colors.grey,
@@ -431,7 +432,7 @@ class _DiaryTabState extends State<DiaryTab> {
                                           ),
                                         if (e.updatedAt != null)
                                           Text(
-                                            'Updated: ${_formatTimestamp(e.updatedAt)}',
+                                            tr('Updated: {0}', [_formatTimestamp(e.updatedAt)]),
                                             style: const TextStyle(
                                               fontSize: 10,
                                               color: Colors.grey,

@@ -10,6 +10,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../../l10n/l10n.dart';
 import 'agent_settings_composer.dart';
 import 'agent_settings_schema.dart';
 
@@ -21,12 +22,12 @@ import 'agent_settings_schema.dart';
 /// so a newer backend contribution is never silently relabelled (unknown-safe,
 /// CAPABILITY_PLUGIN_API.md §2 rule 3).
 String applyTimingExplanation(String raw) => switch (raw) {
-      'immediate' => 'Applies immediately',
-      'next_turn' => 'Applies next turn',
-      'restart' => 'Restart required — saved but not active yet',
-      'enable' => 'Applies when enabled — saved but inactive',
-      'never' => 'Never applies — read-only',
-      _ => 'Timing: $raw',
+      'immediate' => tr('Applies immediately'),
+      'next_turn' => tr('Applies next turn'),
+      'restart' => tr('Restart required — saved but not active yet'),
+      'enable' => tr('Applies when enabled — saved but inactive'),
+      'never' => tr('Never applies — read-only'),
+      _ => tr('Timing: {0}', [raw]),
     };
 
 class AgentSettingsView extends StatelessWidget {
@@ -50,33 +51,33 @@ class AgentSettingsView extends StatelessWidget {
       children.add(_section(context, section));
     }
     if (composed.activeAppSections.isNotEmpty) {
-      children.add(_groupHeader('App-contributed settings'));
+      children.add(_groupHeader(tr('App-contributed settings')));
       for (final section in composed.activeAppSections) {
         children.add(_section(context, section));
       }
     }
     if (composed.inactiveAppSections.isNotEmpty) {
-      children.add(_groupHeader('Inactive app settings'));
+      children.add(_groupHeader(tr('Inactive app settings')));
       for (final section in composed.inactiveAppSections) {
         children.add(_section(context, section));
       }
     }
     if (composed.unsupportedSections.isNotEmpty) {
-      children.add(_groupHeader('Unsupported settings sections'));
+      children.add(_groupHeader(tr('Unsupported settings sections')));
       for (final section in composed.unsupportedSections) {
         children.add(_section(context, section));
       }
     }
     if (composed.preservedFields.isNotEmpty) {
-      children.add(_groupHeader('Preserved legacy values'));
+      children.add(_groupHeader(tr('Preserved legacy values')));
       for (final field in composed.preservedFields) {
         children.add(_field(context, field));
       }
     }
     if (children.isEmpty) {
-      return const Padding(
+      return Padding(
         padding: EdgeInsets.all(16),
-        child: Text('No agent settings declared',
+        child: Text(tr('No agent settings declared'),
             style: TextStyle(fontSize: 13, color: Colors.grey)),
       );
     }
@@ -126,8 +127,7 @@ class AgentSettingsView extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(top: 4),
                   child: Text(
-                    'Unsupported scope: ${section.section.declaredScope} — '
-                    'ignored by this client',
+                    tr('Unsupported scope: {0} — ignored by this client', [section.section.declaredScope]),
                     style: const TextStyle(fontSize: 11, color: Colors.deepOrange),
                   ),
                 ),
@@ -151,8 +151,8 @@ class AgentSettingsView extends StatelessWidget {
                   padding: const EdgeInsets.only(bottom: 2),
                   child: Text(
                     section.section.fields.isEmpty
-                        ? 'No fields declared in this section'
-                        : 'All fields hidden by the backend',
+                        ? tr('No fields declared in this section')
+                        : tr('All fields hidden by the backend'),
                     style: const TextStyle(fontSize: 11, color: Colors.grey),
                   ),
                 ),
@@ -166,10 +166,10 @@ class AgentSettingsView extends StatelessWidget {
     final unsupported = section.scope == SettingsScope.unsupported;
     final label = switch (section.scope) {
       SettingsScope.core => 'core',
-      SettingsScope.app => 'app${section.appId == null ? '' : ': ${section.appId}'}',
+      SettingsScope.app => tr('app{0}', [section.appId == null ? '' : ': ${section.appId}']),
       // Echo the backend's own scope string: a newer contribution must never
       // be silently shown as one of the scopes this host understands.
-      SettingsScope.unsupported => 'unsupported: ${section.declaredScope}',
+      SettingsScope.unsupported => tr('unsupported: {0}', [section.declaredScope]),
     };
     final chipColor = unsupported ? Colors.deepOrange : Colors.blue;
     return Container(
@@ -178,7 +178,7 @@ class AgentSettingsView extends StatelessWidget {
         color: chipColor.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(4),
       ),
-      child: Text('Scope: $label',
+      child: Text(tr('Scope: {0}', [label]),
           style: TextStyle(fontSize: 10, color: chipColor.shade900)),
     );
   }
@@ -332,7 +332,7 @@ class AgentSettingsView extends StatelessWidget {
             Wrap(
               spacing: 8,
               children: [
-                Text('source: ${field.source}',
+                Text(tr('source: {0}', [field.source]),
                     style: const TextStyle(fontSize: 11, color: Colors.grey)),
                 // A write-only secret never returns its value, so this
                 // backend-supplied timestamp is the only honest answer to
@@ -340,7 +340,7 @@ class AgentSettingsView extends StatelessWidget {
                 // (ACHIEVING_VISION.md §11). Echo it verbatim; fields that
                 // omit it get no fabricated date.
                 if (field.lastChangedAt != null)
-                  Text('Changed: ${field.lastChangedAt}',
+                  Text(tr('Changed: {0}', [field.lastChangedAt]),
                       style: const TextStyle(fontSize: 11, color: Colors.grey)),
                 if (field.apply != null)
                   Text(
@@ -359,7 +359,7 @@ class AgentSettingsView extends StatelessWidget {
                 // values must be supplied; the client never validates locally
                 // (ACHIEVING_VISION.md §5.2/§5.3).
                 if (field.required)
-                  Text('Required',
+                  Text(tr('Required'),
                       style: TextStyle(
                           fontSize: 11, color: Colors.orange.shade800)),
                 // Deprecation is backend-declared state about a still-effective
@@ -368,21 +368,21 @@ class AgentSettingsView extends StatelessWidget {
                 // out and which key replaces it. Editability is unchanged — the
                 // backend, not the host, decides when the value stops applying.
                 if (field.deprecated)
-                  Text('Deprecated',
+                  Text(tr('Deprecated'),
                       style: TextStyle(
                           fontSize: 11, color: Colors.orange.shade800)),
                 if (field.replacedBy != null)
-                  Text('Replaced by: ${field.replacedBy}',
+                  Text(tr('Replaced by: {0}', [field.replacedBy]),
                       style: TextStyle(
                           fontSize: 11, color: Colors.orange.shade800)),
                 if (field.sunsetAt != null)
-                  Text('Sunset: ${field.sunsetAt}',
+                  Text(tr('Sunset: {0}', [field.sunsetAt]),
                       style: TextStyle(
                           fontSize: 11, color: Colors.orange.shade800)),
                 if (composed.readOnlyReason != null)
                   Text(
                     composed.readOnlyReason == ReadOnlyReason.unsupportedType
-                        ? 'Unsupported type: ${field.type} — read-only'
+                        ? tr('Unsupported type: {0} — read-only', [field.type])
                         : composed.readOnlyReason!.label,
                     style: TextStyle(
                         fontSize: 11,
@@ -395,7 +395,7 @@ class AgentSettingsView extends StatelessWidget {
                 // badge so the value is never mistaken for a supported one.
                 if (unsupported &&
                     composed.readOnlyReason != ReadOnlyReason.unsupportedType)
-                  Text('Unsupported type: ${field.type}',
+                  Text(tr('Unsupported type: {0}', [field.type]),
                       style: const TextStyle(
                           fontSize: 11, color: Colors.deepOrange)),
                 // The backend accepts this key but the client has no honest
@@ -403,7 +403,7 @@ class AgentSettingsView extends StatelessWidget {
                 // or a write-only secret). Say so rather than showing a static
                 // value that looks editable but cannot be saved.
                 if (canWrite && editor == null)
-                  Text('No editor for ${field.type} — read-only',
+                  Text(tr('No editor for {0} — read-only', [field.type]),
                       style: TextStyle(
                           fontSize: 11, color: Colors.orange.shade800)),
                 // "Locked by policy" alone does not answer *why*. The backend's
@@ -412,14 +412,14 @@ class AgentSettingsView extends StatelessWidget {
                 // Show it verbatim for locked fields; never invent one for the
                 // rest (CAPABILITY_PLUGIN_API.md §7.1).
                 if (field.locked && field.lockedReason != null)
-                  Text('Reason: ${field.lockedReason}',
+                  Text(tr('Reason: {0}', [field.lockedReason]),
                       style: TextStyle(fontSize: 11, color: Colors.orange.shade800)),
                 // Prose alone does not say *which* layer tightened the value.
                 // `locked_by` (CAPABILITY_PLUGIN_API.md §5) is echoed verbatim
                 // so the user can explain the lock without guessing. Never
                 // invent a layer for an unlocked field or one that omitted it.
                 if (field.locked && field.lockedBy.isNotEmpty)
-                  Text('Locked by: ${field.lockedBy.join(', ')}',
+                  Text(tr('Locked by: {0}', [field.lockedBy.join(', ')]),
                       style: TextStyle(fontSize: 11, color: Colors.orange.shade800)),
                 // A stored value the backend flagged invalid must stay visible
                 // *with* its error, not be shown as if it were in effect. The
@@ -429,12 +429,12 @@ class AgentSettingsView extends StatelessWidget {
                 // invalid field stays editable so the user can fix it, and the
                 // backend revalidates on write.
                 if (!field.valid)
-                  Text('Invalid value',
+                  Text(tr('Invalid value'),
                       style: TextStyle(
                           fontSize: 11, color: Theme.of(context).colorScheme.error)),
                 if (!field.valid)
                   for (final problem in field.problems)
-                    Text('Problem: $problem',
+                    Text(tr('Problem: {0}', [problem]),
                         style: TextStyle(
                             fontSize: 11,
                             color: Theme.of(context).colorScheme.error)),

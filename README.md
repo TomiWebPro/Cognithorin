@@ -49,6 +49,20 @@ component themes in `lib/theme/app_theme.dart`; the two added ones live in
 `lib/theme/theme_apple.dart` and `lib/theme/theme_premium.dart`, their dashboard
 headers in `lib/dashboard/look_header.dart`.
 
+## Language
+
+The app is available in English, Simplified Chinese, German and Japanese. It
+follows the system's language and falls back to English;
+**Settings > Connection > Language** sets one for this device. Text that comes
+from the backend, such as app descriptions and error details, stays as the
+backend sends it.
+
+Texts live in the source in English, inside `tr('...')`, with values as
+arguments: `tr('Failed: {0}', [error])`. Their translations are in
+`lib/l10n/strings_zh.dart`, `strings_de.dart` and `strings_ja.dart`, keyed by the
+English text. `test/widget/app_language_test.dart` fails when one is missing or
+left over.
+
 ## Experimental mode
 
 Off by default. **Settings > Connection > Experimental mode** switches the whole

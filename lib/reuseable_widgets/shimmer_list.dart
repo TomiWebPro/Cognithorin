@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../theme/theme.dart';
 import 'shimmer_widget.dart';
 
@@ -82,7 +83,7 @@ class ShimmerList extends StatelessWidget {
       child: Semantics(
         container: true,
         liveRegion: true,
-        label: label,
+        label: tr(label),
         child: ExcludeSemantics(
           // Scroll rather than overflow when the rows are taller than the
           // viewport; the inset lives on the scroll view so it scrolls with the

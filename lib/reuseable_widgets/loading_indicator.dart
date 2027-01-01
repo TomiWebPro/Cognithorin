@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../theme/theme.dart';
 
 /// Whether [LoadingIndicator] renders a spinner or a bar.
@@ -135,7 +136,7 @@ class LoadingIndicator extends StatelessWidget {
     return Semantics(
       container: true,
       liveRegion: true,
-      label: label,
+      label: tr(label),
       value: semanticsValue,
       child: ExcludeSemantics(
         child: Padding(

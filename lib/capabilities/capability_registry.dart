@@ -13,6 +13,7 @@
 /// callers that learn of a change; no events are fabricated here.
 library;
 
+import '../l10n/l10n.dart';
 import '../../services/api_service/capability_service.dart';
 import '../../services/api_service/models.dart';
 import 'models/capability_adapter.dart';
@@ -205,8 +206,7 @@ class CapabilityRegistry {
         installation: safeInstallation,
         state: derived.state,
         reason: unreadableManifest && installation != null
-            ? '${derived.reason} Stored settings are withheld because the '
-                'manifest could not be read to identify secret fields.'
+            ? tr('{0} Stored settings are withheld because the manifest could not be read to identify secret fields.', [derived.reason])
             : derived.reason,
       ));
     }
@@ -227,10 +227,7 @@ class CapabilityRegistry {
         // the host cannot name. The raw installation still feeds _revision.
         installation: CapabilityAdapter.withholdConfig(installation),
         state: CapabilityState.unavailable,
-        reason: 'Installed capability "$id" is not present in the catalog. '
-            'Its installation and history are preserved, but it cannot be '
-            'enabled and its stored settings cannot be inspected without the '
-            'source.',
+        reason: tr('Installed capability "{0}" is not present in the catalog. Its installation and history are preserved, but it cannot be enabled and its stored settings cannot be inspected without the source.', [id]),
       ));
     }
 

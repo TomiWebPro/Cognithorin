@@ -39,7 +39,7 @@ class UpdateGapNotice extends StatelessWidget {
                     Text(gap.summary,
                         style: const TextStyle(fontSize: 12)),
                     const SizedBox(height: 4),
-                    const Text(
+                    Text(
                       UpdateGap.explanation,
                       style: TextStyle(fontSize: 11, color: Colors.grey),
                     ),

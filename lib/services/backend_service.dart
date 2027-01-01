@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../l10n/l10n.dart';
 import 'api_service/api_client.dart';
 import 'api_service/models.dart' show BackendInfo;
 
@@ -549,7 +550,7 @@ class BackendConnectionService extends ChangeNotifier {
       if (response.statusCode != 200) {
         return (
           info: null,
-          error: 'Server returned status ${response.statusCode}',
+          error: tr('Server returned status {0}', [response.statusCode]),
         );
       }
       final data = jsonDecode(response.body) as Map<String, dynamic>;
@@ -946,7 +947,7 @@ class BackendConnectionService extends ChangeNotifier {
           // _setDisconnected() overwrite it with 'Connection lost'. Notify in
           // the already-disconnected case too, so listeners still observe the
           // more specific message.
-          final message = 'API error: ${authResponse.statusCode}';
+          final message = tr('API error: {0}', [authResponse.statusCode]);
           if (_status == ConnectionStatus.connected) {
             _setDisconnected(error: message);
           } else {

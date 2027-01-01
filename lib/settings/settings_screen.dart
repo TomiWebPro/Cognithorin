@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:shared_preferences/shared_preferences.dart';
+import '../l10n/l10n.dart';
 import '../services/api_service/api_client.dart';
 import '../services/api_service/provider_service.dart';
 import '../services/api_service/agent_service.dart';
@@ -354,9 +355,9 @@ class _SettingsScreenState extends State<SettingsScreen>
       if (!_showingErrorView) {
         AppSnackBar.show(
           context,
-          message: 'Could not load all settings — showing available data',
+          message: tr('Could not load all settings — showing available data'),
           kind: AppFeedback.error,
-          actionLabel: 'Retry',
+          actionLabel: tr('Retry'),
           onAction: _loadAll,
         );
       }
@@ -392,7 +393,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (anyFailed && mounted) {
       AppSnackBar.show(
         context,
-        message: 'Could not refresh settings — showing last known values',
+        message: tr('Could not refresh settings — showing last known values'),
         kind: AppFeedback.error,
       );
     }
@@ -504,10 +505,10 @@ class _SettingsScreenState extends State<SettingsScreen>
     AppSnackBar.show(
       context,
       message: hasProviders
-          ? 'No models configured yet — add models to a provider first.'
-          : 'No models available yet — add a provider first.',
+          ? tr('No models configured yet — add models to a provider first.')
+          : tr('No models available yet — add a provider first.'),
       kind: AppFeedback.info,
-      actionLabel: hasProviders ? 'Models' : 'Providers',
+      actionLabel: hasProviders ? tr('Models') : tr('Providers'),
       onAction: () => _goToTab(hasProviders ? 2 : 1),
     );
   }
@@ -595,7 +596,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       // A disconnect can dispose this shell while the DELETE is in flight;
       // never show feedback through a dead context (UX-REVIEW #360).
       if (!mounted) return;
-      _showSuccess('Agent deleted');
+      _showSuccess(tr('Agent deleted'));
     } catch (e) {
       // UX-REVIEW #281: the old failure path called `_loadAgents()` (which
       // swallows a fetch error when the list is non-empty). When the backend
@@ -672,7 +673,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         canPop: !saving,
         child: StatefulBuilder(
           builder: (ctx, setDialogState) => AlertDialog(
-            title: const Text('Add Agent'),
+            title: Text(tr('Add Agent')),
             content: SingleChildScrollView(
               child: Form(
                 key: formKey,
@@ -681,20 +682,20 @@ class _SettingsScreenState extends State<SettingsScreen>
                   children: [
                     TextFormField(
                       controller: nameCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Name',
+                      decoration: InputDecoration(
+                        labelText: tr('Name'),
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
                       autofocus: true,
                       validator: (v) =>
-                          v == null || v.trim().isEmpty ? 'Required' : null,
+                          v == null || v.trim().isEmpty ? tr('Required') : null,
                     ),
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: cwCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Context Window',
+                      decoration: InputDecoration(
+                        labelText: tr('Context Window'),
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -702,7 +703,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       validator: (v) {
                         final value = int.tryParse(v?.trim() ?? '');
                         if (value == null || value < 1) {
-                          return 'Enter a positive whole number';
+                          return tr('Enter a positive whole number');
                         }
                         return null;
                       },
@@ -710,8 +711,8 @@ class _SettingsScreenState extends State<SettingsScreen>
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: paCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'Past Actions Limit (min 3)',
+                      decoration: InputDecoration(
+                        labelText: tr('Past Actions Limit (min 3)'),
                         border: OutlineInputBorder(),
                         isDense: true,
                       ),
@@ -719,7 +720,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       validator: (v) {
                         final value = int.tryParse(v?.trim() ?? '');
                         if (value == null || value < 3) {
-                          return 'Must be at least 3';
+                          return tr('Must be at least 3');
                         }
                         return null;
                       },
@@ -734,15 +735,15 @@ class _SettingsScreenState extends State<SettingsScreen>
                         // dialog at narrow widths / large OS text scaling.
                         // Expanding constrains the value to the field width.
                         isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Primary Model',
+                        decoration: InputDecoration(
+                          labelText: tr('Primary Model'),
                           border: OutlineInputBorder(),
                           isDense: true,
                         ),
                         items: [
-                          const DropdownMenuItem<String>(
+                          DropdownMenuItem<String>(
                             value: '',
-                            child: Text('(none)'),
+                            child: Text(tr('(none)')),
                           ),
                           for (final ref in modelRefs)
                             DropdownMenuItem<String>(
@@ -762,15 +763,15 @@ class _SettingsScreenState extends State<SettingsScreen>
                         // See the Primary Model field above: keep a long
                         // selected ref inside the field instead of overflowing.
                         isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Backup Model',
+                        decoration: InputDecoration(
+                          labelText: tr('Backup Model'),
                           border: OutlineInputBorder(),
                           isDense: true,
                         ),
                         items: [
-                          const DropdownMenuItem<String>(
+                          DropdownMenuItem<String>(
                             value: '',
-                            child: Text('(none)'),
+                            child: Text(tr('(none)')),
                           ),
                           for (final ref in modelRefs)
                             DropdownMenuItem<String>(
@@ -788,7 +789,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       Padding(
                         padding: const EdgeInsets.only(top: 12),
                         child: Text(
-                          'No models available yet — add a provider to link models at creation.',
+                          tr('No models available yet — add a provider to link models at creation.'),
                           style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                             color: Theme.of(ctx).colorScheme.onSurfaceVariant,
                           ),
@@ -798,7 +799,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       dense: true,
                       contentPadding: EdgeInsets.zero,
                       title: Text(
-                        'Agent can change past actions',
+                        tr('Agent can change past actions'),
                         style: Theme.of(ctx).textTheme.bodyMedium,
                       ),
                       value: canChangePa,
@@ -808,7 +809,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       dense: true,
                       contentPadding: EdgeInsets.zero,
                       title: Text(
-                        'Time tab',
+                        tr('Time tab'),
                         style: Theme.of(ctx).textTheme.bodyMedium,
                       ),
                       value: showTime,
@@ -817,7 +818,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     if (error != null) ...[
                       const SizedBox(height: 8),
                       Text(
-                        'Failed to create agent: $error',
+                        tr('Failed to create agent: {0}', [error]),
                         style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                           color: Theme.of(ctx).colorScheme.error,
                         ),
@@ -830,7 +831,7 @@ class _SettingsScreenState extends State<SettingsScreen>
             actions: [
               TextButton(
                 onPressed: saving ? null : () => Navigator.pop(ctx),
-                child: const Text('Cancel'),
+                child: Text(tr('Cancel')),
               ),
               FilledButton(
                 onPressed: saving
@@ -887,7 +888,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                           });
                           _ensureFocusedAgentValid(_agents);
                           if (ctx.mounted) Navigator.pop(ctx);
-                          _showSuccess('Agent $name created');
+                          _showSuccess(tr('Agent {0} created', [name]));
                         } catch (e) {
                           // UX-REVIEW #360: a disconnect can dispose this shell
                           // while the POST is in flight (the Add-Agent dialog can
@@ -923,7 +924,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                           value: AppMotion.resolvedProgress(ctx, null),
                         ),
                       )
-                    : const Text('Create'),
+                    : Text(tr('Create')),
               ),
             ],
           ),
@@ -1060,7 +1061,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: Text('Edit Context Window — ${agent.agentId}'),
+          title: Text(tr('Edit Context Window — {0}', [agent.agentId])),
           // Hold this edit to the same rule as the Add Agent form: a positive
           // whole number. The backend only coerces context_window to int (no
           // lower bound), so a typo or 0 would otherwise be persisted and leave
@@ -1073,8 +1074,8 @@ class _SettingsScreenState extends State<SettingsScreen>
               children: [
                 TextFormField(
                   controller: cwCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Context Window',
+                  decoration: InputDecoration(
+                    labelText: tr('Context Window'),
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
@@ -1083,7 +1084,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                   validator: (v) {
                     final value = int.tryParse(v?.trim() ?? '');
                     if (value == null || value < 1) {
-                      return 'Enter a positive whole number';
+                      return tr('Enter a positive whole number');
                     }
                     return null;
                   },
@@ -1091,7 +1092,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 if (error != null) ...[
                   const SizedBox(height: 8),
                   Text(
-                    'Failed to save: $error',
+                    tr('Failed to save: {0}', [error]),
                     style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                       color: Theme.of(ctx).colorScheme.error,
                     ),
@@ -1103,7 +1104,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           actions: [
             TextButton(
               onPressed: saving ? null : () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
+              child: Text(tr('Cancel')),
             ),
             FilledButton(
               onPressed: saving
@@ -1124,11 +1125,11 @@ class _SettingsScreenState extends State<SettingsScreen>
                       if (!ctx.mounted) return;
                       if (ok) {
                         Navigator.pop(ctx);
-                        _showSuccess('Context window updated');
+                        _showSuccess(tr('Context window updated'));
                       } else {
                         setDialogState(() {
                           saving = false;
-                          error = 'Could not update the context window';
+                          error = tr('Could not update the context window');
                         });
                       }
                     },
@@ -1143,7 +1144,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                         value: AppMotion.resolvedProgress(ctx, null),
                       ),
                     )
-                  : const Text('Save'),
+                  : Text(tr('Save')),
             ),
           ],
         ),
@@ -1162,7 +1163,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: Text('Edit Past Actions Limit — ${agent.agentId}'),
+          title: Text(tr('Edit Past Actions Limit — {0}', [agent.agentId])),
           // PUT /agents/{id} rejects max_past_actions below 3 (same as POST),
           // so mirror that bound inline instead of silently ignoring bad input.
           content: Form(
@@ -1172,8 +1173,8 @@ class _SettingsScreenState extends State<SettingsScreen>
               children: [
                 TextFormField(
                   controller: paCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Past Actions (min 3)',
+                  decoration: InputDecoration(
+                    labelText: tr('Past Actions (min 3)'),
                     border: OutlineInputBorder(),
                     isDense: true,
                   ),
@@ -1182,7 +1183,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                   validator: (v) {
                     final value = int.tryParse(v?.trim() ?? '');
                     if (value == null || value < 3) {
-                      return 'Must be at least 3';
+                      return tr('Must be at least 3');
                     }
                     return null;
                   },
@@ -1190,7 +1191,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 if (error != null) ...[
                   const SizedBox(height: 8),
                   Text(
-                    'Failed to save: $error',
+                    tr('Failed to save: {0}', [error]),
                     style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                       color: Theme.of(ctx).colorScheme.error,
                     ),
@@ -1202,7 +1203,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           actions: [
             TextButton(
               onPressed: saving ? null : () => Navigator.pop(ctx),
-              child: const Text('Cancel'),
+              child: Text(tr('Cancel')),
             ),
             FilledButton(
               onPressed: saving
@@ -1220,11 +1221,11 @@ class _SettingsScreenState extends State<SettingsScreen>
                       if (!ctx.mounted) return;
                       if (ok) {
                         Navigator.pop(ctx);
-                        _showSuccess('Past actions limit updated');
+                        _showSuccess(tr('Past actions limit updated'));
                       } else {
                         setDialogState(() {
                           saving = false;
-                          error = 'Could not update the past actions limit';
+                          error = tr('Could not update the past actions limit');
                         });
                       }
                     },
@@ -1239,7 +1240,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                         value: AppMotion.resolvedProgress(ctx, null),
                       ),
                     )
-                  : const Text('Save'),
+                  : Text(tr('Save')),
             ),
           ],
         ),
@@ -1269,21 +1270,21 @@ class _SettingsScreenState extends State<SettingsScreen>
     showDialog(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: Text(backup ? 'Link Backup Model' : 'Link Primary Model'),
+        title: Text(backup ? tr('Link Backup Model') : tr('Link Primary Model')),
         children: [
           if (canUnlink)
             ListTile(
               dense: true,
               leading: const Icon(Icons.link_off, size: 18),
               title: Text(
-                'None (unlink)',
+                tr('None (unlink)'),
                 style: Theme.of(ctx).textTheme.bodyMedium,
               ),
               selected: false,
               onTap: () async {
                 Navigator.pop(ctx);
                 final ok = await _updateAgentField(agent.agentId, {field: ''});
-                if (ok) _showSuccess('Model unlinked');
+                if (ok) _showSuccess(tr('Model unlinked'));
               },
             ),
           if (canUnlink && modelRefs.isNotEmpty) const Divider(height: 1),
@@ -1305,7 +1306,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     final ok = await _updateAgentField(agent.agentId, {
                       field: modelRefs[i],
                     });
-                    if (ok) _showSuccess('Model linked');
+                    if (ok) _showSuccess(tr('Model linked'));
                   },
                 ),
               ),
@@ -1334,7 +1335,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: Text('Context — ${agent.name}'),
+          title: Text(tr('Context — {0}', [agent.name])),
           content: SizedBox(
             width: double.maxFinite,
             child: SingleChildScrollView(
@@ -1360,7 +1361,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                         // wording app-wide, preserving the backend's wall-clock
                         // time and zone; a malformed value degrades to the
                         // neutral fallback instead of leaking raw technical text.
-                        'Last updated: ${AppTimeFormat.serverTime(lastUpdated)}',
+                        tr('Last updated: {0}', [AppTimeFormat.serverTime(lastUpdated)]),
                         // Theme tokens, not raw literals: muted metadata must
                         // resolve from the ambient ColorScheme so it keeps
                         // contrast in dark mode and scales with the OS text
@@ -1371,7 +1372,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ),
                     ),
                   Text(
-                    contextText.isEmpty ? 'No context available' : contextText,
+                    contextText.isEmpty ? tr('No context available') : contextText,
                     style: Theme.of(ctx).textTheme.bodyMedium,
                   ),
                   // The Context dialog is an agent-data view just like the
@@ -1384,7 +1385,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                   const Divider(height: 1),
                   const SizedBox(height: 4),
                   Text(
-                    'Go to agent data',
+                    tr('Go to agent data'),
                     style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                       color: Theme.of(ctx).colorScheme.onSurfaceVariant,
                     ),
@@ -1404,7 +1405,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           actions: [
             FilledButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('Close'),
+              child: Text(tr('Close')),
             ),
           ],
         ),
@@ -1440,7 +1441,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: Text('Runtime — ${agent.name}'),
+          title: Text(tr('Runtime — {0}', [agent.name])),
           content: SizedBox(
             width: double.maxFinite,
             child: SingleChildScrollView(
@@ -1448,27 +1449,27 @@ class _SettingsScreenState extends State<SettingsScreen>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  _runtimeSection('Overview', [
+                  _runtimeSection(tr('Overview'), [
                     _runtimeRow(
-                      'Context Window',
+                      tr('Context Window'),
                       runtime.contextWindow.toString(),
                     ),
-                    _runtimeRow('Notes', runtime.notesCount.toString()),
-                    _runtimeRow('Diary Entries', runtime.diaryCount.toString()),
-                    _runtimeRow('Alarms', alarmsCount.toString()),
+                    _runtimeRow(tr('Notes'), runtime.notesCount.toString()),
+                    _runtimeRow(tr('Diary Entries'), runtime.diaryCount.toString()),
+                    _runtimeRow(tr('Alarms'), alarmsCount.toString()),
                     _runtimeRow(
-                      'Apps Installed',
-                      '${runtime.installedAppsCount} (${runtime.enabledAppsCount} enabled)',
+                      tr('Apps Installed'),
+                      tr('{0} ({1} enabled)', [runtime.installedAppsCount, runtime.enabledAppsCount]),
                     ),
                     _runtimeRow(
-                      'Open Tabs',
+                      tr('Open Tabs'),
                       runtime.openTabs.length.toString(),
                     ),
                   ]),
                   if (runtime.latestDiary != null &&
                       runtime.latestDiary!.isNotEmpty) ...[
                     const SizedBox(height: 12),
-                    _runtimeSection('Latest Diary', [
+                    _runtimeSection(tr('Latest Diary'), [
                       Text(
                         runtime.latestDiary!,
                         style: Theme.of(ctx).textTheme.bodySmall,
@@ -1484,10 +1485,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                   // populated by the backend. AgentSectionNav below still jumps
                   // to the full editors.
                   const SizedBox(height: 12),
-                  _runtimeSection('Notes (${runtime.notes.length})', [
+                  _runtimeSection(tr('Notes ({0})', [runtime.notes.length]), [
                     if (runtime.notes.isEmpty)
                       Text(
-                        'None',
+                        tr('None'),
                         style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                           color: Theme.of(ctx).colorScheme.onSurfaceVariant,
                         ),
@@ -1500,7 +1501,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                note.title.isEmpty ? '(untitled)' : note.title,
+                                note.title.isEmpty ? tr('(untitled)') : note.title,
                                 style: Theme.of(ctx).textTheme.bodySmall
                                     ?.copyWith(fontWeight: FontWeight.w600),
                               ),
@@ -1525,10 +1526,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ),
                   ]),
                   const SizedBox(height: 12),
-                  _runtimeSection('Alarms (${alarms.length})', [
+                  _runtimeSection(tr('Alarms ({0})', [alarms.length]), [
                     if (alarms.isEmpty)
                       Text(
-                        'None',
+                        tr('None'),
                         style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                           color: Theme.of(ctx).colorScheme.onSurfaceVariant,
                         ),
@@ -1542,7 +1543,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                             children: [
                               Text(
                                 alarm.message.isEmpty
-                                    ? '(no message)'
+                                    ? tr('(no message)')
                                     : alarm.message,
                                 style: Theme.of(ctx).textTheme.bodySmall
                                     ?.copyWith(fontWeight: FontWeight.w600),
@@ -1550,7 +1551,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                               Text(
                                 '${alarm.alarmTime}'
                                 '  ·  ${alarm.timeType}'
-                                '${alarm.triggered ? '  · triggered' : ''}',
+                                '${alarm.triggered ? tr('  · triggered') : ''}',
                                 style: Theme.of(ctx).textTheme.bodySmall
                                     ?.copyWith(
                                       color: Theme.of(
@@ -1564,10 +1565,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ),
                   ]),
                   const SizedBox(height: 12),
-                  _runtimeSection('Recent Actions (${runtime.recentActions.length})', [
+                  _runtimeSection(tr('Recent Actions ({0})', [runtime.recentActions.length]), [
                     if (runtime.recentActions.isEmpty)
                       Text(
-                        'None',
+                        tr('None'),
                         style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                           color: Theme.of(ctx).colorScheme.onSurfaceVariant,
                         ),
@@ -1615,10 +1616,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                       ),
                   ]),
                   const SizedBox(height: 12),
-                  _runtimeSection('Open Tabs (${runtime.openTabs.length})', [
+                  _runtimeSection(tr('Open Tabs ({0})', [runtime.openTabs.length]), [
                     if (runtime.openTabs.isEmpty)
                       Text(
-                        'None',
+                        tr('None'),
                         style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                           color: Theme.of(ctx).colorScheme.onSurfaceVariant,
                         ),
@@ -1643,7 +1644,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                   const Divider(height: 1),
                   const SizedBox(height: 4),
                   Text(
-                    'Go to agent data',
+                    tr('Go to agent data'),
                     style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                       color: Theme.of(ctx).colorScheme.onSurfaceVariant,
                     ),
@@ -1663,7 +1664,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           actions: [
             FilledButton(
               onPressed: () => Navigator.pop(ctx),
-              child: const Text('Close'),
+              child: Text(tr('Close')),
             ),
           ],
         ),
@@ -1937,7 +1938,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       // A disconnect can dispose this shell while the DELETE is in flight;
       // do not show a SnackBar through a dead context (UX-REVIEW #360).
       if (!mounted) return;
-      _showSuccess('$name deleted');
+      _showSuccess(tr('{0} deleted', [name]));
     } catch (e) {
       // UX-REVIEW #407/#360: `idx` was captured before the await, but a
       // background reload (`_onBackendChanged` → `_loadAll` →
@@ -2110,7 +2111,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     try {
       await _providerService.updateProvider(fresh.name, updated);
     } catch (e) {
-      _showError('Could not update active router: ${_friendlyError(e)}');
+      _showError(tr('Could not update active router: {0}', [_friendlyError(e)]));
     }
     await _loadProviders();
   }
@@ -2159,7 +2160,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     try {
       await _providerService.updateProvider(fresh.name, updated);
     } catch (e) {
-      _showError('Could not update streaming mode: ${_friendlyError(e)}');
+      _showError(tr('Could not update streaming mode: {0}', [_friendlyError(e)]));
     }
     await _loadProviders();
   }
@@ -2218,7 +2219,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         _providers.add(result);
       }
     });
-    _showSuccess('${result.name} saved');
+    _showSuccess(tr('{0} saved', [result.name]));
   }
 
   @override
@@ -2234,7 +2235,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         final compact = constraints.maxWidth < _compactNavBreakpoint;
         final content = _buildBody();
         return Scaffold(
-          appBar: AppBar(title: const Text('Settings')),
+          appBar: AppBar(title: Text(tr('Settings'))),
           // Scaffold supplies the labelled hamburger button when a drawer is
           // present; the drawer's own destinations are full-width, 56dp tiles
           // with text labels and spoken "Tab N of 10" semantics.
@@ -2286,8 +2287,8 @@ class _SettingsScreenState extends State<SettingsScreen>
       message: _loading
           ? ''
           : _error != null
-          ? 'Failed to load settings'
-          : 'Settings loaded',
+          ? tr('Failed to load settings')
+          : tr('Settings loaded'),
       child: body,
     );
   }
@@ -2418,14 +2419,14 @@ class _SettingsScreenState extends State<SettingsScreen>
               child: Semantics(
                 container: true,
                 button: true,
-                label: _sidebarExpanded ? 'Collapse sidebar' : 'Expand sidebar',
+                label: _sidebarExpanded ? tr('Collapse sidebar') : tr('Expand sidebar'),
                 onTap: () =>
                     setState(() => _sidebarExpanded = !_sidebarExpanded),
                 child: ExcludeSemantics(
                   child: Tooltip(
                     message: _sidebarExpanded
-                        ? 'Collapse sidebar'
-                        : 'Expand sidebar',
+                        ? tr('Collapse sidebar')
+                        : tr('Expand sidebar'),
                     child: InkWell(
                       onTap: () =>
                           setState(() => _sidebarExpanded = !_sidebarExpanded),
@@ -2467,7 +2468,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                         _SidebarItem(
                           key: _sidebarItemKeys[i],
                           icon: _settingsTabs[i].icon,
-                          label: _settingsTabs[i].label,
+                          label: tr(_settingsTabs[i].label),
                           selected: _tabController.index == i,
                           expanded: _sidebarExpanded,
                           onTap: () => _goToTab(i),
@@ -2511,7 +2512,7 @@ class _SettingsNavigationDrawer extends StatelessWidget {
         for (final tab in _settingsTabs)
           NavigationDrawerDestination(
             icon: Icon(tab.icon),
-            label: Text(tab.label),
+            label: Text(tr(tab.label)),
           ),
       ],
     );
@@ -2636,19 +2637,12 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
   /// labels (including the backend's per-window `runs` count and the explicit
   /// "no data" for agents absent from a window).
   String _timingLine(String period, TimingBreakdown? timing) => timing == null
-      ? '$period timing: no data'
-      : '$period timing  ·  gen ${timing.generatingLabel}'
-            '  ·  harness ${timing.harnessLabel}'
-            '  ·  wait ${timing.waitLabel}'
-            '  ·  idle ${timing.idlePct.toStringAsFixed(0)}%'
-            '  ·  ${timing.runs} runs';
+      ? tr('{0} timing: no data', [period])
+      : tr('{0} timing  ·  gen {1}  ·  harness {2}  ·  wait {3}  ·  idle {4}%  ·  {5} runs', [period, timing.generatingLabel, timing.harnessLabel, timing.waitLabel, timing.idlePct.toStringAsFixed(0), timing.runs]);
 
   String _tokenLine(String period, PeriodTokenUsage? tokens) => tokens == null
-      ? '$period tokens: no data'
-      : '$period tokens  ·  in ${tokens.inputTokens}'
-            '  ·  out ${tokens.outputTokens}'
-            '  ·  ${tokens.runs} runs'
-            '  ·  cost \$${tokens.cost.toStringAsFixed(4)}';
+      ? tr('{0} tokens: no data', [period])
+      : tr('{0} tokens  ·  in {1}  ·  out {2}  ·  {3} runs  ·  cost \${4}', [period, tokens.inputTokens, tokens.outputTokens, tokens.runs, tokens.cost.toStringAsFixed(4)]);
 
   void _changePeriod(String? value) {
     if (value == null) return;
@@ -2673,7 +2667,7 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
   void _applyCustomPeriod() {
     final text = _customPeriodCtrl.text.trim();
     if (!isValidStatsPeriod(text)) {
-      setState(() => _customError = 'Use 6h, 30d, 0.5h, or all');
+      setState(() => _customError = tr('Use 6h, 30d, 0.5h, or all'));
       return;
     }
     final changed = text != _period;
@@ -2689,15 +2683,15 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
   Widget build(BuildContext context) {
     final stats = _stats;
     return AlertDialog(
-      title: const Text('Fleet Runtime Overview'),
+      title: Text(tr('Fleet Runtime Overview')),
       // UX-REVIEW: the stats reload was silent to assistive technology —
       // a window/compare change left the previous window's numbers on screen
       // behind a bare spinner, and nothing announced when fresh data arrived
       // (the same live-region class as #446/#403/#469/#478).
       content: StateAnnouncer(
         message: _loadingStats
-            ? 'Loading statistics…'
-            : 'Statistics for $_period loaded',
+            ? tr('Loading statistics…')
+            : tr('Statistics for {0} loaded', [_period]),
         child: SizedBox(
           width: double.maxFinite,
           child: Column(
@@ -2717,7 +2711,7 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
                   children: [
                     Flexible(
                       child: Text(
-                        'Stats window',
+                        tr('Stats window'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(context).textTheme.bodySmall,
@@ -2731,9 +2725,9 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
                       items: [
                         for (final period in _fleetStatPeriods)
                           DropdownMenuItem(value: period, child: Text(period)),
-                        const DropdownMenuItem(
+                        DropdownMenuItem(
                           value: customStatsPeriod,
-                          child: Text('Custom…'),
+                          child: Text(tr('Custom…')),
                         ),
                       ],
                       onChanged: _changePeriod,
@@ -2767,7 +2761,7 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
               // actionable node, so it is spoken as "Compare all periods,
               // checkbox" and tapping the label toggles it too.
               SettingsCheckbox(
-                label: 'Compare all periods',
+                label: tr('Compare all periods'),
                 value: _compare,
                 onChanged: _toggleCompare,
               ),
@@ -2780,7 +2774,7 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
                         child: TextField(
                           controller: _customPeriodCtrl,
                           decoration: InputDecoration(
-                            labelText: 'Window (e.g. 6h, 30d, 0.5h, all)',
+                            labelText: tr('Window (e.g. 6h, 30d, 0.5h, all)'),
                             errorText: _customError,
                             isDense: true,
                           ),
@@ -2790,14 +2784,14 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
                       const SizedBox(width: 8),
                       FilledButton(
                         onPressed: _applyCustomPeriod,
-                        child: const Text('Apply'),
+                        child: Text(tr('Apply')),
                       ),
                     ],
                   ),
                 ),
               const SizedBox(height: 8),
               if (widget.runtimes.isEmpty)
-                const Text('No agents configured')
+                Text(tr('No agents configured'))
               else
                 Flexible(
                   child: ListView.builder(
@@ -2833,7 +2827,7 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
                       final latestDiary = r.latestDiary;
                       final diaryLine =
                           latestDiary != null && latestDiary.trim().isNotEmpty
-                          ? 'Diary: ${latestDiary.length > 120 ? '${latestDiary.substring(0, 120)}…' : latestDiary}'
+                          ? tr('Diary: {0}', [latestDiary.length > 120 ? '${latestDiary.substring(0, 120)}…' : latestDiary])
                           : null;
                       return Card(
                         margin: const EdgeInsets.only(bottom: 6),
@@ -2864,7 +2858,7 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
                               _ => StatusTone.success,
                             },
                             semanticLabel:
-                                'Status: ${AppDisplayLabel.status(r.agent.status)}',
+                                tr('Status: {0}', [AppDisplayLabel.status(r.agent.status)]),
                           ),
                           title: Text(
                             r.agent.name,
@@ -2872,11 +2866,8 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
                           ),
                           subtitle: Text(
                             [
-                              'CW ${r.contextWindow}  ·  Notes ${r.notesCount}  ·  '
-                                  'Diary ${r.diaryCount}  ·  Alarms '
-                                  '${widget.alarmCounts[r.agent.agentId] ?? r.alarmsCount}',
-                              'Apps ${r.enabledAppsCount}/${r.installedAppsCount} enabled  ·  '
-                                  'Tabs ${r.openTabs.length}  ·  Actions ${r.recentActions.length}',
+                              tr('CW {0}  ·  Notes {1}  ·  Diary {2}  ·  Alarms {3}', [r.contextWindow, r.notesCount, r.diaryCount, widget.alarmCounts[r.agent.agentId] ?? r.alarmsCount]),
+                              tr('Apps {0}/{1} enabled  ·  Tabs {2}  ·  Actions {3}', [r.enabledAppsCount, r.installedAppsCount, r.openTabs.length, r.recentActions.length]),
                               ?diaryLine,
                               ...statLines,
                             ].join('\n'),
@@ -2896,7 +2887,7 @@ class _FleetRuntimeDialogState extends State<_FleetRuntimeDialog> {
       actions: [
         FilledButton(
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('Close'),
+          child: Text(tr('Close')),
         ),
       ],
     );

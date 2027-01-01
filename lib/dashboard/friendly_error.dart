@@ -1,3 +1,5 @@
+import '../l10n/l10n.dart';
+
 /// Translate a raw backend-fetch failure into a short, user-facing message.
 ///
 /// The data screens bound their loads so a stalled backend resolves into their
@@ -27,7 +29,7 @@ String friendlyFetchError(Object error) {
   // restore (_initError is already a String by then). No new widget or string
   // in the common path.
   if (error is Error) {
-    return 'Could not load data from the backend. Please try again.';
+    return tr('Could not load data from the backend. Please try again.');
   }
 
   // ApiException carries the response status and the backend's own message —
@@ -35,7 +37,7 @@ String friendlyFetchError(Object error) {
   if (lower.startsWith('apiexception(')) return text;
 
   if (lower.contains('timeout') || lower.contains('timed out')) {
-    return 'The backend did not respond in time. Please try again.';
+    return tr('The backend did not respond in time. Please try again.');
   }
   if (lower.contains('socketexception') ||
       lower.contains('connection refused') ||
@@ -44,18 +46,18 @@ String friendlyFetchError(Object error) {
       lower.contains('no route to host') ||
       lower.contains('connection reset') ||
       lower.contains('httpexception')) {
-    return 'Could not reach the backend. Check your connection and try again.';
+    return tr('Could not reach the backend. Check your connection and try again.');
   }
   if (lower.contains('format') ||
       lower.contains('invalid port') ||
       lower.contains('invalid url')) {
-    return 'The backend returned an invalid response. Please try again.';
+    return tr('The backend returned an invalid response. Please try again.');
   }
   if (lower.contains('handshake') ||
       lower.contains('certificate') ||
       lower.contains('tls') ||
       lower.contains('ssl')) {
-    return 'Could not establish a secure connection to the backend.';
+    return tr('Could not establish a secure connection to the backend.');
   }
   // Startup restore reads the saved URL (SharedPreferences) and credentials
   // (flutter_secure_storage) through platform channels before it ever reaches
@@ -69,7 +71,7 @@ String friendlyFetchError(Object error) {
       lower.contains('platformexception') ||
       lower.contains('sharedpreferences') ||
       lower.contains('fluttersecurestorage')) {
-    return 'Could not read the saved connection settings on this device. Try connecting manually.';
+    return tr('Could not read the saved connection settings on this device. Try connecting manually.');
   }
   // Any other exception text is implementation detail — never surface it
   // verbatim. Dart's network/parse *Exceptions* end in "Exception", but the
@@ -89,7 +91,7 @@ String friendlyFetchError(Object error) {
       RegExp(r'(bad state:|rangeerror:|nosuchmethoderror:|unsupported operation:|'
               r'invalid argument\(s\)|assertion failed:|concurrent modification)')
           .hasMatch(lower)) {
-    return 'Could not load data from the backend. Please try again.';
+    return tr('Could not load data from the backend. Please try again.');
   }
   return text;
 }

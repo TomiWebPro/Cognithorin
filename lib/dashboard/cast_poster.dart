@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../theme/theme_1999.dart';
 
 /// The dashboard's title card in the 1999 look.
@@ -17,13 +18,13 @@ class CastPoster extends StatelessWidget {
 
   static const int _billed = 3;
 
-  String get _summary =>
-      '${names.length} on the bill, ${active == 0 ? 'none' : active} active';
+  String get _summary => active == 0
+      ? tr('{0} on the bill, none active', [names.length])
+      : tr('{0} on the bill, {1} active', [names.length, active]);
 
   String get _credits {
     final rest = names.length - _billed;
-    return 'Starring ${names.take(_billed).join(', ')}'
-        '${rest > 0 ? ' and $rest more' : ''}';
+    return tr('Starring {0}{1}', [names.take(_billed).join(', '), rest > 0 ? tr(' and {0} more', [rest]) : '']);
   }
 
   @override
@@ -31,7 +32,7 @@ class CastPoster extends StatelessWidget {
     return Semantics(
       container: true,
       header: true,
-      label: 'Agents: $_summary',
+      label: tr('Agents: {0}', [_summary]),
       child: ExcludeSemantics(
         // Display type is already large; the picture has a fixed height.
         child: MediaQuery.withClampedTextScaling(

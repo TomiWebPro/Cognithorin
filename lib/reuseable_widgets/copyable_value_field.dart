@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 
+import '../l10n/l10n.dart';
 import '../theme/theme.dart';
 import 'app_snack_bar.dart';
 import 'inline_action_button.dart';
@@ -107,7 +108,7 @@ class CopyableValueField extends StatelessWidget {
       if (!context.mounted) return;
       AppSnackBar.show(
         context,
-        message: copyErrorMessage,
+        message: tr(copyErrorMessage),
         kind: AppFeedback.error,
       );
       return;
@@ -115,7 +116,7 @@ class CopyableValueField extends StatelessWidget {
     if (!context.mounted) return;
     AppSnackBar.show(
       context,
-      message: copiedMessage ?? '$label copied to clipboard',
+      message: copiedMessage ?? tr('{0} copied to clipboard', [label]),
       kind: AppFeedback.success,
     );
   }
@@ -143,7 +144,7 @@ class CopyableValueField extends StatelessWidget {
         // selectable for manual copying. This mirrors DetailRow/EmptyState.
         Semantics(
           container: true,
-          label: semanticLabel ?? '$label: ${hasValue ? value : 'empty'}',
+          label: semanticLabel ?? '$label: ${hasValue ? value : tr('empty')}',
           child: ExcludeSemantics(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -182,10 +183,10 @@ class CopyableValueField extends StatelessWidget {
           alignment: Alignment.centerRight,
           child: InlineActionButton(
             icon: Icons.copy,
-            label: actionLabel,
-            semanticLabel: 'Copy $label',
+            label: tr(actionLabel),
+            semanticLabel: tr('Copy {0}', [label]),
             onPressed: hasValue ? () => _copy(context) : null,
-            disabledHint: hasValue ? null : emptyHint,
+            disabledHint: hasValue ? null : tr(emptyHint),
           ),
         ),
       ],

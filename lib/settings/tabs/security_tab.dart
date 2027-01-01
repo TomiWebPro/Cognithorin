@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../l10n/l10n.dart';
 import '../../services/api_service/api_client.dart';
 import '../../services/api_service/settings_service.dart';
 import '../../services/backend_service.dart';
@@ -148,12 +149,12 @@ class _SecurityTabState extends State<SecurityTab> {
       _digitPattern.hasMatch(String.fromCharCode(rune));
 
   static String? _validatePassword(String? value) {
-    if (value == null) return 'At least 8 characters';
+    if (value == null) return tr('At least 8 characters');
     final runes = value.runes.toList();
-    if (runes.length < 8) return 'At least 8 characters';
-    if (!runes.any(_isUpperRune)) return 'One uppercase letter required';
-    if (!runes.any(_isLowerRune)) return 'One lowercase letter required';
-    if (!runes.any(_isDigitRune)) return 'One digit required';
+    if (runes.length < 8) return tr('At least 8 characters');
+    if (!runes.any(_isUpperRune)) return tr('One uppercase letter required');
+    if (!runes.any(_isLowerRune)) return tr('One lowercase letter required');
+    if (!runes.any(_isDigitRune)) return tr('One digit required');
     return null;
   }
 
@@ -163,7 +164,7 @@ class _SecurityTabState extends State<SecurityTab> {
   // that closes on the next frame while leaving the invalid value in place.
   static String? _validateTokenExpiry(String? value) {
     final parsed = double.tryParse(value?.trim() ?? '');
-    if (parsed == null) return 'Enter a number of minutes';
+    if (parsed == null) return tr('Enter a number of minutes');
     // double.tryParse accepts "NaN"/"Infinity". NaN slips past both range
     // comparisons below (every comparison with it is false) and is stored by
     // the backend, whose float('NaN') also passes its 0.5–10.0 check — then
@@ -172,8 +173,8 @@ class _SecurityTabState extends State<SecurityTab> {
     // here, mirroring the Time tab's ratio validator which feeds the same JWT
     // pipeline. Infinity would be rejected by the range check, but reject it
     // inline too so the field never holds a value the backend cannot use.
-    if (parsed.isNaN || parsed.isInfinite) return 'Enter a finite number';
-    if (parsed < 0.5 || parsed > 10) return 'Between 0.5 and 10 minutes';
+    if (parsed.isNaN || parsed.isInfinite) return tr('Enter a finite number');
+    if (parsed < 0.5 || parsed > 10) return tr('Between 0.5 and 10 minutes');
     return null;
   }
 
@@ -188,7 +189,7 @@ class _SecurityTabState extends State<SecurityTab> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Change Password'),
+          title: Text(tr('Change Password')),
           content: Form(
             key: formKey,
             child: Column(
@@ -196,20 +197,20 @@ class _SecurityTabState extends State<SecurityTab> {
               children: [
                 TextFormField(
                   controller: oldCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'Current password',
+                  decoration: InputDecoration(
+                      labelText: tr('Current password'),
                       border: OutlineInputBorder(),
                       isDense: true),
                   obscureText: true,
                   autofocus: true,
                   validator: (v) =>
-                      v == null || v.isEmpty ? 'Required' : null,
+                      v == null || v.isEmpty ? tr('Required') : null,
                 ),
                 const SizedBox(height: 10),
                 TextFormField(
                   controller: newCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'New password',
+                  decoration: InputDecoration(
+                      labelText: tr('New password'),
                       border: OutlineInputBorder(),
                       isDense: true),
                   obscureText: true,
@@ -218,18 +219,18 @@ class _SecurityTabState extends State<SecurityTab> {
                 const SizedBox(height: 10),
                 TextFormField(
                   controller: confirmCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'Confirm new password',
+                  decoration: InputDecoration(
+                      labelText: tr('Confirm new password'),
                       border: OutlineInputBorder(),
                       isDense: true),
                   obscureText: true,
                   validator: (v) => v != newCtrl.text
-                      ? 'Passwords do not match'
+                      ? tr('Passwords do not match')
                       : null,
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  'Min 8 chars, with upper, lower and digit.',
+                Text(
+                  tr('Min 8 chars, with upper, lower and digit.'),
                   style: TextStyle(fontSize: 11, color: Colors.grey),
                 ),
               ],
@@ -238,7 +239,7 @@ class _SecurityTabState extends State<SecurityTab> {
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel')),
+                child: Text(tr('Cancel'))),
             FilledButton(
               onPressed: busy
                   ? null
@@ -297,11 +298,11 @@ class _SecurityTabState extends State<SecurityTab> {
                           widget.onSettingsChanged?.call();
                         } catch (_) {}
                         if (ctx.mounted) Navigator.pop(ctx);
-                        _showSnack('Password changed', success: true);
+                        _showSnack(tr('Password changed'), success: true);
                       } catch (e) {
                         if (!ctx.mounted) return;
                         setDialogState(() => busy = false);
-                        _showSnack('Failed to change password: $e',
+                        _showSnack(tr('Failed to change password: {0}', [e]),
                             success: false);
                       }
                     },
@@ -310,7 +311,7 @@ class _SecurityTabState extends State<SecurityTab> {
                       width: 16,
                       height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('Change'),
+                  : Text(tr('Change')),
             ),
           ],
         ),
@@ -329,7 +330,7 @@ class _SecurityTabState extends State<SecurityTab> {
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Add User'),
+          title: Text(tr('Add User')),
           content: Form(
             key: formKey,
             child: Column(
@@ -337,19 +338,19 @@ class _SecurityTabState extends State<SecurityTab> {
               children: [
                 TextFormField(
                   controller: usernameCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'Username',
+                  decoration: InputDecoration(
+                      labelText: tr('Username'),
                       border: OutlineInputBorder(),
                       isDense: true),
                   autofocus: true,
                   validator: (v) =>
-                      v == null || v.trim().isEmpty ? 'Required' : null,
+                      v == null || v.trim().isEmpty ? tr('Required') : null,
                 ),
                 const SizedBox(height: 10),
                 TextFormField(
                   controller: passwordCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'Password',
+                  decoration: InputDecoration(
+                      labelText: tr('Password'),
                       border: OutlineInputBorder(),
                       isDense: true),
                   obscureText: true,
@@ -358,18 +359,18 @@ class _SecurityTabState extends State<SecurityTab> {
                 const SizedBox(height: 10),
                 TextFormField(
                   controller: confirmCtrl,
-                  decoration: const InputDecoration(
-                      labelText: 'Confirm password',
+                  decoration: InputDecoration(
+                      labelText: tr('Confirm password'),
                       border: OutlineInputBorder(),
                       isDense: true),
                   obscureText: true,
                   validator: (v) => v != passwordCtrl.text
-                      ? 'Passwords do not match'
+                      ? tr('Passwords do not match')
                       : null,
                 ),
                 const SizedBox(height: 8),
-                const Text(
-                  'Min 8 chars, with upper, lower and digit.',
+                Text(
+                  tr('Min 8 chars, with upper, lower and digit.'),
                   style: TextStyle(fontSize: 11, color: Colors.grey),
                 ),
               ],
@@ -378,7 +379,7 @@ class _SecurityTabState extends State<SecurityTab> {
           actions: [
             TextButton(
                 onPressed: () => Navigator.pop(ctx),
-                child: const Text('Cancel')),
+                child: Text(tr('Cancel'))),
             FilledButton(
               onPressed: busy
                   ? null
@@ -393,11 +394,11 @@ class _SecurityTabState extends State<SecurityTab> {
                         );
                         if (ctx.mounted) Navigator.pop(ctx);
                         await _loadUsers();
-                        _showSnack('User $name created', success: true);
+                        _showSnack(tr('User {0} created', [name]), success: true);
                       } catch (e) {
                         if (!ctx.mounted) return;
                         setDialogState(() => busy = false);
-                        _showSnack('Failed to create user: $e',
+                        _showSnack(tr('Failed to create user: {0}', [e]),
                             success: false);
                       }
                     },
@@ -406,7 +407,7 @@ class _SecurityTabState extends State<SecurityTab> {
                       width: 16,
                       height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Text('Create'),
+                  : Text(tr('Create')),
             ),
           ],
         ),
@@ -419,17 +420,17 @@ class _SecurityTabState extends State<SecurityTab> {
     final accepted = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Verify your password'),
+        title: Text(tr('Verify your password')),
         content: TextField(
           autofocus: true,
           obscureText: true,
-          decoration: const InputDecoration(labelText: 'Current password'),
+          decoration: InputDecoration(labelText: tr('Current password')),
           onChanged: (value) => password = value,
           onSubmitted: (_) => Navigator.pop(context, true),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Refresh token')),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: Text(tr('Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(tr('Refresh token'))),
         ],
       ),
     );
@@ -457,14 +458,14 @@ class _SecurityTabState extends State<SecurityTab> {
       });
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-            content: const Text('Token refreshed successfully'),
+            content: Text(tr('Token refreshed successfully')),
             backgroundColor: Colors.green.shade600),
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-            content: Text('Failed to refresh token: $e'),
+            content: Text(tr('Failed to refresh token: {0}', [e])),
             backgroundColor: Theme.of(context).colorScheme.error),
       );
     } finally {
@@ -487,14 +488,14 @@ class _SecurityTabState extends State<SecurityTab> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-            content: const Text('Token expiry saved'),
+            content: Text(tr('Token expiry saved')),
             backgroundColor: Colors.green.shade600),
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-            content: Text('Failed to save: $e'),
+            content: Text(tr('Failed to save: {0}', [e])),
             backgroundColor: Theme.of(context).colorScheme.error),
       );
     } finally {
@@ -506,21 +507,19 @@ class _SecurityTabState extends State<SecurityTab> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Change Database Encryption'),
+        title: Text(tr('Change Database Encryption')),
         content: Text(
           enable
-              ? 'This will encrypt all existing database files. '
-                  'The service will be temporarily unavailable during this process. Continue?'
-              : 'This will decrypt all existing database files. '
-                  'The service will be temporarily unavailable during this process. Continue?',
+              ? tr('This will encrypt all existing database files. The service will be temporarily unavailable during this process. Continue?')
+              : tr('This will decrypt all existing database files. The service will be temporarily unavailable during this process. Continue?'),
         ),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel')),
+              child: Text(tr('Cancel'))),
           FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: const Text('Confirm')),
+              child: Text(tr('Confirm'))),
         ],
       ),
     );
@@ -542,14 +541,14 @@ class _SecurityTabState extends State<SecurityTab> {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-            content: Text(enable ? 'Database encryption enabled' : 'Database encryption disabled'),
+            content: Text(enable ? tr('Database encryption enabled') : tr('Database encryption disabled')),
             backgroundColor: Colors.green.shade600),
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-            content: Text('Failed to change encryption: $e'),
+            content: Text(tr('Failed to change encryption: {0}', [e])),
             backgroundColor: Theme.of(context).colorScheme.error),
       );
     } finally {
@@ -587,7 +586,7 @@ class _SecurityTabState extends State<SecurityTab> {
                   children: [
                     Icon(Icons.timer, size: 20, color: Theme.of(context).colorScheme.primary),
                     const SizedBox(width: 8),
-                    Text('Token Refresh Time', style: Theme.of(context).textTheme.titleMedium),
+                    Text(tr('Token Refresh Time'), style: Theme.of(context).textTheme.titleMedium),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -599,9 +598,9 @@ class _SecurityTabState extends State<SecurityTab> {
                       Expanded(
                         child: TextFormField(
                           controller: _tokenExpiryController,
-                          decoration: const InputDecoration(
-                              labelText: 'Expiry (minutes)',
-                              helperText: '0.5–10 minutes',
+                          decoration: InputDecoration(
+                              labelText: tr('Expiry (minutes)'),
+                              helperText: tr('0.5–10 minutes'),
                               border: OutlineInputBorder(),
                               isDense: true),
                           keyboardType:
@@ -618,7 +617,7 @@ class _SecurityTabState extends State<SecurityTab> {
                           child: _saving
                               ? const SizedBox(
                                   width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                              : const Text('Save'),
+                              : Text(tr('Save')),
                         ),
                       ),
                     ],
@@ -639,7 +638,7 @@ class _SecurityTabState extends State<SecurityTab> {
                   children: [
                     Icon(Icons.refresh, size: 20, color: Theme.of(context).colorScheme.primary),
                     const SizedBox(width: 8),
-                    Text('Force Token Refresh', style: Theme.of(context).textTheme.titleMedium),
+                    Text(tr('Force Token Refresh'), style: Theme.of(context).textTheme.titleMedium),
                   ],
                 ),
                 const SizedBox(height: 12),
@@ -651,13 +650,13 @@ class _SecurityTabState extends State<SecurityTab> {
                         ? const SizedBox(
                             width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                         : const Icon(Icons.refresh, size: 18),
-                    label: Text(_refreshing ? 'Refreshing...' : 'Refresh Token Now'),
+                    label: Text(_refreshing ? tr('Refreshing...') : tr('Refresh Token Now')),
                   ),
                 ),
                 if (_lastRefreshedTtl != null) ...[
                   const SizedBox(height: 8),
-                  _statusRow('New token expires in',
-                      '$_lastRefreshedTtl min',
+                  _statusRow(tr('New token expires in'),
+                      tr('{0} min', [_lastRefreshedTtl]),
                       valueColor: Colors.green),
                 ],
               ],
@@ -675,13 +674,13 @@ class _SecurityTabState extends State<SecurityTab> {
                   children: [
                     Icon(Icons.lock, size: 20, color: Theme.of(context).colorScheme.primary),
                     const SizedBox(width: 8),
-                    Text('Payload Encryption', style: Theme.of(context).textTheme.titleMedium),
+                    Text(tr('Payload Encryption'), style: Theme.of(context).textTheme.titleMedium),
                   ],
                 ),
                 const SizedBox(height: 12),
                 _statusRow(
-                  'Status',
-                  widget.apiClient.token != null ? 'Enabled' : 'Disabled (no token)',
+                  tr('Status'),
+                  widget.apiClient.token != null ? tr('Enabled') : tr('Disabled (no token)'),
                   // Colors.green (#4CAF50) on the card fill only reaches ~2.5:1
                   // (VUX31-03); the darker pair stays above 4.5:1 in both modes.
                   valueColor: widget.apiClient.token != null
@@ -691,9 +690,9 @@ class _SecurityTabState extends State<SecurityTab> {
                       : Theme.of(context).colorScheme.error,
                 ),
                 const SizedBox(height: 4),
-                _statusRow('Algorithm', 'AES-256-GCM'),
+                _statusRow(tr('Algorithm'), 'AES-256-GCM'),
                 const SizedBox(height: 4),
-                _statusRow('Key Derivation', 'SHA-256(JWT)'),
+                _statusRow(tr('Key Derivation'), 'SHA-256(JWT)'),
               ],
             ),
           ),
@@ -709,14 +708,14 @@ class _SecurityTabState extends State<SecurityTab> {
                   children: [
                     Icon(Icons.storage, size: 20, color: Theme.of(context).colorScheme.primary),
                     const SizedBox(width: 8),
-                    Text('Database Encryption', style: Theme.of(context).textTheme.titleMedium),
+                    Text(tr('Database Encryption'), style: Theme.of(context).textTheme.titleMedium),
                   ],
                 ),
                 const SizedBox(height: 12),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('Encryption Enabled',
+                    Text(tr('Encryption Enabled'),
                         style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
                     Switch(
                       value: dbEncrypted,
@@ -733,8 +732,8 @@ class _SecurityTabState extends State<SecurityTab> {
                 // Same AA treatment as the payload row above (VUX31-03):
                 // raw Colors.green/red only reach ~2.5–3.3:1 on this fill.
                 _statusRow(
-                  'Cipher Available',
-                  dbCipherAvail ? 'Yes' : 'No',
+                  tr('Cipher Available'),
+                  dbCipherAvail ? tr('Yes') : tr('No'),
                   valueColor: dbCipherAvail
                       ? (Theme.of(context).brightness == Brightness.dark
                           ? const Color(0xFFA5D6A7)
@@ -756,20 +755,20 @@ class _SecurityTabState extends State<SecurityTab> {
                   children: [
                     Icon(Icons.vpn_key, size: 20, color: Theme.of(context).colorScheme.primary),
                     const SizedBox(width: 8),
-                    Text('Keyring Management', style: Theme.of(context).textTheme.titleMedium),
+                    Text(tr('Keyring Management'), style: Theme.of(context).textTheme.titleMedium),
                   ],
                 ),
                 const SizedBox(height: 12),
-                _statusRow('Keyring Available', keyringAvail ? 'Yes' : 'No',
+                _statusRow(tr('Keyring Available'), keyringAvail ? tr('Yes') : tr('No'),
                     valueColor: keyringAvail
                         ? (Theme.of(context).brightness == Brightness.dark
                             ? const Color(0xFFA5D6A7)
                             : const Color(0xFF1B5E20))
                         : Theme.of(context).colorScheme.error),
                 const SizedBox(height: 4),
-                _statusRow('Service Name', keyringService),
+                _statusRow(tr('Service Name'), keyringService),
                 const SizedBox(height: 4),
-                _statusRow('Key Name', keyringKey),
+                _statusRow(tr('Key Name'), keyringKey),
               ],
             ),
           ),
@@ -786,19 +785,19 @@ class _SecurityTabState extends State<SecurityTab> {
                     Icon(Icons.manage_accounts,
                         size: 20, color: Theme.of(context).colorScheme.primary),
                     const SizedBox(width: 8),
-                    Text('Account',
+                    Text(tr('Account'),
                         style: Theme.of(context).textTheme.titleMedium),
                   ],
                 ),
                 const SizedBox(height: 12),
-                _statusRow('Logged in as', _currentUser ?? 'Unknown'),
+                _statusRow(tr('Logged in as'), _currentUser ?? tr('Unknown')),
                 const SizedBox(height: 12),
                 SizedBox(
                   width: double.infinity,
                   child: OutlinedButton.icon(
                     onPressed: _showChangePasswordDialog,
                     icon: const Icon(Icons.password, size: 18),
-                    label: const Text('Change Password'),
+                    label: Text(tr('Change Password')),
                   ),
                 ),
               ],
@@ -817,12 +816,12 @@ class _SecurityTabState extends State<SecurityTab> {
                     Icon(Icons.people,
                         size: 20, color: Theme.of(context).colorScheme.primary),
                     const SizedBox(width: 8),
-                    Text('Users',
+                    Text(tr('Users'),
                         style: Theme.of(context).textTheme.titleMedium),
                     const Spacer(),
                     IconButton(
                       icon: const Icon(Icons.person_add),
-                      tooltip: 'Add user',
+                      tooltip: tr('Add user'),
                       onPressed: _showCreateUserDialog,
                     ),
                   ],
@@ -831,7 +830,7 @@ class _SecurityTabState extends State<SecurityTab> {
                 if (_loadingUsers)
                   const LinearProgressIndicator()
                 else if (_users.isEmpty)
-                  const Text('No users found',
+                  Text(tr('No users found'),
                       style: TextStyle(fontSize: 13, color: Colors.grey))
                 else
                   ..._users.map((u) => ListTile(

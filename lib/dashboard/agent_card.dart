@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../l10n/l10n.dart';
 import '../reuseable_widgets/metric_chip.dart';
 import '../reuseable_widgets/status_banner.dart';
 import '../reuseable_widgets/status_indicator.dart';
@@ -62,11 +63,11 @@ class AgentCard extends StatelessWidget {
   static String statusLabel(String status) {
     switch (status) {
       case 'active':
-        return 'Active';
+        return tr('Active');
       case 'paused':
-        return 'Paused';
+        return tr('Paused');
       case 'idle':
-        return 'Idle';
+        return tr('Idle');
       default:
         return status;
     }
@@ -123,7 +124,7 @@ class AgentCard extends StatelessWidget {
             container: true,
             explicitChildNodes: true,
             button: true,
-            label: 'Agent ${a.name}, ${statusLabel(a.status)}',
+            label: tr('Agent {0}, {1}', [a.name, statusLabel(a.status)]),
             onTap: onTap,
             child: InkWell(
               onTap: onTap,
@@ -167,7 +168,7 @@ class AgentCard extends StatelessWidget {
                         label: statusLabel(a.status),
                         tone: statusTone,
                         showDot: true,
-                        semanticLabel: 'Status: ${statusLabel(a.status)}',
+                        semanticLabel: tr('Status: {0}', [statusLabel(a.status)]),
                       ),
                     ),
                   ],
@@ -188,7 +189,7 @@ class AgentCard extends StatelessWidget {
                 // one line and ellipsise; the full id stays visible in the
                 // detail dialog opened by tapping the card.
                 Text(
-                  'ID: ${a.agentId}',
+                  tr('ID: {0}', [a.agentId]),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall?.copyWith(
@@ -243,27 +244,27 @@ class AgentCard extends StatelessWidget {
                     MetricChip(
                       icon: Icons.note,
                       value: '${runtime.notesCount}',
-                      semanticLabel: 'Notes: ${runtime.notesCount}',
+                      semanticLabel: tr('Notes: {0}', [runtime.notesCount]),
                     ),
                     MetricChip(
                       icon: Icons.book,
                       value: '${runtime.diaryCount}',
-                      semanticLabel: 'Diary entries: ${runtime.diaryCount}',
+                      semanticLabel: tr('Diary entries: {0}', [runtime.diaryCount]),
                     ),
                     MetricChip(
                       icon: Icons.alarm,
                       value: '${runtime.alarmsCount}',
-                      semanticLabel: 'Alarms: ${runtime.alarmsCount}',
+                      semanticLabel: tr('Alarms: {0}', [runtime.alarmsCount]),
                     ),
                     MetricChip(
                       icon: Icons.apps,
                       value:
                           '${runtime.enabledAppsCount}/${runtime.installedAppsCount}',
                       semanticLabel:
-                          'Apps enabled: ${runtime.enabledAppsCount} of ${runtime.installedAppsCount}',
+                          tr('Apps enabled: {0} of {1}', [runtime.enabledAppsCount, runtime.installedAppsCount]),
                     ),
                     Text(
-                      'CW: ${a.contextWindow}',
+                      tr('CW: {0}', [a.contextWindow]),
                       // `outline` is a border/divider role and fails text
                       // contrast; the raw `fontSize: 11` bypassed the bodySmall
                       // token (UX-REVIEW #81/#303). Use the surface-text role
@@ -308,7 +309,7 @@ class AgentCard extends StatelessWidget {
                     if (onViewContext != null)
                       IconButton(
                         icon: const Icon(Icons.visibility_outlined),
-                        tooltip: 'View agent context',
+                        tooltip: tr('View agent context'),
                         onPressed: onViewContext,
                       ),
                     // While the request is pending, replace the status control
@@ -341,7 +342,7 @@ class AgentCard extends StatelessWidget {
                     // Idle, be selected directly.
                     else
                       PopupMenuButton<String>(
-                        tooltip: 'Change status (${statusLabel(a.status)})',
+                        tooltip: tr('Change status ({0})', [statusLabel(a.status)]),
                         // Derive the glyph colour from the same theme tone as the
                         // chip instead of a hardcoded `Colors.green/red/orange`
                         // that ignored dark mode (#212).
@@ -399,10 +400,10 @@ class AgentCard extends StatelessWidget {
   /// card's existing amber warning composition; only the wording differs.
   String? _noUsableAppsWarning(AgentRuntime runtime) {
     if (runtime.installedAppsCount == 0) {
-      return 'No apps installed — agent cannot execute commands';
+      return tr('No apps installed — agent cannot execute commands');
     }
     if (runtime.enabledAppsCount == 0) {
-      return 'All apps are disabled — agent cannot execute commands';
+      return tr('All apps are disabled — agent cannot execute commands');
     }
     return null;
   }

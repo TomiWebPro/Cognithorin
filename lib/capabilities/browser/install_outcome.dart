@@ -1,3 +1,4 @@
+import '../../l10n/l10n.dart';
 import '../../services/api_service/models.dart';
 
 /// The truthful lifecycle effect of one install, read from the installation the
@@ -21,10 +22,9 @@ class InstallOutcome {
 
   /// Full, honest explanation, kept out of the short success line so a narrow
   /// snackbar stays readable and the backend gap is stated once, plainly.
-  static const String autoEnableNotice =
-      'This backend enables a capability as part of install, so it is already '
-      'part of this agent\'s live world. Normally install records intent only '
-      'and leaves a capability disabled until it is enabled explicitly.';
+  static String get autoEnableNotice => tr(
+    "This backend enables a capability as part of install, so it is already part of this agent's live world. Normally install records intent only and leaves a capability disabled until it is enabled explicitly.",
+  );
 
   /// The notice to render, or null when the install behaved as the capability
   /// API describes (no auto-enable gap to explain).

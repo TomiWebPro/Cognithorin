@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../l10n/l10n.dart';
 import '../agent_section_nav.dart';
 import '../no_agents_view.dart';
 import '../../services/api_service/api_client.dart';
@@ -110,7 +111,7 @@ class _AlarmsTabState extends State<AlarmsTab> {
   /// fallback so every row stays labelled even when the optional text is empty.
   static String _alarmLabel(Map<String, dynamic> alarm) {
     final message = _alarmText(alarm, 'message');
-    return message.isEmpty ? 'Alarm' : message;
+    return message.isEmpty ? tr('Alarm') : message;
   }
 
   /// GET /agents/{agent_id}/alarms returns `created_at` on every alarm (the
@@ -271,7 +272,7 @@ class _AlarmsTabState extends State<AlarmsTab> {
               .toUtc()
               .toIso8601String();
           return AlertDialog(
-            title: const Text('Create Alarm'),
+            title: Text(tr('Create Alarm')),
             content: Form(
               key: formKey,
               child: Column(
@@ -280,7 +281,7 @@ class _AlarmsTabState extends State<AlarmsTab> {
                   TextFormField(
                       controller: timeCtrl,
                       decoration: InputDecoration(
-                          labelText: 'Time', hintText: exampleTime,
+                          labelText: tr('Time'), hintText: exampleTime,
                           border: OutlineInputBorder(), isDense: true),
                       autofocus: true,
                       // POST /agents/{id}/alarms parses `time` with
@@ -290,9 +291,9 @@ class _AlarmsTabState extends State<AlarmsTab> {
                       // time for agent-type alarms — see the validator below.
                       validator: (v) {
                         final value = v?.trim() ?? '';
-                        if (value.isEmpty) return 'Required';
+                        if (value.isEmpty) return tr('Required');
                         final parsed = DateTime.tryParse(value);
-                        if (parsed == null) return 'Use an ISO date-time';
+                        if (parsed == null) return tr('Use an ISO date-time');
                         // core/time/alarm_service.py::set_alarm only returns
                         // None (which POST surfaces as 422 "Alarm time is in
                         // the past") in its `agent` branch, where alarm_dt is
@@ -305,29 +306,29 @@ class _AlarmsTabState extends State<AlarmsTab> {
                         // Scope it to agent time so the form mirrors the router.
                         if (timeType == 'agent' &&
                             !parsed.isAfter(_nowForTimeType(timeType))) {
-                          return 'Time must be in the future (agent time)';
+                          return tr('Time must be in the future (agent time)');
                         }
                         return null;
                       }),
                   const SizedBox(height: 8),
                   TextField(
                       controller: msgCtrl,
-                      decoration: const InputDecoration(
-                          labelText: 'Message', border: OutlineInputBorder(), isDense: true)),
+                      decoration: InputDecoration(
+                          labelText: tr('Message'), border: OutlineInputBorder(), isDense: true)),
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String>(
                     initialValue: timeType,
-                    decoration: const InputDecoration(
-                        labelText: 'Time Type', border: OutlineInputBorder(), isDense: true),
-                    items: const [
-                      DropdownMenuItem(value: 'agent', child: Text('Agent Time')),
-                      DropdownMenuItem(value: 'real', child: Text('Real Time')),
+                    decoration: InputDecoration(
+                        labelText: tr('Time Type'), border: OutlineInputBorder(), isDense: true),
+                    items: [
+                      DropdownMenuItem(value: 'agent', child: Text(tr('Agent Time'))),
+                      DropdownMenuItem(value: 'real', child: Text(tr('Real Time'))),
                     ],
                     onChanged: (v) => setDialogState(() => timeType = v ?? 'agent'),
                   ),
                   if (error != null) ...[
                     const SizedBox(height: 8),
-                    Text('Failed to create alarm: $error',
+                    Text(tr('Failed to create alarm: {0}', [error]),
                         style: TextStyle(
                             fontSize: 12, color: Theme.of(ctx).colorScheme.error)),
                   ],
@@ -337,7 +338,7 @@ class _AlarmsTabState extends State<AlarmsTab> {
             actions: [
               TextButton(
                   onPressed: saving ? null : () => Navigator.pop(ctx),
-                  child: const Text('Cancel')),
+                  child: Text(tr('Cancel'))),
               FilledButton(
                 onPressed: saving
                     ? null
@@ -385,7 +386,7 @@ class _AlarmsTabState extends State<AlarmsTab> {
                         width: 16,
                         height: 16,
                         child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Text('Create'),
+                    : Text(tr('Create')),
               ),
             ],
           );
@@ -437,8 +438,8 @@ class _AlarmsTabState extends State<AlarmsTab> {
                   Expanded(
                     child: DropdownButtonFormField<String>(
                       initialValue: _selectedAgentId,
-                      decoration: const InputDecoration(
-                          labelText: 'Agent', border: OutlineInputBorder(), isDense: true),
+                      decoration: InputDecoration(
+                          labelText: tr('Agent'), border: OutlineInputBorder(), isDense: true),
                       items: widget.agents
                           .map((a) => DropdownMenuItem(
                               value: a.agentId, child: Text('${a.name} (${a.agentId})')))
@@ -452,7 +453,7 @@ class _AlarmsTabState extends State<AlarmsTab> {
                   const SizedBox(width: 8),
                   IconButton(
                     icon: const Icon(Icons.refresh, size: 20),
-                    tooltip: 'Refresh alarms',
+                    tooltip: tr('Refresh alarms'),
                     // _loadAlarms drives the existing loading indicator, so
                     // disable while it runs to avoid overlapping reads.
                     onPressed: _loading ? null : _refresh,
@@ -481,13 +482,13 @@ class _AlarmsTabState extends State<AlarmsTab> {
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        'Agent clock ratio: ${_timeConfig?['ratio'] ?? '…'}',
+                        tr('Agent clock ratio: {0}', [_timeConfig?['ratio'] ?? '…']),
                         style: const TextStyle(fontSize: 11, color: Colors.grey),
                       ),
                     ),
                     TextButton(
                       onPressed: widget.onOpenTime,
-                      child: const Text('Configure time',
+                      child: Text(tr('Configure time'),
                           style: TextStyle(fontSize: 12)),
                     ),
                   ],
@@ -511,11 +512,11 @@ class _AlarmsTabState extends State<AlarmsTab> {
                                     size: 48,
                                     color: Theme.of(context).colorScheme.outline),
                                 const SizedBox(height: 12),
-                                Text('No alarms',
+                                Text(tr('No alarms'),
                                     style: Theme.of(context).textTheme.titleMedium),
                                 const SizedBox(height: 4),
                                 Text(
-                                  'Nothing scheduled for this agent. Tap + to create its first alarm.',
+                                  tr('Nothing scheduled for this agent. Tap + to create its first alarm.'),
                                   textAlign: TextAlign.center,
                                   style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                                         color: Theme.of(context).colorScheme.onSurfaceVariant,
@@ -554,14 +555,14 @@ class _AlarmsTabState extends State<AlarmsTab> {
                                       style: const TextStyle(fontSize: 12),
                                     ),
                                     Text(
-                                      'Created: ${_formatTimestamp(alarm['created_at'])}',
+                                      tr('Created: {0}', [_formatTimestamp(alarm['created_at'])]),
                                       style: const TextStyle(
                                           fontSize: 10, color: Colors.grey),
                                     ),
                                   ],
                                 ),
                                 trailing: triggered
-                                    ? const Text('Triggered',
+                                    ? Text(tr('Triggered'),
                                         style: TextStyle(fontSize: 12, color: Colors.grey))
                                     : IconButton(
                                         icon: const Icon(Icons.cancel, color: Colors.red),
@@ -583,7 +584,7 @@ class _AlarmsTabState extends State<AlarmsTab> {
           bottom: 16,
           child: FloatingActionButton(
             heroTag: 'add_alarm',
-            tooltip: 'Create alarm',
+            tooltip: tr('Create alarm'),
             onPressed: _createAlarm,
             child: const Icon(Icons.add),
           ),

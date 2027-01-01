@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../theme/theme.dart';
 import 'dialog_scroll_view.dart';
 
@@ -119,7 +120,7 @@ class ConfirmDialog extends StatelessWidget {
     final iconColor = destructive ? colors.error : colors.onSurfaceVariant;
     // A non-colour cue for screen readers: destructive dialogs are named
     // "Warning: …" so their consequence is never conveyed by button colour.
-    final announcement = destructive ? 'Warning: $title' : title;
+    final announcement = destructive ? tr('Warning: {0}', [title]) : title;
 
     return AlertDialog(
       // Name the dialog through AlertDialog.semanticLabel so the phrase lands
@@ -173,12 +174,12 @@ class ConfirmDialog extends StatelessWidget {
           style: TextButton.styleFrom(
             minimumSize: AppTheme.buttonMinimumSize,
           ),
-          child: Text(cancelLabel),
+          child: Text(tr(cancelLabel)),
         ),
         FilledButton(
           onPressed: onConfirm ?? () => Navigator.of(context).pop(true),
           style: _confirmStyle(colors),
-          child: Text(confirmLabel),
+          child: Text(tr(confirmLabel)),
         ),
       ],
     );

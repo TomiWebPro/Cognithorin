@@ -1,3 +1,4 @@
+import '../../l10n/l10n.dart';
 import 'capability_lifecycle.dart';
 
 /// A truthful, read-only observation about whether an installation's settings
@@ -49,31 +50,25 @@ class SettingsApplyState {
   final bool unavailableWhileEnabled;
 
   /// Short label for a capability that can still be enabled.
-  static const String inactiveNotice =
-      'Installed but disabled — these settings are stored and editable, but '
-      'do not apply while the capability is disabled. Enable it to put them '
-      'into effect.';
+  static String get inactiveNotice =>
+      tr('Installed but disabled — these settings are stored and editable, but do not apply while the capability is disabled. Enable it to put them into effect.');
 
   /// Short label for an inactive capability that cannot be enabled here. The
   /// explanation names the real cause instead of suggesting a dead action.
-  static const String cannotEnableNotice =
-      'Installed but disabled — these settings are stored and editable, but '
-      'do not apply. This capability cannot be enabled in its current state, '
-      'so they will not take effect.';
+  static String get cannotEnableNotice =>
+      tr('Installed but disabled — these settings are stored and editable, but do not apply. This capability cannot be enabled in its current state, so they will not take effect.');
 
   /// Short label for a capability the backend still flags as enabled although
   /// it is unavailable. It appears in the enabled list but cannot execute, so
   /// its settings must not be presented as active. No enable action is
   /// suggested — the lifecycle withholds one in this state.
-  static const String unavailableNotice =
-      'Enabled but unavailable — these settings are stored and editable, but '
-      'do not apply: this capability cannot run in its current state.';
+  static String get unavailableNotice =>
+      tr('Enabled but unavailable — these settings are stored and editable, but do not apply: this capability cannot run in its current state.');
 
   /// The backend gap, kept out of the short label so a narrow dialog stays
   /// readable and carried in a tooltip instead.
-  static const String applyTimingGap =
-      'This backend does not declare per-field apply timing (immediate, next '
-      'turn, restart); it only reports whether the capability is enabled.';
+  static String get applyTimingGap =>
+      tr('This backend does not declare per-field apply timing (immediate, next turn, restart); it only reports whether the capability is enabled.');
 
   /// The label to render, matching what the lifecycle really allows.
   String get notice => unavailableWhileEnabled

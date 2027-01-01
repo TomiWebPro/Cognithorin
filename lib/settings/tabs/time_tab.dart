@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import '../../l10n/l10n.dart';
 import '../../services/api_service/api_client.dart';
 
 class TimeTab extends StatefulWidget {
@@ -87,11 +88,11 @@ class _TimeTabState extends State<TimeTab> {
   /// so a half-typed or invalid value is never autosaved back to the backend.
   static String? _validateRatio(String? value) {
     final parsed = double.tryParse(value?.trim() ?? '');
-    if (parsed == null) return 'Enter a number';
+    if (parsed == null) return tr('Enter a number');
     // double.tryParse accepts "NaN"/"Infinity"; those would serialise to
     // invalid JSON and are not valid ratios for the backend either.
-    if (parsed.isNaN || parsed.isInfinite) return 'Enter a finite number';
-    if (parsed <= 0) return 'Ratio must be greater than 0';
+    if (parsed.isNaN || parsed.isInfinite) return tr('Enter a finite number');
+    if (parsed <= 0) return tr('Ratio must be greater than 0');
     return null;
   }
 
@@ -106,7 +107,7 @@ class _TimeTabState extends State<TimeTab> {
     final text = value?.trim() ?? '';
     if (text.isEmpty) return null;
     if (DateTime.tryParse(text) == null) {
-      return 'Use an ISO date-time, e.g. 2026-01-01T00:00:00Z';
+      return tr('Use an ISO date-time, e.g. 2026-01-01T00:00:00Z');
     }
     return null;
   }
@@ -176,7 +177,7 @@ class _TimeTabState extends State<TimeTab> {
       if (!mounted) return;
       if (showSnack) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: const Text('Time config saved'), backgroundColor: Colors.green.shade600),
+          SnackBar(content: Text(tr('Time config saved')), backgroundColor: Colors.green.shade600),
         );
       }
       // The new clock is live on the backend: tell the host so the Alarms tab
@@ -187,7 +188,7 @@ class _TimeTabState extends State<TimeTab> {
       if (!mounted) return;
       if (showSnack) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Failed: $e'), backgroundColor: Theme.of(context).colorScheme.error),
+          SnackBar(content: Text(tr('Failed: {0}', [e])), backgroundColor: Theme.of(context).colorScheme.error),
         );
       }
     } finally {
@@ -219,11 +220,11 @@ class _TimeTabState extends State<TimeTab> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Reset Time Config'),
-        content: const Text('Reset time configuration to defaults?'),
+        title: Text(tr('Reset Time Config')),
+        content: Text(tr('Reset time configuration to defaults?')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Reset')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(tr('Cancel'))),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(tr('Reset'))),
         ],
       ),
     );
@@ -241,12 +242,12 @@ class _TimeTabState extends State<TimeTab> {
       if (!mounted) return;
       widget.onClockChanged?.call();
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: const Text('Time config reset to defaults'), backgroundColor: Colors.green.shade600),
+        SnackBar(content: Text(tr('Time config reset to defaults')), backgroundColor: Colors.green.shade600),
       );
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Failed: $e'), backgroundColor: Theme.of(context).colorScheme.error),
+        SnackBar(content: Text(tr('Failed: {0}', [e])), backgroundColor: Theme.of(context).colorScheme.error),
       );
     } finally {
       if (mounted) setState(() => _saving = false);
@@ -301,13 +302,13 @@ class _TimeTabState extends State<TimeTab> {
   }
 
   String _formatEpoch(String iso) {
-    if (iso.isEmpty) return 'Not set';
+    if (iso.isEmpty) return tr('Not set');
     final dt = DateTime.tryParse(iso);
     if (dt == null) return iso;
     // A backend that was never configured reports the Unix epoch, which
     // reads as a broken clock rather than an empty value (VUX31-19). Name
     // the unset state instead of printing 1970.
-    if (dt.millisecondsSinceEpoch == 0) return 'Not set';
+    if (dt.millisecondsSinceEpoch == 0) return tr('Not set');
     final y = dt.year.toString();
     final mo = dt.month.toString().padLeft(2, '0');
     final d = dt.day.toString().padLeft(2, '0');
@@ -334,7 +335,7 @@ class _TimeTabState extends State<TimeTab> {
         isDense: true,
         suffixIcon: IconButton(
           icon: const Icon(Icons.edit_calendar, size: 20),
-          tooltip: 'Pick a date and time',
+          tooltip: tr('Pick a date and time'),
           onPressed: () => _pickEpoch(controller),
         ),
       ),
@@ -357,18 +358,18 @@ class _TimeTabState extends State<TimeTab> {
     final displayRatio = double.tryParse(_ratioCtrl.text.trim()) ?? ratio;
     String label;
     if (displayRatio < 0.99) {
-      label = '${displayRatio.toStringAsFixed(3)}× slower';
+      label = tr('{0}× slower', [displayRatio.toStringAsFixed(3)]);
     } else if (displayRatio > 1.01) {
-      label = '${displayRatio.toStringAsFixed(3)}× faster';
+      label = tr('{0}× faster', [displayRatio.toStringAsFixed(3)]);
     } else {
-      label = '1.0× normal';
+      label = tr('1.0× normal');
     }
     return Form(
       key: _ratioFormKey,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Time Ratio (real:agent)', style: Theme.of(context).textTheme.labelLarge),
+          Text(tr('Time Ratio (real:agent)'), style: Theme.of(context).textTheme.labelLarge),
           const SizedBox(height: 4),
           Row(
             children: [
@@ -404,9 +405,9 @@ class _TimeTabState extends State<TimeTab> {
           const SizedBox(height: 8),
           TextFormField(
             controller: _ratioCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Exact ratio',
-              helperText: 'Any positive number (e.g. 0.001 or 500)',
+            decoration: InputDecoration(
+              labelText: tr('Exact ratio'),
+              helperText: tr('Any positive number (e.g. 0.001 or 500)'),
               border: OutlineInputBorder(),
               isDense: true,
             ),
@@ -441,7 +442,7 @@ class _TimeTabState extends State<TimeTab> {
                   children: [
                     Icon(Icons.schedule, size: 20, color: Theme.of(context).colorScheme.primary),
                     const SizedBox(width: 8),
-                    Text('Simulated Clock', style: Theme.of(context).textTheme.titleMedium),
+                    Text(tr('Simulated Clock'), style: Theme.of(context).textTheme.titleMedium),
                   ],
                 ),
                 const SizedBox(height: 16),
@@ -450,10 +451,10 @@ class _TimeTabState extends State<TimeTab> {
                   child: Column(
                     children: [
                       _buildEpochPicker(
-                          controller: _realEpochCtrl, label: 'Real Epoch'),
+                          controller: _realEpochCtrl, label: tr('Real Epoch')),
                       const SizedBox(height: 12),
                       _buildEpochPicker(
-                          controller: _agentEpochCtrl, label: 'Agent Epoch'),
+                          controller: _agentEpochCtrl, label: tr('Agent Epoch')),
                     ],
                   ),
                 ),
@@ -472,7 +473,7 @@ class _TimeTabState extends State<TimeTab> {
                             child: CircularProgressIndicator(strokeWidth: 2),
                           ),
                           const SizedBox(width: 8),
-                          Text('Saving...', style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant)),
+                          Text(tr('Saving...'), style: TextStyle(fontSize: 13, color: Theme.of(context).colorScheme.onSurfaceVariant)),
                         ],
                       ),
                     ),
@@ -481,7 +482,7 @@ class _TimeTabState extends State<TimeTab> {
                   width: double.infinity,
                   child: OutlinedButton(
                     onPressed: _saving ? null : _resetToDefaults,
-                    child: const Text('Reset to Defaults'),
+                    child: Text(tr('Reset to Defaults')),
                   ),
                 ),
                 // The Alarms tab links here ("Configure time") because agent
@@ -496,15 +497,15 @@ class _TimeTabState extends State<TimeTab> {
                     children: [
                       const Icon(Icons.alarm, size: 14, color: Colors.grey),
                       const SizedBox(width: 6),
-                      const Expanded(
+                      Expanded(
                         child: Text(
-                          'Agent-time alarms fire against this clock',
+                          tr('Agent-time alarms fire against this clock'),
                           style: TextStyle(fontSize: 11, color: Colors.grey),
                         ),
                       ),
                       TextButton(
                         onPressed: widget.onOpenAlarms,
-                        child: const Text('View alarms',
+                        child: Text(tr('View alarms'),
                             style: TextStyle(fontSize: 12)),
                       ),
                     ],
