@@ -712,7 +712,7 @@ class _Words extends StatelessWidget {
         (1 - unit((e.time - s.outAt) / 1.2)) *
         mix(e.tight ? 0 : .42, 1, s.work) *
         (s.x > 0 ? 1 - e.covered : 1);
-    const width = 130.0;
+    final width = e.tight ? 76.0 : 130.0;
     return Positioned(
       key: ValueKey(('star', s.star.id, s.inAt)),
       left:
