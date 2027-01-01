@@ -18,7 +18,8 @@ jobs:
           channel: stable
           cache: true
       - run: flutter pub get
-      - run: flutter analyze
+      # Infos (such as deprecations in a new Flutter) are listed but do not fail.
+      - run: flutter analyze --no-fatal-infos
 
   test:
     name: Unit + widget tests
