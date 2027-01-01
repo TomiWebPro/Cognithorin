@@ -1,12 +1,16 @@
-/// Experimental mode is off by default, and the 1999 look exists only while it
-/// is on. These tests drive the real app root and the real settings card.
+/// Experimental mode is off by default. While it is on, it shows either the
+/// 1999 look or the Orbit view, never both. These tests drive the real app root and the real settings card.
 library;
 
 import 'dart:math' as math;
 
 import 'package:cognithor_frontend/dashboard/cast_poster.dart';
 import 'package:cognithor_frontend/main.dart';
+import 'package:cognithor_frontend/orbit/orbit_choices.dart';
+import 'package:cognithor_frontend/services/api_service/api_client.dart';
+import 'package:cognithor_frontend/settings/app_look_card.dart';
 import 'package:cognithor_frontend/settings/experimental_mode_card.dart';
+import 'package:cognithor_frontend/services/cancel_token.dart';
 import 'package:cognithor_frontend/theme/experimental_mode.dart';
 import 'package:cognithor_frontend/theme/theme.dart';
 import 'package:cognithor_frontend/theme/theme_1999.dart';
@@ -22,12 +26,33 @@ double _contrast(Color a, Color b) {
   return (math.max(x, y) + 0.05) / (math.min(x, y) + 0.05);
 }
 
+class _Providers extends ApiClient {
+  @override
+  Future<List<dynamic>> getList(
+    String path, {
+    Map<String, String>? queryParams,
+    CancelToken? cancelToken,
+  }) async => [
+    {
+      'name': 'hub',
+      'models': {
+        'claude-opus-5-6': 'claude-opus-5-6',
+        'acme/nebula-2-mini': 'acme/nebula-2-mini',
+      },
+    },
+  ];
+}
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     ExperimentalMode.instance.reset();
+    OrbitChoices.instance.reset();
   });
-  tearDown(ExperimentalMode.instance.reset);
+  tearDown(() {
+    ExperimentalMode.instance.reset();
+    OrbitChoices.instance.reset();
+  });
 
   Future<void> pumpApp(WidgetTester tester) =>
       withFakeHttp(FakeHttp(), () async {
@@ -95,7 +120,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.light,
-        home: const Scaffold(body: ExperimentalModeCard()),
+        home: Scaffold(body: ExperimentalModeCard(apiClient: ApiClient())),
       ),
     );
     expect(tester.widget<Switch>(find.byType(Switch)).value, isFalse);
@@ -107,6 +132,104 @@ void main() {
     expect(ExperimentalMode.instance.value, isTrue);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getBool(ExperimentalMode.prefKey), isTrue);
+  });
+
+  testWidgets('choosing Orbit brings the normal look back', (tester) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      ExperimentalMode.prefKey: true,
+      OrbitChoices.viewKey: 'orbit',
+    });
+    await pumpApp(tester);
+    expect(ExperimentalMode.instance.value, isTrue);
+    expectNormalThemes(tester);
+    expect(filmEnabled(tester), isFalse);
+
+    await OrbitChoices.instance.setView(ExperimentalView.look1999);
+    await pumpSettled(tester);
+    expect(app(tester).theme, same(Theme1999.data));
+    expect(filmEnabled(tester), isTrue);
+  });
+
+  testWidgets('the card offers Orbit and its choices, and saves them', (
+    tester,
+  ) async {
+    tester.view
+      ..physicalSize = const Size(360, 1600)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: Column(
+              children: [
+                const AppLookCard(),
+                ExperimentalModeCard(apiClient: _Providers()),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Orbit'), findsNothing);
+    await tester.tap(find.byType(Switch));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('shows the 1999 look. Your'), findsOneWidget);
+    expect(find.text('Particles'), findsNothing);
+
+    await tester.tap(find.text('Orbit'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('shows the 1999 look. Your'), findsNothing);
+    await tester.tap(find.text('Lines'));
+    await tester.tap(find.text('Up to 3'));
+    await tester.pumpAndSettle();
+    expect(find.text('Chosen automatically'), findsNothing);
+    await tester.tap(find.byType(Switch).last);
+    await tester.pumpAndSettle();
+    expect(find.text('Chosen automatically'), findsOneWidget);
+
+    // Another model, found by its name among everything that is connected.
+    await tester.tap(find.text('Choose model'));
+    await tester.pumpAndSettle();
+    expect(find.text('claude-opus-5-6'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'NEBULA');
+    await tester.pumpAndSettle();
+    expect(find.text('claude-opus-5-6'), findsNothing);
+    await tester.tap(find.text('acme/nebula-2-mini'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Their thinking is sent to hub'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    final choices = OrbitChoices.instance..reset();
+    await choices.load();
+    expect(choices.view, ExperimentalView.orbit);
+    expect(choices.style, OrbitStyle.lines);
+    expect(choices.maxStrands, 3);
+    expect(choices.plainWords, isTrue);
+    expect(choices.plainModel, 'hub::acme/nebula-2-mini');
+
+    await choices.setPlainModel(null);
+    choices.reset();
+    await choices.load();
+    expect(choices.plainModel, isNull);
+  });
+
+  test('broken saved choices fall back to the defaults', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      OrbitChoices.viewKey: 7,
+      OrbitChoices.styleKey: 'glitter',
+      OrbitChoices.strandsKey: 'many',
+      OrbitChoices.plainKey: 'yes',
+      OrbitChoices.modelKey: 1,
+    });
+    final choices = OrbitChoices.instance;
+    await choices.load();
+    expect(choices.view, ExperimentalView.look1999);
+    expect(choices.style, OrbitStyle.particles);
+    expect(choices.maxStrands, 4);
+    expect(choices.plainWords, isFalse);
+    expect(choices.plainModel, isNull);
   });
 
   test('a slow load does not undo a choice made meanwhile', () async {

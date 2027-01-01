@@ -70,6 +70,9 @@ flutter:
   #   - images/a_dot_burr.jpeg
   #   - images/a_dot_ham.jpeg
 
+  # Used only by the experimental Orbit view (lib/orbit/).
+  shaders:
+    - shaders/orbit_light.frag
   # Used only by the experimental 1999 look (lib/theme/theme_1999.dart).
   assets:
     - assets/re1999/grain.png

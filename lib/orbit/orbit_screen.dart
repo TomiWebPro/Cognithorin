@@ -1,0 +1,659 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
+
+import '../l10n/l10n.dart';
+import '../services/api_service/api_client.dart';
+import 'orbit_choices.dart';
+import 'orbit_drawer.dart';
+import 'orbit_engine.dart';
+import 'orbit_feed.dart';
+import 'orbit_options.dart';
+import 'orbit_painter.dart';
+import 'orbit_rewriter.dart';
+
+/// The whole-screen view of all agents at work: each one a strand, twisting
+/// around the middle of the screen, joined by the messages they send.
+///
+/// Nothing but the picture and its words is on it. A tap on a ball or a name
+/// opens that agent's chain of thought, a tap anywhere else the settings.
+class OrbitScreen extends StatefulWidget {
+  const OrbitScreen({super.key, required this.apiClient});
+
+  final ApiClient apiClient;
+
+  @override
+  State<OrbitScreen> createState() => _OrbitScreenState();
+}
+
+class _OrbitScreenState extends State<OrbitScreen>
+    with SingleTickerProviderStateMixin {
+  final OrbitEngine _engine = OrbitEngine();
+  final OrbitBrush _brush = OrbitBrush();
+  final ValueNotifier<int> _frame = ValueNotifier(0);
+  late final OrbitFeed _feed = OrbitFeed(
+    api: widget.apiClient,
+    engine: _engine,
+  );
+  late final OrbitRewriter _rewriter = OrbitRewriter(
+    api: widget.apiClient,
+    feed: _feed,
+    engine: _engine,
+  );
+  late final Ticker _ticker = createTicker(_tick);
+  final FocusNode _focus = FocusNode();
+
+  Duration _last = Duration.zero;
+  String? _opened;
+  bool _settings = false, _hint = true, _onBall = false, _still = false;
+  Timer? _hintTimer;
+  late final AppLifecycleListener _life;
+
+  // Lowers the number of grains only while that really helps.
+  double _slow = 0, _atFirst = 0;
+  int _counted = 0;
+  bool _settled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_brush.load());
+    _feed.start();
+    _rewriter.start();
+    _ticker.start();
+    _life = AppLifecycleListener(
+      onHide: () => _feed.resting = true,
+      onShow: () => _feed.resting = false,
+    );
+    _hintTimer = Timer(const Duration(seconds: 8), () {
+      if (mounted) setState(() => _hint = false);
+    });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _still = MediaQuery.disableAnimationsOf(context);
+  }
+
+  @override
+  void dispose() {
+    _hintTimer?.cancel();
+    _life.dispose();
+    _ticker.dispose();
+    _rewriter.dispose();
+    _feed.dispose();
+    _brush.dispose();
+    _frame.dispose();
+    _focus.dispose();
+    super.dispose();
+  }
+
+  void _tick(Duration now) {
+    final gap = (now - _last).inMicroseconds / 1e6;
+    _last = now;
+    if (gap <= 0) return;
+    // With reduced motion the picture stays readable but hardly moves.
+    var left = math.min(.25, gap) * (_still ? .25 : 1);
+    while (left > 0) {
+      _engine.step(math.min(left, 1 / 30));
+      left -= 1 / 30;
+    }
+    _frame.value++;
+    _measure(gap);
+  }
+
+  /// Lowers the detail step by step while the device cannot keep up, and goes
+  /// back to the finest picture when that does not make it any faster, as on a
+  /// display that shows only 30 pictures a second.
+  void _measure(double gap) {
+    // A very long gap means the page was not shown.
+    if (_settled || gap > 3) return;
+    _slow += gap;
+    _counted++;
+    if (_counted < 45 && _slow < 1.5) return;
+    final mean = _slow / _counted;
+    _slow = 0;
+    _counted = 0;
+    if (_brush.level == 0) {
+      if (mean > .027) _brush.level = 1;
+      _atFirst = mean;
+    } else if (mean < .045 && mean > _atFirst * .88) {
+      _settled = true;
+      _brush.level = 0;
+    } else if (mean > .045) {
+      // Only when it really stutters is it worth giving up more.
+      _brush.level++;
+      _settled = _brush.level == OrbitBrush.levels - 1;
+    }
+  }
+
+  void _open(String? id) {
+    setState(() {
+      _opened = id;
+      _settings = false;
+      _hint = false;
+      _engine.focused = id;
+      _engine.rightCovered = id != null;
+    });
+    _rewriter.open(id);
+  }
+
+  void _showSettings(bool show) => setState(() {
+    _settings = show;
+    _hint = false;
+    _opened = null;
+    _engine.focused = null;
+    _engine.rightCovered = false;
+    _rewriter.open(null);
+  });
+
+  void _tap(TapUpDetails details) {
+    final hit = _engine.hit(details.localPosition);
+    if (hit != null) return _open(hit.agent.id);
+    if (_opened != null) return _open(null);
+    _showSettings(true);
+  }
+
+  KeyEventResult _key(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape) {
+      return KeyEventResult.ignored;
+    }
+    if (_opened != null) {
+      _open(null);
+    } else {
+      _showSettings(!_settings);
+    }
+    return KeyEventResult.handled;
+  }
+
+  Color _colorOf(String id) {
+    final f = _engine.find(id);
+    if (f == null) return const Color(0xFFACA89C);
+    final rgb = f.rgb;
+    return Color.fromARGB(255, rgb[0], rgb[1], rgb[2]);
+  }
+
+  static final ThemeData _theme = () {
+    final base = ThemeData(
+      brightness: Brightness.dark,
+      colorScheme:
+          ColorScheme.fromSeed(
+            seedColor: const Color(0xFF8A8A8A),
+            brightness: Brightness.dark,
+            dynamicSchemeVariant: DynamicSchemeVariant.monochrome,
+          ).copyWith(
+            surface: const Color(0xFF0B0B0C),
+            onSurface: const Color(0xFFF1F0EE),
+            onSurfaceVariant: const Color(0xFFA3A2A0),
+          ),
+    );
+    return base.copyWith(
+      scaffoldBackgroundColor: Colors.black,
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: SegmentedButton.styleFrom(
+          selectedBackgroundColor: const Color(0xFFE6E5E2),
+          selectedForegroundColor: Colors.black,
+          side: const BorderSide(color: Color(0xFF3A3A3B)),
+        ),
+      ),
+    );
+  }();
+
+  @override
+  Widget build(BuildContext context) {
+    return Theme(
+      data: _theme,
+      child: Focus(
+        focusNode: _focus,
+        autofocus: true,
+        onKeyEvent: _key,
+        child: Scaffold(
+          body: ListenableBuilder(
+            listenable: Listenable.merge([
+              _feed,
+              _rewriter,
+              OrbitChoices.instance,
+            ]),
+            builder: (context, _) => LayoutBuilder(
+              builder: (context, box) {
+                final size = box.biggest;
+                _brush.ratio = MediaQuery.devicePixelRatioOf(context);
+                _engine
+                  ..textScale = MediaQuery.textScalerOf(context).scale(1)
+                  ..layout(size);
+                return Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Semantics(
+                      image: true,
+                      label: tr(
+                        'The agents as strands winding around each other. Lines between two strands are messages.',
+                      ),
+                      child: MouseRegion(
+                        cursor: _onBall
+                            ? SystemMouseCursors.click
+                            : MouseCursor.defer,
+                        onHover: (event) {
+                          final on = _engine.hit(event.localPosition) != null;
+                          if (on != _onBall) setState(() => _onBall = on);
+                        },
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTapUp: _tap,
+                          child: RepaintBoundary(
+                            child: CustomPaint(
+                              size: size,
+                              painter: OrbitPainter(
+                                engine: _engine,
+                                brush: _brush,
+                                style: OrbitChoices.instance.style,
+                                repaint: _frame,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    ValueListenableBuilder(
+                      valueListenable: _frame,
+                      builder: (context, _, _) => _Words(
+                        engine: _engine,
+                        size: size,
+                        safe: MediaQuery.paddingOf(context).top,
+                        onOpen: _open,
+                      ),
+                    ),
+                    _footer(context),
+                    _drawer(size),
+                    if (_settings) _settingsPanel(context),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _footer(BuildContext context) {
+    final String text;
+    if (_feed.offline) {
+      text = tr('The server is not responding. Trying again…');
+    } else if (_feed.loaded && _feed.agents.isEmpty) {
+      text = tr('No active agents yet. Create or resume one to see it here.');
+    } else if (_hint) {
+      text = tr(
+        'Tap a ball to follow its thinking. Tap anywhere else for settings and the way back.',
+      );
+    } else if (_feed.hidden > 0) {
+      text = tr('{0} {0|agent|agents} not shown', [_feed.hidden]);
+    } else {
+      text = '';
+    }
+    return Positioned(
+      left: 24,
+      right: 24,
+      bottom: 18 + MediaQuery.paddingOf(context).bottom,
+      child: IgnorePointer(
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 500),
+          child: Text(
+            text,
+            key: ValueKey(text),
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Color(0xFFB9B8B5),
+              fontSize: 12.5,
+              shadows: [Shadow(blurRadius: 8), Shadow(blurRadius: 14)],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _drawer(Size size) {
+    final low = _engine.tight;
+    // Beside the helix, never over it.
+    final beside = size.width / 2 - _engine.radius * 1.25 * _engine.scale - 24;
+    final wide = low ? size.width : beside.clamp(280.0, 400.0);
+    final high = low ? size.height * .56 : size.height;
+    final id = _opened;
+    final agent = id == null
+        ? null
+        : _feed.agents.where((a) => a.agentId == id).firstOrNull;
+    return AnimatedPositioned(
+      duration: Duration(milliseconds: _still ? 0 : 320),
+      curve: Curves.easeOutCubic,
+      right: agent == null && !low ? -wide : 0,
+      bottom: agent == null && low ? -high : 0,
+      width: wide,
+      height: high,
+      child: agent == null
+          ? const SizedBox.shrink()
+          : Material(
+              color: const Color(0xFF0B0B0C),
+              shape: Border(
+                left: low
+                    ? BorderSide.none
+                    : const BorderSide(color: Color(0xFF262627)),
+                top: low
+                    ? const BorderSide(color: Color(0xFF262627))
+                    : BorderSide.none,
+              ),
+              child: SafeArea(
+                top: !low,
+                left: false,
+                child: OrbitDrawer(
+                  key: ValueKey(id),
+                  name: agent.name,
+                  model: (agent.modelRef ?? '').split('::').last,
+                  color: _colorOf(agent.agentId),
+                  trail: _feed.trail(agent.agentId),
+                  nameOf: _feed.nameOf,
+                  colorOf: _colorOf,
+                  rewordedBy: !OrbitChoices.instance.plainWords
+                      ? null
+                      : _rewriter.modelOf(agent.agentId)?.split('::').last,
+                  withoutModel: _rewriter.isWithout(agent.agentId),
+                  onClose: () => _open(null),
+                ),
+              ),
+            ),
+    );
+  }
+
+  Widget _settingsPanel(BuildContext context) {
+    final theme = Theme.of(context);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () => _showSettings(false),
+      child: ColoredBox(
+        color: const Color(0xB3000000),
+        child: Center(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(20),
+            child: GestureDetector(
+              onTap: () {},
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 440),
+                child: Material(
+                  color: theme.colorScheme.surface,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(6),
+                    side: const BorderSide(color: Color(0xFF2A2A2B)),
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Semantics(
+                          header: true,
+                          child: Text(
+                            tr('Orbit'),
+                            style: theme.textTheme.headlineSmall,
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                        OrbitOptions(apiClient: widget.apiClient),
+                        const SizedBox(height: 20),
+                        Wrap(
+                          alignment: WrapAlignment.end,
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            TextButton(
+                              onPressed: () => Navigator.maybePop(context),
+                              child: Text(tr('Back to the app')),
+                            ),
+                            FilledButton(
+                              onPressed: () => _showSettings(false),
+                              child: Text(tr('Back to the picture')),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Names, current actions and messages. They move with the picture but stay
+/// level, so they can always be read.
+class _Words extends StatelessWidget {
+  const _Words({
+    required this.engine,
+    required this.size,
+    required this.safe,
+    required this.onOpen,
+  });
+
+  final OrbitEngine engine;
+  final Size size;
+  final double safe;
+  final ValueChanged<String> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final e = engine;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        for (final m in e.messages) _message(m),
+        for (final f in e.figures)
+          if (e.time >= f.inAt) _name(f),
+      ],
+    );
+  }
+
+  Widget _message(OrbitMessage m) {
+    final e = engine, y = e.toScreen(0, OrbitEngine.top - e.depth(m), 0).dy;
+    final age = e.time - m.bornAt, left = e.isLeft(m);
+    final seen =
+        unit((age - .5) / .7) *
+        mix(
+          .36,
+          1,
+          math.exp(-math.pow(math.max(0, age - 3.5) / 9, 1.2).toDouble()),
+        ) *
+        unit((size.height - 24 - y) / 90) *
+        mix(.3, 1, e.wake) *
+        math.max(m.from.focus, m.to.focus) *
+        (e.tight ? (2 * e.textsLeft - 1).abs() : 1) *
+        (left || e.tight ? 1 : 1 - e.covered);
+    Color dim(Color c, [double much = 1]) =>
+        c.withValues(alpha: (unit(seen) * 64).round() / 64 * much);
+    final away = size.width / 2 + e.radius * e.scale + e.textGap;
+    final tall = 48 * e.textScale;
+    return Positioned(
+      key: ValueKey(m.id),
+      top: y - tall / 2,
+      height: tall,
+      left: left ? null : away,
+      right: left ? away : null,
+      width: e.textWidth + e.textLine + 8,
+      child: IgnorePointer(
+        child: Visibility(
+          visible: seen > .004,
+          child: Row(
+            textDirection: left ? TextDirection.rtl : TextDirection.ltr,
+            children: [
+              Container(
+                width: e.textLine,
+                height: 1,
+                color: dim(const Color(0xFFFFFFFF), .4),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      '${m.from.agent.name} → ${m.to.agent.name}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: left ? TextAlign.right : TextAlign.left,
+                      textDirection: TextDirection.ltr,
+                      style: TextStyle(
+                        color: dim(const Color(0xFF9C9B98)),
+                        fontSize: 11,
+                        height: 1.3,
+                      ),
+                    ),
+                    Flexible(
+                      child: Text(
+                        m.text,
+                        maxLines: e.tight ? 2 : 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: left ? TextAlign.right : TextAlign.left,
+                        textDirection: TextDirection.ltr,
+                        style: TextStyle(
+                          color: dim(const Color(0xFFF1F0EE)),
+                          fontSize: e.tight ? 12.5 : 14,
+                          height: 1.25,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _name(OrbitFigure f) {
+    final e = engine, comet = f.isComet;
+    final space = e.headGap * e.scale - 14;
+    final width = comet ? (e.tight ? 92.0 : 190.0) : math.min(260.0, space);
+    final head = comet ? e.cometHead(f) : 0.0;
+    final at = comet
+        ? e.toScreen(f.side * e.cometX, head, 0)
+        : e.toScreen(f.head, OrbitEngine.top, 0);
+    var seen =
+        unit((e.time - f.inAt) / 1.2) *
+        mix(.5, 1, e.wake) *
+        mix(.3, 1, f.focus) *
+        (f.leaving ? 1 - unit((e.time - f.outAt) / 1.5) : 1);
+    if (comet) {
+      // Its name stands below the head, where the mark of its maker was.
+      seen *= unit(1 - e.wound(f) * 8) * e.cometLight(f);
+      if (!f.leaving) seen *= unit((e.time - f.inAt - OrbitEngine.show) / .8);
+    }
+    Color dim(Color c, [double much = 1]) =>
+        c.withValues(alpha: (unit(seen) * 64).round() / 64 * much);
+    final rgb = f.rgb;
+    final showLine = !e.tight && f.line.isNotEmpty;
+    final double left = comet
+        ? (at.dx - width / 2)
+              .clamp(4.0, math.max(4.0, size.width - width - 4))
+              .toDouble()
+        : at.dx - width / 2;
+    final text = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          f.agent.name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: dim(const Color(0xFFF1F0EE)),
+            fontSize: e.tight ? 13.5 : 15,
+            fontWeight: FontWeight.w600,
+            height: 1.3,
+          ),
+        ),
+        Text(
+          f.agent.model,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            color: dim(const Color(0xFF9C9B98)),
+            fontSize: 11,
+            height: 1.5,
+          ),
+        ),
+        if (!e.tight)
+          SizedBox(
+            height: 22,
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 300),
+              child: !showLine
+                  ? const SizedBox.shrink()
+                  : Row(
+                      key: ValueKey((f.doing, f.line)),
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          orbitSign(f.doing),
+                          size: 13,
+                          color: dim(
+                            Color.fromARGB(255, rgb[0], rgb[1], rgb[2]),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            f.line,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: dim(
+                                const Color(0xFFF1F0EE),
+                                mix(.55, .9, f.lit),
+                              ),
+                              fontSize: 13,
+                              height: 1.3,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+            ),
+          ),
+      ],
+    );
+    return Positioned(
+      key: ValueKey(f.agent.id),
+      left: left,
+      width: width,
+      top: comet ? at.dy + 12 : null,
+      bottom: comet
+          ? null
+          : math.min<double>(
+              size.height - at.dy + 8,
+              size.height - safe - (e.tight ? 44 : 66),
+            ),
+      child: Visibility(
+        visible: seen > .004,
+        child: Semantics(
+          button: true,
+          label: tr('Show the thinking of {0}', [f.agent.name]),
+          child: InkWell(
+            onTap: () => onOpen(f.agent.id),
+            borderRadius: BorderRadius.circular(4),
+            child: text,
+          ),
+        ),
+      ),
+    );
+  }
+}

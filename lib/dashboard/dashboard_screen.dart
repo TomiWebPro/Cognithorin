@@ -11,6 +11,8 @@ import '../services/api_service/models.dart';
 import '../services/backend_service.dart';
 import '../services/cache_service.dart';
 import '../services/data_preloader.dart';
+import '../orbit/orbit_choices.dart';
+import '../orbit/orbit_screen.dart';
 import '../reuseable_widgets/app_selectable_text.dart';
 import '../reuseable_widgets/app_snack_bar.dart';
 import '../reuseable_widgets/detail_row.dart';
@@ -18,6 +20,7 @@ import '../reuseable_widgets/error_with_retry.dart';
 import '../reuseable_widgets/shimmer_widget.dart';
 import '../reuseable_widgets/state_announcer.dart';
 import '../settings/settings_screen.dart';
+import '../theme/experimental_mode.dart';
 import '../theme/theme.dart';
 import 'agent_card.dart';
 import 'friendly_error.dart';
@@ -1326,6 +1329,23 @@ class _DashboardScreenState extends State<DashboardScreen> {
     }
   }
 
+  bool _isOrbitOpen = false;
+
+  Future<void> _openOrbit() async {
+    if (_isOrbitOpen) return;
+    _isOrbitOpen = true;
+    try {
+      await Navigator.push(
+        context,
+        MaterialPageRoute<void>(
+          builder: (_) => OrbitScreen(apiClient: widget.apiClient),
+        ),
+      );
+    } finally {
+      _isOrbitOpen = false;
+    }
+  }
+
   Future<void> _confirmDisconnect() async {
     // Ignore a same-frame second tap (see [_isDialogOpen]). Without this guard
     // two confirmation dialogs stack, so one Disconnect tap asks twice and a
@@ -2109,6 +2129,13 @@ class _DashboardScreenState extends State<DashboardScreen> {
             // Greyed out while a refresh is in flight (see [_isRefreshing]).
             onPressed: _isRefreshing ? null : _refresh,
           ),
+          if (ExperimentalMode.instance.value &&
+              OrbitChoices.instance.view == ExperimentalView.orbit)
+            IconButton(
+              icon: const Icon(Icons.blur_circular),
+              tooltip: tr('Orbit'),
+              onPressed: _openOrbit,
+            ),
           IconButton(
             icon: const Icon(Icons.visibility),
             tooltip: tr('Agent World'),

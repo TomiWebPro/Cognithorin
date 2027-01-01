@@ -65,11 +65,36 @@ left over.
 
 ## Experimental mode
 
-Off by default. **Settings > Connection > Experimental mode** switches the whole
-app to the 1999 look; switching it off brings the chosen appearance back. The
-choice is saved on the device. The look lives in `lib/theme/theme_1999.dart` and
-`lib/dashboard/cast_poster.dart`, its fonts and their licence in
-`assets/re1999/`.
+Off by default. **Settings > Connection > Experimental mode** shows one of two
+things. The choice is saved on the device; switching the mode off brings the
+chosen appearance back.
+
+- **1999 look**: the whole app in that look. It lives in
+  `lib/theme/theme_1999.dart` and `lib/dashboard/cast_poster.dart`, its fonts and
+  their licence in `assets/re1999/`.
+- **Orbit**: a full-screen view of all agents at work, opened with the round
+  button above the agent list. Each agent is a strand twisting around the middle
+  of the screen; thickness, brightness and calm follow the size of its model,
+  the colour its maker. The lightest model flies beside them as a comet once
+  there are more than three or four. Lines between two strands are messages. A
+  tap on a ball or a name opens that agent's chain of thought, a tap anywhere
+  else the settings and the way back.
+
+Orbit with made-up agents, in its two styles:
+
+![Orbit, strands made of particles](docs/orbit/particles.jpg)
+
+![Orbit, strands made of lines](docs/orbit/lines.jpg)
+
+Orbit lives in `lib/orbit/`: `orbit_feed.dart` reads the agents and the events of
+their runs, `orbit_trail.dart` and `orbit_words.dart` turn those into plain
+sentences by fixed rules, `orbit_engine.dart` moves everything and
+`orbit_painter.dart` draws it. With **Plain words by a light model** switched on,
+`orbit_rewriter.dart` asks the backend (`POST /agents/{id}/plain-words`) to reword
+thoughts with a light model of the agent's own provider; a backend without that
+endpoint leaves the fixed rules in place. The makers' marks in
+`orbit_marks.dart` come from simple-icons and lobe-icons, see
+`lib/orbit/MARKS_LICENSE.txt`; makers without one get a neutral mark.
 
 ## Build targets
 

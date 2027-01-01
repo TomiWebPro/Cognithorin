@@ -3,7 +3,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// Device-local switch for unfinished looks and features. Off by default.
 ///
-/// The only thing it controls today is the 1999 look (`theme_1999.dart`).
+/// It shows either the 1999 look (`theme_1999.dart`) or the Orbit view
+/// (`orbit/orbit_screen.dart`), as chosen in `OrbitChoices`.
 /// The app root listens to it, so a change applies to the whole app at once.
 class ExperimentalMode extends ValueNotifier<bool> {
   ExperimentalMode._() : super(false);

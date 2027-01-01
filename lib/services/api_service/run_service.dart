@@ -105,15 +105,19 @@ class RunService {
     return run is Map<String, dynamic> ? AgentRunRecord.fromJson(run) : null;
   }
 
+  /// Replays the events of a run after [afterSeq]. With [follow] the stream
+  /// stays open for new ones, otherwise it ends after the known ones.
   Stream<Map<String, dynamic>> events(
     String agentId,
     String runId, {
     required int afterSeq,
     required http.Client client,
+    bool follow = true,
   }) => _client.eventStream(
     '/agents/${Uri.encodeComponent(agentId)}/runs/${Uri.encodeComponent(runId)}/events',
     afterSeq: afterSeq,
     client: client,
+    follow: follow,
   );
 
   /// `GET /agents/{agent_id}/runs/{run_id}`.

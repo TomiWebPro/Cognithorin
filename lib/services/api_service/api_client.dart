@@ -962,11 +962,12 @@ class ApiClient {
     String path, {
     required int afterSeq,
     required http.Client client,
+    bool follow = true,
   }) async* {
     _guardAuthenticatedTransport(path);
     final uri = Uri.parse(
       '$_baseUrl$path',
-    ).replace(queryParameters: {'after_seq': '$afterSeq', 'follow': 'true'});
+    ).replace(queryParameters: {'after_seq': '$afterSeq', 'follow': '$follow'});
     final token = _token;
     final key = _derivedKey;
     final aad = _aad('GET', uri);

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../l10n/l10n.dart';
+import '../orbit/orbit_choices.dart';
 import '../theme/app_look.dart';
 import '../theme/app_look_style.dart';
 import '../theme/experimental_mode.dart';
@@ -16,7 +17,11 @@ class AppLookCard extends StatelessWidget {
     final choice = AppLookChoice.instance;
     return Card(
       child: ListenableBuilder(
-        listenable: Listenable.merge([choice, ExperimentalMode.instance]),
+        listenable: Listenable.merge([
+          choice,
+          ExperimentalMode.instance,
+          OrbitChoices.instance,
+        ]),
         builder: (context, _) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -39,7 +44,9 @@ class AppLookCard extends StatelessWidget {
                   ),
                   const SizedBox(height: AppSpacing.xxs),
                   Text(
-                    ExperimentalMode.instance.value
+                    ExperimentalMode.instance.value &&
+                            OrbitChoices.instance.view ==
+                                ExperimentalView.look1999
                         ? tr(
                             'Experimental mode is on and shows the 1999 look. Your choice here returns when you turn it off.',
                           )

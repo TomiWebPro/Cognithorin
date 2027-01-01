@@ -973,7 +973,7 @@ class _ConnectionTabState extends State<ConnectionTab> {
         const SizedBox(height: 12),
         const AppLanguageCard(),
         const SizedBox(height: 12),
-        const ExperimentalModeCard(),
+        ExperimentalModeCard(apiClient: widget.apiClient),
       ],
     );
   }
