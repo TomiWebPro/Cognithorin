@@ -170,6 +170,56 @@ void main() {
     });
   });
 
+  for (final width in [320.0, 390.0, 1000.0]) {
+    testWidgets('the header leads back to the previous screen at $width',
+        (tester) async {
+      await tester.binding.setSurfaceSize(Size(width, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      emptyLists();
+
+      await withFakeHttp(fake, () async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => SettingsScreen(
+                      apiClient: apiClient,
+                      backendService: backend,
+                      onDisconnect: () {},
+                    ),
+                  ),
+                ),
+                child: const Text('Open settings'),
+              ),
+            ),
+          ),
+        );
+        await tester.tap(find.text('Open settings'));
+        await settle(tester);
+        expect(find.byType(SettingsScreen), findsOneWidget);
+
+        // The drawer still opens, and closing it stays on this screen.
+        if (width < 600) {
+          await tester.tap(find.byType(DrawerButton));
+          await settle(tester);
+          await tester.tap(
+              find.widgetWithText(NavigationDrawerDestination, 'Providers'));
+          await settle(tester);
+          expect(find.byType(ProvidersTab), findsOneWidget);
+        }
+
+        await tester.tap(find.byType(BackButton));
+        await settle(tester);
+        await settle(tester);
+        expect(find.byType(SettingsScreen), findsNothing);
+        expect(find.text('Open settings'), findsOneWidget);
+      });
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('a roomy shell keeps the sidebar and needs no hamburger',
       (tester) async {
     // Flutter's default test surface is 800x600 — above the breakpoint.

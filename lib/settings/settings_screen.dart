@@ -2234,11 +2234,20 @@ class _SettingsScreenState extends State<SettingsScreen>
       builder: (context, constraints) {
         final compact = constraints.maxWidth < _compactNavBreakpoint;
         final content = _buildBody();
+        // A drawer's hamburger takes the place of the back button, and on the
+        // web there is no system back: show both.
+        final backAndMenu = compact && Navigator.canPop(context);
         return Scaffold(
-          appBar: AppBar(title: Text(tr('Settings'))),
-          // Scaffold supplies the labelled hamburger button when a drawer is
-          // present; the drawer's own destinations are full-width, 56dp tiles
-          // with text labels and spoken "Tab N of 10" semantics.
+          appBar: AppBar(
+            leading: backAndMenu
+                ? const Row(children: [BackButton(), DrawerButton()])
+                : null,
+            leadingWidth: backAndMenu ? 2 * kMinInteractiveDimension : null,
+            title: Text(tr('Settings')),
+          ),
+          // Otherwise Scaffold supplies the labelled hamburger button when a
+          // drawer is present; the drawer's own destinations are full-width,
+          // 56dp tiles with text labels and spoken "Tab N of 10" semantics.
           drawer: compact
               ? _SettingsNavigationDrawer(
                   selectedIndex: _tabController.index,
