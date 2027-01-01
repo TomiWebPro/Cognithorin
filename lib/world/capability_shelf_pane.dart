@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../reuseable_widgets/empty_state.dart';
 import '../services/api_service/models.dart';
 import '../theme/theme.dart';
@@ -158,7 +159,7 @@ class CapabilityShelfPane extends StatelessWidget {
 
     return Semantics(
       container: true,
-      label: 'Capability shelf pane, read only',
+      label: tr('Capability shelf pane, read only'),
       child: Card(
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.md),
@@ -174,10 +175,10 @@ class CapabilityShelfPane extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Capability Shelf',
+                        Text(tr('Capability Shelf'),
                             style: theme.textTheme.titleSmall),
                         Text(
-                          'Every catalog capability and why it is present or absent',
+                          tr('Every catalog capability and why it is present or absent'),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
@@ -191,9 +192,9 @@ class CapabilityShelfPane extends StatelessWidget {
               if (!ready)
                 const _SnapshotsUnavailable()
               else if (entries.isEmpty)
-                const EmptyState(
-                  title: 'No capabilities',
-                  message: 'The backend catalog has no app entries.',
+                EmptyState(
+                  title: tr('No capabilities'),
+                  message: tr('The backend catalog has no app entries.'),
                   icon: Icons.apps_outlined,
                 )
               else ...[
@@ -222,9 +223,7 @@ class _SnapshotsUnavailable extends StatelessWidget {
     final theme = Theme.of(context);
     return Semantics(
       container: true,
-      label: 'Capability shelf unavailable: the catalog or installation '
-          'snapshot is loading or failed. The Installed Capabilities pane '
-          'shows its status and retry.',
+      label: tr('Capability shelf unavailable: the catalog or installation snapshot is loading or failed. The Installed Capabilities pane shows its status and retry.'),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -233,8 +232,7 @@ class _SnapshotsUnavailable extends StatelessWidget {
           const SizedBox(width: AppSpacing.xs),
           Expanded(
             child: Text(
-              'Capability shelf unavailable — the Installed Capabilities pane '
-              'shows the snapshot status and retry.',
+              tr('Capability shelf unavailable — the Installed Capabilities pane shows the snapshot status and retry.'),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -260,15 +258,15 @@ class _ShelfSummary extends StatelessWidget {
         entries.where((entry) => entry.state == state).length;
 
     final chips = <String>[
-      'Enabled apps: ${count(CapabilityShelfState.enabled)}',
-      'Disabled apps: ${count(CapabilityShelfState.disabled)}',
-      'Available apps: ${count(CapabilityShelfState.available)}',
-      'Unavailable apps: ${count(CapabilityShelfState.unavailable)}',
-      'Source missing: ${count(CapabilityShelfState.sourceMissing)}',
+      tr('Enabled apps: {0}', [count(CapabilityShelfState.enabled)]),
+      tr('Disabled apps: {0}', [count(CapabilityShelfState.disabled)]),
+      tr('Available apps: {0}', [count(CapabilityShelfState.available)]),
+      tr('Unavailable apps: {0}', [count(CapabilityShelfState.unavailable)]),
+      tr('Source missing: {0}', [count(CapabilityShelfState.sourceMissing)]),
     ];
     return Semantics(
       container: true,
-      label: 'Capability shelf summary. ${chips.join(', ')}',
+      label: tr('Capability shelf summary. {0}', [chips.join(', ')]),
       child: Wrap(
         spacing: AppSpacing.sm,
         runSpacing: AppSpacing.xs,
@@ -304,8 +302,7 @@ class _ShelfRow extends StatelessWidget {
     }
     return Semantics(
       container: true,
-      label: 'Capability ${entry.label}, app id ${entry.appId}, '
-          '${entry.state.label}, read only',
+      label: tr('Capability {0}, app id {1}, {2}, read only', [entry.label, entry.appId, tr(entry.state.label)]),
       child: ListTile(
         dense: true,
         contentPadding: EdgeInsets.zero,
@@ -315,15 +312,15 @@ class _ShelfRow extends StatelessWidget {
         title: Text(entry.label, style: theme.textTheme.bodyMedium),
         subtitle: Text(
           entry.version.trim().isEmpty
-              ? 'App: ${entry.appId}'
-              : 'App: ${entry.appId}  ·  Version: ${entry.version}',
+              ? tr('App: {0}', [entry.appId])
+              : tr('App: {0}  ·  Version: {1}', [entry.appId, entry.version]),
           style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
         trailing: ExcludeSemantics(
           child: Chip(
-            label: Text(entry.state.label, style: theme.textTheme.labelSmall),
+            label: Text(tr(entry.state.label), style: theme.textTheme.labelSmall),
           ),
         ),
       ),
@@ -341,20 +338,16 @@ class _ShelfLimits extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final notices = <String>[
-      'Lifecycle states beyond installed/enabled/disabled (needs '
-      'configuration, updating, quarantined) — unavailable: no backend '
-      'capability API.',
-      'Revisions and world events — unavailable: the backend has no event '
-      'stream.',
+      tr('Lifecycle states beyond installed/enabled/disabled (needs configuration, updating, quarantined) — unavailable: no backend capability API.'),
+      tr('Revisions and world events — unavailable: the backend has no event stream.'),
     ];
     return Semantics(
       container: true,
-      label: 'Capability shelf limits: lifecycle states and revisions '
-          'unavailable',
+      label: tr('Capability shelf limits: lifecycle states and revisions unavailable'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Shelf limits', style: theme.textTheme.labelLarge),
+          Text(tr('Shelf limits'), style: theme.textTheme.labelLarge),
           const SizedBox(height: AppSpacing.xs),
           ...notices.map(
             (text) => Padding(

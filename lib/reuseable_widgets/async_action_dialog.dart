@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../theme/theme.dart';
 import 'dialog_scroll_view.dart';
 import 'loading_button.dart';
@@ -252,11 +253,11 @@ class _AsyncActionDialogState extends State<AsyncActionDialog> {
             style: TextButton.styleFrom(
               minimumSize: AppTheme.buttonMinimumSize,
             ),
-            child: Text(widget.cancelLabel),
+            child: Text(tr(widget.cancelLabel)),
           ),
           LoadingButton(
-            label: widget.confirmLabel,
-            busyLabel: widget.busyLabel,
+            label: tr(widget.confirmLabel),
+            busyLabel: tr(widget.busyLabel),
             busy: _busy,
             onPressed: _confirm,
           ),

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../l10n/l10n.dart';
 import '../services/api_service/api_client.dart';
 import '../services/api_service/stats_service.dart';
 import '../services/api_service/models.dart';
@@ -140,7 +141,7 @@ class _StatsScreenState extends State<StatsScreen> {
         // (see [_committedSessionFingerprint]).
         _dataSessionFingerprint = _committedSessionFingerprint();
         _error =
-            'Connection changed while loading stats. Tap Retry to load the current session.';
+            tr('Connection changed while loading stats. Tap Retry to load the current session.');
       });
     }
     return true;
@@ -663,7 +664,7 @@ class _StatsScreenState extends State<StatsScreen> {
         if (force) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Could not refresh stats — ${friendlyFetchError(e)}'),
+              content: Text(tr('Could not refresh stats — {0}', [friendlyFetchError(e)])),
             ),
           );
         }
@@ -790,7 +791,7 @@ class _StatsScreenState extends State<StatsScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Token Usage Stats'),
+        title: Text(tr('Token Usage Stats')),
         // Pull-to-refresh is the only re-fetch path for stats, driven by an
         // overscroll drag gesture that is unavailable with a mouse on
         // desktop/web (both are target platforms). A stale snapshot there had
@@ -801,7 +802,7 @@ class _StatsScreenState extends State<StatsScreen> {
         actions: [
           IconButton(
             icon: const Icon(Icons.refresh),
-            tooltip: 'Refresh',
+            tooltip: tr('Refresh'),
             // Greyed out while a force refresh is in flight (see
             // [_isRefreshing]); pull-to-refresh goes through the same guard.
             onPressed: _isRefreshing ? null : _forceRefresh,
@@ -885,7 +886,7 @@ class _StatsScreenState extends State<StatsScreen> {
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Center(
-            child: Text('No token usage data for this period',
+            child: Text(tr('No token usage data for this period'),
                 style: TextStyle(
                     color: Theme.of(context).colorScheme.onSurfaceVariant)),
           ),
@@ -906,23 +907,23 @@ class _StatsScreenState extends State<StatsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Token Usage',
+            Text(tr('Token Usage'),
                 style: Theme.of(context)
                     .textTheme
                     .titleMedium
                     ?.copyWith(fontWeight: FontWeight.w600)),
             const SizedBox(height: 16),
-            _tokenBar('Input', usage.inputTokens, barMax,
+            _tokenBar(tr('Input'), usage.inputTokens, barMax,
                 Theme.of(context).colorScheme.primary),
             const SizedBox(height: 10),
-            _tokenBar('Output', usage.outputTokens, barMax,
+            _tokenBar(tr('Output'), usage.outputTokens, barMax,
                 Theme.of(context).colorScheme.tertiary),
             const SizedBox(height: 10),
-            _tokenBar('Total', totalTokens, barMax,
+            _tokenBar(tr('Total'), totalTokens, barMax,
                 Theme.of(context).colorScheme.secondary),
             const Divider(height: 24),
-            _infoRow('Cost', '\$${usage.cost.toStringAsFixed(4)}'),
-            _infoRow('Runs', '${usage.runs}'),
+            _infoRow(tr('Cost'), '\$${usage.cost.toStringAsFixed(4)}'),
+            _infoRow(tr('Runs'), '${usage.runs}'),
           ],
         ),
       ),
@@ -962,7 +963,7 @@ class _StatsScreenState extends State<StatsScreen> {
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Center(
-            child: Text('No timing data for this period',
+            child: Text(tr('No timing data for this period'),
                 style: TextStyle(
                     color: Theme.of(context).colorScheme.onSurfaceVariant)),
           ),
@@ -975,7 +976,7 @@ class _StatsScreenState extends State<StatsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Timing Breakdown',
+            Text(tr('Timing Breakdown'),
                 style: Theme.of(context)
                     .textTheme
                     .titleMedium
@@ -997,11 +998,11 @@ class _StatsScreenState extends State<StatsScreen> {
               ),
             ),
             const SizedBox(height: 16),
-            _timingLegend('Generating', timing.generatingLabel,
+            _timingLegend(tr('Generating'), timing.generatingLabel,
                 timing.generatingPct, Colors.blue),
-            _timingLegend('Harness', timing.harnessLabel,
+            _timingLegend(tr('Harness'), timing.harnessLabel,
                 timing.harnessPct, Colors.green),
-            _timingLegend('Waiting', timing.waitLabel,
+            _timingLegend(tr('Waiting'), timing.waitLabel,
                 timing.waitPct, Colors.orange),
             // `TimingBreakdown.idleLabel` reports `total - generating - harness`,
             // which still contains the requested wait time, while `idlePct`
@@ -1012,11 +1013,11 @@ class _StatsScreenState extends State<StatsScreen> {
             // idle_ms = total_gap_ms - waiting_ms), so derive the displayed
             // duration from the same components `idlePct` uses, keeping the
             // value and the percentage in agreement.
-            _timingLegend('Idle', _idleLabel(timing),
+            _timingLegend(tr('Idle'), _idleLabel(timing),
                 timing.idlePct, Colors.grey),
             const Divider(height: 24),
-            _infoRow('Total Duration', timing.totalLabel),
-            _infoRow('Total Runs', '${timing.runs}'),
+            _infoRow(tr('Total Duration'), timing.totalLabel),
+            _infoRow(tr('Total Runs'), '${timing.runs}'),
           ],
         ),
       ),
@@ -1076,7 +1077,7 @@ class _StatsScreenState extends State<StatsScreen> {
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Center(
-            child: Text('No agent data for this period',
+            child: Text(tr('No agent data for this period'),
                 style: TextStyle(
                     color: Theme.of(context).colorScheme.onSurfaceVariant)),
           ),
@@ -1089,7 +1090,7 @@ class _StatsScreenState extends State<StatsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Per Agent Breakdown',
+            Text(tr('Per Agent Breakdown'),
                 style: Theme.of(context)
                     .textTheme
                     .titleMedium
@@ -1114,7 +1115,7 @@ class _StatsScreenState extends State<StatsScreen> {
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Center(
-            child: Text('No per-agent timing for this period',
+            child: Text(tr('No per-agent timing for this period'),
                 style: TextStyle(
                     color: Theme.of(context).colorScheme.onSurfaceVariant)),
           ),
@@ -1127,7 +1128,7 @@ class _StatsScreenState extends State<StatsScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Timing by Agent',
+            Text(tr('Timing by Agent'),
                 style: Theme.of(context)
                     .textTheme
                     .titleMedium
@@ -1183,13 +1184,13 @@ class _StatsScreenState extends State<StatsScreen> {
           ],
         ),
         children: [
-          _timingLegend('Generating', t.generatingLabel,
+          _timingLegend(tr('Generating'), t.generatingLabel,
               t.generatingPct, Colors.blue),
-          _timingLegend('Harness', t.harnessLabel,
+          _timingLegend(tr('Harness'), t.harnessLabel,
               t.harnessPct, Colors.green),
-          _timingLegend('Waiting', t.waitLabel, t.waitPct, Colors.orange),
-          _timingLegend('Idle', _idleLabel(t), t.idlePct, Colors.grey),
-          _infoRow('Runs', '${t.runs}'),
+          _timingLegend(tr('Waiting'), t.waitLabel, t.waitPct, Colors.orange),
+          _timingLegend(tr('Idle'), _idleLabel(t), t.idlePct, Colors.grey),
+          _infoRow(tr('Runs'), '${t.runs}'),
         ],
       ),
     );
@@ -1235,10 +1236,10 @@ class _StatsScreenState extends State<StatsScreen> {
           ],
         ),
         children: [
-          _infoRow('Input', _fmtTokens(agent.tokenUsage.inputTokens)),
-          _infoRow('Output', _fmtTokens(agent.tokenUsage.outputTokens)),
-          _infoRow('Cost', '\$${agent.tokenUsage.cost.toStringAsFixed(4)}'),
-          _infoRow('Runs', '${agent.tokenUsage.runs}'),
+          _infoRow(tr('Input'), _fmtTokens(agent.tokenUsage.inputTokens)),
+          _infoRow(tr('Output'), _fmtTokens(agent.tokenUsage.outputTokens)),
+          _infoRow(tr('Cost'), '\$${agent.tokenUsage.cost.toStringAsFixed(4)}'),
+          _infoRow(tr('Runs'), '${agent.tokenUsage.runs}'),
         ],
       ),
     );

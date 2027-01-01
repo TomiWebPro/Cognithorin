@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../reuseable_widgets/empty_state.dart';
 import '../reuseable_widgets/error_with_retry.dart';
 import '../reuseable_widgets/loading_indicator.dart';
@@ -40,7 +41,7 @@ class WorldStatusPane extends StatelessWidget {
     final value = runtime;
     return Semantics(
       container: true,
-      label: 'World status pane, read only',
+      label: tr('World status pane, read only'),
       child: Card(
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.md),
@@ -56,9 +57,9 @@ class WorldStatusPane extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('World Status', style: theme.textTheme.titleSmall),
+                        Text(tr('World Status'), style: theme.textTheme.titleSmall),
                         Text(
-                          'Backend snapshot',
+                          tr('Backend snapshot'),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
@@ -70,31 +71,31 @@ class WorldStatusPane extends StatelessWidget {
               ),
               const SizedBox(height: AppSpacing.sm),
               if (loading)
-                const LoadingIndicator.small(label: 'Loading world status…')
+                LoadingIndicator.small(label: tr('Loading world status…'))
               else if (error != null)
                 ErrorWithRetry(message: error!, onRetry: onRetry)
               else if (value == null)
-                const EmptyState(
-                  title: 'No world status',
-                  message: 'The backend has not reported a runtime snapshot.',
+                EmptyState(
+                  title: tr('No world status'),
+                  message: tr('The backend has not reported a runtime snapshot.'),
                   icon: Icons.dashboard_outlined,
                 )
               else ...[
                 _SnapshotRow(
-                  label: 'Status',
+                  label: tr('Status'),
                   value: value.agent.status.trim().isEmpty
-                      ? 'not set'
-                      : value.agent.status,
+                      ? tr('not set')
+                      : tr(value.agent.status),
                 ),
                 _SnapshotRow(
-                  label: 'Model',
+                  label: tr('Model'),
                   value: (value.agent.modelRef ?? '').trim().isEmpty
-                      ? 'Not configured'
+                      ? tr('Not configured')
                       : value.agent.modelRef!,
                 ),
-                const _SnapshotRow(
-                  label: 'Active run',
-                  value: 'See Run activity for the latest run',
+                _SnapshotRow(
+                  label: tr('Active run'),
+                  value: tr('See Run activity for the latest run'),
                 ),
                 const SizedBox(height: AppSpacing.sm),
                 _CountsRow(runtime: value),
@@ -163,17 +164,17 @@ class _CountsRow extends StatelessWidget {
     final theme = Theme.of(context);
     // "enabled of installed" is derived from two backend fields in one
     // snapshot; it is not a locally invented capability state.
-    final apps = '${runtime.enabledAppsCount} of ${runtime.installedAppsCount} enabled';
+    final apps = tr('{0} of {1} enabled', [runtime.enabledAppsCount, runtime.installedAppsCount]);
     final chips = <String>[
-      'Notes: ${runtime.notesCount}',
-      'Diary: ${runtime.diaryCount}',
-      'Alarms: ${runtime.alarmsCount}',
-      'Apps: $apps',
-      'Context window: ${runtime.contextWindow}',
+      tr('Notes: {0}', [runtime.notesCount]),
+      tr('Diary: {0}', [runtime.diaryCount]),
+      tr('Alarms: {0}', [runtime.alarmsCount]),
+      tr('Apps: {0}', [apps]),
+      tr('Context window: {0}', [runtime.contextWindow]),
     ];
     return Semantics(
       container: true,
-      label: 'World snapshot counts. ${chips.join(', ')}',
+      label: tr('World snapshot counts. {0}', [chips.join(', ')]),
       child: Wrap(
         spacing: AppSpacing.sm,
         runSpacing: AppSpacing.xs,
@@ -203,7 +204,7 @@ class _AgentConfiguration extends StatelessWidget {
 
   const _AgentConfiguration({required this.runtime});
 
-  static String _visibility(bool shown) => shown ? 'shown' : 'hidden';
+  static String _visibility(bool shown) => shown ? tr('shown') : tr('hidden');
 
   @override
   Widget build(BuildContext context) {
@@ -211,36 +212,39 @@ class _AgentConfiguration extends StatelessWidget {
     final agent = runtime.agent;
     final backup = agent.backupModelRef?.trim() ?? '';
     final visibility = <String>[
-      'Notes: ${_visibility(agent.showNotes)}',
-      'Diary: ${_visibility(agent.showDiary)}',
-      'Time: ${_visibility(agent.showTime)}',
-      'Context window: ${_visibility(agent.showContextWindow)}',
+      tr('Notes: {0}', [_visibility(agent.showNotes)]),
+      tr('Diary: {0}', [_visibility(agent.showDiary)]),
+      tr('Time: {0}', [_visibility(agent.showTime)]),
+      tr('Context window: {0}', [_visibility(agent.showContextWindow)]),
     ].join('  ·  ');
-    final budget =
-        'Up to ${agent.maxPastActions} excerpts; agent '
-        '${agent.agentCanChangeMaxPastActions ? 'can' : 'cannot'} change the limit';
+    final budget = agent.agentCanChangeMaxPastActions
+        ? tr('Up to {0} excerpts; agent can change the limit', [
+            agent.maxPastActions,
+          ])
+        : tr('Up to {0} excerpts; agent cannot change the limit', [
+            agent.maxPastActions,
+          ]);
     return Semantics(
       container: true,
-      label: 'Agent configuration from backend snapshot, read only',
+      label: tr('Agent configuration from backend snapshot, read only'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Agent configuration', style: theme.textTheme.labelLarge),
+          Text(tr('Agent configuration'), style: theme.textTheme.labelLarge),
           const SizedBox(height: AppSpacing.xs),
           Text(
-            'Visibility is what the agent sees in its rebuilt context, not '
-            'what this read-only observer may show.',
+            tr('Visibility is what the agent sees in its rebuilt context, not what this read-only observer may show.'),
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
           ),
           const SizedBox(height: AppSpacing.xs),
           _SnapshotRow(
-            label: 'Backup model',
-            value: backup.isEmpty ? 'Not configured' : backup,
+            label: tr('Backup model'),
+            value: backup.isEmpty ? tr('Not configured') : backup,
           ),
-          _SnapshotRow(label: 'Visible to agent', value: visibility),
-          _SnapshotRow(label: 'Past-action budget', value: budget),
+          _SnapshotRow(label: tr('Visible to agent'), value: visibility),
+          _SnapshotRow(label: tr('Past-action budget'), value: budget),
         ],
       ),
     );
@@ -257,31 +261,27 @@ class _UnavailablePanes extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final notices = <String>[
-      'Live model tokens — unavailable: run events report inference phases.',
-      'Run history across restarts — unavailable: event replay is in memory.',
-      'Approvals / confirmations — unavailable: no backend approval API.',
+      tr('Live model tokens — unavailable: run events report inference phases.'),
+      tr('Run history across restarts — unavailable: event replay is in memory.'),
+      tr('Approvals / confirmations — unavailable: no backend approval API.'),
       // The backend has no per-tab interface/content route: GET /tabs is an
       // informational hint and GET /agents/{id}/tabs returns metadata only.
       // The Open Tabs pane lists that metadata; the interface a tab renders
       // cannot be observed, so name it instead of leaving a silent gap.
-      'Per-tab interface / tab content — unavailable: no backend interface '
-      'API (Open Tabs lists metadata only).',
+      tr('Per-tab interface / tab content — unavailable: no backend interface API (Open Tabs lists metadata only).'),
       // App-contributed and tool-observation panes from the vision have no
       // backend route at all: no /surfaces, /messages, /tasks or tool-history
       // endpoint exists, and the catalog exposes no per-app surface descriptor.
       // Name them explicitly rather than letting them vanish from the world.
-      'Communication / mailbox surfaces from enabled capabilities — '
-      'unavailable: no backend surface API.',
-      'App-contributed tasks and progress — unavailable: no backend surface API.',
-      'Tool-call detail (parameters, results, errors, retries) — unavailable: '
-      'run events report tool completion only.',
-      'Reminders and scheduled work beyond alarms — unavailable: no backend '
-      'schedule API.',
+      tr('Communication / mailbox surfaces from enabled capabilities — unavailable: no backend surface API.'),
+      tr('App-contributed tasks and progress — unavailable: no backend surface API.'),
+      tr('Tool-call detail (parameters, results, errors, retries) — unavailable: run events report tool completion only.'),
+      tr('Reminders and scheduled work beyond alarms — unavailable: no backend schedule API.'),
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Unavailable panes', style: theme.textTheme.labelLarge),
+        Text(tr('Unavailable panes'), style: theme.textTheme.labelLarge),
         const SizedBox(height: AppSpacing.xs),
         ...notices.map(
           (text) => Padding(

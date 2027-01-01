@@ -40,6 +40,62 @@ address is kept as typed.
 > also be reachable over HTTPS (for example behind a reverse proxy that serves
 > the bundle and forwards API paths to the backend on one origin).
 
+## Appearance
+
+**Settings > Connection > Appearance** chooses the app's look: *Default*,
+*Apple Default* or *Default Premium*. All three follow the system's light or dark
+mode, and the choice is saved on the device. Each look is a skin over the shared
+component themes in `lib/theme/app_theme.dart`; the two added ones live in
+`lib/theme/theme_apple.dart` and `lib/theme/theme_premium.dart`, their dashboard
+headers in `lib/dashboard/look_header.dart`.
+
+## Language
+
+The app is available in English, Simplified Chinese, German and Japanese. It
+follows the system's language and falls back to English;
+**Settings > Connection > Language** sets one for this device. Text that comes
+from the backend, such as app descriptions and error details, stays as the
+backend sends it.
+
+Texts live in the source in English, inside `tr('...')`, with values as
+arguments: `tr('Failed: {0}', [error])`. Their translations are in
+`lib/l10n/strings_zh.dart`, `strings_de.dart` and `strings_ja.dart`, keyed by the
+English text. `test/widget/app_language_test.dart` fails when one is missing or
+left over.
+
+## Experimental mode
+
+Off by default. **Settings > Connection > Experimental mode** shows one of two
+things. The choice is saved on the device; switching the mode off brings the
+chosen appearance back.
+
+- **1999 look**: the whole app in that look. It lives in
+  `lib/theme/theme_1999.dart` and `lib/dashboard/cast_poster.dart`, its fonts and
+  their licence in `assets/re1999/`.
+- **Orbit**: a full-screen view of all agents at work, opened with the round
+  button above the agent list. Each agent is a strand twisting around the middle
+  of the screen; thickness, brightness and calm follow the size of its model,
+  the colour its maker. The lightest model flies beside them as a comet once
+  there are more than three or four. Lines between two strands are messages. A
+  tap on a ball or a name opens that agent's chain of thought, a tap anywhere
+  else the settings and the way back.
+
+Orbit with made-up agents, in its two styles:
+
+![Orbit, strands made of particles](docs/orbit/particles.jpg)
+
+![Orbit, strands made of lines](docs/orbit/lines.jpg)
+
+Orbit lives in `lib/orbit/`: `orbit_feed.dart` reads the agents and the events of
+their runs, `orbit_trail.dart` and `orbit_words.dart` turn those into plain
+sentences by fixed rules, `orbit_engine.dart` moves everything and
+`orbit_painter.dart` draws it. With **Plain words by a light model** switched on,
+`orbit_rewriter.dart` asks the backend (`POST /agents/{id}/plain-words`) to reword
+thoughts with a light model of the agent's own provider; a backend without that
+endpoint leaves the fixed rules in place. The makers' marks in
+`orbit_marks.dart` come from simple-icons and lobe-icons, see
+`lib/orbit/MARKS_LICENSE.txt`; makers without one get a neutral mark.
+
 ## Build targets
 
 ```bash
@@ -74,6 +130,10 @@ tool/                  Visual-check harness (visual_backend.py)
 - [ACHIEVING_VISION.md](ACHIEVING_VISION.md) — capability roadmap
 - [CAPABILITY_PLUGIN_API.md](CAPABILITY_PLUGIN_API.md) — app/capability contract
 - [UX-REVIEW.md](UX-REVIEW.md) — running visual/UX review log
+
+## Contributors
+
+- **zyyandrop** — frontend engineer
 
 ## License
 

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../theme/theme.dart';
 
 /// The semantic meaning carried by a status indicator.
@@ -19,11 +20,11 @@ extension StatusToneStyle on StatusTone {
   /// A short word prefixed to the announcement so assistive technology can
   /// tell a success from an error without relying on colour.
   String get announcedTone => switch (this) {
-        StatusTone.success => 'Success',
-        StatusTone.warning => 'Warning',
-        StatusTone.danger => 'Error',
-        StatusTone.info => 'Info',
-        StatusTone.neutral => 'Status',
+        StatusTone.success => tr('Success'),
+        StatusTone.warning => tr('Warning'),
+        StatusTone.danger => tr('Error'),
+        StatusTone.info => tr('Info'),
+        StatusTone.neutral => tr('Status'),
       };
 
   /// Contrasting foreground/container pairs from the ambient [ColorScheme].

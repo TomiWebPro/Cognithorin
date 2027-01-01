@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../reuseable_widgets/empty_state.dart';
 import '../reuseable_widgets/error_with_retry.dart';
 import '../reuseable_widgets/loading_indicator.dart';
@@ -67,7 +68,7 @@ class MemoryPane extends StatelessWidget {
     final theme = Theme.of(context);
     return Semantics(
       container: true,
-      label: 'Memory pane, read only',
+      label: tr('Memory pane, read only'),
       child: Card(
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.md),
@@ -83,9 +84,9 @@ class MemoryPane extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Memory', style: theme.textTheme.titleSmall),
+                        Text(tr('Memory'), style: theme.textTheme.titleSmall),
                         Text(
-                          'Notes, diary and past actions — backend excerpts only',
+                          tr('Notes, diary and past actions — backend excerpts only'),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
@@ -97,40 +98,40 @@ class MemoryPane extends StatelessWidget {
               ),
               const SizedBox(height: AppSpacing.sm),
               _MemorySection(
-                label: 'Persisted notes',
+                label: tr('Persisted notes'),
                 loading: notesLoading,
-                loadingLabel: 'Loading notes…',
+                loadingLabel: tr('Loading notes…'),
                 error: notesError,
                 onRetry: onRetryNotes,
                 isEmpty: notes.isEmpty,
-                emptyTitle: 'No notes',
-                emptyMessage: 'The agent has no persisted notes.',
+                emptyTitle: tr('No notes'),
+                emptyMessage: tr('The agent has no persisted notes.'),
                 emptyIcon: Icons.sticky_note_2_outlined,
                 rows: notes.map(_NoteRow.new).toList(growable: false),
               ),
               const SizedBox(height: AppSpacing.md),
               _MemorySection(
-                label: 'Diary',
+                label: tr('Diary'),
                 loading: diaryLoading,
-                loadingLabel: 'Loading diary…',
+                loadingLabel: tr('Loading diary…'),
                 error: diaryError,
                 onRetry: onRetryDiary,
                 isEmpty: diary.isEmpty,
-                emptyTitle: 'No diary entries',
-                emptyMessage: 'The agent has not written a diary entry yet.',
+                emptyTitle: tr('No diary entries'),
+                emptyMessage: tr('The agent has not written a diary entry yet.'),
                 emptyIcon: Icons.menu_book_outlined,
                 rows: diary.map(_DiaryRow.new).toList(growable: false),
               ),
               const SizedBox(height: AppSpacing.md),
               _MemorySection(
-                label: 'Past actions',
+                label: tr('Past actions'),
                 loading: pastActionsLoading,
-                loadingLabel: 'Loading past actions…',
+                loadingLabel: tr('Loading past actions…'),
                 error: pastActionsError,
                 onRetry: onRetryPastActions,
                 isEmpty: pastActions.isEmpty,
-                emptyTitle: 'No past actions',
-                emptyMessage: 'The backend has not reported any past actions.',
+                emptyTitle: tr('No past actions'),
+                emptyMessage: tr('The backend has not reported any past actions.'),
                 emptyIcon: Icons.history_outlined,
                 rows: pastActions.map(_PastActionRow.new).toList(growable: false),
               ),
@@ -203,11 +204,10 @@ class _NoteRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final title = note.title.trim().isEmpty ? 'Untitled note' : note.title;
+    final title = note.title.trim().isEmpty ? tr('Untitled note') : note.title;
     return Semantics(
       container: true,
-      label: 'Note $title, ${note.content}, '
-          '${note.interactionCount} of ${note.maxInteractions} interactions, read only',
+      label: tr('Note {0}, {1}, {2} of {3} interactions, read only', [title, note.content, note.interactionCount, note.maxInteractions]),
       child: ListTile(
         dense: true,
         contentPadding: EdgeInsets.zero,
@@ -217,9 +217,7 @@ class _NoteRow extends StatelessWidget {
         ),
         title: Text(title, style: theme.textTheme.bodyMedium),
         subtitle: Text(
-          '${note.content}  ·  '
-          '${note.interactionCount}/${note.maxInteractions} interactions'
-          '${note.updatedAt == null ? '' : '  ·  ${AppTimeFormat.serverTime(note.updatedAt)}'}',
+          tr('{0}  ·  {1}/{2} interactions{3}', [note.content, note.interactionCount, note.maxInteractions, note.updatedAt == null ? '' : '  ·  ${AppTimeFormat.serverTime(note.updatedAt)}']),
           maxLines: 3,
           overflow: TextOverflow.ellipsis,
           style: theme.textTheme.bodySmall?.copyWith(
@@ -240,10 +238,10 @@ class _DiaryRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final date = entry.date.trim().isEmpty ? 'Undated' : entry.date;
+    final date = entry.date.trim().isEmpty ? tr('Undated') : entry.date;
     return Semantics(
       container: true,
-      label: 'Diary entry for $date, ${entry.content}, read only',
+      label: tr('Diary entry for {0}, {1}, read only', [date, entry.content]),
       child: ListTile(
         dense: true,
         contentPadding: EdgeInsets.zero,
@@ -279,12 +277,11 @@ class _PastActionRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final summary = action.summary.trim().isEmpty
-        ? (action.role.trim().isEmpty ? 'Action' : action.role)
+        ? (action.role.trim().isEmpty ? tr('Action') : tr(action.role))
         : action.summary;
     return Semantics(
       container: true,
-      label: 'Past action, role ${action.role}, $summary, '
-          '${action.content}, backend-truncated excerpt, read only',
+      label: tr('Past action, role {0}, {1}, {2}, backend-truncated excerpt, read only', [tr(action.role), summary, action.content]),
       child: ListTile(
         dense: true,
         contentPadding: EdgeInsets.zero,
@@ -294,9 +291,7 @@ class _PastActionRow extends StatelessWidget {
         ),
         title: Text(summary, style: theme.textTheme.bodyMedium),
         subtitle: Text(
-          '${action.role}${action.createdAt == null ? '' : '  ·  ${AppTimeFormat.serverTime(action.createdAt)}'}'
-          '  ·  truncated by backend'
-          '${action.content.trim().isEmpty ? '' : '\n${action.content}'}',
+          tr('{0}{1}  ·  truncated by backend{2}', [tr(action.role), action.createdAt == null ? '' : '  ·  ${AppTimeFormat.serverTime(action.createdAt)}', action.content.trim().isEmpty ? '' : '\n${action.content}']),
           maxLines: 4,
           overflow: TextOverflow.ellipsis,
           style: theme.textTheme.bodySmall?.copyWith(

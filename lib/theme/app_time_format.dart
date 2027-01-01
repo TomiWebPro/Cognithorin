@@ -1,3 +1,5 @@
+import '../l10n/l10n.dart';
+
 /// Shared presentation format for ISO-8601 timestamps returned by the backend.
 ///
 /// The backend's `BackendInfo.timestamp` (and the dashboard's `lastUpdated`)
@@ -14,9 +16,9 @@
 /// It parses the components directly from the ISO-8601 text rather than calling
 /// `DateTime.parse`, so the wall-clock time and zone the backend sent are shown
 /// unchanged — no device-local-time conversion that would make the same server
-/// time read differently on two devices. The month name is fixed English so the
-/// format is stable across device locales, and an unparseable or empty value
-/// yields a neutral placeholder instead of echoing a raw technical string.
+/// time read differently on two devices. The date is written the way the app's
+/// language writes it, and an unparseable or empty value yields a neutral
+/// placeholder instead of echoing a raw technical string.
 abstract final class AppTimeFormat {
   /// Neutral value shown when there is no usable timestamp. Matches the empty
   /// placeholder used by the other shared value widgets.
@@ -31,6 +33,11 @@ abstract final class AppTimeFormat {
   static const List<String> _months = <String>[
     'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
     'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+  ];
+
+  static const List<String> _monthsDe = <String>[
+    'Jan.', 'Feb.', 'März', 'Apr.', 'Mai', 'Juni',
+    'Juli', 'Aug.', 'Sept.', 'Okt.', 'Nov.', 'Dez.',
   ];
 
   /// Formats a backend ISO-8601 [raw] timestamp as e.g.
@@ -65,8 +72,13 @@ abstract final class AppTimeFormat {
         '${seconds == null ? '' : ':${seconds.padLeft(2, '0')}'}';
     final zone = _zoneLabel(offset);
     final suffix = zone.isEmpty ? '' : ' $zone';
-    return '${day.toString().padLeft(2, '0')} '
-        '${_months[month - 1]} $year, $time$suffix';
+    final date = switch (AppLanguageChoice.instance.current) {
+      AppLanguage.english =>
+        '${day.toString().padLeft(2, '0')} ${_months[month - 1]} $year,',
+      AppLanguage.german => '$day. ${_monthsDe[month - 1]} $year,',
+      AppLanguage.chinese || AppLanguage.japanese => '$year年$month月$day日',
+    };
+    return '$date $time$suffix';
   }
 
   /// Renders an explicit ISO zone offset as a short, readable suffix. An

@@ -7,6 +7,7 @@
 /// is deleted and re-enabling can restore them after backend revalidation.
 library;
 
+import '../../l10n/l10n.dart';
 import 'agent_settings_schema.dart';
 
 /// The only keys `PUT /agents/{agent_id}` actually forwards to the agent
@@ -41,17 +42,17 @@ enum ReadOnlyReason {
 
 extension ReadOnlyReasonLabel on ReadOnlyReason {
   String get label => switch (this) {
-        ReadOnlyReason.derived => 'Derived — cannot be edited',
+        ReadOnlyReason.derived => tr('Derived — cannot be edited'),
         ReadOnlyReason.runtimeOverride =>
-          'Runtime override — read-only (not persisted)',
-        ReadOnlyReason.locked => 'Locked by policy',
-        ReadOnlyReason.inactiveApp => 'Inactive app — does not apply',
-        ReadOnlyReason.appScoped => 'App setting — no write route yet',
-        ReadOnlyReason.backendIgnored => 'Read-only — backend ignores this field',
-        ReadOnlyReason.unsupportedType => 'Read-only — unsupported field type',
-        ReadOnlyReason.unsupportedScope => 'Read-only — unsupported section scope',
-        ReadOnlyReason.legacyValue => 'Preserved legacy value — no longer in schema',
-        ReadOnlyReason.neverApplies => 'Read-only — never applies',
+          tr('Runtime override — read-only (not persisted)'),
+        ReadOnlyReason.locked => tr('Locked by policy'),
+        ReadOnlyReason.inactiveApp => tr('Inactive app — does not apply'),
+        ReadOnlyReason.appScoped => tr('App setting — no write route yet'),
+        ReadOnlyReason.backendIgnored => tr('Read-only — backend ignores this field'),
+        ReadOnlyReason.unsupportedType => tr('Read-only — unsupported field type'),
+        ReadOnlyReason.unsupportedScope => tr('Read-only — unsupported section scope'),
+        ReadOnlyReason.legacyValue => tr('Preserved legacy value — no longer in schema'),
+        ReadOnlyReason.neverApplies => tr('Read-only — never applies'),
       };
 }
 

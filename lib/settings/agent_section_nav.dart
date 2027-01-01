@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
+
 /// A compact, reusable row of chips that jumps between one agent's data views
 /// (Apps / Notes / Diary / Alarms tabs and the Context / Runtime / Stats
 /// dialogs).
@@ -48,7 +50,10 @@ class AgentSectionNav extends StatelessWidget {
           for (final section in _sections)
             FilterChip(
               avatar: Icon(section.icon, size: 14),
-              label: Text(section.label, style: const TextStyle(fontSize: 12)),
+              label: Text(
+                tr(section.label),
+                style: const TextStyle(fontSize: 12),
+              ),
               selected: section.key == current,
               visualDensity: VisualDensity.compact,
               onSelected: section.key == current

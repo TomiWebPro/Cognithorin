@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../theme/theme.dart';
 import 'status_indicator.dart';
 
@@ -149,7 +150,7 @@ class AppActionChip extends StatelessWidget {
 /// lost by dropping the false state word and nothing is conveyed by colour
 /// alone.
 String? _actionToneCue(StatusTone? tone) => switch (tone) {
-      StatusTone.danger || StatusTone.warning => 'Warning',
+      StatusTone.danger || StatusTone.warning => tr('Warning'),
       _ => null,
     };
 

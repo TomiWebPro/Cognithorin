@@ -1,3 +1,4 @@
+import '../../l10n/l10n.dart';
 import '../../services/api_service/models.dart';
 
 /// The truthful, backend-observable impact of uninstalling one installation.
@@ -30,23 +31,22 @@ class UninstallImpact {
   /// One honest sentence describing what is known before uninstalling.
   String get summary {
     final tabs = !tabsRead
-        ? 'Open tabs could not be checked'
+        ? tr('Open tabs could not be checked')
         : tabCount == 0
-            ? 'No open tabs for this app'
+            ? tr('No open tabs for this app')
             : tabCount == 1
-                ? '1 open tab for this app'
-                : '$tabCount open tabs for this app';
+                ? tr('1 open tab for this app')
+                : tr('{0} open tabs for this app', [tabCount]);
     final config = hasConfiguration
-        ? 'the stored configuration will be removed'
-        : 'no configuration is stored for this installation';
+        ? tr('the stored configuration will be removed')
+        : tr('no configuration is stored for this installation');
     return '$tabs; $config.';
   }
 
   /// The backend offers no retention choice; say so rather than rendering a
   /// "keep tabs" or "export config" button that could never succeed.
-  static const String retentionNotice =
-      'This backend offers no retention choice: open tabs and configuration '
-      'cannot be kept or exported through uninstall. History remains.';
+  static String get retentionNotice =>
+      tr('This backend offers no retention choice: open tabs and configuration cannot be kept or exported through uninstall. History remains.');
 }
 
 /// Derive [UninstallImpact] from the installation and the agent's typed tab

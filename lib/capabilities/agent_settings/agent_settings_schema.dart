@@ -7,6 +7,8 @@
 /// app sections are recognised only by their declared `scope: app` / `app_id`.
 library;
 
+import '../../l10n/l10n.dart';
+
 /// Where a settings field is declared. Core keys are reserved by the backend;
 /// app keys are namespaced as `app.<plugin_id>.<key>`.
 ///
@@ -313,7 +315,7 @@ class ResolvedSettingsField {
   /// "Not set" just because the value is null.
   String get displayValue {
     final current = value;
-    if (type == 'secret') return isSet ? 'Set' : 'Not set';
+    if (type == 'secret') return isSet ? tr('Set') : tr('Not set');
     if (current == null) return '-';
     // An `enum` field carries backend-declared `{value,label}` options
     // (CAPABILITY_PLUGIN_API.md §5.1). The editable dropdown uses those labels,
@@ -328,7 +330,7 @@ class ResolvedSettingsField {
       final option = optionForValue();
       if (option != null) return option.label;
     }
-    if (current is bool) return current ? 'On' : 'Off';
+    if (current is bool) return current ? tr('On') : tr('Off');
     if (current is List) return current.join(', ');
     return current.toString();
   }
@@ -399,13 +401,13 @@ class SettingsSection {
   String get inactiveExplanation {
     if (isActive) return '';
     return switch (state) {
-      'disabled' => 'disabled — excluded from the agent context',
-      'needs_configuration' => 'needs configuration — settings must be valid first',
-      'unavailable' => 'unavailable — source missing or incompatible',
-      'updating' => 'updating — manifest reconciling',
-      'quarantined' => 'quarantined — not executable',
-      'error' => 'error — not executable',
-      _ => 'inactive: $state',
+      'disabled' => tr('disabled — excluded from the agent context'),
+      'needs_configuration' => tr('needs configuration — settings must be valid first'),
+      'unavailable' => tr('unavailable — source missing or incompatible'),
+      'updating' => tr('updating — manifest reconciling'),
+      'quarantined' => tr('quarantined — not executable'),
+      'error' => tr('error — not executable'),
+      _ => tr('inactive: {0}', [state]),
     };
   }
 

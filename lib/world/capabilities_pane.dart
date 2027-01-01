@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../reuseable_widgets/empty_state.dart';
 import '../reuseable_widgets/error_with_retry.dart';
 import '../reuseable_widgets/loading_indicator.dart';
@@ -86,16 +87,16 @@ class StoredConfigView {
     try {
       decoded = jsonDecode(raw);
     } catch (_) {
-      return const StoredConfigView._(
+      return StoredConfigView._(
         present: true,
-        error: 'malformed JSON',
+        error: tr('malformed JSON'),
         entries: <StoredConfigEntry>[],
       );
     }
     if (decoded is! Map) {
-      return const StoredConfigView._(
+      return StoredConfigView._(
         present: true,
-        error: 'not a JSON object',
+        error: tr('not a JSON object'),
         entries: <StoredConfigEntry>[],
       );
     }
@@ -158,7 +159,7 @@ class CapabilitiesPane extends StatelessWidget {
     final theme = Theme.of(context);
     return Semantics(
       container: true,
-      label: 'Installed capabilities pane, read only',
+      label: tr('Installed capabilities pane, read only'),
       child: Card(
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.md),
@@ -174,10 +175,10 @@ class CapabilitiesPane extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Installed Capabilities',
+                        Text(tr('Installed Capabilities'),
                             style: theme.textTheme.titleSmall),
                         Text(
-                          'Backend installations and catalog hints — no controls',
+                          tr('Backend installations and catalog hints — no controls'),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
@@ -189,13 +190,13 @@ class CapabilitiesPane extends StatelessWidget {
               ),
               const SizedBox(height: AppSpacing.sm),
               if (installedLoading)
-                const LoadingIndicator.small(label: 'Loading installed apps…')
+                LoadingIndicator.small(label: tr('Loading installed apps…'))
               else if (installedError != null)
                 ErrorWithRetry(message: installedError!, onRetry: onRetryInstalled)
               else if (installedApps.isEmpty)
-                const EmptyState(
-                  title: 'No installed apps',
-                  message: 'This agent has no installed capabilities.',
+                EmptyState(
+                  title: tr('No installed apps'),
+                  message: tr('This agent has no installed capabilities.'),
                   icon: Icons.apps_outlined,
                 )
               else ...[
@@ -219,7 +220,7 @@ class CapabilitiesPane extends StatelessWidget {
               // is empty or failed, so one snapshot cannot hide the other's
               // error.
               if (catalogLoading)
-                const LoadingIndicator.small(label: 'Loading app catalog…')
+                LoadingIndicator.small(label: tr('Loading app catalog…'))
               else if (catalogError != null)
                 ErrorWithRetry(message: catalogError!, onRetry: onRetryCatalog),
               const SizedBox(height: AppSpacing.sm),
@@ -244,7 +245,7 @@ class _EnabledSummary extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final enabled = apps.where((a) => a.isEnabled).length;
-    final text = '$enabled of ${apps.length} installed apps enabled';
+    final text = tr('{0} of {1} installed apps enabled', [enabled, apps.length]);
     return Semantics(
       container: true,
       label: text,
@@ -280,27 +281,26 @@ class _InstalledAppRow extends StatelessWidget {
     final label = (catalog != null && catalog!.name.trim().isNotEmpty)
         ? catalog!.name
         : appId;
-    final state = installation.isEnabled ? 'Enabled' : 'Disabled';
+    final state = installation.isEnabled ? tr('Enabled') : tr('Disabled');
     final installed = installation.installedAt == null
-        ? 'install date not reported'
-        : 'installed ${AppTimeFormat.serverTime(installation.installedAt)}';
+        ? tr('install date not reported')
+        : tr('installed {0}', [AppTimeFormat.serverTime(installation.installedAt)]);
 
     final hints = <String>[];
     if (!catalogReady) {
-      hints.add('Catalog metadata unavailable');
+      hints.add(tr('Catalog metadata unavailable'));
     } else if (catalog == null) {
-      hints.add('No catalog record — source missing');
+      hints.add(tr('No catalog record — source missing'));
     } else {
-      if (!catalog!.isAvailable) hints.add('Unavailable in catalog');
-      hints.add('Confirmation: ${catalog!.requiresConfirmation ? 'required' : 'not required'}');
-      hints.add('Timeout: ${catalog!.timeoutSeconds}s (manifest hint)');
+      if (!catalog!.isAvailable) hints.add(tr('Unavailable in catalog'));
+      hints.add(tr('Confirmation: {0}', [catalog!.requiresConfirmation ? 'required' : tr('not required')]));
+      hints.add(tr('Timeout: {0}s (manifest hint)', [catalog!.timeoutSeconds]));
     }
     final hintText = hints.join('  ·  ');
 
     return Semantics(
       container: true,
-      label: 'Installed app $label, app id $appId, $state, '
-          '${hints.join(', ')}, $installed, read only',
+      label: tr('Installed app {0}, app id {1}, {2}, {3}, {4}, read only', [label, appId, state, hints.join(', '), installed]),
       child: ListTile(
         dense: true,
         contentPadding: EdgeInsets.zero,
@@ -316,7 +316,7 @@ class _InstalledAppRow extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'App: $appId  ·  $installed',
+              tr('App: {0}  ·  {1}', [appId, installed]),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
@@ -391,9 +391,9 @@ class _DeclaredSettings extends StatelessWidget {
     final parts = <String>[field.type];
     if (field.required) parts.add('required');
     final value = field.defaultValue;
-    if (value != null) parts.add('default: ${_clampText(value)}');
+    if (value != null) parts.add(tr('default: {0}', [_clampText(value)]));
     if (field.enumValues.isNotEmpty) {
-      parts.add('options: ${_clampText(field.enumValues.join(', '), 60)}');
+      parts.add(tr('options: {0}', [_clampText(field.enumValues.join(', '), 60)]));
     }
     return '${labelFor(field)} (${parts.join(' · ')})';
   }
@@ -406,23 +406,22 @@ class _DeclaredSettings extends StatelessWidget {
     );
     return Semantics(
       container: true,
-      label: 'Declared settings, read only',
+      label: tr('Declared settings, read only'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (loading)
-            Text('Loading declared settings…', style: style)
+            Text(tr('Loading declared settings…'), style: style)
           else if (error != null)
-            Text('Declared settings unavailable: $error', style: style)
+            Text(tr('Declared settings unavailable: {0}', [error]), style: style)
           else if (schema == null || schema!.fields.isEmpty)
-            Text('No config fields declared by this app.', style: style)
+            Text(tr('No config fields declared by this app.'), style: style)
           else ...[
-            Text('Declared settings:', style: style),
+            Text(tr('Declared settings:'), style: style),
             ...schema!.fields.map(
               (field) => Semantics(
                 container: true,
-                label: 'Declared setting ${labelFor(field)}, '
-                    '${summaryFor(field)}, read only',
+                label: tr('Declared setting {0}, {1}, read only', [labelFor(field), summaryFor(field)]),
                 child: Text('· ${summaryFor(field)}', style: style),
               ),
             ),
@@ -466,7 +465,7 @@ class _StoredConfig extends StatelessWidget {
     final field = _fieldFor(entry.key);
     final isSecret = field != null && field.type.toLowerCase() == 'secret';
     if (isSecret) {
-      return value == null ? 'not set' : 'set (value hidden)';
+      return value == null ? tr('not set') : tr('set (value hidden)');
     }
     if (value == null) return 'null';
     return _clampText(value);
@@ -485,21 +484,20 @@ class _StoredConfig extends StatelessWidget {
 
     return Semantics(
       container: true,
-      label: 'Stored configuration, read only',
+      label: tr('Stored configuration, read only'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (view.error != null)
-            Text('Stored config unreadable: ${view.error}.', style: style)
+            Text(tr('Stored config unreadable: {0}.', [view.error]), style: style)
           else if (view.entries.isEmpty)
-            Text('Stored config: no values saved.', style: style)
+            Text(tr('Stored config: no values saved.'), style: style)
           else ...[
-            Text('Stored config:', style: style),
+            Text(tr('Stored config:'), style: style),
             ...view.entries.map(
               (entry) => Semantics(
                 container: true,
-                label: 'Stored setting ${_labelFor(entry.key)}: '
-                    '${_valueFor(entry)}, read only',
+                label: tr('Stored setting {0}: {1}, read only', [_labelFor(entry.key), _valueFor(entry)]),
                 child: Text(
                   '· ${_labelFor(entry.key)}: ${_valueFor(entry)}',
                   style: style,
@@ -523,19 +521,16 @@ class _PermissionLimits extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final notices = <String>[
-      'Available above: a confirmation requirement, an execution timeout, the '
-      'manifest-declared config fields and this agent\'s stored config values.',
-      'Resolved effective settings (source, lock and validation state, apply '
-      'timing) and permission scopes — working roots, allowed hosts, process / '
-      'network scope and output limits — unavailable: no backend permission API.',
+      tr("Available above: a confirmation requirement, an execution timeout, the manifest-declared config fields and this agent's stored config values."),
+      tr('Resolved effective settings (source, lock and validation state, apply timing) and permission scopes — working roots, allowed hosts, process / network scope and output limits — unavailable: no backend permission API.'),
     ];
     return Semantics(
       container: true,
-      label: 'Permissions: catalog hints only, effective scopes unavailable',
+      label: tr('Permissions: catalog hints only, effective scopes unavailable'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Permissions', style: theme.textTheme.labelLarge),
+          Text(tr('Permissions'), style: theme.textTheme.labelLarge),
           const SizedBox(height: AppSpacing.xs),
           ...notices.map(
             (text) => Padding(

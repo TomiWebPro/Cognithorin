@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_look.dart';
+import '../theme/look_tag.dart';
 import '../theme/theme.dart';
 import 'status_indicator.dart';
 
@@ -109,6 +111,10 @@ class SettingsSwitch extends StatelessWidget {
     final activeStyle = activeTone?.style(colors);
     final activeThumb = activeStyle?.dot ?? colors.primary;
     final activeTrack = activeStyle?.container ?? colors.primaryContainer;
+    // The Apple look has one switch everywhere; leave its colours to the theme.
+    final themed =
+        activeTone == null &&
+        LookTag.of(context) == AppLook.appleDefault;
 
     return MergeSemantics(
       // Make the entire row tappable, not just the Switch thumb: the visible
@@ -165,8 +171,8 @@ class SettingsSwitch extends StatelessWidget {
               Switch(
                 value: value,
                 onChanged: onChanged,
-                activeThumbColor: activeThumb,
-                activeTrackColor: activeTrack,
+                activeThumbColor: themed ? null : activeThumb,
+                activeTrackColor: themed ? null : activeTrack,
                 // Deliberately no `shrinkWrap`: the default padded target is
                 // >= 48dp, which is required for an interactive toggle.
               ),

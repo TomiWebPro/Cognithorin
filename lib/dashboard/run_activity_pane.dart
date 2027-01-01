@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
+import '../l10n/l10n.dart';
 import '../reuseable_widgets/error_with_retry.dart';
 import '../services/api_service/api_client.dart';
 import '../services/api_service/run_service.dart';
@@ -65,16 +66,16 @@ class _RunActivityPaneState extends State<RunActivityPane> {
     final run = _activeRun;
     final isRunning = run != null && !run.isTerminal;
     final status = run == null
-        ? 'No run yet'
+        ? tr('No run yet')
         : switch (run.status) {
-            'running' when run.cancelRequested => 'Stopping',
-            'running' => 'Running',
-            'completed' => 'Completed',
-            'cancelled' => 'Cancelled',
-            'failed' => 'Failed',
-            'timeout' => 'Timed out',
-            'budget' => 'Token budget reached',
-            'max_turns' => 'Turn limit reached',
+            'running' when run.cancelRequested => tr('Stopping'),
+            'running' => tr('Running'),
+            'completed' => tr('Completed'),
+            'cancelled' => tr('Cancelled'),
+            'failed' => tr('Failed'),
+            'timeout' => tr('Timed out'),
+            'budget' => tr('Token budget reached'),
+            'max_turns' => tr('Turn limit reached'),
             _ => run.status.replaceAll('_', ' '),
           };
     final colors = theme.colorScheme;
@@ -91,7 +92,7 @@ class _RunActivityPaneState extends State<RunActivityPane> {
         : colors.onSurfaceVariant;
     return _RunSection(
       icon: Icons.sensors,
-      title: 'Run activity',
+      title: tr('Run activity'),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -146,8 +147,8 @@ class _RunActivityPaneState extends State<RunActivityPane> {
                       icon: const Icon(Icons.stop, size: 18),
                       label: Text(
                         run.cancelRequested
-                            ? 'Cancellation requested'
-                            : 'Cancel run',
+                            ? tr('Cancellation requested')
+                            : tr('Cancel run'),
                       ),
                       style: _buttonStyle,
                     ),
@@ -165,7 +166,7 @@ class _RunActivityPaneState extends State<RunActivityPane> {
           ],
           if (_runEvents.isNotEmpty) ...[
             const SizedBox(height: 14),
-            Text('Timeline', style: theme.textTheme.titleSmall),
+            Text(tr('Timeline'), style: theme.textTheme.titleSmall),
             const SizedBox(height: 4),
             for (final event in _runEvents.reversed.take(_visibleRunEvents))
               _runEventTile(theme, event),
@@ -176,13 +177,13 @@ class _RunActivityPaneState extends State<RunActivityPane> {
                   onPressed: () => setState(() => _visibleRunEvents += 12),
                   icon: const Icon(Icons.expand_more),
                   label: Text(
-                    'Show older events (${_runEvents.length - _visibleRunEvents})',
+                    tr('Show older events ({0})', [_runEvents.length - _visibleRunEvents]),
                   ),
                 ),
               ),
           ] else if (isRunning && _runObservationError == null) ...[
             const SizedBox(height: 10),
-            const Text('Waiting for the first run event.'),
+            Text(tr('Waiting for the first run event.')),
           ],
           if (!isRunning && !_showGoalForm)
             Align(
@@ -190,7 +191,7 @@ class _RunActivityPaneState extends State<RunActivityPane> {
               child: TextButton.icon(
                 onPressed: () => setState(() => _showGoalForm = true),
                 icon: const Icon(Icons.play_arrow, size: 18),
-                label: const Text('Run a goal'),
+                label: Text(tr('Run a goal')),
                 style: _buttonStyle,
               ),
             ),
@@ -208,9 +209,9 @@ class _RunActivityPaneState extends State<RunActivityPane> {
               enabled: !_startingRun,
               minLines: 1,
               maxLines: 3,
-              decoration: const InputDecoration(
-                labelText: 'Goal for this agent',
-                hintText: 'Summarise the open tabs',
+              decoration: InputDecoration(
+                labelText: tr('Goal for this agent'),
+                hintText: tr('Summarise the open tabs'),
                 border: OutlineInputBorder(),
               ),
             ),
@@ -225,7 +226,7 @@ class _RunActivityPaneState extends State<RunActivityPane> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.play_arrow, size: 18),
-                label: Text(_startingRun ? 'Starting…' : 'Start run'),
+                label: Text(_startingRun ? tr('Starting…') : tr('Start run')),
                 style: _buttonStyle,
               ),
             ),
@@ -246,17 +247,17 @@ class _RunActivityPaneState extends State<RunActivityPane> {
         : const <String, dynamic>{};
     final type = event['type'];
     final (label, icon) = switch (type) {
-      'run_started' => ('Run started', Icons.play_circle_outline),
-      'run_ended' => ('Run ended', Icons.flag_outlined),
-      'turn_started' => ('Turn started', Icons.arrow_forward),
-      'turn_ended' => ('Turn ended', Icons.check_circle_outline),
-      'inference_started' => ('Inference started', Icons.psychology_outlined),
-      'inference_finished' => ('Inference finished', Icons.psychology_outlined),
-      'tool_finished' => ('Tool finished', Icons.build_outlined),
-      'cancelled' => ('Run cancelled', Icons.stop_circle_outlined),
-      'error' => ('Run error', Icons.error_outline),
+      'run_started' => (tr('Run started'), Icons.play_circle_outline),
+      'run_ended' => (tr('Run ended'), Icons.flag_outlined),
+      'turn_started' => (tr('Turn started'), Icons.arrow_forward),
+      'turn_ended' => (tr('Turn ended'), Icons.check_circle_outline),
+      'inference_started' => (tr('Inference started'), Icons.psychology_outlined),
+      'inference_finished' => (tr('Inference finished'), Icons.psychology_outlined),
+      'tool_finished' => (tr('Tool finished'), Icons.build_outlined),
+      'cancelled' => (tr('Run cancelled'), Icons.stop_circle_outlined),
+      'error' => (tr('Run error'), Icons.error_outline),
       _ => (
-        type?.toString().replaceAll('_', ' ') ?? 'Run event',
+        type?.toString().replaceAll('_', ' ') ?? tr('Run event'),
         Icons.circle_outlined,
       ),
     };
@@ -269,12 +270,12 @@ class _RunActivityPaneState extends State<RunActivityPane> {
             isUtc: true,
           ).toIso8601String(),
         ),
-      if (data['turn'] case final int turn) 'Turn $turn',
+      if (data['turn'] case final int turn) tr('Turn {0}', [turn]),
       for (final key in ['provider', 'model', 'app_id', 'status'])
         if (data[key] case final String value when value.isNotEmpty)
           value.replaceAll('_', ' '),
-      if (data['output_tokens'] case final int tokens) '$tokens output tokens',
-      if (data['ok'] == false) 'Failed',
+      if (data['output_tokens'] case final int tokens) tr('{0} output tokens', [tokens]),
+      if (data['ok'] == false) tr('Failed'),
     ];
     return ExpansionTile(
       key: ValueKey(event['seq']),
@@ -365,7 +366,7 @@ class _RunActivityPaneState extends State<RunActivityPane> {
         setState(
           () => _runObservationError = humanErrorCopy(
             error,
-            context: 'Run activity',
+            context: tr('Run activity'),
           ),
         );
       }
@@ -390,7 +391,7 @@ class _RunActivityPaneState extends State<RunActivityPane> {
     if (_startingRun || (_activeRun != null && !_activeRun!.isTerminal)) return;
     final goal = _goalController.text.trim();
     if (goal.isEmpty) {
-      setState(() => _runError = 'Enter a goal for the agent to run.');
+      setState(() => _runError = tr('Enter a goal for the agent to run.'));
       return;
     }
     setState(() {

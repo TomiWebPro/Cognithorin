@@ -31,6 +31,7 @@ class _ActivityClient extends ApiClient {
     String path, {
     required int afterSeq,
     required http.Client client,
+    bool follow = true,
   }) async* {
     for (var seq = 1; seq <= 8; seq++) {
       yield {

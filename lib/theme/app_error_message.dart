@@ -16,9 +16,11 @@
 /// `'Could not save note: ${AppErrorMessage.friendly(e)}'`.
 library;
 
+import '../l10n/l10n.dart';
+
 abstract final class AppErrorMessage {
   /// Neutral wording when an error carries no useful, safe-to-show message.
-  static const String generic = 'Something went wrong. Please try again.';
+  static String get generic => tr('Something went wrong. Please try again.');
 
   /// Converts [error] into a short, friendly, user-facing message.
   ///
@@ -39,15 +41,14 @@ abstract final class AppErrorMessage {
       'certificate',
       'ssl',
     ])) {
-      return 'Could not establish a secure connection. Check the server address '
-          'and try again.';
+      return tr('Could not establish a secure connection. Check the server address and try again.');
     }
 
     if (_containsAny(lower, const <String>[
       'timeoutexception',
       'timeout',
     ])) {
-      return 'The request took too long. Please try again.';
+      return tr('The request took too long. Please try again.');
     }
 
     // Reachability failures: socket errors, failed DNS lookups, the `http`
@@ -61,7 +62,7 @@ abstract final class AppErrorMessage {
       'clientexception',
       'network query failed',
     ])) {
-      return 'Could not reach the server. Check your connection and try again.';
+      return tr('Could not reach the server. Check your connection and try again.');
     }
 
     // Malformed values / JSON: often user input (a port, URL or passkey), so the
@@ -111,8 +112,7 @@ abstract final class AppErrorMessage {
       'invalid port',
       'invalid host',
     ])) {
-      return 'A value was not in the expected format. Please check it and try '
-          'again.';
+      return tr('A value was not in the expected format. Please check it and try again.');
     }
 
     // A bare connection URL such as `http://host:404/path` or
@@ -133,8 +133,7 @@ abstract final class AppErrorMessage {
     // with a numeric port, and must keep their real status wording byte-for-
     // byte (the status branch further down).
     if (_hasStatusLookingUrlPort(lower)) {
-      return 'A value was not in the expected format. Please check it and try '
-          'again.';
+      return tr('A value was not in the expected format. Please check it and try again.');
     }
 
     // A real Dart `TypeError` (a cast/type mismatch, e.g. `note['id'] as
@@ -267,14 +266,14 @@ abstract final class AppErrorMessage {
   }
 
   static String _statusMessage(int status) => switch (status) {
-        400 => 'The request was not valid. Please check it and try again.',
+        400 => tr('The request was not valid. Please check it and try again.'),
         401 || 403 =>
-          'You are not authorised for this action. Please sign in again.',
-        404 => 'The requested item could not be found.',
+          tr('You are not authorised for this action. Please sign in again.'),
+        404 => tr('The requested item could not be found.'),
         408 || 429 =>
-          'The request could not be completed right now. Please try again.',
-        >= 500 => 'The server had a problem. Please try again shortly.',
-        _ => 'The request could not be completed. Please try again.',
+          tr('The request could not be completed right now. Please try again.'),
+        >= 500 => tr('The server had a problem. Please try again shortly.'),
+        _ => tr('The request could not be completed. Please try again.'),
       };
 
   /// Matches a leading exception or error type label such as `Exception: `,

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../theme/theme.dart';
 import 'state_view.dart';
 
@@ -61,7 +62,7 @@ class ErrorWithRetry extends StatelessWidget {
           const SizedBox(height: AppSpacing.actionGap),
           FilledButton.icon(
             icon: const Icon(Icons.refresh),
-            label: Text(retryLabel),
+            label: Text(tr(retryLabel)),
             onPressed: onRetry,
             // Material 3 buttons default to 40dp; keep a 48dp minimum
             // tap target so the primary recovery action is reachable.

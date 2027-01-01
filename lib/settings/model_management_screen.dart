@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../l10n/l10n.dart';
 import '../services/api_service/models.dart';
 import '../services/api_service/provider_service.dart';
 import 'test_result_format.dart';
@@ -67,15 +68,15 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
       final name = entry.labelCtrl.text.trim();
       final id = entry.valueCtrl.text.trim();
       if (name.isEmpty) {
-        _showError('Every model needs a name');
+        _showError(tr('Every model needs a name'));
         return;
       }
       if (id.isEmpty) {
-        _showError('Model "$name" needs a model ID');
+        _showError(tr('Model "{0}" needs a model ID', [name]));
         return;
       }
       if (models.containsKey(name)) {
-        _showError('Duplicate model name "$name"');
+        _showError(tr('Duplicate model name "{0}"', [name]));
         return;
       }
       models[name] = id;
@@ -169,7 +170,7 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
       // Save writes it, so probing it here is a guaranteed 400 ("Model ... not
       // found") for a model the user can plainly see in the list. The button is
       // disabled for these rows; keep this guard for callers that bypass it.
-      _showError('Save this model before testing it');
+      _showError(tr('Save this model before testing it'));
       return;
     }
     // POST /providers/{name}/test-model/{model} is not read-only: it persists
@@ -225,18 +226,18 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(available ? 'Model OK' : 'Model failed'),
+            Text(available ? tr('Model OK') : tr('Model failed')),
             // POST /providers/{name}/test-model/{model} reports when the backend
             // last probed this model. Surface it alongside the other diagnostics
             // so a cached health-check value is not read as a fresh measurement,
             // matching the provider-level test dialogs.
             if (result['last_checked'] != null &&
                 result['last_checked'].toString().isNotEmpty)
-              Text('Last checked: ${result['last_checked']}',
+              Text(tr('Last checked: {0}', [result['last_checked']]),
                   style: const TextStyle(fontSize: 12, color: Colors.grey)),
-            if (latencyText != null) Text('Latency: $latencyText'),
+            if (latencyText != null) Text(tr('Latency: {0}', [latencyText])),
             if (result['output_tokens'] != null)
-              Text('Output tokens: ${result['output_tokens']}'),
+              Text(tr('Output tokens: {0}', [result['output_tokens']])),
             if (result['error'] != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -250,7 +251,7 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
         actions: [
           FilledButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('OK'),
+            child: Text(tr('OK')),
           ),
         ],
       ),
@@ -261,7 +262,7 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text('Models — ${widget.providerName}'),
+        title: Text(tr('Models — {0}', [widget.providerName])),
         actions: [
           TextButton.icon(
             onPressed: _saving ? null : _save,
@@ -272,7 +273,7 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Icon(Icons.save, size: 18),
-            label: const Text('Save'),
+            label: Text(tr('Save')),
           ),
         ],
       ),
@@ -281,11 +282,11 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text('No models configured'),
+                  Text(tr('No models configured')),
                   const SizedBox(height: 12),
                   FilledButton.icon(
                     icon: const Icon(Icons.add),
-                    label: const Text('Add Model'),
+                    label: Text(tr('Add Model')),
                     onPressed: _add,
                   ),
                 ],
@@ -308,7 +309,7 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
                         Row(
                           children: [
                             Tooltip(
-                              message: 'Active model — route agent requests to it',
+                              message: tr('Active model — route agent requests to it'),
                               child: Switch(
                                 value: isActive,
                                 onChanged: (v) => _setActive(entry, v),
@@ -323,8 +324,8 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
                             const SizedBox(width: 4),
                             Expanded(
                               child: TextField(
-                                decoration: const InputDecoration(
-                                  labelText: 'Model Name',
+                                decoration: InputDecoration(
+                                  labelText: tr('Model Name'),
                                   hintText: 'gpt-4o',
                                   border: OutlineInputBorder(),
                                   isDense: true,
@@ -365,8 +366,8 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
                               // editor, instead of letting the probe fail with
                               // a confusing 400.
                               tooltip: entry.canTest
-                                  ? 'Test model'
-                                  : 'Save this model before testing it',
+                                  ? tr('Test model')
+                                  : tr('Save this model before testing it'),
                               onPressed: !isTesting && entry.canTest
                                   ? () => _testModel(entry)
                                   : null,
@@ -382,8 +383,8 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
                         ),
                         const SizedBox(height: 8),
                         TextField(
-                          decoration: const InputDecoration(
-                            labelText: 'Model ID',
+                          decoration: InputDecoration(
+                            labelText: tr('Model ID'),
                             hintText: 'gpt-4o-2024-05-13',
                             border: OutlineInputBorder(),
                             isDense: true,

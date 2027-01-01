@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../l10n/l10n.dart';
 import '../../services/api_service/models.dart';
 
 const _statusColor = <String, Color>{
@@ -69,11 +70,11 @@ class AgentsTab extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text('No agents configured'),
+            Text(tr('No agents configured')),
             const SizedBox(height: 12),
             FilledButton.icon(
               icon: const Icon(Icons.add),
-              label: const Text('Add Agent'),
+              label: Text(tr('Add Agent')),
               onPressed: onAdd,
             ),
           ],
@@ -91,10 +92,10 @@ class AgentsTab extends StatelessWidget {
                 margin: const EdgeInsets.only(bottom: 8),
                 child: ListTile(
                   leading: const Icon(Icons.dashboard_customize),
-                  title: const Text('Fleet Runtime Overview',
+                  title: Text(tr('Fleet Runtime Overview'),
                       style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text(
-                      'Batched status of all agents (GET /agents/runtime)',
+                  subtitle: Text(
+                      tr('Batched status of all agents (GET /agents/runtime)'),
                       style: TextStyle(fontSize: 12)),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: onViewFleetRuntime,
@@ -106,10 +107,10 @@ class AgentsTab extends StatelessWidget {
                 margin: const EdgeInsets.only(bottom: 8),
                 child: ListTile(
                   leading: const Icon(Icons.bar_chart),
-                  title: const Text('Backend Statistics',
+                  title: Text(tr('Backend Statistics'),
                       style: TextStyle(fontWeight: FontWeight.w600)),
-                  subtitle: const Text(
-                      'Global token & timing stats (GET /stats/tokens, /stats/timing)',
+                  subtitle: Text(
+                      tr('Global token & timing stats (GET /stats/tokens, /stats/timing)'),
                       style: TextStyle(fontSize: 12)),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: onViewFleetStats,
@@ -132,12 +133,12 @@ class AgentsTab extends StatelessWidget {
                         color: statusColor.withValues(alpha: 0.15),
                         borderRadius: BorderRadius.circular(4),
                       ),
-                      child: Text(a.status,
+                      child: Text(tr(a.status),
                           style: TextStyle(fontSize: 10, color: statusColor, fontWeight: FontWeight.w600)),
                     ),
                   ],
                 ),
-                subtitle: Text('ID: ${a.agentId}  |  CW: ${a.contextWindow}',
+                subtitle: Text(tr('ID: {0}  |  CW: {1}', [a.agentId, a.contextWindow]),
                     style: const TextStyle(fontSize: 12)),
                 children: [
                   Padding(
@@ -145,20 +146,20 @@ class AgentsTab extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _agentField('Context Window', a.contextWindow.toString()),
-                        _agentField('Past Actions', a.maxPastActions.toString()),
+                        _agentField(tr('Context Window'), a.contextWindow.toString()),
+                        _agentField(tr('Past Actions'), a.maxPastActions.toString()),
                         // The backend stores an unlinked model as an empty
                         // string (COALESCE on PUT), so render it like null.
-                        _agentField('Primary Model',
+                        _agentField(tr('Primary Model'),
                             (a.modelRef?.isNotEmpty ?? false) ? a.modelRef! : '(none)'),
-                        _agentField('Backup Model',
+                        _agentField(tr('Backup Model'),
                             (a.backupModelRef?.isNotEmpty ?? false) ? a.backupModelRef! : '(none)'),
                         // Both timestamps come from GET /agents (parsed into
                         // AgentRecord.createdAt/updatedAt) and had no surface
                         // anywhere in the settings UI. Match the Notes, Alarms
                         // and Diary tabs by showing them here.
-                        _agentField('Created', _formatTimestamp(a.createdAt)),
-                        _agentField('Updated', _formatTimestamp(a.updatedAt)),
+                        _agentField(tr('Created'), _formatTimestamp(a.createdAt)),
+                        _agentField(tr('Updated'), _formatTimestamp(a.updatedAt)),
                         const Divider(height: 16),
                         // PUT /agents/{agent_id} only forwards
                         // `agent_can_change_max_past_actions` and `show_time`
@@ -169,13 +170,13 @@ class AgentsTab extends StatelessWidget {
                         // back on reload. Surface them as read-only values so
                         // the state stays visible without pretending to be
                         // editable.
-                        _agentField('Context Window Tab', a.showContextWindow ? 'On' : 'Off'),
-                        _agentField('Notes Tab', a.showNotes ? 'On' : 'Off'),
-                        _agentField('Diary Tab', a.showDiary ? 'On' : 'Off'),
-                        _buildToggle(context, 'Agent Edit PA', a.agentCanChangeMaxPastActions, (v) {
+                        _agentField(tr('Context Window Tab'), a.showContextWindow ? tr('On') : tr('Off')),
+                        _agentField(tr('Notes Tab'), a.showNotes ? tr('On') : tr('Off')),
+                        _agentField(tr('Diary Tab'), a.showDiary ? tr('On') : tr('Off')),
+                        _buildToggle(context, tr('Agent Edit PA'), a.agentCanChangeMaxPastActions, (v) {
                           onToggleField(a.agentId, {'agent_can_change_max_past_actions': v});
                         }),
-                        _buildToggle(context, 'Time Tab', a.showTime, (v) {
+                        _buildToggle(context, tr('Time Tab'), a.showTime, (v) {
                           onToggleField(a.agentId, {'show_time': v});
                         }),
                         const Divider(height: 16),
@@ -187,19 +188,19 @@ class AgentsTab extends StatelessWidget {
                           children: [
                             ActionChip(
                                 avatar: const Icon(Icons.edit, size: 14),
-                                label: const Text('Rename', style: TextStyle(fontSize: 12)),
+                                label: Text(tr('Rename'), style: TextStyle(fontSize: 12)),
                                 onPressed: () => _renameAgent(context, a)),
                             ActionChip(
-                                label: const Text('CW', style: TextStyle(fontSize: 12)),
+                                label: Text(tr('CW'), style: TextStyle(fontSize: 12)),
                                 onPressed: () => onEditContextWindow(a)),
                             ActionChip(
-                                label: const Text('Past Actions', style: TextStyle(fontSize: 12)),
+                                label: Text(tr('Past Actions'), style: TextStyle(fontSize: 12)),
                                 onPressed: () => onEditPastActions(a)),
                             ActionChip(
-                                label: const Text('Primary', style: TextStyle(fontSize: 12)),
+                                label: Text(tr('Primary'), style: TextStyle(fontSize: 12)),
                                 onPressed: () => onLinkModel(a, backup: false)),
                             ActionChip(
-                                label: const Text('Backup', style: TextStyle(fontSize: 12)),
+                                label: Text(tr('Backup'), style: TextStyle(fontSize: 12)),
                                 onPressed: () => onLinkModel(a, backup: true)),
                             // Per-agent data lives in other tabs, which used to
                             // always open on their own remembered (or first)
@@ -207,30 +208,30 @@ class AgentsTab extends StatelessWidget {
                             // lands on *this* agent's notes/alarms/apps.
                             ActionChip(
                                 avatar: const Icon(Icons.apps, size: 14),
-                                label: const Text('Apps', style: TextStyle(fontSize: 12)),
+                                label: Text(tr('Apps'), style: TextStyle(fontSize: 12)),
                                 onPressed: () => onOpenAgentSection(a.agentId, 'apps')),
                             ActionChip(
                                 avatar: const Icon(Icons.note, size: 14),
-                                label: const Text('Notes', style: TextStyle(fontSize: 12)),
+                                label: Text(tr('Notes'), style: TextStyle(fontSize: 12)),
                                 onPressed: () => onOpenAgentSection(a.agentId, 'notes')),
                             ActionChip(
                                 avatar: const Icon(Icons.alarm, size: 14),
-                                label: const Text('Alarms', style: TextStyle(fontSize: 12)),
+                                label: Text(tr('Alarms'), style: TextStyle(fontSize: 12)),
                                 onPressed: () => onOpenAgentSection(a.agentId, 'alarms')),
                             ActionChip(
                                 avatar: const Icon(Icons.visibility, size: 14),
-                                label: const Text('Context', style: TextStyle(fontSize: 12)),
+                                label: Text(tr('Context'), style: TextStyle(fontSize: 12)),
                                 onPressed: () => onViewContext(a)),
                             ActionChip(
                                 avatar: const Icon(Icons.monitor, size: 14),
-                                label: const Text('Runtime', style: TextStyle(fontSize: 12)),
+                                label: Text(tr('Runtime'), style: TextStyle(fontSize: 12)),
                                 onPressed: () => onViewRuntime(a)),
                             ActionChip(
                                 avatar: const Icon(Icons.book, size: 14),
-                                label: const Text('Diary', style: TextStyle(fontSize: 12)),
+                                label: Text(tr('Diary'), style: TextStyle(fontSize: 12)),
                                 onPressed: () => onOpenAgentSection(a.agentId, 'diary')),
                             ActionChip(
-                                label: const Text('Delete', style: TextStyle(fontSize: 12)),
+                                label: Text(tr('Delete'), style: TextStyle(fontSize: 12)),
                                 onPressed: () => _confirmDelete(context, a)),
                           ],
                         ),
@@ -261,28 +262,28 @@ class AgentsTab extends StatelessWidget {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Rename Agent'),
+        title: Text(tr('Rename Agent')),
         content: Form(
           key: formKey,
           child: TextFormField(
             controller: nameCtrl,
             autofocus: true,
-            decoration: const InputDecoration(
-                labelText: 'Name', border: OutlineInputBorder(), isDense: true),
+            decoration: InputDecoration(
+                labelText: tr('Name'), border: OutlineInputBorder(), isDense: true),
             validator: (v) =>
-                v == null || v.trim().isEmpty ? 'Required' : null,
+                v == null || v.trim().isEmpty ? tr('Required') : null,
           ),
         ),
         actions: [
           TextButton(
               onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel')),
+              child: Text(tr('Cancel'))),
           FilledButton(
             onPressed: () {
               if (!formKey.currentState!.validate()) return;
               Navigator.pop(ctx, true);
             },
-            child: const Text('Rename'),
+            child: Text(tr('Rename')),
           ),
         ],
       ),
@@ -320,9 +321,9 @@ class AgentsTab extends StatelessWidget {
     // dropdown item; fall back to `active` so DropdownButton never throws.
     final current = _statusColor.containsKey(agent.status) ? agent.status : 'active';
     final hint = switch (current) {
-      'idle' => 'Sleeping — wakes automatically when an alarm fires',
-      'paused' => 'Stopped — will not run until resumed',
-      _ => 'Running normally',
+      'idle' => tr('Sleeping — wakes automatically when an alarm fires'),
+      'paused' => tr('Stopped — will not run until resumed'),
+      _ => tr('Running normally'),
     };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -330,21 +331,21 @@ class AgentsTab extends StatelessWidget {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text('Status',
+            Text(tr('Status'),
                 style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
             DropdownButton<String>(
               value: current,
               isDense: true,
-              items: const [
+              items: [
                 DropdownMenuItem(
                     value: 'active',
-                    child: Text('Active', style: TextStyle(fontSize: 13))),
+                    child: Text(tr('Active'), style: TextStyle(fontSize: 13))),
                 DropdownMenuItem(
                     value: 'idle',
-                    child: Text('Idle (sleep)', style: TextStyle(fontSize: 13))),
+                    child: Text(tr('Idle (sleep)'), style: TextStyle(fontSize: 13))),
                 DropdownMenuItem(
                     value: 'paused',
-                    child: Text('Paused', style: TextStyle(fontSize: 13))),
+                    child: Text(tr('Paused'), style: TextStyle(fontSize: 13))),
               ],
               onChanged: (v) {
                 if (v == null || v == agent.status) return;
@@ -376,17 +377,17 @@ class AgentsTab extends StatelessWidget {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Delete Agent'),
-        content: Text('Delete "${agent.name}" (${agent.agentId})?'),
+        title: Text(tr('Delete Agent')),
+        content: Text(tr('Delete "{0}" ({1})?', [agent.name, agent.agentId])),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('Cancel'))),
           FilledButton(
             onPressed: () {
               Navigator.pop(ctx);
               onDelete(agent.agentId);
             },
             style: FilledButton.styleFrom(backgroundColor: Theme.of(ctx).colorScheme.error),
-            child: const Text('Delete'),
+            child: Text(tr('Delete')),
           ),
         ],
       ),

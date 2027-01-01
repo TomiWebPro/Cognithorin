@@ -16,6 +16,7 @@ library;
 
 import 'dart:convert';
 
+import '../../l10n/l10n.dart';
 import '../../services/api_service/models.dart';
 import 'capability_descriptor.dart';
 import 'capability_state.dart';
@@ -292,27 +293,25 @@ class CapabilityAdapter {
     if (descriptor.unsupported) {
       return CapabilityStateResult(
         CapabilityState.unavailable,
-        'Descriptor not supported by this host: '
-            '${descriptor.unsupportedContributions().join('; ')}. '
-            'The installation is preserved but cannot be enabled.',
+        tr('Descriptor not supported by this host: {0}. The installation is preserved but cannot be enabled.', [descriptor.unsupportedContributions().join('; ')]),
       );
     }
     if (!descriptor.isAvailable) {
-      return const CapabilityStateResult(
+      return CapabilityStateResult(
         CapabilityState.unavailable,
-        'Capability source is missing, globally disabled or incompatible.',
+        tr('Capability source is missing, globally disabled or incompatible.'),
       );
     }
     if (installation == null) {
-      return const CapabilityStateResult(
+      return CapabilityStateResult(
         CapabilityState.available,
-        'Present in the catalog but not installed for this agent.',
+        tr('Present in the catalog but not installed for this agent.'),
       );
     }
     if (!installation.isEnabled) {
-      return const CapabilityStateResult(
+      return CapabilityStateResult(
         CapabilityState.installedDisabled,
-        'Installed but disabled; settings and history remain inspectable.',
+        tr('Installed but disabled; settings and history remain inspectable.'),
       );
     }
 
@@ -329,17 +328,17 @@ class CapabilityAdapter {
       final invalid = <String>{...stale, ...mistyped, ...outOfRange}.join(', ');
       final problems = <String>[
         if (missing.isNotEmpty)
-          'missing required settings: ${missing.join(', ')}',
-        if (invalid.isNotEmpty) 'invalid settings: $invalid',
+          tr('missing required settings: {0}', [missing.join(', ')]),
+        if (invalid.isNotEmpty) tr('invalid settings: {0}', [invalid]),
       ];
       return CapabilityStateResult(
         CapabilityState.needsConfiguration,
-        'Installed but ${problems.join('; ')}.',
+        tr('Installed but {0}.', [problems.join('; ')]),
       );
     }
-    return const CapabilityStateResult(
+    return CapabilityStateResult(
       CapabilityState.enabled,
-      'Installed, enabled and configuration satisfied.',
+      tr('Installed, enabled and configuration satisfied.'),
     );
   }
 

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../l10n/l10n.dart';
 import '../services/backend_service.dart';
 import '../services/api_service/api_client.dart';
 import '../settings/settings_screen.dart';
@@ -70,9 +71,9 @@ class _HomeContentState extends State<HomeContent> {
       await showDialog(
         context: context,
         builder: (ctx) => AlertDialog(
-          title: const Text('Disconnect'),
+          title: Text(tr('Disconnect')),
           content:
-              const Text('Are you sure you want to disconnect from the backend?'),
+              Text(tr('Are you sure you want to disconnect from the backend?')),
           actions: [
             TextButton(
               onPressed: () {
@@ -85,7 +86,7 @@ class _HomeContentState extends State<HomeContent> {
                 _isDisconnectCancelling = true;
                 Navigator.pop(ctx);
               },
-              child: const Text('Cancel'),
+              child: Text(tr('Cancel')),
             ),
             FilledButton(
               onPressed: () {
@@ -99,7 +100,7 @@ class _HomeContentState extends State<HomeContent> {
                 Navigator.pop(ctx);
                 widget.onDisconnect();
               },
-              child: const Text('Disconnect'),
+              child: Text(tr('Disconnect')),
             ),
           ],
         ),
@@ -159,18 +160,18 @@ class _HomeContentState extends State<HomeContent> {
             ),
             const SizedBox(width: 8),
             Text(
-              'Connected',
+              tr('Connected'),
               style: Theme.of(context).textTheme.titleMedium,
             ),
             const Spacer(),
             IconButton(
               icon: const Icon(Icons.settings, size: 20),
-              tooltip: 'Settings',
+              tooltip: tr('Settings'),
               onPressed: _openSettings,
             ),
             IconButton(
               icon: const Icon(Icons.link_off, size: 20),
-              tooltip: 'Disconnect',
+              tooltip: tr('Disconnect'),
               onPressed: () => _confirmDisconnect(context),
             ),
           ],
@@ -184,10 +185,10 @@ class _HomeContentState extends State<HomeContent> {
         ),
         const Divider(height: 24),
         if (info != null) ...[
-          _infoRow('Name', info.message),
-          _infoRow('Version', info.version),
-          _infoRow('Status', info.status),
-          _infoRow('Server Time', info.timestamp),
+          _infoRow(tr('Name'), info.message),
+          _infoRow(tr('Version'), info.version),
+          _infoRow(tr('Status'), info.status),
+          _infoRow(tr('Server Time'), info.timestamp),
         ],
       ],
     );

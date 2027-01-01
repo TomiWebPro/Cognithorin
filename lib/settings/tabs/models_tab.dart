@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../l10n/l10n.dart';
 import '../../services/api_service/provider_service.dart';
 import '../../services/api_service/models.dart';
 import '../test_result_format.dart';
@@ -62,18 +63,18 @@ class ModelsTab extends StatelessWidget {
           children: [
             const Icon(Icons.smart_toy, size: 48, color: Colors.grey),
             const SizedBox(height: 12),
-            Text(noProviders ? 'No providers configured' : 'No models configured'),
+            Text(noProviders ? tr('No providers configured') : tr('No models configured')),
             const SizedBox(height: 4),
             Text(
               noProviders
-                  ? 'Add a provider, then manage its models'
-                  : 'Add models from a provider',
+                  ? tr('Add a provider, then manage its models')
+                  : tr('Add models from a provider'),
               style: const TextStyle(fontSize: 13, color: Colors.grey),
             ),
             const SizedBox(height: 16),
             FilledButton.icon(
               icon: Icon(noProviders ? Icons.add : Icons.tune, size: 18),
-              label: Text(noProviders ? 'Add Provider' : 'Manage models'),
+              label: Text(noProviders ? tr('Add Provider') : tr('Manage models')),
               onPressed: () =>
                   noProviders ? onOpenProviders() : _pickProvider(context),
             ),
@@ -94,7 +95,7 @@ class ModelsTab extends StatelessWidget {
           bottom: 16,
           child: FloatingActionButton(
             heroTag: 'manage_models',
-            tooltip: 'Manage models',
+            tooltip: tr('Manage models'),
             onPressed: () => _pickProvider(context),
             child: const Icon(Icons.tune),
           ),
@@ -121,7 +122,7 @@ class ModelsTab extends StatelessWidget {
     showDialog<void>(
       context: context,
       builder: (ctx) => SimpleDialog(
-        title: const Text('Manage models — select provider'),
+        title: Text(tr('Manage models — select provider')),
         children: [
           for (final p in providers)
             SimpleDialogOption(
@@ -129,7 +130,7 @@ class ModelsTab extends StatelessWidget {
                 Navigator.pop(ctx);
                 onManageModels(p);
               },
-              child: Text('${p.name} (${p.models.length} models)'),
+              child: Text(tr('{0} ({1} models)', [p.name, p.models.length])),
             ),
         ],
       ),
@@ -265,17 +266,17 @@ class _ModelEntryState extends State<_ModelEntry> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(available ? 'Model OK' : 'Model failed',
+              Text(available ? tr('Model OK') : tr('Model failed'),
                   style: const TextStyle(fontWeight: FontWeight.w600)),
               const SizedBox(height: 8),
-              Text('Provider: ${widget.providerName}'),
-              Text('Model: ${widget.modelName} (${widget.modelId})'),
+              Text(tr('Provider: {0}', [widget.providerName])),
+              Text(tr('Model: {0} ({1})', [widget.modelName, widget.modelId])),
               if (lastChecked != null && lastChecked.isNotEmpty)
-                Text('Last checked: $lastChecked',
+                Text(tr('Last checked: {0}', [lastChecked]),
                     style: const TextStyle(fontSize: 12, color: Colors.grey)),
-              if (latencyText != null) Text('Latency: $latencyText'),
+              if (latencyText != null) Text(tr('Latency: {0}', [latencyText])),
               if (result['output_tokens'] != null)
-                Text('Output tokens: ${result['output_tokens']}'),
+                Text(tr('Output tokens: {0}', [result['output_tokens']])),
               if (error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
@@ -285,7 +286,7 @@ class _ModelEntryState extends State<_ModelEntry> {
             ],
           ),
           actions: [
-            FilledButton(onPressed: () => Navigator.pop(ctx), child: const Text('OK')),
+            FilledButton(onPressed: () => Navigator.pop(ctx), child: Text(tr('OK'))),
           ],
         ),
       );
@@ -314,8 +315,8 @@ class _ModelEntryState extends State<_ModelEntry> {
             size: 20,
           ),
           tooltip: _active
-              ? 'Active model — tap to deactivate'
-              : 'Inactive model — tap to activate',
+              ? tr('Active model — tap to deactivate')
+              : tr('Inactive model — tap to activate'),
           padding: EdgeInsets.zero,
           constraints: const BoxConstraints(),
           onPressed: _toggleActive,
@@ -330,7 +331,7 @@ class _ModelEntryState extends State<_ModelEntry> {
               ? const SizedBox(
                   width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
               : const Icon(Icons.wifi_find, size: 20),
-          tooltip: 'Test connection',
+          tooltip: tr('Test connection'),
           onPressed: _testing ? null : _test,
         ),
       ),

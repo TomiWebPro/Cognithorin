@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../theme/theme.dart';
 
 /// The semantic meaning of a piece of transient feedback.
@@ -63,9 +64,9 @@ class AppSnackBar {
     final hasAction = actionLabel != null && onAction != null;
 
     final kindLabel = switch (kind) {
-      AppFeedback.success => 'Success',
-      AppFeedback.error => 'Error',
-      AppFeedback.info => 'Info',
+      AppFeedback.success => tr('Success'),
+      AppFeedback.error => tr('Error'),
+      AppFeedback.info => tr('Info'),
     };
 
     final snackBar = SnackBar(

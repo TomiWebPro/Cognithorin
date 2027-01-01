@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'l10n/l10n.dart';
 import 'services/api_service/api_client.dart';
 import 'services/backend_service.dart';
 import 'services/cache_service.dart';
@@ -7,7 +9,11 @@ import 'onboarding_screens/connect_screen.dart';
 import 'reuseable_widgets/error_with_retry.dart';
 import 'dashboard/dashboard_screen.dart';
 import 'dashboard/friendly_error.dart';
-import 'theme/theme.dart';
+import 'orbit/orbit_choices.dart';
+import 'theme/app_look.dart';
+import 'theme/app_look_style.dart';
+import 'theme/experimental_mode.dart';
+import 'theme/theme_1999.dart';
 
 void main() {
   runApp(const MyApp());
@@ -20,7 +26,7 @@ class MyApp extends StatefulWidget {
   State<MyApp> createState() => _MyAppState();
 }
 
-class _MyAppState extends State<MyApp> {
+class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   // Startup restore calls BackendConnectionService.tryConnect, whose credential
   // exchange (login -> POST /token) has no timeout of its own. A backend that
   // answers the initial probe but stalls on /token would otherwise keep _init
@@ -93,7 +99,36 @@ class _MyAppState extends State<MyApp> {
     _backendService.onReconnected = () {
       if (mounted) setState(() {});
     };
+    ExperimentalMode.instance.addListener(_onLookChanged);
+    ExperimentalMode.instance.load();
+    OrbitChoices.instance.addListener(_onLookChanged);
+    OrbitChoices.instance.load();
+    AppLookChoice.instance.addListener(_onLookChanged);
+    AppLookChoice.instance.load();
+    final language = AppLanguageChoice.instance;
+    language.useSystemLocales(WidgetsBinding.instance.platformDispatcher.locales);
+    language.addListener(_onLanguageChanged);
+    language.load();
+    WidgetsBinding.instance.addObserver(this);
     _init();
+  }
+
+  void _onLookChanged() => setState(() {});
+
+  @override
+  void didChangeLocales(List<Locale>? locales) {
+    if (locales != null) AppLanguageChoice.instance.useSystemLocales(locales);
+  }
+
+  /// Rebuilds every widget, because [tr] is not tied to a BuildContext. Giving
+  /// the app a new key instead would close the screen the user is on.
+  void _onLanguageChanged() {
+    void rebuild(Element element) {
+      element.markNeedsBuild();
+      element.visitChildren(rebuild);
+    }
+
+    rebuild(context as Element);
   }
 
   void _onConnectionChanged() {
@@ -387,7 +422,7 @@ class _MyAppState extends State<MyApp> {
           // steps so the guidance does not stop one tap short of the real
           // sign-in affordance. Reuses the existing error banner — no new widget.
           _restoreError =
-              'Could not sign in with the saved credentials. Check the address, then tap Test Connection, then tap Login to sign in again.';
+              tr('Could not sign in with the saved credentials. Check the address, then tap Test Connection, then tap Login to sign in again.');
         } else {
           final ok = await _backendService
               .tryConnect(_backendService.savedUrl!)
@@ -396,7 +431,7 @@ class _MyAppState extends State<MyApp> {
             _backendService.startMonitoring();
           } else {
             _restoreError =
-                'Could not reach the saved backend. Check the address or scan a passkey.';
+                tr('Could not reach the saved backend. Check the address or scan a passkey.');
           }
         }
         if (_restoreError != null) {
@@ -582,6 +617,11 @@ class _MyAppState extends State<MyApp> {
 
   @override
   void dispose() {
+    ExperimentalMode.instance.removeListener(_onLookChanged);
+    OrbitChoices.instance.removeListener(_onLookChanged);
+    AppLookChoice.instance.removeListener(_onLookChanged);
+    AppLanguageChoice.instance.removeListener(_onLanguageChanged);
+    WidgetsBinding.instance.removeObserver(this);
     _backendService.removeListener(_onConnectionChanged);
     _backendService.disconnect();
     super.dispose();
@@ -589,13 +629,25 @@ class _MyAppState extends State<MyApp> {
 
   @override
   Widget build(BuildContext context) {
+    final look1999 =
+        ExperimentalMode.instance.value &&
+        OrbitChoices.instance.view == ExperimentalView.look1999;
+    final look = AppLookChoice.instance.value;
     return MaterialApp(
       title: 'Cognithor',
+      locale: AppLanguageChoice.instance.current.locale,
+      supportedLocales: [
+        for (final language in AppLanguage.values) language.locale,
+      ],
+      localizationsDelegates: GlobalMaterialLocalizations.delegates,
       navigatorKey: _navigatorKey,
       debugShowCheckedModeBanner: false,
-      theme: AppTheme.light,
-      darkTheme: AppTheme.dark,
+      // The 1999 look is one dark room in both system modes.
+      theme: look1999 ? Theme1999.data : look.light,
+      darkTheme: look1999 ? Theme1999.data : look.dark,
       themeMode: ThemeMode.system,
+      builder: (context, child) =>
+          FilmLayer1999(enabled: look1999, child: child!),
       home: !_ready
           ? const Scaffold(
               body: Center(child: CircularProgressIndicator()),
@@ -622,15 +674,15 @@ class _MyAppState extends State<MyApp> {
                           ErrorWithRetry(
                             icon: Icons.cloud_off,
                             message:
-                                'Could not initialize: ${friendlyFetchError(_initError!)}',
-                            retryLabel: 'Retry',
+                                tr('Could not initialize: {0}', [friendlyFetchError(_initError!)]),
+                            retryLabel: tr('Retry'),
                             onRetry: _retryInit,
                           ),
                           const SizedBox(height: 12),
                           TextButton.icon(
                             onPressed: _connectManually,
                             icon: const Icon(Icons.wifi_find),
-                            label: const Text('Connect manually instead'),
+                            label: Text(tr('Connect manually instead')),
                           ),
                         ],
                       ),

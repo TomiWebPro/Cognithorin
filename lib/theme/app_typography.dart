@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 /// Shared typography tokens.
@@ -69,6 +70,32 @@ abstract final class AppTypography {
       letterSpacing: 0.3,
     ),
   );
+
+  /// [theme] with the platform's own font named in every style.
+  ///
+  /// [ThemeData] fills in the platform font for text that reads the ambient
+  /// text theme, but not for styles copied into a component theme (a dialog's
+  /// title, a tooltip). Naming it keeps both the same.
+  static TextTheme onPlatform(TextTheme theme) {
+    final system = Typography.material2021(
+      platform: defaultTargetPlatform,
+    ).black;
+    TextStyle? name(TextStyle? style, TextStyle? font) => style?.copyWith(
+      fontFamily: font?.fontFamily,
+      fontFamilyFallback: font?.fontFamilyFallback,
+    );
+    return theme.copyWith(
+      titleLarge: name(theme.titleLarge, system.titleLarge),
+      titleMedium: name(theme.titleMedium, system.titleMedium),
+      titleSmall: name(theme.titleSmall, system.titleSmall),
+      bodyLarge: name(theme.bodyLarge, system.bodyLarge),
+      bodyMedium: name(theme.bodyMedium, system.bodyMedium),
+      bodySmall: name(theme.bodySmall, system.bodySmall),
+      labelLarge: name(theme.labelLarge, system.labelLarge),
+      labelMedium: name(theme.labelMedium, system.labelMedium),
+      labelSmall: name(theme.labelSmall, system.labelSmall),
+    );
+  }
 
   /// Ordered monospace families for keys, passkeys, tokens and other values
   /// whose characters must be easy to tell apart (`O` vs `0`, `l` vs `1`, …).

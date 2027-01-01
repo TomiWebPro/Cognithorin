@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../theme/theme.dart';
 import 'loading_indicator.dart';
 import 'state_view.dart';
@@ -95,7 +96,7 @@ class LoadingState extends StatelessWidget {
       // shared motion policy; zero its inner padding so the page inset above
       // is the only spacing (no double gutter) and short content stays centred.
       child: LoadingIndicator(
-        label: label,
+        label: tr(label),
         message: message,
         value: value,
         type: type,

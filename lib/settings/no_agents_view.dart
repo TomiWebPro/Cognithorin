@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
+
 /// Empty state for agent-scoped data tabs (Notes / Diary / Alarms).
 ///
 /// These tabs used to show a bare "No agents available" with no way forward:
@@ -28,8 +30,8 @@ class NoAgentsView extends StatelessWidget {
           const SizedBox(height: 12),
           Text(message, style: const TextStyle(fontSize: 15)),
           const SizedBox(height: 4),
-          const Text(
-            'Add an agent, then come back to see its data here.',
+          Text(
+            tr('Add an agent, then come back to see its data here.'),
             style: TextStyle(fontSize: 13, color: Colors.grey),
             textAlign: TextAlign.center,
           ),
@@ -38,7 +40,7 @@ class NoAgentsView extends StatelessWidget {
             FilledButton.icon(
               onPressed: onOpenAgents,
               icon: const Icon(Icons.person_add, size: 18),
-              label: const Text('Go to Agents'),
+              label: Text(tr('Go to Agents')),
             ),
           ],
         ],

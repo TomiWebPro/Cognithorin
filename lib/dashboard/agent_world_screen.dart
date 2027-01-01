@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../reuseable_widgets/app_selectable_text.dart';
 import '../reuseable_widgets/empty_state.dart';
 import '../reuseable_widgets/error_with_retry.dart';
@@ -513,7 +514,7 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     final agent = _selectedAgent;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Agent World'),
+        title: Text(tr('Agent World')),
       ),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -524,19 +525,19 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
               _ObserverNotice(agentName: agent?.name ?? ''),
               const SizedBox(height: AppSpacing.md),
               if (widget.agents.isEmpty)
-                const EmptyState(
-                  title: 'No agents configured',
-                  message: 'Create an agent in Settings to observe its world.',
+                EmptyState(
+                  title: tr('No agents configured'),
+                  message: tr('Create an agent in Settings to observe its world.'),
                   icon: Icons.group_off_outlined,
                 )
               else ...[
                 Semantics(
-                  label: 'Selected agent',
+                  label: tr('Selected agent'),
                   child: DropdownButtonFormField<String>(
                     initialValue: _agentId,
                     isExpanded: true,
-                    decoration: const InputDecoration(
-                      labelText: 'Agent',
+                    decoration: InputDecoration(
+                      labelText: tr('Agent'),
                       border: OutlineInputBorder(),
                     ),
                     items: widget.agents
@@ -666,9 +667,7 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
               ],
               const SizedBox(height: AppSpacing.lg),
               Text(
-                'Observation only — tabs are listed, never opened or closed. '
-                'Mail and chat can be sent through the message composer, '
-                'which uses the same human-action gateway as the agent.',
+                tr('Observation only — tabs are listed, never opened or closed. Mail and chat can be sent through the message composer, which uses the same human-action gateway as the agent.'),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -692,8 +691,8 @@ class _ObserverNotice extends StatelessWidget {
     return Semantics(
       container: true,
       label: agentName.isEmpty
-          ? 'Agent world observer'
-          : 'Observer for $agentName',
+          ? tr('Agent world observer')
+          : tr('Observer for {0}', [agentName]),
       child: ExcludeSemantics(
         child: Card(
           color: theme.colorScheme.primaryContainer,
@@ -707,8 +706,8 @@ class _ObserverNotice extends StatelessWidget {
                 Expanded(
                   child: Text(
                     agentName.isEmpty
-                        ? 'Agent world observer'
-                        : 'Observing $agentName',
+                        ? tr('Agent world observer')
+                        : tr('Observing {0}', [agentName]),
                     style: theme.textTheme.titleMedium?.copyWith(
                       color: theme.colorScheme.onPrimaryContainer,
                     ),
@@ -788,14 +787,12 @@ class _MessagesCard extends StatelessWidget {
     final theme = Theme.of(context);
     final id = agentId;
     return _PaneCard(
-      title: 'Messages',
-      subtitle: 'Agent mail and chat through the human-action gateway',
+      title: tr('Messages'),
+      subtitle: tr('Agent mail and chat through the human-action gateway'),
       icon: Icons.forum_outlined,
       children: [
         Text(
-          'Send and read agent mail and chat as this agent, through the '
-          'same backend path the agent itself uses. Delivery status and '
-          'the resulting world changes are shown with each message.',
+          tr('Send and read agent mail and chat as this agent, through the same backend path the agent itself uses. Delivery status and the resulting world changes are shown with each message.'),
           style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
@@ -803,7 +800,7 @@ class _MessagesCard extends StatelessWidget {
         const SizedBox(height: AppSpacing.sm),
         OutlinedButton.icon(
           icon: const Icon(Icons.edit_outlined),
-          label: const Text('Open message composer'),
+          label: Text(tr('Open message composer')),
           onPressed: id == null
               ? null
               : () {
@@ -839,18 +836,18 @@ class _TabsPane extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return _PaneCard(
-      title: 'Open Tabs',
-      subtitle: 'Tabs the agent currently has open',
+      title: tr('Open Tabs'),
+      subtitle: tr('Tabs the agent currently has open'),
       icon: Icons.tab,
       children: [
         if (loading)
-          const LoadingIndicator.small(label: 'Loading open tabs…')
+          LoadingIndicator.small(label: tr('Loading open tabs…'))
         else if (error != null)
           ErrorWithRetry(message: error!, onRetry: onRetry)
         else if (tabs.isEmpty)
-          const EmptyState(
-            title: 'No open tabs',
-            message: 'The agent has no tabs open right now.',
+          EmptyState(
+            title: tr('No open tabs'),
+            message: tr('The agent has no tabs open right now.'),
             icon: Icons.inbox_outlined,
           )
         else
@@ -875,8 +872,7 @@ class _TabRow extends StatelessWidget {
         : (tab.appId.isNotEmpty ? tab.appId : tab.tabId);
     return Semantics(
       container: true,
-      label: 'Open tab $label, app ${tab.appId}, '
-          '${tab.isPersistent ? 'persistent' : 'session only'}, read only',
+      label: tr('Open tab {0}, app {1}, {2}, read only', [label, tab.appId, tab.isPersistent ? tr('persistent') : tr('session only')]),
       child: ListTile(
         dense: true,
         contentPadding: EdgeInsets.zero,
@@ -884,7 +880,7 @@ class _TabRow extends StatelessWidget {
             child: Icon(Icons.tab, size: 18, color: theme.colorScheme.primary)),
         title: Text(label, style: theme.textTheme.bodyMedium),
         subtitle: Text(
-          'App: ${tab.appId}  ·  Tab: ${tab.tabId}',
+          tr('App: {0}  ·  Tab: {1}', [tab.appId, tab.tabId]),
           style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
@@ -893,7 +889,7 @@ class _TabRow extends StatelessWidget {
           child: tab.isPersistent
               ? Chip(
                   avatar: const Icon(Icons.push_pin, size: 16),
-                  label: Text('Persistent', style: theme.textTheme.labelSmall),
+                  label: Text(tr('Persistent'), style: theme.textTheme.labelSmall),
                 )
               : const SizedBox.shrink(),
         ),
@@ -920,23 +916,23 @@ class _ContextPane extends StatelessWidget {
     final theme = Theme.of(context);
     final value = contextValue;
     return _PaneCard(
-      title: 'Persisted Context',
-      subtitle: 'What the backend last persisted for this agent',
+      title: tr('Persisted Context'),
+      subtitle: tr('What the backend last persisted for this agent'),
       icon: Icons.article_outlined,
       children: [
         if (loading)
-          const LoadingIndicator.small(label: 'Loading persisted context…')
+          LoadingIndicator.small(label: tr('Loading persisted context…'))
         else if (error != null)
           ErrorWithRetry(message: error!, onRetry: onRetry)
         else if (value == null || value.context.trim().isEmpty)
-          const EmptyState(
-            title: 'No persisted context',
-            message: 'The agent has not saved a context yet.',
+          EmptyState(
+            title: tr('No persisted context'),
+            message: tr('The agent has not saved a context yet.'),
             icon: Icons.article_outlined,
           )
         else ...[
           Text(
-            'Last updated: ${AppTimeFormat.serverTime(value.lastUpdated)}',
+            tr('Last updated: {0}', [AppTimeFormat.serverTime(value.lastUpdated)]),
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
@@ -945,7 +941,7 @@ class _ContextPane extends StatelessWidget {
           AppSelectableText(
             value.context,
             role: AppSelectableTextRole.bodyMedium,
-            semanticLabel: 'Persisted agent context: ${value.context}',
+            semanticLabel: tr('Persisted agent context: {0}', [value.context]),
           ),
         ],
       ],

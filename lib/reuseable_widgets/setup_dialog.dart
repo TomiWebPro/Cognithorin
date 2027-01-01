@@ -2,6 +2,7 @@ import 'dart:ui' show SemanticsRole;
 
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../theme/theme.dart';
 
 /// A full-screen modal wrapper for the initial backend setup flow.
@@ -54,7 +55,7 @@ class SetupDialog extends StatelessWidget {
       scopesRoute: true,
       explicitChildNodes: true,
       namesRoute: true,
-      label: semanticLabel,
+      label: tr(semanticLabel),
       child: PopScope(
         canPop: false,
         child: Material(

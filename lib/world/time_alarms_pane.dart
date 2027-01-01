@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../reuseable_widgets/empty_state.dart';
 import '../reuseable_widgets/error_with_retry.dart';
 import '../reuseable_widgets/loading_indicator.dart';
@@ -48,7 +49,7 @@ class TimeAlarmsPane extends StatelessWidget {
     final theme = Theme.of(context);
     return Semantics(
       container: true,
-      label: 'Time and alarms pane, read only',
+      label: tr('Time and alarms pane, read only'),
       child: Card(
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.md),
@@ -64,10 +65,10 @@ class TimeAlarmsPane extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text('Time & Alarms',
+                        Text(tr('Time & Alarms'),
                             style: theme.textTheme.titleSmall),
                         Text(
-                          'Simulated clock and owner-scoped alarms',
+                          tr('Simulated clock and owner-scoped alarms'),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,
                           ),
@@ -79,14 +80,14 @@ class TimeAlarmsPane extends StatelessWidget {
               ),
               const SizedBox(height: AppSpacing.sm),
               _PaneSection(
-                label: 'Simulated clock',
+                label: tr('Simulated clock'),
                 loading: timeLoading,
-                loadingLabel: 'Loading simulated clock…',
+                loadingLabel: tr('Loading simulated clock…'),
                 error: timeError,
                 onRetry: onRetryTime,
                 isEmpty: timeConfig == null,
-                emptyTitle: 'No clock configuration',
-                emptyMessage: 'The backend has not reported a time mapping.',
+                emptyTitle: tr('No clock configuration'),
+                emptyMessage: tr('The backend has not reported a time mapping.'),
                 emptyIcon: Icons.schedule_outlined,
                 rows: timeConfig == null
                     ? const <Widget>[]
@@ -94,14 +95,14 @@ class TimeAlarmsPane extends StatelessWidget {
               ),
               const SizedBox(height: AppSpacing.md),
               _PaneSection(
-                label: 'Alarms',
+                label: tr('Alarms'),
                 loading: alarmsLoading,
-                loadingLabel: 'Loading alarms…',
+                loadingLabel: tr('Loading alarms…'),
                 error: alarmsError,
                 onRetry: onRetryAlarms,
                 isEmpty: alarms.isEmpty,
-                emptyTitle: 'No alarms',
-                emptyMessage: 'The agent has no scheduled alarms.',
+                emptyTitle: tr('No alarms'),
+                emptyMessage: tr('The agent has no scheduled alarms.'),
                 emptyIcon: Icons.alarm_off_outlined,
                 rows: alarms.map(_AlarmRow.new).toList(growable: false),
               ),
@@ -116,21 +117,21 @@ class TimeAlarmsPane extends StatelessWidget {
   /// those backend fields; do not compute a live "agent time" from them.
   List<Widget> _clockRows(TimeConfig config) => <Widget>[
         _ValueRow(
-          label: 'Real epoch',
+          label: tr('Real epoch'),
           value: AppTimeFormat.serverTime(config.realEpoch),
         ),
         _ValueRow(
-          label: 'Agent epoch',
+          label: tr('Agent epoch'),
           value: AppTimeFormat.serverTime(config.agentEpoch),
         ),
-        _ValueRow(label: 'Time rate', value: _rateLabel(config.ratio)),
+        _ValueRow(label: tr('Time rate'), value: _rateLabel(config.ratio)),
       ];
 
   static String _rateLabel(double ratio) {
     final number = ratio == ratio.roundToDouble()
         ? ratio.toStringAsFixed(0)
         : ratio.toString();
-    return '$number× real time';
+    return tr('{0}× real time', [number]);
   }
 }
 
@@ -230,12 +231,11 @@ class _AlarmRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final message =
-        alarm.message.trim().isEmpty ? 'Alarm (no message)' : alarm.message;
-    final state = alarm.triggered ? 'Triggered' : 'Scheduled';
+        alarm.message.trim().isEmpty ? tr('Alarm (no message)') : alarm.message;
+    final state = alarm.triggered ? tr('Triggered') : tr('Scheduled');
     return Semantics(
       container: true,
-      label: 'Alarm $message at ${AppTimeFormat.serverTime(alarm.alarmTime)}, '
-          '${alarm.timeType} time, $state, read only',
+      label: tr('Alarm {0} at {1}, {2} time, {3}, read only', [message, AppTimeFormat.serverTime(alarm.alarmTime), tr(alarm.timeType), state]),
       child: ListTile(
         dense: true,
         contentPadding: EdgeInsets.zero,
@@ -244,8 +244,7 @@ class _AlarmRow extends StatelessWidget {
         ),
         title: Text(message, style: theme.textTheme.bodyMedium),
         subtitle: Text(
-          '${AppTimeFormat.serverTime(alarm.alarmTime)}  ·  '
-          '${alarm.timeType} time  ·  $state',
+          tr('{0}  ·  {1} time  ·  {2}', [AppTimeFormat.serverTime(alarm.alarmTime), tr(alarm.timeType), state]),
           style: theme.textTheme.bodySmall?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),

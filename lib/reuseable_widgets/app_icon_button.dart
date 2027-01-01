@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../theme/theme.dart';
 import 'status_indicator.dart';
 
@@ -170,7 +171,7 @@ class AppIconButton extends StatelessWidget {
       // Mirror the non-empty-name resolution so a present-but-empty override
       // can never turn this icon-only action into an unnamed button.
       label: (semanticLabel?.isNotEmpty ?? false) ? semanticLabel! : label,
-      hint: busy ? 'In progress' : (enabled ? null : disabledHint),
+      hint: busy ? tr('In progress') : (enabled ? null : disabledHint),
       onTap: enabled ? onPressed : null,
       child: ExcludeSemantics(child: visual),
     );

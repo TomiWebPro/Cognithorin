@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../l10n/l10n.dart';
 import '../services/api_service/api_client.dart';
 import '../services/api_service/app_service.dart';
 import 'error_copy.dart';
@@ -273,24 +274,24 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
     final theme = Theme.of(context);
     return Scaffold(
       appBar: PageAppBar(
-        title: 'Messages',
+        title: tr('Messages'),
         subtitle:
-            '${widget.agentName} · via ${_appId == _mailAppId ? 'Agent Mail' : 'Agent Chat'}',
+            tr('{0} · via {1}', [widget.agentName, _appId == _mailAppId ? tr('Agent Mail') : tr('Agent Chat')]),
       ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
         children: [
           SegmentedButton<String>(
-            segments: const [
+            segments: [
               ButtonSegment(
                 value: _mailAppId,
                 icon: Icon(Icons.mail_outlined),
-                label: Text('Mail'),
+                label: Text(tr('Mail')),
               ),
               ButtonSegment(
                 value: _chatAppId,
                 icon: Icon(Icons.chat_outlined),
-                label: Text('Chat'),
+                label: Text(tr('Chat')),
               ),
             ],
             selected: {_appId},
@@ -331,7 +332,7 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
       children: [
         for (final box in ['inbox', 'sent'])
           ChoiceChip(
-            label: Text(box == 'inbox' ? 'Inbox' : 'Sent'),
+            label: Text(box == 'inbox' ? tr('Inbox') : tr('Sent')),
             selected: _mailBox == box,
             onSelected: _busy
                 ? null
@@ -349,7 +350,7 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : const Icon(Icons.refresh, size: 18),
-          label: const Text('Refresh'),
+          label: Text(tr('Refresh')),
           onPressed: _busy ? null : () => _call(_mailBox, {}),
         ),
       ],
@@ -368,15 +369,15 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              isMail ? 'New message' : 'New chat ping',
+              isMail ? tr('New message') : tr('New chat ping'),
               style: theme.textTheme.titleSmall,
             ),
             const SizedBox(height: 8),
             TextField(
               controller: _toController,
-              decoration: const InputDecoration(
-                labelText: 'To (agent id)',
-                hintText: 'Recipient agent id',
+              decoration: InputDecoration(
+                labelText: tr('To (agent id)'),
+                hintText: tr('Recipient agent id'),
                 border: OutlineInputBorder(),
               ),
               enabled: !_busy,
@@ -385,8 +386,8 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
               const SizedBox(height: 8),
               TextField(
                 controller: _subjectController,
-                decoration: const InputDecoration(
-                  labelText: 'Subject',
+                decoration: InputDecoration(
+                  labelText: tr('Subject'),
                   border: OutlineInputBorder(),
                 ),
                 enabled: !_busy,
@@ -395,8 +396,8 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
             const SizedBox(height: 8),
             TextField(
               controller: _bodyController,
-              decoration: const InputDecoration(
-                labelText: 'Body',
+              decoration: InputDecoration(
+                labelText: tr('Body'),
                 border: OutlineInputBorder(),
               ),
               maxLines: 4,
@@ -407,8 +408,8 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
               const SizedBox(height: 8),
               TextField(
                 controller: _threadController,
-                decoration: const InputDecoration(
-                  labelText: 'Thread (optional — blank starts a new thread)',
+                decoration: InputDecoration(
+                  labelText: tr('Thread (optional — blank starts a new thread)'),
                   border: OutlineInputBorder(),
                 ),
                 enabled: !_busy,
@@ -429,7 +430,7 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
                             ),
                           )
                         : const Icon(Icons.send),
-                    label: const Text('Send'),
+                    label: Text(tr('Send')),
                     onPressed: _busy
                         ? null
                         : () => _call('send', _sendParams()),
@@ -440,7 +441,7 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
                   Expanded(
                     child: OutlinedButton.icon(
                       icon: const Icon(Icons.sync),
-                      label: const Text('Poll'),
+                      label: Text(tr('Poll')),
                       onPressed: _busy
                           ? null
                           : () => _call('poll', {
@@ -467,8 +468,7 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Text(
-            'No messages loaded yet. '
-            '${_appId == _mailAppId ? 'Pick Inbox or Sent to list messages, or compose one above.' : 'Poll to read new pings, or send one above.'}',
+            tr('No messages loaded yet. {0}', [_appId == _mailAppId ? tr('Pick Inbox or Sent to list messages, or compose one above.') : tr('Poll to read new pings, or send one above.')]),
             style: theme.textTheme.bodyMedium?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),
@@ -477,18 +477,18 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
       );
     }
     final status = result.success
-        ? (result.op == 'send' || result.op == 'reply' ? 'Sent' : 'Completed')
-        : 'Failed${result.error != null ? ': ${result.error}' : ''}';
+        ? (result.op == 'send' || result.op == 'reply' ? tr('Sent') : tr('Completed'))
+        : tr('Failed{0}', [result.error != null ? ': ${result.error}' : '']);
     final changes = <String>[];
     if (_unreadBefore != null && result.unreadCount != null) {
-      changes.add('unread $_unreadBefore → ${result.unreadCount}');
+      changes.add(tr('unread {0} → {1}', [_unreadBefore, result.unreadCount]));
     } else if (result.unreadCount != null) {
-      changes.add('unread ${result.unreadCount}');
+      changes.add(tr('unread {0}', [result.unreadCount]));
     }
     if (_newBefore != null && result.newCount != null) {
-      changes.add('new $_newBefore → ${result.newCount}');
+      changes.add(tr('new {0} → {1}', [_newBefore, result.newCount]));
     } else if (result.newCount != null) {
-      changes.add('new ${result.newCount}');
+      changes.add(tr('new {0}', [result.newCount]));
     }
     if (result.waitHint != null && result.waitHint!.isNotEmpty) {
       changes.add(result.waitHint!);
@@ -522,14 +522,13 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
               const SizedBox(height: 4),
               Text(
                 'id ${result.id}'
-                '${result.thread != null ? ' · thread ${result.thread}' : ''}',
+                '${result.thread != null ? tr(' · thread {0}', [result.thread]) : ''}',
               ),
             ],
             if (changes.isNotEmpty) ...[
               const SizedBox(height: 4),
               Text(
-                'World changes: ${changes.join(' · ')}'
-                '${result.truncated ? ' · (list capped by backend)' : ''}',
+                tr('World changes: {0}{1}', [changes.join(' · '), result.truncated ? tr(' · (list capped by backend)') : '']),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -554,11 +553,11 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('Conversation', style: theme.textTheme.titleSmall),
+            Text(tr('Conversation'), style: theme.textTheme.titleSmall),
             const SizedBox(height: 8),
             if (rows.isEmpty)
               Text(
-                'Nothing here yet.',
+                tr('Nothing here yet.'),
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -570,8 +569,8 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
               const SizedBox(height: 8),
               TextField(
                 controller: _messageIdController,
-                decoration: const InputDecoration(
-                  labelText: 'Message id (for Read / Ack / Reply)',
+                decoration: InputDecoration(
+                  labelText: tr('Message id (for Read / Ack / Reply)'),
                   border: OutlineInputBorder(),
                 ),
                 enabled: !_busy,
@@ -587,7 +586,7 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
                         : () => _call('read', {
                             'id': _messageIdController.text.trim(),
                           }),
-                    child: const Text('Read'),
+                    child: Text(tr('Read')),
                   ),
                   OutlinedButton(
                     onPressed: _busy
@@ -595,7 +594,7 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
                         : () => _call('ack', {
                             'id': _messageIdController.text.trim(),
                           }),
-                    child: const Text('Acknowledge'),
+                    child: Text(tr('Acknowledge')),
                   ),
                   OutlinedButton(
                     onPressed: _busy
@@ -604,7 +603,7 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
                             'id': _messageIdController.text.trim(),
                             'body': _bodyController.text,
                           }),
-                    child: const Text('Reply with composer body'),
+                    child: Text(tr('Reply with composer body')),
                   ),
                 ],
               ),
@@ -623,7 +622,7 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
   }
 
   Widget _messageRow(ThemeData theme, Map<String, dynamic> row, int index) {
-    final from = row['from']?.toString() ?? 'unknown';
+    final from = row['from']?.toString() ?? tr('unknown');
     final subject = row['subject']?.toString();
     final body = row['body']?.toString() ?? '';
     final id = row['id']?.toString();
@@ -635,9 +634,7 @@ class _MessageComposerScreenState extends State<MessageComposerScreen> {
       leading: CircleAvatar(child: Text('${index + 1}')),
       title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
       subtitle: Text(
-        'from $from'
-        '${status != null ? ' · $status' : ''}'
-        '${id != null ? ' · $id' : ''}',
+        tr('from {0}{1}{2}', [from, status != null ? ' · $status' : '', id != null ? ' · $id' : '']),
         maxLines: 2,
         overflow: TextOverflow.ellipsis,
       ),
