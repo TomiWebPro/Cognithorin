@@ -66,10 +66,17 @@ class OrbitFigure {
 
   /// Depth of the ball along the strand, and what moves it.
   double ball = .9, _push = 0, rush = 0, hitAt = -9;
-  int lap = 0;
+
+  /// Since when, and from where, the ball glides back up its strand to start
+  /// again from above. It can be seen all the time.
+  double _riseAt = -9, _riseFrom = 0;
+  double get riseEnd => _riseAt + OrbitEngine._rise;
 
   // --- comet ---
-  double side = 1, _from = 1, _to = 1, _sweep = 0, flyAt = -99;
+  /// It winds in at [flyAt] and out again at [leaveAt], which is infinite as
+  /// long as it has something to say or to hear.
+  double flyAt = -99, leaveAt = -99, _spokeAt = -99;
+  double side = 1, _from = 1, _to = 1;
 }
 
 /// A message between two agents, moving down with the strands.
@@ -107,9 +114,14 @@ class OrbitEngine {
   // World units: the screen is 10 high, the axis of the helix is x = 0 and z
   // points at the viewer.
   static const double high = 10, top = 3.55, camera = 24, born = 3.32;
-  static const double cometY = -1.75, show = 2.5, flight = 8, _meet = 2.2;
+  static const double cometY = -1.75, show = 2.5;
   static const double _flow = .3, _spin = .42, _wind = tau / 5.9;
-  static const double runFrom = 4.7, runTo = 9, _pace = .6, _stride = .9;
+  // The ball stays between these depths, which are always on the screen.
+  static const double runFrom = 4.6, runTo = 7.6, _stride = .62, _rise = 1.6;
+  // A comet: how fast it circles, how long it takes to wind in and out, when
+  // it is close enough to speak, and how long it waits for another word.
+  static const double _circling = 1.3, _in = 2.2, _out = 2.6;
+  static const double _meet = 2.2, _patience = 7;
   static const int maxMessages = 6;
 
   double time = 0, flow = 0, spin = 0, drift = 0, wake = 1;
@@ -140,8 +152,7 @@ class OrbitEngine {
   /// Where a narrow screen has room for the texts of now.
   bool get _leftIsFree => comets.every((c) {
     if (c.leaving) return true;
-    final flown = time - c.flyAt;
-    return (flown < flight / 2 && flown >= 0 ? c._from : _parked(c)) > 0;
+    return (time < c.leaveAt - .8 ? c._from : _parked(c)) > 0;
   });
 
   Iterable<OrbitFigure> get figures => strands.followedBy(comets);
@@ -299,13 +310,16 @@ class OrbitEngine {
       comets.any((o) => o != f && !o.leaving && _parked(o) > 0) ? -1 : 1;
 
   /// Where a comet stands, or is heading to.
-  double _parked(OrbitFigure f) => time < f.flyAt + flight ? f._to : f.side;
+  double _parked(OrbitFigure f) => isFlying(f) ? f._to : f.side;
+
+  /// Whether a comet is winding around the strands, or on its way in or out.
+  bool isFlying(OrbitFigure f) => time < f.leaveAt + _out;
 
   OrbitFigure? find(String id) =>
       figures.where((f) => f.agent.id == id && !f.leaving).firstOrNull;
 
   /// The agent does something new; [step] marks a finished step, which throws
-  /// its ball further down.
+  /// its ball further down. Without steps the ball stands nearly still.
   void act(String id, {OrbitDoing? doing, String? line, bool step = false}) {
     final f = find(id);
     if (f == null) return;
@@ -315,20 +329,25 @@ class OrbitEngine {
       f.lineAt = time;
     }
     if (step) {
-      f._push += _stride;
+      if (f.ball + f._push + _stride > runTo) _goUp(f);
+      f._push = math.min(f._push + _stride, 2 * _stride);
       f.hitAt = time;
     }
+  }
+
+  void _goUp(OrbitFigure f) {
+    if (f.isComet || time < f.riseEnd || time < f.inAt + .85 * show) return;
+    f
+      .._riseAt = time
+      .._riseFrom = f.ball
+      .._push = 0;
   }
 
   void setRunning(String id, bool running, {bool restart = false}) {
     final f = find(id);
     if (f == null) return;
     f.running = running;
-    if (restart) {
-      f.lap = 0;
-      f._push = f.rush = 0;
-      f.ball = runFrom - 1.4;
-    }
+    if (restart) _goUp(f);
   }
 
   void send(String from, String to, String text) {
@@ -351,12 +370,11 @@ class OrbitEngine {
       for (final f in [from, to]) {
         if (time < f.inAt + 4) ready = false;
         if (!f.isComet || !ready) continue;
-        final since = time - f.flyAt;
-        if (since > flight + 4) {
+        if (time > f.leaveAt + _out + 4) {
           leaving = f;
           if (_clear(f)) _launch(f);
         }
-        if (time - f.flyAt < _meet || time - f.flyAt > 5.4) ready = false;
+        if (time < f.flyAt + _meet || time > f.leaveAt - .8) ready = false;
       }
       // At the start of a flight the tail still sweeps over one side.
       if (comets.any((c) => time - c.flyAt < 2.6 && time >= c.flyAt)) {
@@ -364,7 +382,7 @@ class OrbitEngine {
       }
       if (!ready || time - _lastMessage < 1.1) continue;
       final flying = comets
-          .where((c) => time - c.flyAt < flight && c._to != c._from)
+          .where((c) => time < c.leaveAt + _out + 1.4 && c._to != c._from)
           .firstOrNull;
       // The text stands where no comet sweeps over it.
       final bool left;
@@ -389,6 +407,12 @@ class OrbitEngine {
         continue;
       }
       _waiting.remove(w);
+      for (final f in [from, to]) {
+        if (!f.isComet) continue;
+        f
+          .._spokeAt = time
+          ..leaveAt = double.infinity;
+      }
       _lastMessage = time;
       left ? _lastLeft = time : _lastRight = time;
       messages.add(OrbitMessage._(_ids++, from, to, w.text, time, flow, left));
@@ -406,11 +430,25 @@ class OrbitEngine {
     final from = f.side;
     final free = comets.every((o) => o == f || o.leaving || _parked(o) == from);
     f
-      ..flyAt = time
+      ..flyAt = f._spokeAt = time
+      ..leaveAt = double.infinity
       .._from = from
-      .._to = free ? -from : from
-      // One turn and a half to change sides, two to come back to its own.
-      .._sweep = free ? 8.9 : 12.1;
+      .._to = free ? -from : from;
+  }
+
+  /// Lets a comet go once nothing more was said for a while. It circles at
+  /// least twice, and leaves at the point of its circle from where it swings
+  /// out to the side it is heading to.
+  void _release(OrbitFigure f) {
+    if (f.leaveAt < double.infinity || time - f._spokeAt < _patience) return;
+    final id = f.agent.id;
+    if (_waiting.any((w) => w.from == id || w.to == id)) return;
+    final half = f._to == f._from ? 0.0 : math.pi;
+    var at = 0.0;
+    for (var turns = 3; at < time + .9; turns++) {
+      at = f.flyAt + (half + turns * tau) / _circling - _out;
+    }
+    f.leaveAt = at;
   }
 
   // ---- time ----
@@ -419,6 +457,7 @@ class OrbitEngine {
     final busy =
         time < _busyUntil ||
         _waiting.isNotEmpty ||
+        comets.any(isFlying) ||
         figures.any((f) => f.running);
     wake += ((busy ? 1 : 0) - wake) * (1 - math.exp(-dt / 1.3));
     final pace = mix(.24, 1, wake);
@@ -443,29 +482,41 @@ class OrbitEngine {
         .25,
       );
       if (f.isComet) {
-        if (time >= f.flyAt + flight && f.side != f._to) f.side = f._to;
+        // While it is wound in, nobody can tell the sides apart.
+        if (time >= f.leaveAt) f.side = f._to;
+        _release(f);
         continue;
       }
       f.head = toward(f.head, f._headTo, .9);
       f.turn = toward(f.turn, f._turnTo, 1.2);
       if (time < f.inAt + .85 * show) {
         f.ball = .9;
-        f.lap = 0;
         f._push = f.rush = 0;
         continue;
       }
-      // The ball always slides down. A finished step throws it further, and
-      // below the edge of the screen it starts again.
+      if (time < f.riseEnd) {
+        final way = ease((time - f._riseAt) / _rise);
+        f.ball = mix(f._riseFrom, math.min(f._riseFrom, runFrom), way);
+        f.rush = toward(f.rush, 0, .18);
+        continue;
+      }
+      // The ball moves as the agent does: a finished step throws it down, an
+      // action lets it slide, and while the agent thinks or waits it stands.
       final shove = f._push * (1 - math.exp(-dt / .38));
       f._push -= shove;
-      f.rush = toward(f.rush, unit(shove / dt / 1.6), .18);
-      final speed = _pace * f.size.speed * (f.running ? 1 : .3);
-      f.ball +=
-          (speed + 1.1 * math.max(0, runFrom - f.ball)) * pace * dt + shove;
-      if (f.ball > runTo) {
-        f.ball = runFrom;
-        f.lap++;
+      f.rush = toward(f.rush, unit(shove / dt / 1.2), .18);
+      final double slide;
+      if (!f.running) {
+        slide = 0;
+      } else if (f.doing == OrbitDoing.thinking || time - f.lineAt > 3) {
+        slide = .03;
+      } else {
+        slide = .2 * f.size.speed;
       }
+      f.ball = math.min(
+        runTo,
+        f.ball + (slide + 1.1 * math.max(0, runFrom - f.ball)) * dt + shove,
+      );
     }
   }
 
@@ -491,10 +542,19 @@ class OrbitEngine {
     z = r * math.cos(th) * m;
   }
 
+  /// Where a comet begins. On narrow screens that is beside the helix, because
+  /// the place above it belongs to the last strand.
+  double get cometBirth => tight ? .1 : top - .1;
+
+  /// A tail is not seen above this height. It grows out of the place where the
+  /// comet began.
+  double cometSky(OrbitFigure f) =>
+      mix(cometBirth + .1, top, ease((time - f.inAt - .6 * show - 1) / 5));
+
   double cometHead(OrbitFigure f) {
     final fall = ease((time - f.inAt - .6 * show) / 3);
     final out = math.max(0.0, time - f.outAt);
-    return mix(top - .1, cometY, fall) +
+    return mix(cometBirth, cometY, fall) +
         .05 * math.sin(time * .55 + f.slot) -
         .55 * out * out -
         .25 * out;
@@ -505,20 +565,19 @@ class OrbitEngine {
 
   /// 0 beside the helix, 1 wound in.
   double wound(OrbitFigure f, [double back = 0]) {
-    final p = (time - back - f.flyAt) / flight;
-    return p <= 0 || p >= 1 ? 0 : ease(p / .28) * ease((1 - p) / .3);
+    final then = time - back;
+    return ease((then - f.flyAt) / _in) * (1 - ease((then - f.leaveAt) / _out));
   }
 
   /// A comet's tail is where its head was a moment ago: [d] is the distance
   /// behind the head.
   void cometAt(OrbitFigure f, double d, double head) {
-    final back = d / 1.7, p = unit((time - back - f.flyAt) / flight);
-    final flown = time - f.flyAt < flight + 4;
-    final side = !flown ? f.side : (p < .5 ? f._from : f._to);
-    final j = flown ? wound(f, back) : 0.0;
-    final th = f._from * tau / 4 - f._sweep * p;
+    final then = time - d / 1.7, j = wound(f, d / 1.7);
+    final side = then < f.leaveAt ? f._from : f._to;
+    final th = f._from * tau / 4 - _circling * math.max(0, then - f.flyAt);
     x = mix(side * cometX, 1.3 * radius * math.sin(th), j);
-    y = head + d;
+    // It rises and sinks a little on its way, which runs on into the tail.
+    y = head + d + .2 * j * math.sin(1.9 * (then - f.flyAt));
     z = 1.3 * radius * math.cos(th) * j;
   }
 

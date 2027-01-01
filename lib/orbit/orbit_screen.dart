@@ -118,14 +118,17 @@ class _OrbitScreenState extends State<OrbitScreen>
     final mean = _slow / _counted;
     _slow = 0;
     _counted = 0;
-    if (mean <= .027) return;
-    if (_brush.level == 0) _atFirst = mean;
-    if (_brush.level < OrbitBrush.levels - 1) {
+    if (_brush.level == 0) {
+      if (mean > .027) _brush.level = 1;
+      _atFirst = mean;
+    } else if (mean < .045 && mean > _atFirst * .88) {
+      _settled = true;
+      _brush.level = 0;
+    } else if (mean > .045) {
+      // Only when it really stutters is it worth giving up more.
       _brush.level++;
-      return;
+      _settled = _brush.level == OrbitBrush.levels - 1;
     }
-    _settled = true;
-    if (mean < .045 && mean > _atFirst * .88) _brush.level = 0;
   }
 
   void _open(String? id) {
@@ -219,6 +222,7 @@ class _OrbitScreenState extends State<OrbitScreen>
             builder: (context, _) => LayoutBuilder(
               builder: (context, box) {
                 final size = box.biggest;
+                _brush.ratio = MediaQuery.devicePixelRatioOf(context);
                 _engine
                   ..textScale = MediaQuery.textScalerOf(context).scale(1)
                   ..layout(size);
@@ -549,7 +553,11 @@ class _Words extends StatelessWidget {
         mix(.5, 1, e.wake) *
         mix(.3, 1, f.focus) *
         (f.leaving ? 1 - unit((e.time - f.outAt) / 1.5) : 1);
-    if (comet) seen *= unit(1 - e.wound(f) * 8) * e.cometLight(f);
+    if (comet) {
+      // Its name stands below the head, where the mark of its maker was.
+      seen *= unit(1 - e.wound(f) * 8) * e.cometLight(f);
+      if (!f.leaving) seen *= unit((e.time - f.inAt - OrbitEngine.show) / .8);
+    }
     Color dim(Color c, [double much = 1]) =>
         c.withValues(alpha: (unit(seen) * 64).round() / 64 * much);
     final rgb = f.rgb;

@@ -186,27 +186,59 @@ void main() {
       }
     });
 
-    test('a ball only ever goes down, and faster after a step', () {
+    test('a ball stands while its agent thinks and runs at each step', () {
       final e = engine(1);
-      run(e, 6);
-      final f = e.strands.single;
-      e.setRunning(f.agent.id, true);
-      var before = f.ball, lap = f.lap;
-      run(e, 30, () {
-        if (f.lap == lap) expect(f.ball, greaterThanOrEqualTo(before));
-        before = f.ball;
-        lap = f.lap;
-      });
-      expect(f.lap, greaterThan(0));
+      run(e, 12);
+      final f = e.strands.single, id = f.agent.id;
+      e.setRunning(id, true);
+      e.act(id, doing: OrbitDoing.thinking, line: 'hm');
+      run(e, 2);
+      var before = f.ball;
+      run(e, 3);
+      expect(f.ball - before, inInclusiveRange(0, .15));
 
-      f.ball = OrbitEngine.runFrom;
-      run(e, 1);
-      final calm = f.ball - OrbitEngine.runFrom;
-      f.ball = OrbitEngine.runFrom;
-      e.act(f.agent.id, doing: OrbitDoing.tool, line: 'x', step: true);
-      run(e, 1);
-      expect(f.ball - OrbitEngine.runFrom, greaterThan(calm * 1.6));
+      before = f.ball;
+      e.act(id, doing: OrbitDoing.tool, line: 'x', step: true);
+      run(e, 1.5);
+      expect(f.ball - before, greaterThan(.5));
       expect(f.line, 'x');
+
+      // Nothing to do: it does not move at all.
+      e.setRunning(id, false);
+      run(e, 3);
+      before = f.ball;
+      run(e, 5);
+      expect(f.ball, closeTo(before, .01));
+    });
+
+    test('a ball never leaves the screen, however much is done', () {
+      for (final size in [const Size(1280, 800), const Size(390, 844)]) {
+        final e = engine(4)..layout(size);
+        run(e, 12);
+        for (final f in e.strands) {
+          e.setRunning(f.agent.id, true);
+        }
+        final f = e.strands.first;
+        var steps = 0, starts = 0, before = f.ball, rising = false;
+        run(e, 60, () {
+          if (e.time > 12 + steps * 1.3) {
+            steps++;
+            for (final f in e.strands) {
+              e.act(f.agent.id, doing: OrbitDoing.tool, line: '', step: true);
+            }
+          }
+          for (final f in e.strands) {
+            expect(e.ballOnScreen(f).dy, lessThan(size.height * .96));
+          }
+          // It never jumps, so it can be followed all the time.
+          expect((f.ball - before).abs(), lessThan(.2));
+          final up = f.ball < before - 1e-6;
+          if (up && !rising) starts++;
+          rising = up;
+          before = f.ball;
+        });
+        expect(starts, greaterThan(2));
+      }
     });
 
     test('a comet winds in for its message and leaves to the other side', () {
@@ -220,13 +252,60 @@ void main() {
       expect(comet.side, 1);
       e.send('k', 'a0', 'hello');
       var nearest = 99.0;
-      run(e, 14, () {
+      run(e, 20, () {
         e.cometAt(comet, 0, e.cometHead(comet));
         nearest = math.min(nearest, e.x.abs());
       });
       expect(nearest, lessThan(.3));
       expect(comet.side, -1);
+      expect(e.isFlying(comet), isFalse);
       expect(e.messages.single.text, 'hello');
+    });
+
+    test('a comet circles at least twice, and on while there is talk', () {
+      for (final words in [1, 6]) {
+        final e = engine(4);
+        e.cast(
+          [for (final f in e.strands) f.agent],
+          [agent('k', 'kimi-k3.2-flash')],
+        );
+        run(e, 16);
+        final comet = e.comets.single;
+        var sent = 0, turned = 0.0, last = 0.0, lastWord = 0.0;
+        run(e, 60, () {
+          if (sent < words && e.time > 16 + sent * 6) {
+            (sent++).isEven ? e.send('k', 'a0', 'x') : e.send('a0', 'k', 'y');
+            lastWord = e.time;
+          }
+          e.cometAt(comet, 0, e.cometHead(comet));
+          final angle = math.atan2(e.x, e.z);
+          if (e.wound(comet) > .9) {
+            final by = (angle - last).abs();
+            turned += math.min(by, 2 * math.pi - by);
+          } else if (turned > 0) {
+            // It has left: never while somebody was still talking to it.
+            expect(e.time - lastWord, greaterThan(6));
+          }
+          last = angle;
+        });
+        expect(turned / 2 / math.pi, greaterThan(words == 1 ? 2 : 6));
+        expect(e.isFlying(comet), isFalse);
+        expect(comet.side, -1);
+      }
+    });
+
+    test('on a narrow screen a comet begins away from the last strand', () {
+      final e = engine(4)..layout(const Size(516, 620));
+      e.cast(
+        [for (final f in e.strands) f.agent],
+        [agent('k', 'kimi-k3.2-flash')],
+      );
+      final comet = e.comets.single;
+      expect(e.cometBirth, lessThan(OrbitEngine.top - 2));
+      run(e, comet.inAt + OrbitEngine.show);
+      expect(e.cometSky(comet), lessThan(OrbitEngine.top - 2));
+      run(e, 8);
+      expect(e.cometSky(comet), closeTo(OrbitEngine.top, .01));
     });
 
     test('the tail of a comet that leaves does not sweep over texts', () {
@@ -238,20 +317,23 @@ void main() {
       run(e, 16);
       final comet = e.comets.single;
       var sent = 0, flights = 0, last = comet.flyAt;
-      run(e, 90, () {
+      run(e, 180, () {
         if (e.time > 16 + sent * 2.5) {
-          sent++ % 4 == 3
+          sent++ % 14 == 3
               ? e.send('k', 'a0', 'c')
               : e.send('a${sent % 4}', 'a${(sent + 1) % 4}', 't');
         }
         if (comet.flyAt != last) (flights, last) = (flights + 1, comet.flyAt);
-        final flown = e.time - comet.flyAt;
-        if (flown < 0 || flown > 2.2) return;
+        // On its way in, and on its way out to the other side.
+        final way = e.time - comet.flyAt < 2.2 || e.time > comet.leaveAt;
+        if (!way || e.time > comet.leaveAt + 5) return;
         final head = e.cometHead(comet);
         for (var d = 0.0; d < 2.4; d += .1) {
           e.cometAt(comet, d, head);
           for (final m in e.messages) {
             if (m.left != e.x < 0 || e.x.abs() < e.radius * 1.3) continue;
+            // Further out than the texts reach.
+            if (e.x.abs() > 6.3) continue;
             final y = OrbitEngine.top - e.depth(m);
             expect((e.y - y).abs(), greaterThan(.1), reason: 'at ${e.time}');
           }
@@ -307,14 +389,13 @@ void main() {
       final comet = e.comets.single;
       var sent = 0;
       final sides = <double>{};
-      run(e, 90, () {
+      run(e, 120, () {
         if (e.time > 16 + sent * 3) {
-          sent++ % 4 == 3
+          sent++ % 12 == 3
               ? e.send('k', 'a0', 'c')
               : e.send('a${sent % 4}', 'a${(sent + 1) % 4}', 't');
         }
-        final flown = e.time - comet.flyAt;
-        if (flown > 0 && flown < OrbitEngine.flight + .2) return;
+        if (e.time < comet.leaveAt + 2.8) return;
         sides.add(comet.side);
         for (final m in e.messages) {
           final seen = (2 * e.textsLeft - 1).abs();

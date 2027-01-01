@@ -5,14 +5,15 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 
+import 'orbit_canvas.dart';
 import 'orbit_choices.dart';
 import 'orbit_engine.dart';
 import 'orbit_maker.dart';
 
 /// Draws an [OrbitEngine] as fine lines or as particles.
 ///
-/// Everything is worked out on the CPU and handed over in one draw call per
-/// frame, so it looks the same on every platform Flutter runs on.
+/// Everything is worked out on the CPU and handed over in one piece per frame,
+/// so it looks the same on every platform Flutter runs on.
 class OrbitPainter extends CustomPainter {
   OrbitPainter({
     required this.engine,
@@ -67,7 +68,15 @@ class OrbitBrush {
   /// 0 is the finest picture. Raised while the device cannot keep up.
   int level = 0;
   static const levels = 4;
-  static const _perStrand = [14000, 9000, 5500, 3200];
+  static const _perStrand = [36000, 28000, 21000, 15000];
+  static const _pixels = [2.1e6, 1.4e6, 1e6, .7e6];
+
+  /// Pixels of the screen for one pixel of the layout.
+  double ratio = 1;
+
+  /// The particles of a strand. Until the first picture of them is ready they
+  /// are drawn as sprites, and then fewer have to do.
+  int get _count => _onCanvas ? _perStrand[level] : 14000;
 
   // ---- pictures ----
   static const double _spriteSize = 64;
@@ -95,6 +104,7 @@ class OrbitBrush {
     _sprite?.dispose();
     _light?.dispose();
     _room?.dispose();
+    _canvas.dispose();
   }
 
   static ui.Image _makeSprite() {
@@ -127,9 +137,8 @@ class OrbitBrush {
   static final Uint8List _tone = Uint8List.fromList([
     for (var k = 0; k < 2048; k++)
       () {
-        final x = math.pow(k / 2047, 2) * _most;
-        final c = x * (2.51 * x + .03) / (x * (2.43 * x + .59) + .14);
-        return (math.pow(unit(c.toDouble()), 1 / 2.2) * 255).round();
+        final x = k / 2047;
+        return OrbitCanvas.screenByte(x * x * _most);
       }(),
   ]);
 
@@ -157,7 +166,7 @@ class OrbitBrush {
   final Float32List _chance = Float32List(_pool);
 
   // The comet's threads.
-  static const int _tails = 26;
+  static const int _tails = 30;
   final Float32List _tail = Float32List(_tails * 4);
 
   double _gauss() =>
@@ -231,6 +240,22 @@ class OrbitBrush {
     _glow = mix(.3, 1, engine.wake);
     _grains = _points = _chunksUsed = 0;
 
+    if (_dust) {
+      if (_canvas.free) _paintParticles(size);
+      final image = _canvas.image;
+      if (image != null) {
+        canvas.drawImageRect(
+          image,
+          ui.Rect.fromLTWH(0, 0, image.width * 1.0, image.height * 1.0),
+          ui.Offset.zero & size,
+          _roomPaint,
+        );
+        return;
+      }
+    } else {
+      _canvas.clear();
+    }
+
     final light = _light;
     if (light == null) {
       canvas.drawColor(const ui.Color(0xFF000000), ui.BlendMode.src);
@@ -241,6 +266,23 @@ class OrbitBrush {
       _drawRoom(canvas, size, light);
     }
 
+    _paintFigures();
+    if (!_dust) _drawLines(canvas);
+    if (_grains > 0) {
+      canvas.drawRawAtlas(
+        _sprite ??= _makeSprite(),
+        Float32List.sublistView(_place, 0, _grains * 4),
+        Float32List.sublistView(_cut, 0, _grains * 4),
+        Int32List.sublistView(_ink, 0, _grains),
+        ui.BlendMode.modulate,
+        null,
+        _add,
+      );
+    }
+  }
+
+  void _paintFigures() {
+    final engine = _e;
     for (final f in engine.strands) {
       if (engine.time >= f.inAt) _strand(f);
     }
@@ -254,18 +296,19 @@ class OrbitBrush {
       final p = _mark(f);
       if (p > 0 && p < 1) _dust ? _markDust(f, p) : _markLines(f, p);
     }
-    if (!_dust) _drawLines(canvas);
-    if (_grains > 0) {
-      canvas.drawRawAtlas(
-        _sprite ??= _makeSprite(),
-        Float32List.sublistView(_place, 0, _grains * 4),
-        Float32List.sublistView(_cut, 0, _grains * 4),
-        Int32List.sublistView(_ink, 0, _grains),
-        ui.BlendMode.modulate,
-        null,
-        _add,
-      );
-    }
+  }
+
+  final OrbitCanvas _canvas = OrbitCanvas();
+  bool _onCanvas = false;
+
+  /// Makes the picture for the next frame.
+  void _paintParticles(ui.Size size) {
+    final most = math.sqrt(_pixels[level] / (size.width * size.height));
+    _canvas.begin(size, math.min(ratio, most), _e.drift, _e.wake);
+    _onCanvas = true;
+    _paintFigures();
+    _onCanvas = false;
+    _canvas.finish();
   }
 
   void _shine(ui.FragmentShader light, ui.Size size) {
@@ -330,7 +373,7 @@ class OrbitBrush {
     double light,
     double wide,
   ) {
-    if (light < .004 || _grains >= _maxGrains) return;
+    if (light < .004) return;
     final f = OrbitEngine.camera / (OrbitEngine.camera - z) * _px;
     final far = 1 + 1.5 * ramp(.1, -1.7, z * 1.62 / _e.radius);
     final d = wide * (1 + (z > 0 ? z * .18 : 0)),
@@ -348,7 +391,19 @@ class OrbitBrush {
     double b,
     double light,
   ) {
-    if (sy < -wide || sy > _h2 * 2 + wide || _grains >= _maxGrains) return;
+    if (sy < -wide || sy > _h2 * 2 + wide) return;
+    if (_onCanvas) {
+      final much = math.min(light, _most) * OrbitCanvas.unitLight;
+      return _canvas.dot(
+        sx,
+        sy,
+        wide,
+        (r * much).toInt(),
+        (g * much).toInt(),
+        (b * much).toInt(),
+      );
+    }
+    if (_grains >= _maxGrains) return;
     final at = _grains * 4, scale = wide / _spriteSize;
     _place[at] = scale;
     _place[at + 1] = 0;
@@ -374,11 +429,15 @@ class OrbitBrush {
     if (much < .004 || _grains >= _maxGrains) return;
     final f = OrbitEngine.camera / (OrbitEngine.camera - z) * _px;
     final at = _grains * 4, d = wide * _px;
+    int part(double v) => (math.min(1, much) * (.35 + .65 * v) * 255).round();
+    if (_onCanvas) {
+      final sx = _w2 + x * f, sy = _h2 - y * f;
+      return _canvas.glow(sx, sy, d, part(c[0]), part(c[1]), part(c[2]));
+    }
     _place[at] = d / _spriteSize;
     _place[at + 1] = 0;
     _place[at + 2] = _w2 + x * f - d / 2;
     _place[at + 3] = _h2 - y * f - d / 2;
-    int part(double v) => (math.min(1, much) * (.35 + .65 * v) * 255).round();
     _ink[_grains++] =
         0xFF000000 | part(c[0]) << 16 | part(c[1]) << 8 | part(c[2]);
   }
@@ -409,13 +468,10 @@ class OrbitBrush {
     final gw = e.thick * f.size.width;
     final hot = math.exp(-math.pow(math.max(0, t - f.hitAt) / 3.4, 3));
     final ball =
-        (_dust ? .135 * (1 + .14 * hot * math.sin(t * 2.4)) : .058) *
+        (_dust ? .135 * (1 + .14 * hot * math.sin(t * 2.4)) : .08) *
         e.thick *
         mix(f.size.width, 1, .35) *
         ease((since - .8 * OrbitEngine.show) / .8) *
-        (f.lap > 0
-            ? ramp(OrbitEngine.runFrom, OrbitEngine.runFrom + .55, f.ball)
-            : 1) *
         (f.leaving ? 1 - ease(gone / 1.2) : 1);
     final news = t - f.lineAt, at = news * 1.9;
     final pulse = news < 4.4 ? 2.2 * math.sin(unit(news / 4.4) * math.pi) : 0.0;
@@ -458,7 +514,8 @@ class OrbitBrush {
       final wake = ball <= .003
           ? 0.0
           : (above > 0
-                    ? (1.7 + 2 * f.rush) * math.exp(-above / (.5 + .7 * f.rush))
+                    ? (.9 + 2.8 * f.rush) *
+                          math.exp(-above / (.4 + .9 * f.rush))
                     : .9 * bell(above / .07)) *
                 unit(ball / (.05 * gw));
       final seen = ramp(from - .02, from + .1, s) * ramp(to + .02, to - .1, s);
@@ -497,7 +554,7 @@ class OrbitBrush {
       table[o + 10] = r;
       table[o + 11] = .86 * (.022 + .068 * grow) * gw;
       // The haze around a strand: large soft dots, fewer on slow devices.
-      final sparse = level > 1;
+      final sparse = level > 1 && !_onCanvas;
       if (n % (sparse ? 14 : 7) == 3) {
         final much = math.min(light / (_dust ? 1.9 : 1), 3.0);
         _halo(
@@ -510,17 +567,23 @@ class OrbitBrush {
         );
       }
     }
-    _dust ? _strandDust(f, table) : _strandLines(f, table);
+    if (_onCanvas) {
+      _strandDots(f, table);
+    } else {
+      _dust ? _strandDust(f, table) : _strandLines(f, table);
+    }
     if (ball > .004) _ball(f, table, ball, hot);
   }
 
   void _strandDust(OrbitFigure f, Float64List table) {
-    final count = _perStrand[level], first = f.slot * 14000;
+    final count = _count, first = f.slot * 14000;
     final fair =
         math.pow(count / 105000, -.8) * (_e.tight ? .55 : 1) * _glow * .95;
     final r = f.color[0], g = f.color[1], b = f.color[2];
     final run = _e.flow * f.size.speed / 10, weave = f.weave % 4;
-    for (var k = first; k < first + count; k++) {
+    for (var n = 0; n < count; n++) {
+      var k = first + n;
+      if (k >= _pool) k -= _pool;
       final own = _along[k];
       var u = own + run * _speed[k];
       u -= u.floorToDouble();
@@ -546,25 +609,107 @@ class OrbitBrush {
       }
       light *= _glint[k] * fair;
       if (light < .004) continue;
-      final n = 1 - m;
+      final l = 1 - m;
       _grain(
-        table[o] * n +
+        table[o] * l +
             table[p] * m +
-            (table[o + 4] * n + table[p + 4] * m) * side +
-            (table[o + 7] * n + table[p + 7] * m) * deep,
-        table[o + 1] * n +
+            (table[o + 4] * l + table[p + 4] * m) * side +
+            (table[o + 7] * l + table[p + 7] * m) * deep,
+        table[o + 1] * l +
             table[p + 1] * m +
-            (table[o + 5] * n + table[p + 5] * m) * side +
-            (table[o + 8] * n + table[p + 8] * m) * deep,
-        table[o + 2] * n +
+            (table[o + 5] * l + table[p + 5] * m) * side +
+            (table[o + 8] * l + table[p + 8] * m) * deep,
+        table[o + 2] * l +
             table[p + 2] * m +
-            (table[o + 6] * n + table[p + 6] * m) * side +
-            (table[o + 9] * n + table[p + 9] * m) * deep,
+            (table[o + 6] * l + table[p + 6] * m) * side +
+            (table[o + 9] * l + table[p + 9] * m) * deep,
         r,
         g,
         b,
         light,
         _size[k] * 1.5,
+      );
+    }
+  }
+
+  // The curve of a strand in pixels: place, light, size of the dots, how much
+  // larger they are at the back, and the two directions across the strand.
+  static const int _q = 9;
+  final Float64List _flat = Float64List(_n * _q);
+
+  /// The same as [_strandDust], straight onto the canvas. There are so many of
+  /// these dots that everything they share is worked out beforehand.
+  void _strandDots(OrbitFigure f, Float64List table) {
+    final count = _count, flat = _flat;
+    final red = f.color[0] * OrbitCanvas.unitLight;
+    final green = f.color[1] * OrbitCanvas.unitLight;
+    final blue = f.color[2] * OrbitCanvas.unitLight;
+    final fair =
+        math.pow(count / 105000, -.8) * (_e.tight ? .55 : 1) * _glow * .95;
+    for (var n = 0; n < _n; n++) {
+      final o = n * _f, p = n * _q, z = table[o + 2];
+      final k = OrbitEngine.camera / (OrbitEngine.camera - z) * _px;
+      final far = 1 + 1.5 * ramp(.1, -1.7, z * 1.62 / _e.radius);
+      flat[p] = _w2 + table[o] * k;
+      flat[p + 1] = _h2 - table[o + 1] * k;
+      flat[p + 2] = table[o + 3] * fair;
+      flat[p + 3] = 1.5 * (1 + (z > 0 ? z * .18 : 0));
+      flat[p + 4] = far;
+      flat[p + 5] = table[o + 4] * k;
+      flat[p + 6] = -table[o + 5] * k;
+      flat[p + 7] = table[o + 7] * k;
+      flat[p + 8] = -table[o + 8] * k;
+    }
+    final run = _e.flow * f.size.speed / 10, weave = f.weave % 4;
+    final low = -4.0, high = _h2 * 2 + 4;
+    var k = f.slot * 14000 - 1;
+    for (var c = 0; c < count; c++) {
+      if (++k == _pool) k = 0;
+      final own = _along[k];
+      var u = own + run * _speed[k];
+      u -= u.floorToDouble();
+      final at = u * (_n - 1), i = at.toInt(), m = at - i;
+      if (i >= _n - 1) continue;
+      final o = i * _q, p = o + _q;
+      var light = (flat[o + 2] + (flat[p + 2] - flat[o + 2]) * m) * _glint[k];
+      if (light < .004) continue;
+      var side = _side[k], deep = _deep[k];
+      if (weave != 0) {
+        if (weave == 1) {
+          final w = .5 + .5 * math.sin(own * 150);
+          light *= .12 + 1.5 * w * w;
+        } else if (weave == 2) {
+          side = (k.isEven ? 1.05 : -1.05) + side * .2;
+          deep *= .5;
+        } else {
+          final a = own * 95;
+          side = side * .28 + 1.1 * math.sin(a);
+          deep = deep * .5 + 1.6 * math.cos(a);
+        }
+      }
+      final y =
+          flat[o + 1] +
+          (flat[p + 1] - flat[o + 1]) * m +
+          flat[o + 6] * side +
+          flat[o + 8] * deep;
+      if (y < low || y > high) continue;
+      final x =
+          flat[o] +
+          (flat[p] - flat[o]) * m +
+          flat[o + 5] * side +
+          flat[o + 7] * deep;
+      final far = flat[o + 4], wide = _size[k] * flat[o + 3];
+      var shown = wide * far;
+      if (shown < 1.5) shown = 1.5;
+      light *= wide * wide / (shown * shown) * (.5 + .5 * far);
+      if (light > _most) light = _most;
+      _canvas.dot(
+        x,
+        y,
+        shown,
+        (red * light).toInt(),
+        (green * light).toInt(),
+        (blue * light).toInt(),
       );
     }
   }
@@ -606,7 +751,11 @@ class OrbitBrush {
       ..strips.clear();
   }
 
-  double get _hair => math.max(1.15, (_e.tight ? .0062 : .0078) * _px * 2);
+  double get _fine => (_e.tight ? .0062 : .0078) * _px;
+  double get _hair => math.max(1.15, _fine * 2);
+
+  /// A line cannot be thinner than a pixel; in small windows it is fainter.
+  double get _thin => math.min(1, _fine / .55);
 
   void _strandLines(OrbitFigure f, Float64List table) {
     final weave = _weaves[f.weave % _weaves.length];
@@ -648,7 +797,8 @@ class OrbitBrush {
     }
     final r = f.color[0], g = f.color[1], b = f.color[2];
     final run = _e.flow * f.size.speed,
-        hair = _hair * mix(f.size.width, 1, .25);
+        hair = _hair * mix(f.size.width, 1, .25),
+        thin = _thin;
     for (var t = 0; t < weave.threads; t++) {
       final a0 = t / weave.threads * weave.span * tau;
       for (var n = 0; n < _n; n++) {
@@ -664,7 +814,8 @@ class OrbitBrush {
         final far = 1 + .9 * ramp(.1, -1.7, z * 1.62 / _e.radius);
         final light =
             table[o + 3] *
-            _glow /
+            _glow *
+            thin /
             far *
             (.42 + .75 * math.pow(math.max(facing, 0), 1.4)) *
             ramp(-.7, -.35, oz / w);
@@ -688,7 +839,9 @@ class OrbitBrush {
   void _ball(OrbitFigure f, Float64List table, double size, double hot) {
     final e = _e;
     e.strandAt(f, f.ball);
-    final x = e.x, y = e.y, z = e.z, back = _back(z);
+    final x = e.x, y = e.y, z = e.z;
+    // It is darker at the back, but never so dark that one loses sight of it.
+    final back = math.max(.36, _back(z));
     final bright = .95 + .7 * hot;
     final white = .04 + .16 * math.max(bright - .95, 0);
     final r = mix(f.color[0], 1, white);
@@ -758,7 +911,7 @@ class OrbitBrush {
     }
     // A small matt ball inside the tube of lines.
     final i = (f.ball / 10 * (_n - 1)).round().clamp(0, _n - 1);
-    final wide = math.min(size, table[i * _f + 10] * .66);
+    final wide = math.min(size, table[i * _f + 10] * .92);
     final k = OrbitEngine.camera / (OrbitEngine.camera - z) * _px;
     final sx = _w2 + x * k, sy = _h2 - y * k, rad = wide * k;
     final light = (.17 + .26 * bright) * much;
@@ -766,26 +919,33 @@ class OrbitBrush {
     final cr = mix(f.color[0], 1, white2);
     final cg = mix(f.color[1], 1, white2), cb = mix(f.color[2], 1, white2);
     const sides = 20;
-    if (_points + sides * 2 + 1 + 150 > _maxPoints) return;
-    final chunk = _chunk(z + .002);
-    final mid = _points++;
-    _xy[mid * 2] = sx;
-    _xy[mid * 2 + 1] = sy;
-    // Opaque, so that the lines behind it do not show through.
-    int solid(double l) =>
-        0xFF000000 | _byte(cr * l) << 16 | _byte(cg * l) << 8 | _byte(cb * l);
-    _rgba[mid] = solid(light * 1.35);
-    for (var s = 0; s < sides; s++) {
-      final a = s / sides * tau;
-      for (final edge in const [-.5, .8]) {
-        final v = _points++;
-        _xy[v * 2] = sx + math.cos(a) * (rad + edge);
-        _xy[v * 2 + 1] = sy + math.sin(a) * (rad + edge);
-        final c = solid(light * .85);
-        _rgba[v] = edge < 0 ? c : c & 0xFFFFFF;
+    if (_points + sides * 4 + 2 + 150 > _maxPoints) return;
+    // Opaque, so that the lines behind it do not show through. Once more on
+    // top of everything, but fainter, so that it shines through the strands
+    // that pass in front of it.
+    for (final (at, alpha) in [(z + .002, 255), (90.0, 120)]) {
+      final chunk = _chunk(at);
+      final mid = _points++;
+      _xy[mid * 2] = sx;
+      _xy[mid * 2 + 1] = sy;
+      int solid(double l) =>
+          alpha << 24 |
+          _byte(cr * l) << 16 |
+          _byte(cg * l) << 8 |
+          _byte(cb * l);
+      _rgba[mid] = solid(light * 1.35);
+      for (var s = 0; s < sides; s++) {
+        final a = s / sides * tau;
+        for (final edge in const [-.5, .8]) {
+          final v = _points++;
+          _xy[v * 2] = sx + math.cos(a) * (rad + edge);
+          _xy[v * 2 + 1] = sy + math.sin(a) * (rad + edge);
+          final c = solid(light * .85);
+          _rgba[v] = edge < 0 ? c : c & 0xFFFFFF;
+        }
       }
+      chunk.strips.add((mid, sides, 0, 0));
     }
-    chunk.strips.add((mid, sides, 0, 0));
     if (ring > 0) {
       for (var s = 0; s <= 48; s++) {
         final a = s / 48 * tau;
@@ -806,6 +966,7 @@ class OrbitBrush {
   // ---- comet ----
   void _comet(OrbitFigure f) {
     final e = _e, head = e.cometHead(f), table = _comets[f.slot];
+    final sky = e.cometSky(f);
     final comes =
         e.cometLight(f) *
         mix(f.size.glow, 1, .75) *
@@ -831,7 +992,7 @@ class OrbitBrush {
       table[o + 2] = e.z;
       table[o + 3] =
           comes *
-          ramp(OrbitEngine.top + .02, OrbitEngine.top - .55, e.y) *
+          ramp(sky + .02, sky - .55, e.y) *
           (e.z.abs() > .05 ? .3 + .7 * ramp(-1.5, 1, e.z) : 1) *
           mix(1, .5, ramp(.1, 1.2, (e.x.abs() - e.cometX).abs()));
       table[o + 4] = ax;
@@ -853,16 +1014,15 @@ class OrbitBrush {
         .05 * table[o + 3] * _glow * math.exp(-n * .05),
       );
     }
-    final width = mix(f.size.width, 1, .6) * e.thick;
     if (_dust) {
-      final count = _perStrand[level] * 2 ~/ 5;
+      final count = _count * 2 ~/ 5;
       final first = f.slot * 14000;
       final fair = math.pow(count / 34000, -.8) * _glow * .8;
       for (var k = first; k < first + count; k++) {
         var w = _along[k] + e.drift * .1 * (.7 + .6 * _chance[k]) * 1.2;
         w -= w.floorToDouble();
         final d = -math.log(1 - w * .985) * 1.35;
-        final wide = (.012 + .045 * math.pow(d, 1.25)) * width;
+        final wide = .012 + .045 * math.pow(d, 1.25);
         final light = math.exp(-d * .42) * 1.1 * math.min(1, w * 30 + .5);
         // _side has lanes; the tail needs an even spread.
         final side = (_deep[k] * .7 + _side[k] * .3) * 1.05;
@@ -889,7 +1049,7 @@ class OrbitBrush {
       for (var n = 0; n < points; n++) {
         // Closer together near the head, where the tail bends most.
         final u = math.pow(n / (points - 1), 1.35).toDouble(), d = u * long;
-        final e0 = (.012 + .27 * (1 - math.exp(-d * .5))) * width;
+        final e0 = .012 + .27 * (1 - math.exp(-d * .5));
         final sway = math.sin(d * 1.7 + phase * tau - e.drift * 2.2) * .011 * d;
         _tailPoint(table, d, _tail[j] * e0 + sway, _tail[j + 1] * e0);
         final k = OrbitEngine.camera / (OrbitEngine.camera - _tz) * _px;
@@ -905,6 +1065,7 @@ class OrbitBrush {
               math.exp(-d * .5) *
               math.pow(1 - u, .8) *
               _tl *
+              _thin *
               _glow,
         );
       }
@@ -947,8 +1108,11 @@ class OrbitBrush {
     for (final f in [m.from, m.to]) {
       if (f.leaving) held *= 1 - unit((e.time - f.outAt) / 1.2);
       if (!f.isComet) continue;
-      final left = f.flyAt + OrbitEngine.flight - e.time;
-      held *= f.flyAt > m.bornAt || left <= 0 ? 0 : ease((left - .6) / 1.6);
+      // A comet lets go of the line before it leaves, and when the line has
+      // sunk below its head.
+      held *= f.flyAt > m.bornAt
+          ? 0
+          : ease((f.leaveAt - e.time + 1.2) / 1.6) * ramp(6.4, 5.4, s);
     }
     held *= math.max(m.from.focus, m.to.focus);
     if (held <= 0) return;
@@ -1008,7 +1172,7 @@ class OrbitBrush {
     }
 
     if (_dust) {
-      final count = _perStrand[level] ~/ 9, first = m.id % 6 * 1500 + 30000;
+      final count = _count ~/ 7, first = m.id % 6 * 5000;
       final fair = math.pow(count / 15000, -.8) * (e.tight ? .6 : 1) * .8;
       for (var k = first; k < first + count; k++) {
         at(_along[k], _chance[k] * tau, _deep[k].abs() * .62);
@@ -1039,7 +1203,7 @@ class OrbitBrush {
         _lx[n] = _w2 + x * k;
         _ly[n] = _h2 - y * k;
         _lw[n] = _hair * far;
-        _lc[n] = _shade(r, g, b, light / far);
+        _lc[n] = _shade(r, g, b, light * _thin / far);
       }
       final v = _ribbon(points);
       if (v < 0) return;
@@ -1065,8 +1229,9 @@ class OrbitBrush {
     }
     final size = e.tight ? .74 : 1.3;
     final mid = f.isComet ? f.side * e.cometX : f.head;
+    final high = f.isComet ? e.cometBirth - .64 : OrbitEngine.top - .74;
     _spot[0] = mix(mid + x * size, e.x, go);
-    _spot[1] = mix(OrbitEngine.top - .74 + y * size, e.y, go);
+    _spot[1] = mix(high + y * size, e.y, go);
     _spot[2] = mix(0, e.z, go);
     _spot[3] = (1 - .55 * go) * (1 - ease((p - .84) / .16)) * f.focus;
   }
@@ -1110,7 +1275,7 @@ class OrbitBrush {
 
   void _markDust(OrbitFigure f, double p) {
     final area = f.agent.maker.area, lines = f.agent.maker.outline;
-    final count = math.min(2600, _perStrand[level]);
+    const count = 2600;
     final fair = math.pow(count / 8000, -.8) * 1.5;
     for (var k = 0; k < count; k++) {
       final q = k + f.slot * 2600, edge = _chance[q] < .42, h = _along[q];
