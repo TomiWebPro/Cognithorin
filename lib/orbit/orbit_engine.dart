@@ -165,6 +165,28 @@ class OrbitEngine {
     _place(now: true);
   }
 
+  /// How much larger than usual the reader wants the texts.
+  double textScale = 1;
+
+  /// The distance from the helix to the text of a message, and the length of
+  /// the line in between.
+  double get textGap => tight ? 10 : 30;
+  double get textLine => tight ? 12 : 30;
+  double get textWidth => math.max(
+    40,
+    math.min(300, width / 2 - radius * scale - textGap - textLine - 16),
+  );
+
+  /// The height of a message beside the helix. On narrow screens its text may
+  /// need a second line.
+  double _tall(String text) {
+    var long = 0.0;
+    for (final rune in text.runes) {
+      long += rune > 0x2E7F ? 12.5 : 6.6;
+    }
+    return (tight && long * textScale > textWidth ? 50 : 36) * textScale;
+  }
+
   double get _k => math.min(1.15, math.max(.5, wide / 16));
 
   /// Distance between the upper ends of two neighbouring strands.
@@ -358,6 +380,14 @@ class OrbitEngine {
         left = _lastLeft <= _lastRight;
       }
       if (time - (left ? _lastLeft : _lastRight) < 2) continue;
+      final tall = _tall(w.text);
+      if (messages.any(
+        (m) =>
+            (tight || m.left == left) &&
+            (flow - m.flow) * scale < (tall + _tall(m.text)) / 2,
+      )) {
+        continue;
+      }
       _waiting.remove(w);
       _lastMessage = time;
       left ? _lastLeft = time : _lastRight = time;

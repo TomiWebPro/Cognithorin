@@ -94,6 +94,7 @@ class OrbitBrush {
   void dispose() {
     _sprite?.dispose();
     _light?.dispose();
+    _room?.dispose();
   }
 
   static ui.Image _makeSprite() {
@@ -233,13 +234,11 @@ class OrbitBrush {
     final light = _light;
     if (light == null) {
       canvas.drawColor(const ui.Color(0xFF000000), ui.BlendMode.src);
+    } else if (level == 0) {
+      _shine(light, size);
+      canvas.drawRect(ui.Offset.zero & size, _lightPaint);
     } else {
-      light
-        ..setFloat(0, size.width)
-        ..setFloat(1, size.height)
-        ..setFloat(2, engine.drift)
-        ..setFloat(3, mix(.45, 1, engine.wake));
-      canvas.drawRect(ui.Offset.zero & size, _lightPaint..shader = light);
+      _drawRoom(canvas, size, light);
     }
 
     for (final f in engine.strands) {
@@ -268,6 +267,49 @@ class OrbitBrush {
       );
     }
   }
+
+  void _shine(ui.FragmentShader light, ui.Size size) {
+    light
+      ..setFloat(0, size.width)
+      ..setFloat(1, size.height)
+      ..setFloat(2, _e.drift)
+      ..setFloat(3, mix(.45, 1, _e.wake));
+    _lightPaint.shader = light;
+  }
+
+  ui.Image? _room;
+  double _roomAt = -9;
+
+  /// The shaft of light from a small picture that is renewed now and then. It
+  /// drifts so slowly that this is hardly seen, and saves most of the work.
+  void _drawRoom(ui.Canvas canvas, ui.Size size, ui.FragmentShader light) {
+    final small = ui.Size(
+      (size.width / 2).ceilToDouble(),
+      (size.height / 2).ceilToDouble(),
+    );
+    final old = _room;
+    if (old == null ||
+        old.width != small.width ||
+        old.height != small.height ||
+        (_e.drift - _roomAt).abs() > 1.5) {
+      _shine(light, small);
+      final recorder = ui.PictureRecorder();
+      ui.Canvas(recorder).drawRect(ui.Offset.zero & small, _lightPaint);
+      final picture = recorder.endRecording();
+      _room = picture.toImageSync(small.width.toInt(), small.height.toInt());
+      picture.dispose();
+      old?.dispose();
+      _roomAt = _e.drift;
+    }
+    canvas.drawImageRect(
+      _room!,
+      ui.Offset.zero & small,
+      ui.Offset.zero & size,
+      _roomPaint,
+    );
+  }
+
+  final ui.Paint _roomPaint = ui.Paint()..filterQuality = ui.FilterQuality.low;
 
   /// How far the maker's mark has got: it gathers, stands for a moment and
   /// runs down the strand; the same backwards when the agent leaves.
@@ -454,9 +496,18 @@ class OrbitBrush {
       table[o + 9] = cz * ry;
       table[o + 10] = r;
       table[o + 11] = .86 * (.022 + .068 * grow) * gw;
-      if (n % 7 == 3) {
+      // The haze around a strand: large soft dots, fewer on slow devices.
+      final sparse = level > 1;
+      if (n % (sparse ? 14 : 7) == 3) {
         final much = math.min(light / (_dust ? 1.9 : 1), 3.0);
-        _halo(px, py, pz, 1.5, f.color, .030 * math.pow(much, 1.5) * _glow);
+        _halo(
+          px,
+          py,
+          pz,
+          1.5,
+          f.color,
+          (sparse ? .060 : .030) * math.pow(much, 1.5) * _glow,
+        );
       }
     }
     _dust ? _strandDust(f, table) : _strandLines(f, table);

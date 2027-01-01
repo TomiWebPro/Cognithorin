@@ -53,7 +53,7 @@ class _OrbitScreenState extends State<OrbitScreen>
   late final AppLifecycleListener _life;
 
   // Lowers the number of grains only while that really helps.
-  double _slow = 0, _before = 0;
+  double _slow = 0, _atFirst = 0;
   int _counted = 0;
   bool _settled = false;
 
@@ -106,22 +106,26 @@ class _OrbitScreenState extends State<OrbitScreen>
     _measure(gap);
   }
 
+  /// Lowers the detail step by step while the device cannot keep up, and goes
+  /// back to the finest picture when that does not make it any faster, as on a
+  /// display that shows only 30 pictures a second.
   void _measure(double gap) {
-    if (_settled || gap > 1) return;
+    // A very long gap means the page was not shown.
+    if (_settled || gap > 3) return;
     _slow += gap;
-    if (++_counted < 45) return;
+    _counted++;
+    if (_counted < 45 && _slow < 1.5) return;
     final mean = _slow / _counted;
     _slow = 0;
     _counted = 0;
-    if (_before > 0 && mean > _before * .88) {
-      _brush.level--;
-      _settled = true;
-    } else if (mean > .027 && _brush.level < OrbitBrush.levels - 1) {
-      _before = mean;
+    if (mean <= .027) return;
+    if (_brush.level == 0) _atFirst = mean;
+    if (_brush.level < OrbitBrush.levels - 1) {
       _brush.level++;
-    } else {
-      _before = 0;
+      return;
     }
+    _settled = true;
+    if (mean < .045 && mean > _atFirst * .88) _brush.level = 0;
   }
 
   void _open(String? id) {
@@ -215,7 +219,9 @@ class _OrbitScreenState extends State<OrbitScreen>
             builder: (context, _) => LayoutBuilder(
               builder: (context, box) {
                 final size = box.biggest;
-                _engine.layout(size);
+                _engine
+                  ..textScale = MediaQuery.textScalerOf(context).scale(1)
+                  ..layout(size);
                 return Stack(
                   fit: StackFit.expand,
                   children: [
@@ -438,8 +444,6 @@ class _Words extends StatelessWidget {
   final double safe;
   final ValueChanged<String> onOpen;
 
-  static const _shadow = [Shadow(blurRadius: 6), Shadow(blurRadius: 12)];
-
   @override
   Widget build(BuildContext context) {
     final e = engine;
@@ -468,23 +472,28 @@ class _Words extends StatelessWidget {
         math.max(m.from.focus, m.to.focus) *
         (e.tight ? (2 * e.textsLeft - 1).abs() : 1) *
         (left || e.tight ? 1 : 1 - e.covered);
-    final reach = e.radius * e.scale, gap = e.tight ? 10.0 : 30.0;
-    final line = e.tight ? 12.0 : 30.0;
-    final room = size.width / 2 - reach - gap - line - 16;
+    Color dim(Color c, [double much = 1]) =>
+        c.withValues(alpha: (unit(seen) * 64).round() / 64 * much);
+    final away = size.width / 2 + e.radius * e.scale + e.textGap;
+    final tall = 48 * e.textScale;
     return Positioned(
       key: ValueKey(m.id),
-      top: y - 24,
-      height: 48,
-      left: left ? null : size.width / 2 + reach + gap,
-      right: left ? size.width / 2 + reach + gap : null,
-      width: math.max(40, math.min(300, room)) + line + 8,
+      top: y - tall / 2,
+      height: tall,
+      left: left ? null : away,
+      right: left ? away : null,
+      width: e.textWidth + e.textLine + 8,
       child: IgnorePointer(
-        child: Opacity(
-          opacity: unit(seen),
+        child: Visibility(
+          visible: seen > .004,
           child: Row(
             textDirection: left ? TextDirection.rtl : TextDirection.ltr,
             children: [
-              Container(width: line, height: 1, color: const Color(0x66FFFFFF)),
+              Container(
+                width: e.textLine,
+                height: 1,
+                color: dim(const Color(0xFFFFFFFF), .4),
+              ),
               const SizedBox(width: 8),
               Expanded(
                 child: Column(
@@ -497,11 +506,10 @@ class _Words extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       textAlign: left ? TextAlign.right : TextAlign.left,
                       textDirection: TextDirection.ltr,
-                      style: const TextStyle(
-                        color: Color(0xFF9C9B98),
+                      style: TextStyle(
+                        color: dim(const Color(0xFF9C9B98)),
                         fontSize: 11,
                         height: 1.3,
-                        shadows: _shadow,
                       ),
                     ),
                     Flexible(
@@ -512,10 +520,9 @@ class _Words extends StatelessWidget {
                         textAlign: left ? TextAlign.right : TextAlign.left,
                         textDirection: TextDirection.ltr,
                         style: TextStyle(
-                          color: const Color(0xFFF1F0EE),
+                          color: dim(const Color(0xFFF1F0EE)),
                           fontSize: e.tight ? 12.5 : 14,
                           height: 1.25,
-                          shadows: _shadow,
                         ),
                       ),
                     ),
@@ -543,6 +550,8 @@ class _Words extends StatelessWidget {
         mix(.3, 1, f.focus) *
         (f.leaving ? 1 - unit((e.time - f.outAt) / 1.5) : 1);
     if (comet) seen *= unit(1 - e.wound(f) * 8) * e.cometLight(f);
+    Color dim(Color c, [double much = 1]) =>
+        c.withValues(alpha: (unit(seen) * 64).round() / 64 * much);
     final rgb = f.rgb;
     final showLine = !e.tight && f.line.isNotEmpty;
     final double left = comet
@@ -558,22 +567,20 @@ class _Words extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            color: const Color(0xFFF1F0EE),
+            color: dim(const Color(0xFFF1F0EE)),
             fontSize: e.tight ? 13.5 : 15,
             fontWeight: FontWeight.w600,
             height: 1.3,
-            shadows: _shadow,
           ),
         ),
         Text(
           f.agent.model,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            color: Color(0xFF9C9B98),
+          style: TextStyle(
+            color: dim(const Color(0xFF9C9B98)),
             fontSize: 11,
             height: 1.5,
-            shadows: _shadow,
           ),
         ),
         if (!e.tight)
@@ -590,7 +597,9 @@ class _Words extends StatelessWidget {
                         Icon(
                           orbitSign(f.doing),
                           size: 13,
-                          color: Color.fromARGB(255, rgb[0], rgb[1], rgb[2]),
+                          color: dim(
+                            Color.fromARGB(255, rgb[0], rgb[1], rgb[2]),
+                          ),
                         ),
                         const SizedBox(width: 6),
                         Flexible(
@@ -599,12 +608,12 @@ class _Words extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: const Color(
-                                0xFFF1F0EE,
-                              ).withValues(alpha: mix(.55, .9, f.lit)),
+                              color: dim(
+                                const Color(0xFFF1F0EE),
+                                mix(.55, .9, f.lit),
+                              ),
                               fontSize: 13,
                               height: 1.3,
-                              shadows: _shadow,
                             ),
                           ),
                         ),
@@ -625,8 +634,8 @@ class _Words extends StatelessWidget {
               size.height - at.dy + 8,
               size.height - safe - (e.tight ? 44 : 66),
             ),
-      child: Opacity(
-        opacity: unit(seen),
+      child: Visibility(
+        visible: seen > .004,
         child: Semantics(
           button: true,
           label: tr('Show the thinking of {0}', [f.agent.name]),

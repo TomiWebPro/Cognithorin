@@ -260,6 +260,42 @@ void main() {
       expect(flights, greaterThan(2));
     });
 
+    test('texts in a small window do not cover each other', () {
+      for (final (size, scale) in [
+        (const Size(516, 620), 1.0),
+        (const Size(390, 844), 1.5),
+        (const Size(1280, 800), 1.0),
+      ]) {
+        final e = engine(4)
+          ..textScale = scale
+          ..layout(size);
+        run(e, 6);
+        const long = '麻烦把四个地区的销量画成柱状图，从高到低排';
+        var sent = 0, most = 0;
+        run(e, 60, () {
+          if (e.time > 6 + sent) {
+            e.send('a${sent % 4}', 'a${++sent % 4}', sent.isEven ? long : 'ok');
+          }
+          most = math.max(most, e.messages.length);
+          for (final m in e.messages) {
+            for (final n in e.messages) {
+              if (m.id <= n.id || e.isLeft(m) != e.isLeft(n)) continue;
+              // Two lines and the names above them, or one line on wide screens.
+              final tall = !e.tight
+                  ? 32
+                  : (m.text == long ? 23 : 15) + (n.text == long ? 23 : 15);
+              expect(
+                (e.depth(n) - e.depth(m)) * e.scale,
+                greaterThan(tall * scale),
+                reason: '$size',
+              );
+            }
+          }
+        });
+        expect(most, greaterThan(3), reason: '$size');
+      }
+    });
+
     test('on a phone the texts change sides before the comet arrives', () {
       final e = engine(4)..layout(const Size(390, 844));
       expect(e.tight, isTrue);
