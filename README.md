@@ -80,6 +80,12 @@ chosen appearance back.
   tap on a ball or a name opens that agent's chain of thought, a tap anywhere
   else the settings and the way back.
 
+Orbit with made-up agents, in its two styles:
+
+![Orbit, strands made of particles](docs/orbit/particles.jpg)
+
+![Orbit, strands made of lines](docs/orbit/lines.jpg)
+
 Orbit lives in `lib/orbit/`: `orbit_feed.dart` reads the agents and the events of
 their runs, `orbit_trail.dart` and `orbit_words.dart` turn those into plain
 sentences by fixed rules, `orbit_engine.dart` moves everything and
