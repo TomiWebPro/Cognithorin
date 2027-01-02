@@ -209,6 +209,8 @@ class _RunDetailScreenState extends State<RunDetailScreen> {
                 ExpansionTile(
                   title: Text(tr('Thinking')),
                   initiallyExpanded: true,
+                  shape: const Border(),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
                   children: [SelectableText(turn.thinking)],
                 )
               else
@@ -222,6 +224,8 @@ class _RunDetailScreenState extends State<RunDetailScreen> {
                   title: Text(
                     [action['command'], action['app_id']].nonNulls.join(' · '),
                   ),
+                  shape: const Border(),
+                  expandedCrossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     SelectableText(
                       const JsonEncoder.withIndent(
