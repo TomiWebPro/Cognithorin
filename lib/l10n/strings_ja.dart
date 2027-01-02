@@ -32,6 +32,18 @@ const Map<String, String> stringsJa = {
   'Actions': '操作',
   'Active': 'アクティブ',
   'ACTIVE': '使用中',
+  'Add {0} {0|app|apps}': '{0} 個のアプリを追加',
+  'Added {0} {0|app|apps}': '{0} 個のアプリを追加しました',
+  'App sets for {0}': '{0} のアプリセット',
+  'Coding': 'コーディング',
+  'Everyday': 'ふだん使い',
+  'Files, the web, sums and reminders. No command line.':
+      'ファイル、ウェブ、計算、リマインダー。コマンドラインは含みません。',
+  'Read, change and check a project, with Git and the command line.':
+      'プロジェクトを読み、直し、確かめます。Git とコマンドライン付き。',
+  'Research': 'リサーチ',
+  'Search, read and weigh sources, then write a report that cites them.':
+      '資料を探し、読み比べ、出典付きの報告を書きます。',
   'active': 'アクティブ',
   'Active Alarms': '有効なアラーム',
   'Active model — route agent requests to it': '使用中のモデル（エージェントのリクエスト先）',
