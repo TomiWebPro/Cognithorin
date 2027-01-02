@@ -210,8 +210,19 @@ class _RunDetailScreenState extends State<RunDetailScreen> {
                   title: Text(tr('Thinking')),
                   initiallyExpanded: true,
                   shape: const Border(),
+                  tilePadding: EdgeInsets.zero,
+                  expandedAlignment: Alignment.centerLeft,
                   expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                  children: [SelectableText(turn.thinking)],
+                  childrenPadding: const EdgeInsets.only(bottom: 8),
+                  // Quieter than the reply: this was thought, not said.
+                  children: [
+                    SelectableText(
+                      turn.thinking,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
                 )
               else
                 Text(
@@ -225,6 +236,8 @@ class _RunDetailScreenState extends State<RunDetailScreen> {
                     [action['command'], action['app_id']].nonNulls.join(' · '),
                   ),
                   shape: const Border(),
+                  tilePadding: EdgeInsets.zero,
+                  expandedAlignment: Alignment.centerLeft,
                   expandedCrossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     SelectableText(
