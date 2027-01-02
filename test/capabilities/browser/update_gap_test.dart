@@ -5,8 +5,8 @@
 /// explanation of why no Update/Reconcile action is offered. No value is echoed.
 library;
 
-import 'package:cognithor_frontend/capabilities/browser/update_gap.dart';
-import 'package:cognithor_frontend/services/api_service/models.dart';
+import 'package:cardo/capabilities/browser/update_gap.dart';
+import 'package:cardo/services/api_service/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

@@ -1,4 +1,4 @@
-import 'package:cognithor_frontend/capabilities/browser/no_settings_dialog.dart';
+import 'package:cardo/capabilities/browser/no_settings_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

@@ -1,12 +1,12 @@
 /// The list of models: searched, filtered, changed and chosen from.
 library;
 
-import 'package:cognithor_frontend/l10n/l10n.dart';
-import 'package:cognithor_frontend/models/model_browser.dart';
-import 'package:cognithor_frontend/services/api_service/api_client.dart';
-import 'package:cognithor_frontend/services/api_service/catalog.dart';
-import 'package:cognithor_frontend/services/api_service/models.dart';
-import 'package:cognithor_frontend/services/api_service/provider_service.dart';
+import 'package:cardo/l10n/l10n.dart';
+import 'package:cardo/models/model_browser.dart';
+import 'package:cardo/services/api_service/api_client.dart';
+import 'package:cardo/services/api_service/catalog.dart';
+import 'package:cardo/services/api_service/models.dart';
+import 'package:cardo/services/api_service/provider_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

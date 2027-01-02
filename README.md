@@ -1,7 +1,7 @@
 # Cardo
 
-The frontend is called Cardo; its repository and package keep the names `Cognithorin`
-and `cognithor_frontend`.
+The frontend is called Cardo, and so is its Dart package. The repository is still `Cognithorin`, and the
+application ids and binary names still say `cognithor_frontend`.
 
 The official Flutter GUI for [Cogito](https://github.com/TomiWebPro/Cognithor)
 — a unified gateway for routing requests to multiple LLM providers (OpenAI,

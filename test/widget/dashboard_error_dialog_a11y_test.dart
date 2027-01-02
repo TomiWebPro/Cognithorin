@@ -15,11 +15,11 @@
 /// channel is involved. Both [AppTheme] brightnesses are exercised.
 library;
 
-import 'package:cognithor_frontend/dashboard/dashboard_screen.dart';
-import 'package:cognithor_frontend/services/api_service/api_client.dart';
-import 'package:cognithor_frontend/services/backend_service.dart';
-import 'package:cognithor_frontend/services/cache_service.dart';
-import 'package:cognithor_frontend/theme/theme.dart';
+import 'package:cardo/dashboard/dashboard_screen.dart';
+import 'package:cardo/services/api_service/api_client.dart';
+import 'package:cardo/services/backend_service.dart';
+import 'package:cardo/services/cache_service.dart';
+import 'package:cardo/theme/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

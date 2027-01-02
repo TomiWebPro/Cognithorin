@@ -1,4 +1,4 @@
-import 'package:cognithor_frontend/services/backend_service.dart';
+import 'package:cardo/services/backend_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/fake_http.dart';

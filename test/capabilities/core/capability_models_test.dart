@@ -1,5 +1,5 @@
-import 'package:cognithor_frontend/capabilities/models/capability_state.dart';
-import 'package:cognithor_frontend/capabilities/models/field_schema.dart';
+import 'package:cardo/capabilities/models/capability_state.dart';
+import 'package:cardo/capabilities/models/field_schema.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

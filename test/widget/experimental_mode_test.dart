@@ -4,16 +4,16 @@ library;
 
 import 'dart:math' as math;
 
-import 'package:cognithor_frontend/dashboard/cast_poster.dart';
-import 'package:cognithor_frontend/main.dart';
-import 'package:cognithor_frontend/orbit/orbit_choices.dart';
-import 'package:cognithor_frontend/services/api_service/api_client.dart';
-import 'package:cognithor_frontend/settings/app_look_card.dart';
-import 'package:cognithor_frontend/settings/experimental_mode_card.dart';
-import 'package:cognithor_frontend/services/cancel_token.dart';
-import 'package:cognithor_frontend/theme/experimental_mode.dart';
-import 'package:cognithor_frontend/theme/theme.dart';
-import 'package:cognithor_frontend/theme/theme_1999.dart';
+import 'package:cardo/dashboard/cast_poster.dart';
+import 'package:cardo/main.dart';
+import 'package:cardo/orbit/orbit_choices.dart';
+import 'package:cardo/services/api_service/api_client.dart';
+import 'package:cardo/settings/app_look_card.dart';
+import 'package:cardo/settings/experimental_mode_card.dart';
+import 'package:cardo/services/cancel_token.dart';
+import 'package:cardo/theme/experimental_mode.dart';
+import 'package:cardo/theme/theme.dart';
+import 'package:cardo/theme/theme_1999.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';

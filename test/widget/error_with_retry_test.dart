@@ -1,4 +1,4 @@
-import 'package:cognithor_frontend/reuseable_widgets/error_with_retry.dart';
+import 'package:cardo/reuseable_widgets/error_with_retry.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

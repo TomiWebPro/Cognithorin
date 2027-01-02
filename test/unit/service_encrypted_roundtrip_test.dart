@@ -1,13 +1,13 @@
 import 'dart:convert';
 
-import 'package:cognithor_frontend/services/api_service/agent_service.dart';
-import 'package:cognithor_frontend/services/api_service/api_client.dart';
-import 'package:cognithor_frontend/services/api_service/app_service.dart';
-import 'package:cognithor_frontend/services/api_service/models.dart';
-import 'package:cognithor_frontend/services/api_service/provider_service.dart';
-import 'package:cognithor_frontend/services/cache_service.dart';
-import 'package:cognithor_frontend/services/data_preloader.dart';
-import 'package:cognithor_frontend/services/encryption_service.dart';
+import 'package:cardo/services/api_service/agent_service.dart';
+import 'package:cardo/services/api_service/api_client.dart';
+import 'package:cardo/services/api_service/app_service.dart';
+import 'package:cardo/services/api_service/models.dart';
+import 'package:cardo/services/api_service/provider_service.dart';
+import 'package:cardo/services/cache_service.dart';
+import 'package:cardo/services/data_preloader.dart';
+import 'package:cardo/services/encryption_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 

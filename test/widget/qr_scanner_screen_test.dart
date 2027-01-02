@@ -12,7 +12,7 @@ library;
 
 import 'dart:async';
 
-import 'package:cognithor_frontend/reuseable_widgets/qr_scanner_screen.dart';
+import 'package:cardo/reuseable_widgets/qr_scanner_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';

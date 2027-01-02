@@ -6,8 +6,8 @@
 /// brightness. A cold start needs no HTTP and only the in-memory prefs store.
 library;
 
-import 'package:cognithor_frontend/main.dart';
-import 'package:cognithor_frontend/theme/theme.dart';
+import 'package:cardo/main.dart';
+import 'package:cardo/theme/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';

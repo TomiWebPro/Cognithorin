@@ -14,13 +14,13 @@ library;
 
 import 'dart:convert';
 
-import 'package:cognithor_frontend/dashboard/dashboard_screen.dart';
-import 'package:cognithor_frontend/dashboard/stats_screen.dart';
-import 'package:cognithor_frontend/reuseable_widgets/error_with_retry.dart';
-import 'package:cognithor_frontend/services/api_service/api_client.dart';
-import 'package:cognithor_frontend/services/backend_service.dart';
-import 'package:cognithor_frontend/services/cache_service.dart';
-import 'package:cognithor_frontend/services/encryption_service.dart';
+import 'package:cardo/dashboard/dashboard_screen.dart';
+import 'package:cardo/dashboard/stats_screen.dart';
+import 'package:cardo/reuseable_widgets/error_with_retry.dart';
+import 'package:cardo/services/api_service/api_client.dart';
+import 'package:cardo/services/backend_service.dart';
+import 'package:cardo/services/cache_service.dart';
+import 'package:cardo/services/encryption_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;

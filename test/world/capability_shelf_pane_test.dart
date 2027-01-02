@@ -1,8 +1,8 @@
-import 'package:cognithor_frontend/reuseable_widgets/empty_state.dart';
-import 'package:cognithor_frontend/reuseable_widgets/error_with_retry.dart';
-import 'package:cognithor_frontend/reuseable_widgets/loading_indicator.dart';
-import 'package:cognithor_frontend/services/api_service/models.dart';
-import 'package:cognithor_frontend/world/capability_shelf_pane.dart';
+import 'package:cardo/reuseable_widgets/empty_state.dart';
+import 'package:cardo/reuseable_widgets/error_with_retry.dart';
+import 'package:cardo/reuseable_widgets/loading_indicator.dart';
+import 'package:cardo/services/api_service/models.dart';
+import 'package:cardo/world/capability_shelf_pane.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

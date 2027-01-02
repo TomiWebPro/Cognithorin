@@ -10,8 +10,8 @@
 /// siblings. Pure widget test over an isolated card; no services or network.
 library;
 
-import 'package:cognithor_frontend/dashboard/agent_card.dart';
-import 'package:cognithor_frontend/services/api_service/models.dart';
+import 'package:cardo/dashboard/agent_card.dart';
+import 'package:cardo/services/api_service/models.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';

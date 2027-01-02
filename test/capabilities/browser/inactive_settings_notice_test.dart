@@ -4,8 +4,8 @@
 /// gap for an inactive one, and never offers a control that cannot work.
 library;
 
-import 'package:cognithor_frontend/capabilities/browser/inactive_settings_notice.dart';
-import 'package:cognithor_frontend/capabilities/browser/settings_apply_state.dart';
+import 'package:cardo/capabilities/browser/inactive_settings_notice.dart';
+import 'package:cardo/capabilities/browser/settings_apply_state.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

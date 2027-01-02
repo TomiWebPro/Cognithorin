@@ -4,15 +4,15 @@ library;
 
 import 'dart:async';
 
-import 'package:cognithor_frontend/dashboard/agent_world_screen.dart';
-import 'package:cognithor_frontend/l10n/l10n.dart';
-import 'package:cognithor_frontend/orbit/orbit_bar.dart';
-import 'package:cognithor_frontend/orbit/orbit_choices.dart';
-import 'package:cognithor_frontend/orbit/orbit_drawer.dart';
-import 'package:cognithor_frontend/orbit/orbit_screen.dart';
-import 'package:cognithor_frontend/orbit/orbit_self.dart';
-import 'package:cognithor_frontend/services/api_service/api_client.dart';
-import 'package:cognithor_frontend/services/cancel_token.dart';
+import 'package:cardo/dashboard/agent_world_screen.dart';
+import 'package:cardo/l10n/l10n.dart';
+import 'package:cardo/orbit/orbit_bar.dart';
+import 'package:cardo/orbit/orbit_choices.dart';
+import 'package:cardo/orbit/orbit_drawer.dart';
+import 'package:cardo/orbit/orbit_screen.dart';
+import 'package:cardo/orbit/orbit_self.dart';
+import 'package:cardo/services/api_service/api_client.dart';
+import 'package:cardo/services/cancel_token.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

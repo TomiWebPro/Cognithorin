@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:cognithor_frontend/services/cancel_token.dart';
+import 'package:cardo/services/cancel_token.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

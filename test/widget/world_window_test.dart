@@ -1,4 +1,4 @@
-import 'package:cognithor_frontend/world/agent_history_screen.dart';
+import 'package:cardo/world/agent_history_screen.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

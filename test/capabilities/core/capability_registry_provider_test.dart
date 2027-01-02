@@ -1,8 +1,8 @@
 import 'dart:convert';
 
-import 'package:cognithor_frontend/capabilities/capability_registry.dart';
-import 'package:cognithor_frontend/services/api_service/capability_service.dart';
-import 'package:cognithor_frontend/services/api_service/models.dart';
+import 'package:cardo/capabilities/capability_registry.dart';
+import 'package:cardo/services/api_service/capability_service.dart';
+import 'package:cardo/services/api_service/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Minimal source so the provider tests never open a socket.

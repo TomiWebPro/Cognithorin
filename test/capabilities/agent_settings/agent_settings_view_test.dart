@@ -1,6 +1,6 @@
-import 'package:cognithor_frontend/capabilities/agent_settings/agent_settings_composer.dart';
-import 'package:cognithor_frontend/capabilities/agent_settings/agent_settings_schema.dart';
-import 'package:cognithor_frontend/capabilities/agent_settings/agent_settings_view.dart';
+import 'package:cardo/capabilities/agent_settings/agent_settings_composer.dart';
+import 'package:cardo/capabilities/agent_settings/agent_settings_schema.dart';
+import 'package:cardo/capabilities/agent_settings/agent_settings_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

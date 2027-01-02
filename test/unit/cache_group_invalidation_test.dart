@@ -13,8 +13,8 @@
 /// value, and `invalidateAll` remains the only path that evicts everything.
 library;
 
-import 'package:cognithor_frontend/services/api_service/models.dart';
-import 'package:cognithor_frontend/services/cache_service.dart';
+import 'package:cardo/services/api_service/models.dart';
+import 'package:cardo/services/cache_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

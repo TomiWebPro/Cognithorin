@@ -376,7 +376,7 @@ abstract final class AppTheme {
 /// which ignores dark mode and often fails contrast. These roles map each
 /// meaning onto a matching Material 3 container/foreground pair so every state
 /// adapts to the active theme and keeps guaranteed contrast. Import via
-/// `package:cognithor_frontend/theme/app_theme.dart` and use as
+/// `package:cardo/theme/app_theme.dart` and use as
 /// `Theme.of(context).colorScheme.success` (etc.).
 extension AppStatusColors on ColorScheme {
   /// Positive state: connected, saved, passkey loaded, test succeeded.

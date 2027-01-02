@@ -2,10 +2,10 @@
 /// short plain sentences.
 library;
 
-import 'package:cognithor_frontend/orbit/orbit_engine.dart';
-import 'package:cognithor_frontend/orbit/orbit_star.dart';
-import 'package:cognithor_frontend/orbit/orbit_trail.dart';
-import 'package:cognithor_frontend/orbit/orbit_words.dart';
+import 'package:cardo/orbit/orbit_engine.dart';
+import 'package:cardo/orbit/orbit_star.dart';
+import 'package:cardo/orbit/orbit_trail.dart';
+import 'package:cardo/orbit/orbit_words.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

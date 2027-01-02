@@ -2,11 +2,11 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui';
 
-import 'package:cognithor_frontend/orbit/orbit_canvas.dart';
-import 'package:cognithor_frontend/orbit/orbit_engine.dart';
-import 'package:cognithor_frontend/orbit/orbit_choices.dart';
-import 'package:cognithor_frontend/orbit/orbit_model.dart';
-import 'package:cognithor_frontend/orbit/orbit_painter.dart';
+import 'package:cardo/orbit/orbit_canvas.dart';
+import 'package:cardo/orbit/orbit_engine.dart';
+import 'package:cardo/orbit/orbit_choices.dart';
+import 'package:cardo/orbit/orbit_model.dart';
+import 'package:cardo/orbit/orbit_painter.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
