@@ -32,6 +32,18 @@ const Map<String, String> stringsJa = {
   'Actions': '操作',
   'Active': 'アクティブ',
   'ACTIVE': '使用中',
+  'Add {0} {0|app|apps}': '{0} 個のアプリを追加',
+  'Added {0} {0|app|apps}': '{0} 個のアプリを追加しました',
+  'App sets for {0}': '{0} のアプリセット',
+  'Coding': 'コーディング',
+  'Everyday': 'ふだん使い',
+  'Files, the web, sums and reminders. No command line.':
+      'ファイル、ウェブ、計算、リマインダー。コマンドラインは含みません。',
+  'Read, change and check a project, with Git and the command line.':
+      'プロジェクトを読み、直し、確かめます。Git とコマンドライン付き。',
+  'Research': 'リサーチ',
+  'Search, read and weigh sources, then write a report that cites them.':
+      '資料を探し、読み比べ、出典付きの報告を書きます。',
   'active': 'アクティブ',
   'Active Alarms': '有効なアラーム',
   'Active model — route agent requests to it': '使用中のモデル（エージェントのリクエスト先）',
@@ -71,6 +83,7 @@ const Map<String, String> stringsJa = {
   'Agent Mail': 'エージェントメール',
   'Agent mail and chat through the human-action gateway':
       '人の操作用の経路で送受信するメールとチャット',
+  'Agent messages': 'エージェント間の連絡',
   'Agent override': 'エージェントの上書き',
   'Agent paused': 'エージェントを一時停止しました',
   'Agent resumed': 'エージェントを再開しました',
@@ -225,8 +238,12 @@ const Map<String, String> stringsJa = {
   'Change status ({0})': '状態を変更（{0}）',
   'Changed: {0}': '変更：{0}',
   'Chat': 'チャット',
+<<<<<<< HEAD
   'ChatGPT was not allowed to share the plan': 'ChatGPTのプラン共有が許可されませんでした',
   'Check again': 'もう一度確認',
+=======
+  'Check a change and find out why something fails.': '変更を確認し、失敗の原因を探します。',
+>>>>>>> feat/app-groups
   'Check Health': 'ヘルスチェック',
   'Check Liveness (no auth)': '死活チェック（認証なし）',
   'Choose a model': 'モデルを選ぶ',
@@ -236,6 +253,7 @@ const Map<String, String> stringsJa = {
   'Choose model': 'モデルを選択',
   'Chosen automatically': '自動で選択',
   'Cipher Available': '暗号ライブラリが利用可能',
+  'Claims': '主張',
   'Clear': 'クリア',
   'Clear active flag': '使用中の指定を解除',
   'Clear backend connection?': 'バックエンドの接続情報を消去しますか？',
@@ -243,6 +261,9 @@ const Map<String, String> stringsJa = {
   'Close': '閉じる',
   'Close context': 'コンテキストを閉じる',
   'Closing {0}': '{0} を閉じています',
+  'Code changing': 'コードを変える',
+  'Code checking': 'コードを確かめる',
+  'Code reading': 'コードを読む',
   'Collapse sidebar': 'サイドバーを折りたたむ',
   'Comma-separated values': 'カンマ区切りの値',
   'Communication / mailbox surfaces from enabled capabilities — unavailable: no backend surface API.':
@@ -394,6 +415,8 @@ const Map<String, String> stringsJa = {
   'disabled — excluded from the agent context': '無効。エージェントのコンテキストには含まれません',
   'Disconnect': '切断',
   'Disconnected': '未接続',
+  'Do something later, or when something changes.': 'あとで、または変化があったときに動きます。',
+  'Documents': '文書',
   'Done': '完了',
   'Duplicate model name "{0}"': 'モデル名「{0}」が重複しています',
   'Duration cannot be negative': '時間に負の値は使えません',
@@ -480,7 +503,11 @@ const Map<String, String> stringsJa = {
   'Failed{0}': '失敗{0}',
   'Filter': '絞り込み',
   'Find models': 'モデルを探す',
+<<<<<<< HEAD
   'Finish signing in in the browser': 'ブラウザーでサインインを完了してください',
+=======
+  'Find your way in a project before you change it.': '変更の前に、プロジェクトを把握します。',
+>>>>>>> feat/app-groups
   'Finished': '終了',
   'Fixed at registration': '登録時に固定',
   'Flagship': 'フラッグシップ',
@@ -576,6 +603,7 @@ const Map<String, String> stringsJa = {
   'JSON object, e.g. {"key": "value"}': 'JSON オブジェクト（例：{"key": "value"}）',
   'JWT signing algorithm: HS256, HS384 or HS512':
       'JWT の署名アルゴリズム：HS256、HS384、HS512',
+  'Keep a long run on course.': '長い作業を予定どおりに保ちます。',
   'Key Derivation': '鍵の導出',
   'Key Name': 'キー名',
   'Keyring Available': 'キーリングが利用可能',
@@ -626,6 +654,7 @@ const Map<String, String> stringsJa = {
   'Login failed. Check your username and password, and that the backend is still reachable.':
       'ログインできませんでした。ユーザー名とパスワード、バックエンドに接続できるかを確認してください。',
   'Mail': 'メール',
+  'Make sure a statement holds.': '述べたことが正しいか確かめます。',
   'malformed JSON': 'JSON の形式が不正',
   'Manage models': 'モデルを管理',
   'Manage Models': 'モデルを管理',
@@ -871,11 +900,13 @@ const Map<String, String> stringsJa = {
       'この公開アドレスへの暗号化なしのログインはブロックされています。HTTPS の URL を使うか、ローカルネットワーク上のバックエンドに接続してください。',
   'Plain-text sign-in to this local backend requires the "{0}" option.':
       'このローカルバックエンドに暗号化なしでログインするには、「{0}」を有効にしてください。',
+  'Plan, write and describe a change.': '変更を計画し、書き、説明します。',
   'Please stop': '止まってください',
   'Poll': '取得',
   'Poll to read new pings, or send one above.': '「取得」で新着を読むか、上から送信してください。',
   'Port': 'ポート',
   'Port must be a number between 1 and 65535': 'ポートは 1～65535 の数値にしてください',
+  'Prepare a run of several steps.': '何段階かの作業を準備します。',
   'Present in the catalog but not installed for this agent.':
       'カタログにはありますが、このエージェントには未インストールです。',
   'Preserved by backend (not editable): {0}. These fields are no longer in the descriptor but are kept on the server and are never written back by this form.':
@@ -893,6 +924,7 @@ const Map<String, String> stringsJa = {
   'quarantined — not executable': '隔離中。実行できません',
   'Ratio must be greater than 0': '比率は 0 より大きくしてください',
   'Read': '読む',
+  'Read what is not plain text.': 'テキスト以外のものを読みます。',
   'Read-only': '読み取り専用',
   'Read-only — backend ignores this field': '読み取り専用。バックエンドはこの項目を無視します',
   'Read-only — never applies': '読み取り専用。適用されることはありません',
@@ -963,7 +995,9 @@ const Map<String, String> stringsJa = {
   'Run event': '実行イベント',
   'Run history across restarts — unavailable: event replay is in memory.':
       '再起動をまたぐ実行履歴は表示できません。イベントはメモリ内にのみ保持されます。',
+  'Run planning': '手順の計画',
   'Run started': '実行を開始',
+  'Run watching': '手順の見守り',
   'Running': '実行中',
   'Running normally': '正常に動作しています',
   'Running on this computer': 'このコンピューターで実行中',
@@ -994,6 +1028,7 @@ const Map<String, String> stringsJa = {
   'Search': '検索',
   'Search by name or maker': '名前またはメーカーで検索',
   'Search your models': '追加済みのモデルを検索',
+  'Searching': '検索',
   'Searching with {0}': '{0} で検索中',
   'Security': 'セキュリティ',
   'See Run activity for the latest run': '最新の実行は「実行アクティビティ」をご覧ください',
@@ -1046,6 +1081,7 @@ const Map<String, String> stringsJa = {
   'Source missing: {0}': 'ソースなし：{0}',
   'source: {0}': 'ソース：{0}',
   'Source: {0}': 'ソース：{0}',
+  'Sources': '情報源',
   'Starring {0}{1}': '出演：{0}{1}',
   'Start run': '実行を開始',
   'Starting…': '開始中…',
@@ -1054,6 +1090,7 @@ const Map<String, String> stringsJa = {
   'Stats window': '統計の期間',
   'Status': '状態',
   'Status: {0}': '状態：{0}',
+  'Steer a search over several rounds.': '何回かに分けて検索を進めます。',
   'Stop it': '止める',
   'Stopped — will not run until resumed': '停止中。再開するまで動作しません',
   'Stopped': '停止しました',
@@ -1078,9 +1115,11 @@ const Map<String, String> stringsJa = {
   'Tab': 'タブ',
   'Tab persistence disabled': 'タブの保持をオフにしました',
   'Tab will persist across restarts': 'タブは再起動後も保持されます',
+  'Tables': '表',
   'Tabs the agent currently has open': 'エージェントが現在開いているタブ',
   'Take it back': '取り戻す',
   'Taking the next step': '次の手順へ進んでいます',
+  'Talk to other agents.': 'ほかのエージェントとやり取りします。',
   'Tap a ball to follow its thinking or to write to it. Tap anywhere else for settings and the way back.':
       '球をタップすると思考を追い、話しかけられます。それ以外の場所をタップすると設定と戻るボタンが開きます。',
   'Template must produce valid JSON after substitution':
@@ -1211,6 +1250,7 @@ const Map<String, String> stringsJa = {
   'Timeout': 'タイムアウト',
   'Timeout (sec)': 'タイムアウト（秒）',
   'Timeout: {0}s (manifest hint)': 'タイムアウト：{0} 秒（マニフェストの目安）',
+  'Timing': 'タイミング',
   'Timing ({0})': '時間（{0}）',
   'Timing Breakdown': '時間の内訳',
   'Timing by Agent': 'エージェント別の時間',
@@ -1337,12 +1377,14 @@ const Map<String, String> stringsJa = {
   'Waiting gap': '待機間隔',
   'Warning': '警告',
   'Warning: {0}': '警告：{0}',
+  'Weigh what a search found.': '見つかった資料を見極めます。',
   'What it shows': '表示する内容',
   'What the backend last persisted for this agent':
       'バックエンドがこのエージェントについて最後に保存した内容',
   'Will be cleared on save': '保存時にクリアされます',
   'Will be set on save': '保存時に設定されます',
   'Window (e.g. 6h, 30d, 0.5h, all)': '期間（例：6h、30d、0.5h、all）',
+  'Work with rows and databases.': '表やデータベースを扱います。',
   'Working with {0}': '{0} を使用中',
   'World changes: {0}{1}': '世界の変化：{0}{1}',
   'World snapshot counts. {0}': '世界のスナップショットの件数。{0}',
@@ -1389,6 +1431,7 @@ const Map<String, String> stringsJa = {
   '{0} must be a JSON list': '{0} は JSON リストにしてください',
   '{0} must be valid JSON': '{0} は有効な JSON にしてください',
   '{0} of {1} active': '{1} 体中 {0} 体がアクティブ',
+  '{0} of {1} added': '{1} 件中 {0} 件を追加済み',
   '{0} of {1} enabled': '{1} 件中 {0} 件が有効',
   '{0} of {1} installed apps enabled': 'インストール済み {1} 件中 {0} 件が有効',
   '{0} on the bill, none active': '{0} 名が登場、アクティブなし',
