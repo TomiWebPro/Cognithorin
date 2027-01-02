@@ -31,8 +31,8 @@ const Map<String, String> stringsDe = {
   'ACTIVE': 'AKTIV',
   'Add {0} {0|app|apps}': '{0} {0|App|Apps} hinzufügen',
   'Added {0} {0|app|apps}': '{0} {0|App|Apps} hinzugefügt',
+  'Address the backend printed': 'Vom Backend ausgegebene Adresse',
   'App sets for {0}': 'App-Pakete für {0}',
-  'Backend on another computer? Use the "Other devices" address it printed when it started.': 'Backend auf einem anderen Rechner? Die beim Start unter „Other devices“ ausgegebene Adresse eingeben.',
   'Coding': 'Programmieren',
   'Everyday': 'Alltag',
   'Files, the web, sums and reminders. No command line.':

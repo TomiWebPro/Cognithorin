@@ -31,8 +31,8 @@ const Map<String, String> stringsJa = {
   'ACTIVE': '使用中',
   'Add {0} {0|app|apps}': '{0} 個のアプリを追加',
   'Added {0} {0|app|apps}': '{0} 個のアプリを追加しました',
+  'Address the backend printed': 'バックエンドが表示したアドレス',
   'App sets for {0}': '{0} のアプリセット',
-  'Backend on another computer? Use the "Other devices" address it printed when it started.': 'バックエンドが別のパソコンにある場合は、起動時に表示された「Other devices」のアドレスを入力してください。',
   'Coding': 'コーディング',
   'Everyday': 'ふだん使い',
   'Files, the web, sums and reminders. No command line.':

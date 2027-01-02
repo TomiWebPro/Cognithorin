@@ -45,9 +45,9 @@ List<RunTurn> runTurns(
     if (results is List) {
       turns[i].actions = results.whereType<Map<String, dynamic>>().toList();
     }
-    if (turns[i].reply.isEmpty) {
-      turns[i].reply = record['response'] as String? ?? '';
-    }
+    // The streamed reply still has the command JSON in it; the record keeps
+    // only what was said, and the commands show as actions below.
+    turns[i].reply = record['response'] as String? ?? '';
   }
   return turns;
 }

@@ -24,7 +24,7 @@ void main() {
         },
         {
           'type': 'content_delta',
-          'data': {'text': 'done'},
+          'data': {'text': '{"command": "x"}'},
         },
       ],
       [
@@ -37,7 +37,7 @@ void main() {
             },
           ],
         },
-        {'response': 'ignored, the events have the reply'},
+        {'response': 'done'},
       ],
     );
 
