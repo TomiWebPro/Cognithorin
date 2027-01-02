@@ -500,7 +500,6 @@ route addition or removal detectable as a drift in one place.
 | A | POST | `/agents/{agent_id}/apps/{app_id}/actions/{action}` | `AppService.runHumanAction()` | Body: `params`; #354 human-action gateway (allowlist: `agent_mail` inbox/sent/read/ack/send/reply, `agent_chat` poll/send) |
 | A | POST | `/player/apps/{app_id}/actions/{action}` | `AppService.runPlayerAction()` | Same ops as the gateway above, sent and read as `player` |
 | A | GET | `/agents/{agent_id}/run-history` | `AgentHistoryScreen` | Past runs, newest first |
-| A | GET | `/agents/{agent_id}/actions` | `AgentHistoryScreen` | Stored past actions in full |
 | A | PATCH | `/tabs/{tab_id}/persist` | `AppService.toggleTabPersistence()` |
 | A | GET | `/tabs` | `AppService.getTabsInfo()` / `getTabsInfoTyped()` |
 | A | GET | `/agents/{agent_id}/tabs` | `AppService.getAgentTabs(agentId)` |

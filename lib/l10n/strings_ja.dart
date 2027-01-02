@@ -40,7 +40,6 @@ const Map<String, String> stringsJa = {
   'Everyday': 'ふだん使い',
   'Files, the web, sums and reminders. No command line.':
       'ファイル、ウェブ、計算、リマインダー。コマンドラインは含みません。',
-  'Hello': 'こんにちは',
   'History': '履歴',
   'History of {0}': '{0} の履歴',
   'No messages between you yet': 'まだやり取りはありません',
@@ -1377,7 +1376,6 @@ const Map<String, String> stringsJa = {
   'Waiting': '待機',
   'Waiting for the first run event.': '最初の実行イベントを待っています。',
   'Waiting gap': '待機間隔',
-  'Wake the agent now': 'エージェントを今すぐ起こす',
   'Warning': '警告',
   'Warning: {0}': '警告：{0}',
   'Weigh what a search found.': '見つかった資料を見極めます。',

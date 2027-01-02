@@ -70,109 +70,64 @@ class AgentHistoryScreen extends StatefulWidget {
 }
 
 class _AgentHistoryScreenState extends State<AgentHistoryScreen> {
-  late Future<List<Map<String, dynamic>>> _runs = _load('run-history', 'runs');
-  late Future<List<Map<String, dynamic>>> _actions = _load(
-    'actions',
-    'actions',
-  );
+  late Future<List<Map<String, dynamic>>> _runs = _load();
 
-  Future<List<Map<String, dynamic>>> _load(String route, String key) async {
+  Future<List<Map<String, dynamic>>> _load() async {
     final id = Uri.encodeComponent(widget.agentId);
-    final data = route == 'actions'
-        ? await widget.apiClient.get('/agents/$id/actions')
-        : await widget.apiClient.get('/agents/$id/run-history');
-    return (data[key] as List? ?? const [])
+    final data = await widget.apiClient.get('/agents/$id/run-history');
+    return (data['runs'] as List? ?? const [])
         .whereType<Map<String, dynamic>>()
         .toList();
   }
 
-  void _reload() => setState(() {
-    _runs = _load('run-history', 'runs');
-    _actions = _load('actions', 'actions');
-  });
-
-  Widget _list(
-    Future<List<Map<String, dynamic>>> future,
-    String emptyText,
-    Widget Function(Map<String, dynamic>) tile,
-  ) => FutureBuilder(
-    future: future,
-    builder: (context, snapshot) {
-      if (snapshot.hasError) {
-        return Center(child: Text(friendlyFetchError(snapshot.error!)));
-      }
-      final items = snapshot.data;
-      if (items == null) {
-        return const Center(child: CircularProgressIndicator());
-      }
-      if (items.isEmpty) return Center(child: Text(emptyText));
-      return ListView(children: [for (final item in items) tile(item)]);
-    },
-  );
-
   @override
-  Widget build(BuildContext context) => DefaultTabController(
-    length: 2,
-    child: Scaffold(
-      appBar: AppBar(
-        title: Text(tr('History of {0}', [widget.agentName])),
-        actions: [
-          IconButton(
-            tooltip: tr('Refresh'),
-            onPressed: _reload,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-        bottom: TabBar(
-          tabs: [
-            Tab(text: tr('Runs')),
-            Tab(text: tr('Actions')),
-          ],
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(tr('History of {0}', [widget.agentName])),
+      actions: [
+        IconButton(
+          tooltip: tr('Refresh'),
+          onPressed: () => setState(() {
+            _runs = _load();
+          }),
+          icon: const Icon(Icons.refresh),
         ),
-      ),
-      body: TabBarView(
-        children: [
-          _list(
-            _runs,
-            tr('No runs yet'),
-            (run) => ListTile(
-              title: Text(
-                '${run['goal']}',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: Text('${run['status']} · ${run['created_at']}'),
-              onTap: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => RunDetailScreen(
-                    apiClient: widget.apiClient,
-                    agentId: widget.agentId,
-                    runId: '${run['run_id']}',
+      ],
+    ),
+    body: FutureBuilder(
+      future: _runs,
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Center(child: Text(friendlyFetchError(snapshot.error!)));
+        }
+        final runs = snapshot.data;
+        if (runs == null) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (runs.isEmpty) return Center(child: Text(tr('No runs yet')));
+        return ListView(
+          children: [
+            for (final run in runs)
+              ListTile(
+                title: Text(
+                  '${run['goal']}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text('${run['status']} · ${run['created_at']}'),
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => RunDetailScreen(
+                      apiClient: widget.apiClient,
+                      agentId: widget.agentId,
+                      runId: '${run['run_id']}',
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
-          _list(
-            _actions,
-            tr('No past actions'),
-            (action) => ExpansionTile(
-              title: Text(
-                '${action['summary'] ?? action['content'] ?? ''}',
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-              subtitle: Text('${action['role']} · ${action['created_at']}'),
-              children: [
-                Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: SelectableText('${action['content'] ?? ''}'),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+          ],
+        );
+      },
     ),
   );
 }

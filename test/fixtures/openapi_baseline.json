@@ -1,8 +1,8 @@
 {
   "backend": {
     "commit": "fc489732b89651ff91b1acafe02bd8f06cdbe49f",
-    "openapi_path_count": 67,
-    "route_count": 88
+    "openapi_path_count": 66,
+    "route_count": 87
   },
   "backend_routes": [
     {
@@ -21,7 +21,7 @@
       "match": "/agents",
       "method": "POST",
       "path": "/agents",
-      "source": "agents_router.py:637"
+      "source": "agents_router.py:615"
     },
     {
       "match": "/agents/runtime",
@@ -33,25 +33,19 @@
       "match": "/agents/{}",
       "method": "DELETE",
       "path": "/agents/{agent_id}",
-      "source": "agents_router.py:746"
+      "source": "agents_router.py:724"
     },
     {
       "match": "/agents/{}",
       "method": "GET",
       "path": "/agents/{agent_id}",
-      "source": "agents_router.py:625"
+      "source": "agents_router.py:603"
     },
     {
       "match": "/agents/{}",
       "method": "PUT",
       "path": "/agents/{agent_id}",
-      "source": "agents_router.py:679"
-    },
-    {
-      "match": "/agents/{}/actions",
-      "method": "GET",
-      "path": "/agents/{agent_id}/actions",
-      "source": "agents_router.py:378"
+      "source": "agents_router.py:657"
     },
     {
       "match": "/agents/{}/alarms",
@@ -159,7 +153,7 @@
       "match": "/agents/{}/plain-words",
       "method": "POST",
       "path": "/agents/{agent_id}/plain-words",
-      "source": "agents_router.py:492"
+      "source": "agents_router.py:470"
     },
     {
       "match": "/agents/{}/run-history",
@@ -183,19 +177,19 @@
       "match": "/agents/{}/runs/{}",
       "method": "GET",
       "path": "/agents/{agent_id}/runs/{run_id}",
-      "source": "agents_router.py:400"
+      "source": "agents_router.py:378"
     },
     {
       "match": "/agents/{}/runs/{}/cancel",
       "method": "POST",
       "path": "/agents/{agent_id}/runs/{run_id}/cancel",
-      "source": "agents_router.py:532"
+      "source": "agents_router.py:510"
     },
     {
       "match": "/agents/{}/runs/{}/events",
       "method": "GET",
       "path": "/agents/{agent_id}/runs/{run_id}/events",
-      "source": "agents_router.py:416"
+      "source": "agents_router.py:394"
     },
     {
       "match": "/agents/{}/runtime",
@@ -321,13 +315,13 @@
       "match": "/onboarding/passkey",
       "method": "GET",
       "path": "/onboarding/passkey",
-      "source": "onboarding_router.py:52"
+      "source": "onboarding_router.py:51"
     },
     {
       "match": "/onboarding/passkey.qr",
       "method": "GET",
       "path": "/onboarding/passkey.qr",
-      "source": "onboarding_router.py:66"
+      "source": "onboarding_router.py:65"
     },
     {
       "match": "/plans",
@@ -944,7 +938,7 @@
       "service": "auth_service.dart"
     }
   ],
-  "generated_at": "2027-01-02T12:07:20Z",
+  "generated_at": "2027-01-02T12:11:41Z",
   "generator": "tool/contract_baseline.py",
   "schema_version": 1
 }

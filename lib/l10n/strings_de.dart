@@ -40,7 +40,6 @@ const Map<String, String> stringsDe = {
   'Everyday': 'Alltag',
   'Files, the web, sums and reminders. No command line.':
       'Dateien, Web, Rechnen und Erinnerungen. Ohne Befehlszeile.',
-  'Hello': 'Hallo',
   'History': 'Verlauf',
   'History of {0}': 'Verlauf von {0}',
   'No messages between you yet': 'Noch keine Nachrichten zwischen euch',
@@ -1495,7 +1494,6 @@ const Map<String, String> stringsDe = {
   'Waiting': 'Warten',
   'Waiting for the first run event.': 'Warten auf das erste Ereignis.',
   'Waiting gap': 'Wartezeit',
-  'Wake the agent now': 'Agent jetzt wecken',
   'Warning': 'Warnung',
   'Warning: {0}': 'Warnung: {0}',
   'Weigh what a search found.': 'Abwägen, was eine Suche gefunden hat.',

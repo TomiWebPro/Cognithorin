@@ -36,11 +36,9 @@ class PlayerScreen extends StatefulWidget {
 }
 
 class _PlayerScreenState extends State<PlayerScreen> {
-  final _subject = TextEditingController();
   final _body = TextEditingController();
   late final _apps = AppService(widget.apiClient);
   bool _mail = true;
-  bool _wake = true;
   bool _busy = false;
   String? _error;
   List<_Line> _lines = const [];
@@ -53,7 +51,6 @@ class _PlayerScreenState extends State<PlayerScreen> {
 
   @override
   void dispose() {
-    _subject.dispose();
     _body.dispose();
     super.dispose();
   }
@@ -98,7 +95,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
         lines.add(
           _Line(
             mine: mine,
-            text: '${row['subject']}\n${row['body'] ?? ''}',
+            text: _mailText('${row['subject']}', '${row['body'] ?? ''}'),
             at: '${row['created_at']}',
           ),
         );
@@ -106,6 +103,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     }
     return lines;
   }
+
+  /// The subject is the message's first line, so it is not shown twice.
+  String _mailText(String subject, String body) =>
+      body.startsWith(subject) ? body : '$subject\n$body';
 
   Future<void> _guard(Future<void> Function() work) async {
     if (_busy) return;
@@ -133,14 +134,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Future<void> _send() => _guard(() async {
     final text = _body.text.trim();
     if (text.isEmpty) return;
-    final subject = _subject.text.trim();
     final sent = await _call('send', {
       'to': widget.agentId,
       'body': text,
-      if (_mail) 'subject': subject.isEmpty ? tr('Hello') : subject,
+      if (_mail)
+        'subject': text.split('\n').first.characters.take(60).toString(),
     });
     _body.clear();
-    _subject.clear();
     if (!_mail && mounted) {
       setState(
         () => _lines = [
@@ -149,17 +149,15 @@ class _PlayerScreenState extends State<PlayerScreen> {
         ],
       );
     }
-    // Sending does not wake the agent; a run does.
-    if (_wake) {
-      final kind = _mail ? 'mail' : 'chat message';
-      await RunService(widget.apiClient).startRun(
-        widget.agentId,
-        goal:
-            'A human, whose address is "player", sent you a $kind. '
-            'Read it, and reply to "player" the same way.',
-      );
-    }
     await _load();
+    // Sending does not wake the agent; a run does.
+    final kind = _mail ? 'mail' : 'chat message';
+    await RunService(widget.apiClient).startRun(
+      widget.agentId,
+      goal:
+          'A human, whose address is "player", sent you a $kind. '
+          'Read it, and reply to "player" the same way.',
+    );
   });
 
   @override
@@ -224,32 +222,22 @@ class _PlayerScreenState extends State<PlayerScreen> {
             if (_error != null)
               Text(_error!, style: TextStyle(color: theme.colorScheme.error)),
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-              child: Column(
+              padding: const EdgeInsets.fromLTRB(16, 0, 8, 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  if (_mail)
-                    TextField(
-                      controller: _subject,
-                      decoration: InputDecoration(labelText: tr('Subject')),
+                  Expanded(
+                    child: TextField(
+                      controller: _body,
+                      minLines: 1,
+                      maxLines: 5,
+                      decoration: InputDecoration(labelText: tr('Message')),
                     ),
-                  TextField(
-                    controller: _body,
-                    minLines: 1,
-                    maxLines: 5,
-                    decoration: InputDecoration(labelText: tr('Message')),
                   ),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(tr('Wake the agent now')),
-                    value: _wake,
-                    onChanged: (value) => setState(() => _wake = value),
-                  ),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: FilledButton(
-                      onPressed: _busy ? null : _send,
-                      child: Text(tr('Send')),
-                    ),
+                  IconButton(
+                    tooltip: tr('Send'),
+                    onPressed: _busy ? null : _send,
+                    icon: const Icon(Icons.send),
                   ),
                 ],
               ),
