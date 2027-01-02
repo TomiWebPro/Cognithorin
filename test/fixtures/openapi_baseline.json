@@ -1,8 +1,8 @@
 {
   "backend": {
-    "commit": "95fb8b5f0bb6ebc030d87058d93c3c0bc0a05981",
-    "openapi_path_count": 59,
-    "route_count": 80
+    "commit": "749bf7084f027dc18bf3ec56eb4b6c43805cde67",
+    "openapi_path_count": 60,
+    "route_count": 81
   },
   "backend_routes": [
     {
@@ -63,7 +63,7 @@
       "match": "/agents/{}/app-sets/{}",
       "method": "POST",
       "path": "/agents/{agent_id}/app-sets/{set_id}",
-      "source": "apps_router.py:405"
+      "source": "apps_router.py:416"
     },
     {
       "match": "/agents/{}/apps",
@@ -87,13 +87,13 @@
       "match": "/agents/{}/apps/{}",
       "method": "DELETE",
       "path": "/agents/{agent_id}/apps/{app_id}",
-      "source": "apps_router.py:444"
+      "source": "apps_router.py:455"
     },
     {
       "match": "/agents/{}/apps/{}",
       "method": "GET",
       "path": "/agents/{agent_id}/apps/{app_id}",
-      "source": "apps_router.py:431"
+      "source": "apps_router.py:442"
     },
     {
       "match": "/agents/{}/apps/{}/actions/{}",
@@ -105,19 +105,19 @@
       "match": "/agents/{}/apps/{}/config",
       "method": "PUT",
       "path": "/agents/{agent_id}/apps/{app_id}/config",
-      "source": "apps_router.py:504"
+      "source": "apps_router.py:515"
     },
     {
       "match": "/agents/{}/apps/{}/disable",
       "method": "PUT",
       "path": "/agents/{agent_id}/apps/{app_id}/disable",
-      "source": "apps_router.py:484"
+      "source": "apps_router.py:495"
     },
     {
       "match": "/agents/{}/apps/{}/enable",
       "method": "PUT",
       "path": "/agents/{agent_id}/apps/{app_id}/enable",
-      "source": "apps_router.py:464"
+      "source": "apps_router.py:475"
     },
     {
       "match": "/agents/{}/context",
@@ -195,7 +195,7 @@
       "match": "/agents/{}/tabs",
       "method": "GET",
       "path": "/agents/{agent_id}/tabs",
-      "source": "apps_router.py:568"
+      "source": "apps_router.py:579"
     },
     {
       "match": "/alarms/{}",
@@ -204,10 +204,16 @@
       "source": "alarms_router.py:66"
     },
     {
+      "match": "/app-groups",
+      "method": "GET",
+      "path": "/app-groups",
+      "source": "apps_router.py:397"
+    },
+    {
       "match": "/app-sets",
       "method": "GET",
       "path": "/app-sets",
-      "source": "apps_router.py:397"
+      "source": "apps_router.py:408"
     },
     {
       "match": "/apps",
@@ -453,13 +459,13 @@
       "match": "/tabs",
       "method": "GET",
       "path": "/tabs",
-      "source": "apps_router.py:559"
+      "source": "apps_router.py:570"
     },
     {
       "match": "/tabs/{}/persist",
       "method": "PATCH",
       "path": "/tabs/{tab_id}/persist",
-      "source": "apps_router.py:530"
+      "source": "apps_router.py:541"
     },
     {
       "match": "/time/config",
@@ -487,7 +493,7 @@
     }
   ],
   "frontend": {
-    "route_count": 72,
+    "route_count": 73,
     "service_files": [
       "lib/services/api_service/agent_service.dart",
       "lib/services/api_service/alarm_service.dart",
@@ -654,6 +660,11 @@
       "method": "DELETE",
       "path": "/alarms/{}",
       "service": "alarm_service.dart"
+    },
+    {
+      "method": "GET",
+      "path": "/app-groups",
+      "service": "app_service.dart"
     },
     {
       "method": "GET",
@@ -866,7 +877,7 @@
       "service": "auth_service.dart"
     }
   ],
-  "generated_at": "2027-01-02T05:14:16Z",
+  "generated_at": "2027-01-02T06:21:52Z",
   "generator": "tool/contract_baseline.py",
   "schema_version": 1
 }

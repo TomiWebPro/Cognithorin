@@ -87,6 +87,7 @@ const Map<String, String> stringsDe = {
   'Agent Mail': 'Agentenmail',
   'Agent mail and chat through the human-action gateway':
       'Agentenmail und -chat über den Weg für menschliche Aktionen',
+  'Agent messages': 'Nachrichten',
   'Agent override': 'Agent-Überschreibung',
   'Agent paused': 'Agent pausiert',
   'Agent resumed': 'Agent läuft wieder',
@@ -253,6 +254,8 @@ const Map<String, String> stringsDe = {
   'Change status ({0})': 'Status ändern ({0})',
   'Changed: {0}': 'Geändert: {0}',
   'Chat': 'Chat',
+  'Check a change and find out why something fails.':
+      'Eine Änderung prüfen und Fehlerursachen finden.',
   'Check Health': 'Zustand prüfen',
   'Check Liveness (no auth)': 'Erreichbarkeit prüfen (ohne Anmeldung)',
   'Choose a model': 'Modell wählen',
@@ -262,6 +265,7 @@ const Map<String, String> stringsDe = {
   'Choose model': 'Modell wählen',
   'Chosen automatically': 'Automatisch gewählt',
   'Cipher Available': 'Verschlüsselungsmodul verfügbar',
+  'Claims': 'Aussagen',
   'Clear': 'Löschen',
   'Clear active flag': 'Aktiv-Markierung entfernen',
   'Clear backend connection?': 'Backend-Verbindung löschen?',
@@ -269,6 +273,9 @@ const Map<String, String> stringsDe = {
   'Close': 'Schließen',
   'Close context': 'Kontext schließen',
   'Closing {0}': 'Schließt {0}',
+  'Code changing': 'Code ändern',
+  'Code checking': 'Code prüfen',
+  'Code reading': 'Code lesen',
   'Collapse sidebar': 'Seitenleiste einklappen',
   'Comma-separated values': 'Kommagetrennte Werte',
   'Communication / mailbox surfaces from enabled capabilities — unavailable: no backend surface API.':
@@ -434,6 +441,9 @@ const Map<String, String> stringsDe = {
       'deaktiviert – nicht im Agentenkontext enthalten',
   'Disconnect': 'Trennen',
   'Disconnected': 'Getrennt',
+  'Do something later, or when something changes.':
+      'Etwas später tun oder wenn sich etwas ändert.',
+  'Documents': 'Dokumente',
   'Done': 'Fertig',
   'Duplicate model name "{0}"': 'Doppelter Modellname „{0}“',
   'Duration cannot be negative': 'Die Dauer darf nicht negativ sein',
@@ -529,6 +539,8 @@ const Map<String, String> stringsDe = {
   'Failed{0}': 'Fehlgeschlagen{0}',
   'Filter': 'Filtern',
   'Find models': 'Modelle finden',
+  'Find your way in a project before you change it.':
+      'Sich im Projekt zurechtfinden, bevor Sie etwas ändern.',
   'Finished': 'Beendet',
   'Fixed at registration': 'Bei der Registrierung festgelegt',
   'Flagship': 'Flaggschiff',
@@ -627,6 +639,7 @@ const Map<String, String> stringsDe = {
   'JSON object, e.g. {"key": "value"}': 'JSON-Objekt, z. B. {"key": "value"}',
   'JWT signing algorithm: HS256, HS384 or HS512':
       'JWT-Signaturalgorithmus: HS256, HS384 oder HS512',
+  'Keep a long run on course.': 'Einen langen Ablauf auf Kurs halten.',
   'Key Derivation': 'Schlüsselableitung',
   'Key Name': 'Schlüsselname',
   'Keyring Available': 'Schlüsselbund verfügbar',
@@ -678,6 +691,7 @@ const Map<String, String> stringsDe = {
   'Login failed. Check your username and password, and that the backend is still reachable.':
       'Anmeldung fehlgeschlagen. Prüfen Sie Benutzername und Passwort und ob das Backend noch erreichbar ist.',
   'Mail': 'Mail',
+  'Make sure a statement holds.': 'Sicherstellen, dass eine Aussage stimmt.',
   'malformed JSON': 'fehlerhaftes JSON',
   'Manage models': 'Modelle verwalten',
   'Manage Models': 'Modelle verwalten',
@@ -935,6 +949,8 @@ const Map<String, String> stringsDe = {
       'Die unverschlüsselte Anmeldung an dieser öffentlichen Adresse ist gesperrt. Verwenden Sie eine HTTPS-Adresse oder ein Backend im lokalen Netzwerk.',
   'Plain-text sign-in to this local backend requires the "{0}" option.':
       'Für die unverschlüsselte Anmeldung an diesem lokalen Backend muss die Option „{0}“ aktiviert sein.',
+  'Plan, write and describe a change.':
+      'Eine Änderung planen, schreiben und beschreiben.',
   'Please stop': 'Bitte anhalten',
   'Poll': 'Abrufen',
   'Poll to read new pings, or send one above.':
@@ -942,6 +958,8 @@ const Map<String, String> stringsDe = {
   'Port': 'Port',
   'Port must be a number between 1 and 65535':
       'Der Port muss eine Zahl zwischen 1 und 65535 sein',
+  'Prepare a run of several steps.':
+      'Einen Ablauf mit mehreren Schritten vorbereiten.',
   'Present in the catalog but not installed for this agent.':
       'Im Katalog vorhanden, aber für diesen Agenten nicht installiert.',
   'Preserved by backend (not editable): {0}. These fields are no longer in the descriptor but are kept on the server and are never written back by this form.':
@@ -960,6 +978,7 @@ const Map<String, String> stringsDe = {
   'quarantined — not executable': 'in Quarantäne – nicht ausführbar',
   'Ratio must be greater than 0': 'Das Verhältnis muss größer als 0 sein',
   'Read': 'Lesen',
+  'Read what is not plain text.': 'Lesen, was kein einfacher Text ist.',
   'Read-only': 'Schreibgeschützt',
   'Read-only — backend ignores this field':
       'Schreibgeschützt – das Backend ignoriert dieses Feld',
@@ -1035,7 +1054,9 @@ const Map<String, String> stringsDe = {
   'Run event': 'Laufereignis',
   'Run history across restarts — unavailable: event replay is in memory.':
       'Nicht verfügbar: Laufverlauf über Neustarts hinweg. Ereignisse liegen nur im Arbeitsspeicher.',
+  'Run planning': 'Abläufe planen',
   'Run started': 'Lauf gestartet',
+  'Run watching': 'Abläufe begleiten',
   'Running': 'Läuft',
   'Running normally': 'Läuft normal',
   'Running on this computer': 'Läuft auf diesem Computer',
@@ -1069,6 +1090,7 @@ const Map<String, String> stringsDe = {
   'Search': 'Suchen',
   'Search by name or maker': 'Nach Name oder Hersteller suchen',
   'Search your models': 'Eigene Modelle durchsuchen',
+  'Searching': 'Suchen',
   'Searching with {0}': 'Sucht mit {0}',
   'Security': 'Sicherheit',
   'See Run activity for the latest run':
@@ -1121,6 +1143,7 @@ const Map<String, String> stringsDe = {
   'Source missing: {0}': 'Quelle fehlt: {0}',
   'source: {0}': 'Quelle: {0}',
   'Source: {0}': 'Quelle: {0}',
+  'Sources': 'Quellen',
   'Starring {0}{1}': 'Mit {0}{1}',
   'Start run': 'Lauf starten',
   'Starting…': 'Wird gestartet…',
@@ -1129,6 +1152,8 @@ const Map<String, String> stringsDe = {
   'Stats window': 'Statistikzeitraum',
   'Status': 'Status',
   'Status: {0}': 'Status: {0}',
+  'Steer a search over several rounds.':
+      'Eine Suche über mehrere Runden lenken.',
   'Stop it': 'Anhalten',
   'Stopped — will not run until resumed':
       'Angehalten – läuft erst nach dem Fortsetzen wieder',
@@ -1157,10 +1182,12 @@ const Map<String, String> stringsDe = {
   'Tab': 'Tab',
   'Tab persistence disabled': 'Tab wird nicht mehr dauerhaft gespeichert',
   'Tab will persist across restarts': 'Der Tab bleibt nach Neustarts erhalten',
+  'Tables': 'Tabellen',
   'Tabs the agent currently has open':
       'Tabs, die der Agent gerade geöffnet hat',
   'Take it back': 'Zurückholen',
   'Taking the next step': 'Macht den nächsten Schritt',
+  'Talk to other agents.': 'Mit anderen Agenten sprechen.',
   'Tap a ball to follow its thinking or to write to it. Tap anywhere else for settings and the way back.':
       'Tippen Sie auf eine Kugel, um ihren Gedanken zu folgen oder ihr zu schreiben. Überall sonst öffnen sich Einstellungen und Rückweg.',
   'Template must produce valid JSON after substitution':
@@ -1307,6 +1334,7 @@ const Map<String, String> stringsDe = {
   'Timeout': 'Zeitlimit',
   'Timeout (sec)': 'Zeitlimit (Sek.)',
   'Timeout: {0}s (manifest hint)': 'Zeitlimit: {0} s (Manifesthinweis)',
+  'Timing': 'Zeitsteuerung',
   'Timing ({0})': 'Zeiten ({0})',
   'Timing Breakdown': 'Zeitaufteilung',
   'Timing by Agent': 'Zeit pro Agent',
@@ -1436,12 +1464,14 @@ const Map<String, String> stringsDe = {
   'Waiting gap': 'Wartezeit',
   'Warning': 'Warnung',
   'Warning: {0}': 'Warnung: {0}',
+  'Weigh what a search found.': 'Abwägen, was eine Suche gefunden hat.',
   'What it shows': 'Was es zeigt',
   'What the backend last persisted for this agent':
       'Was das Backend zuletzt für diesen Agenten gespeichert hat',
   'Will be cleared on save': 'Wird beim Speichern gelöscht',
   'Will be set on save': 'Wird beim Speichern gesetzt',
   'Window (e.g. 6h, 30d, 0.5h, all)': 'Zeitraum (z. B. 6h, 30d, 0.5h, all)',
+  'Work with rows and databases.': 'Mit Zeilen und Datenbanken arbeiten.',
   'Working with {0}': 'Arbeitet mit {0}',
   'World changes: {0}{1}': 'Änderungen in der Welt: {0}{1}',
   'World snapshot counts. {0}': 'Anzahlen der Weltmomentaufnahme. {0}',
@@ -1488,6 +1518,7 @@ const Map<String, String> stringsDe = {
   '{0} must be a JSON list': '{0}: JSON-Liste erforderlich',
   '{0} must be valid JSON': '{0}: Gültiges JSON erforderlich',
   '{0} of {1} active': '{0} von {1} aktiv',
+  '{0} of {1} added': '{0} von {1} hinzugefügt',
   '{0} of {1} enabled': '{0} von {1} aktiviert',
   '{0} of {1} installed apps enabled':
       '{0} von {1} installierten Apps aktiviert',

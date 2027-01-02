@@ -100,6 +100,22 @@ class AppService {
     return AgentAppRecord.fromJson(data);
   }
 
+  /// `GET /app-groups`: apps of one kind, listed as one entry.
+  Future<List<AppGroup>> getAppGroups() async => [
+        for (final e in await _client.getList('/app-groups'))
+          if (e is Map<String, dynamic> && e['id'] is String && e['name'] is String)
+            AppGroup(
+              id: e['id'] as String,
+              name: e['name'] as String,
+              description: '${e['description'] ?? ''}',
+              appIds: [
+                if (e['apps'] case final List<dynamic> apps)
+                  for (final app in apps)
+                    if (app is Map && app['app_id'] is String) app['app_id'] as String,
+              ],
+            ),
+      ];
+
   /// `GET /app-sets`: groups of apps to install together.
   Future<List<AppSet>> getAppSets() async => [
         for (final e in await _client.getList('/app-sets'))

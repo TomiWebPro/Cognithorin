@@ -24,6 +24,7 @@ import '../../services/cache_service.dart';
 import '../../reuseable_widgets/shimmer_widget.dart';
 import '../agent_section_nav.dart';
 import '../app_form_screen.dart';
+import '../app_groups.dart';
 import '../app_sets_card.dart';
 import '../test_result_format.dart';
 
@@ -67,12 +68,14 @@ class AppsTab extends StatefulWidget {
 class _AppsTabState extends State<AppsTab> {
   final DataCache _cache = DataCache.instance;
   List<AppRecord> _apps = [];
+  List<AppGroup> _groups = const [];
+  final Set<String> _openGroups = {};
   Map<String, List<AgentAppRecord>> _agentApps = {};
   bool _loading = true;
   final Set<String> _togglingApps = {};
 
-  /// Counts the app sets that were added, so the list of enabled apps reloads.
-  int _setsAdded = 0;
+  /// Counts installs and removals, so the list of enabled apps reloads.
+  int _installsChanged = 0;
 
   /// The tab-wide agent selection, shared by the AgentSectionNav bar and the
   /// two agent-scoped cards below it. The cards used to own independent
@@ -129,7 +132,7 @@ class _AppsTabState extends State<AppsTab> {
   }
 
   void _onSetAdded(int count) {
-    setState(() => _setsAdded++);
+    setState(() => _installsChanged++);
     _showSuccess(tr('Added {0} {0|app|apps}', [count]));
     _backgroundRefresh();
   }
@@ -164,7 +167,15 @@ class _AppsTabState extends State<AppsTab> {
     _cache.set('apps:all', apps, group: 'apps');
 
     final agentApps = <String, List<AgentAppRecord>>{};
-    final futures = <Future<void>>[];
+    var groups = _groups;
+    final futures = <Future<void>>[
+      // An older backend has no groups; the list is then a plain one.
+      () async {
+        try {
+          groups = await widget.appService.getAppGroups();
+        } catch (_) {}
+      }(),
+    ];
     for (final agent in widget.agents) {
       futures.add(() async {
         try {
@@ -179,6 +190,7 @@ class _AppsTabState extends State<AppsTab> {
     if (!mounted) return;
     setState(() {
       _apps = apps;
+      _groups = groups;
       _agentApps = agentApps;
     });
   }
@@ -870,12 +882,13 @@ class _AppsTabState extends State<AppsTab> {
     // have no catalog card to render them. Derive the truthful "source missing"
     // state so they are never silently omitted from the world.
     final missingSources = findMissingSourceInstallations(_apps, _agentApps);
+    final rows = groupedApps(_apps, _groups, _openGroups);
 
     return Stack(
       children: [
         ListView.builder(
           padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
-          itemCount: _apps.length + 1,
+          itemCount: rows.length + 1,
           itemBuilder: (context, index) {
             if (index == 0) {
               return Column(
@@ -950,7 +963,7 @@ class _AppsTabState extends State<AppsTab> {
                         onAdded: _onSetAdded,
                       ),
                   _EnabledAppsSection(
-                    key: ValueKey(_setsAdded),
+                    key: ValueKey(_installsChanged),
                     appService: widget.appService,
                     agents: widget.agents,
                     allApps: _apps,
@@ -976,7 +989,18 @@ class _AppsTabState extends State<AppsTab> {
                 ],
               );
             }
-            final app = _apps[index - 1];
+            final row = rows[index - 1];
+            if (row.group case final AppGroup group) {
+              return AppGroupTile(
+                group: group,
+                open: _openGroups.contains(group.id),
+                installed: _agentApps[_selectedAgentId]?.map((a) => a.appId).toSet(),
+                onTap: () => setState(() {
+                  if (!_openGroups.remove(group.id)) _openGroups.add(group.id);
+                }),
+              );
+            }
+            final app = row.app!;
             // One truthful state for the tab-wide selected agent, resolved by
             // the same schema-driven function the expanded rows use. Showing it
             // on the collapsed row makes the catalog scannable without opening
@@ -1005,7 +1029,8 @@ class _AppsTabState extends State<AppsTab> {
                 ? null
                 : inspectConfigReadiness(app, selectedInstalled);
             return Card(
-              margin: const EdgeInsets.only(bottom: 8),
+              key: ValueKey(app.appId),
+              margin: EdgeInsets.only(left: row.inGroup ? 16 : 0, bottom: 8),
               child: ExpansionTile(
                 leading: Text(app.icon, style: const TextStyle(fontSize: 20)),
                 title: Text(app.name, style: const TextStyle(fontWeight: FontWeight.w600)),
@@ -1328,6 +1353,7 @@ class _AppsTabState extends State<AppsTab> {
     // schema-less and the configure-with-install paths land here, so the gap is
     // explained once, from the real is_enabled flag, with no invented state.
     _showInstallSuccess(InstallOutcome.fromRecord(installed));
+    if (mounted) setState(() => _installsChanged++);
     _backgroundRefresh();
   }
 
@@ -1385,6 +1411,7 @@ class _AppsTabState extends State<AppsTab> {
     try {
       await widget.appService.uninstallApp(agentId, appId);
       _showSuccess(tr('App uninstalled'));
+      if (mounted) setState(() => _installsChanged++);
       _backgroundRefresh();
     } catch (e) {
       agentApps.insert(idx, removed);
