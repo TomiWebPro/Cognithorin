@@ -4,16 +4,16 @@ library;
 
 import 'dart:math' as math;
 
-import 'package:cognithor_frontend/dashboard/cast_poster.dart';
-import 'package:cognithor_frontend/main.dart';
-import 'package:cognithor_frontend/orbit/orbit_choices.dart';
-import 'package:cognithor_frontend/services/api_service/api_client.dart';
-import 'package:cognithor_frontend/settings/app_look_card.dart';
-import 'package:cognithor_frontend/settings/experimental_mode_card.dart';
-import 'package:cognithor_frontend/services/cancel_token.dart';
-import 'package:cognithor_frontend/theme/experimental_mode.dart';
-import 'package:cognithor_frontend/theme/theme.dart';
-import 'package:cognithor_frontend/theme/theme_1999.dart';
+import 'package:cardo/dashboard/cast_poster.dart';
+import 'package:cardo/main.dart';
+import 'package:cardo/orbit/orbit_choices.dart';
+import 'package:cardo/services/api_service/api_client.dart';
+import 'package:cardo/settings/app_look_card.dart';
+import 'package:cardo/settings/experimental_mode_card.dart';
+import 'package:cardo/services/cancel_token.dart';
+import 'package:cardo/theme/experimental_mode.dart';
+import 'package:cardo/theme/theme.dart';
+import 'package:cardo/theme/theme_1999.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -134,7 +134,7 @@ void main() {
     expect(prefs.getBool(ExperimentalMode.prefKey), isTrue);
   });
 
-  testWidgets('choosing Cogito brings the normal look back', (tester) async {
+  testWidgets('choosing Cursus brings the normal look back', (tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{
       ExperimentalMode.prefKey: true,
       OrbitChoices.viewKey: 'orbit',
@@ -150,7 +150,7 @@ void main() {
     expect(filmEnabled(tester), isTrue);
   });
 
-  testWidgets('the card offers Cogito and its choices, and saves them', (
+  testWidgets('the card offers Cursus and its choices, and saves them', (
     tester,
   ) async {
     tester.view
@@ -172,13 +172,13 @@ void main() {
         ),
       ),
     );
-    expect(find.text('Cogito'), findsNothing);
+    expect(find.text('Cursus'), findsNothing);
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
     expect(find.textContaining('shows the 1999 look. Your'), findsOneWidget);
     expect(find.text('Particles'), findsNothing);
 
-    await tester.tap(find.text('Cogito'));
+    await tester.tap(find.text('Cursus'));
     await tester.pumpAndSettle();
     expect(find.textContaining('shows the 1999 look. Your'), findsNothing);
     await tester.tap(find.text('Lines'));

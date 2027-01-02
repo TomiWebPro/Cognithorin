@@ -1,4 +1,4 @@
-import 'package:cognithor_frontend/services/api_service/models.dart';
+import 'package:cardo/services/api_service/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// `parser_coercion_tripwires_test.dart` covers the coerced casts in

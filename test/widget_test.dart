@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:cognithor_frontend/reuseable_widgets/error_with_retry.dart';
-import 'package:cognithor_frontend/reuseable_widgets/setup_dialog.dart';
-import 'package:cognithor_frontend/reuseable_widgets/shimmer_widget.dart';
+import 'package:cardo/reuseable_widgets/error_with_retry.dart';
+import 'package:cardo/reuseable_widgets/setup_dialog.dart';
+import 'package:cardo/reuseable_widgets/shimmer_widget.dart';
 
 Widget _host(Widget child) => MaterialApp(home: child);
 

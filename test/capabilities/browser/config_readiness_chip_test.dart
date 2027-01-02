@@ -6,8 +6,8 @@
 /// invented validated state.
 library;
 
-import 'package:cognithor_frontend/capabilities/browser/config_readiness.dart';
-import 'package:cognithor_frontend/capabilities/browser/config_readiness_chip.dart';
+import 'package:cardo/capabilities/browser/config_readiness.dart';
+import 'package:cardo/capabilities/browser/config_readiness_chip.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

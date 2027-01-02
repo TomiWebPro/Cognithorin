@@ -1,4 +1,4 @@
-import 'package:cognithor_frontend/services/api_service/models.dart';
+import 'package:cardo/services/api_service/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Coercion contracts for the model readers the latest cast-contract batch

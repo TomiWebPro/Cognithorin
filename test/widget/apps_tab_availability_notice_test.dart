@@ -1,9 +1,9 @@
-import 'package:cognithor_frontend/capabilities/browser/availability_impact.dart';
-import 'package:cognithor_frontend/capabilities/browser/availability_notice.dart';
-import 'package:cognithor_frontend/services/api_service/api_client.dart';
-import 'package:cognithor_frontend/services/api_service/app_service.dart';
-import 'package:cognithor_frontend/services/api_service/models.dart';
-import 'package:cognithor_frontend/settings/app_form_screen.dart';
+import 'package:cardo/capabilities/browser/availability_impact.dart';
+import 'package:cardo/capabilities/browser/availability_notice.dart';
+import 'package:cardo/services/api_service/api_client.dart';
+import 'package:cardo/services/api_service/app_service.dart';
+import 'package:cardo/services/api_service/models.dart';
+import 'package:cardo/settings/app_form_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

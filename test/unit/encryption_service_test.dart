@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
-import 'package:cognithor_frontend/services/encryption_service.dart';
+import 'package:cardo/services/encryption_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

@@ -13,10 +13,10 @@
 /// plugin channel is touched.
 library;
 
-import 'package:cognithor_frontend/dashboard/dashboard_screen.dart';
-import 'package:cognithor_frontend/main.dart';
-import 'package:cognithor_frontend/onboarding_screens/connect_screen.dart';
-import 'package:cognithor_frontend/services/cache_service.dart';
+import 'package:cardo/dashboard/dashboard_screen.dart';
+import 'package:cardo/main.dart';
+import 'package:cardo/onboarding_screens/connect_screen.dart';
+import 'package:cardo/services/cache_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';

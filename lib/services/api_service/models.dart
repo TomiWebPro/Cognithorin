@@ -216,7 +216,7 @@ class AppSettings {
   String get apiHost => values['api_host'] ?? '0.0.0.0';
   int get apiPort => int.tryParse(values['api_port'] ?? '') ?? 4464;
   String get algorithm => values['algorithm'] ?? 'HS256';
-  String get appName => values['app_name'] ?? 'Cognithor';
+  String get appName => values['app_name'] ?? 'Cogito';
   String get appVersion => values['app_version'] ?? '0.1.0';
   double get accessTokenExpireMinutes =>
       double.tryParse(values['access_token_expire_minutes'] ?? '') ?? 10.0;

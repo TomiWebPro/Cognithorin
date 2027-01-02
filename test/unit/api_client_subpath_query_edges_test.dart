@@ -11,7 +11,7 @@
 /// No socket is opened (FakeHttp), so the tests stay fast and hermetic.
 library;
 
-import 'package:cognithor_frontend/services/api_service/api_client.dart';
+import 'package:cardo/services/api_service/api_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../helpers/fake_http.dart';

@@ -9,6 +9,8 @@ import '../services/api_service/alarm_service.dart';
 import '../services/api_service/api_client.dart';
 import '../services/api_service/app_service.dart';
 import '../services/api_service/diary_service.dart';
+import '../world/agent_history_screen.dart';
+import '../world/player_screen.dart';
 import '../services/api_service/models.dart';
 import '../services/api_service/note_service.dart';
 import '../services/api_service/runtime_service.dart';
@@ -20,7 +22,6 @@ import '../world/memory_pane.dart';
 import '../world/time_alarms_pane.dart';
 import '../world/world_status_pane.dart';
 import 'friendly_error.dart';
-import 'message_composer.dart';
 import 'run_activity_pane.dart';
 
 /// Observes one agent's backend state and exposes bounded run and messaging
@@ -508,6 +509,9 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     }
   }
 
+  void _open(Widget screen) => Navigator.of(context)
+      .push(MaterialPageRoute<void>(builder: (_) => screen));
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -515,6 +519,28 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(tr('Agent World')),
+        actions: [
+          if (agent != null) ...[
+            IconButton(
+              tooltip: tr('History'),
+              icon: const Icon(Icons.history),
+              onPressed: () => _open(AgentHistoryScreen(
+                apiClient: widget.apiClient,
+                agentId: agent.agentId,
+                agentName: agent.name,
+              )),
+            ),
+            IconButton(
+              tooltip: tr('Write as yourself'),
+              icon: const Icon(Icons.person_outline),
+              onPressed: () => _open(PlayerScreen(
+                apiClient: widget.apiClient,
+                agentId: agent.agentId,
+                agentName: agent.name,
+              )),
+            ),
+          ],
+        ],
       ),
       body: SafeArea(
         child: SingleChildScrollView(
@@ -620,12 +646,6 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
                   installedApps: _installedApps,
                   installedLoading: _installedLoading,
                   installedError: _installedError,
-                ),
-                const SizedBox(height: AppSpacing.md),
-                _MessagesCard(
-                  apiClient: widget.apiClient,
-                  agentId: _agentId,
-                  agentName: agent?.name ?? '',
                 ),
                 const SizedBox(height: AppSpacing.md),
                 LayoutBuilder(
@@ -767,55 +787,6 @@ class _PaneCard extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _MessagesCard extends StatelessWidget {
-  final ApiClient apiClient;
-  final String? agentId;
-  final String agentName;
-
-  const _MessagesCard({
-    required this.apiClient,
-    required this.agentId,
-    required this.agentName,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final id = agentId;
-    return _PaneCard(
-      title: tr('Messages'),
-      subtitle: tr('Agent mail and chat through the human-action gateway'),
-      icon: Icons.forum_outlined,
-      children: [
-        Text(
-          tr('Send and read agent mail and chat as this agent, through the same backend path the agent itself uses. Delivery status and the resulting world changes are shown with each message.'),
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-        const SizedBox(height: AppSpacing.sm),
-        OutlinedButton.icon(
-          icon: const Icon(Icons.edit_outlined),
-          label: Text(tr('Open message composer')),
-          onPressed: id == null
-              ? null
-              : () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute(
-                      builder: (_) => MessageComposerScreen(
-                        apiClient: apiClient,
-                        agentId: id,
-                        agentName: agentName,
-                      ),
-                    ),
-                  );
-                },
-        ),
-      ],
     );
   }
 }

@@ -1,9 +1,9 @@
 import 'dart:async';
 
-import 'package:cognithor_frontend/services/api_service/models.dart';
-import 'package:cognithor_frontend/services/api_service/run_service.dart';
-import 'package:cognithor_frontend/services/connection_policy.dart';
-import 'package:cognithor_frontend/services/run_event_stream.dart';
+import 'package:cardo/services/api_service/models.dart';
+import 'package:cardo/services/api_service/run_service.dart';
+import 'package:cardo/services/connection_policy.dart';
+import 'package:cardo/services/run_event_stream.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 AgentRuntime _runtime({

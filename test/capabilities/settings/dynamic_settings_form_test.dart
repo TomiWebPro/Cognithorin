@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:cognithor_frontend/capabilities/settings/dynamic_settings_form.dart';
-import 'package:cognithor_frontend/capabilities/settings/settings_schema.dart';
+import 'package:cardo/capabilities/settings/dynamic_settings_form.dart';
+import 'package:cardo/capabilities/settings/settings_schema.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

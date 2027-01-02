@@ -15,8 +15,8 @@
 /// expected and is precisely why the goldens lock geometry/colour, not copy.
 library;
 
-import 'package:cognithor_frontend/reuseable_widgets/error_with_retry.dart';
-import 'package:cognithor_frontend/reuseable_widgets/setup_dialog.dart';
+import 'package:cardo/reuseable_widgets/error_with_retry.dart';
+import 'package:cardo/reuseable_widgets/setup_dialog.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:cognithor_frontend/services/api_service/models.dart';
+import 'package:cardo/services/api_service/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Locks the *full* provider-configuration wire contract between the settings

@@ -5,12 +5,12 @@ library;
 
 import 'dart:io';
 
-import 'package:cognithor_frontend/l10n/app_language.dart';
-import 'package:cognithor_frontend/l10n/l10n.dart' show tr;
-import 'package:cognithor_frontend/main.dart';
-import 'package:cognithor_frontend/reuseable_widgets/loading_state.dart';
-import 'package:cognithor_frontend/settings/app_language_card.dart';
-import 'package:cognithor_frontend/theme/app_time_format.dart';
+import 'package:cardo/l10n/app_language.dart';
+import 'package:cardo/l10n/l10n.dart' show tr;
+import 'package:cardo/main.dart';
+import 'package:cardo/reuseable_widgets/loading_state.dart';
+import 'package:cardo/settings/app_language_card.dart';
+import 'package:cardo/theme/app_time_format.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';

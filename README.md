@@ -1,22 +1,25 @@
-# Cognithor Frontend
+# Cardo
 
-The official Flutter GUI for [Project Cognithor](https://github.com/TomiWebPro/Cognithor)
+The frontend is called Cardo, and so is its Dart package. The repository is still `Cognithorin`, and the
+application ids and binary names still say `cognithor_frontend`.
+
+The official Flutter GUI for [Cogito](https://github.com/TomiWebPro/Cognithor)
 — a unified gateway for routing requests to multiple LLM providers (OpenAI,
 Anthropic, OpenRouter, Ollama, and custom endpoints).
 
-The app talks to the Cognithor REST API: it logs in with a JWT, lists agents,
+The app talks to the Cogito REST API: it logs in with a JWT, lists agents,
 shows each agent's world (open tabs, rebuilt context, notes, diary, simulated
 time and alarms), and edits settings, providers, models and app installs.
 
 > **Frontend product vision:** [VISION.md](./VISION.md)
-> Cognithorin is the human-facing agent-world observer and communication surface: live inference, complete agent state, mailbox, UI equivalents for communication tools, per-app settings, and existing confirmation gates—not merely an admin panel or chat client.
+> Cardo is the human-facing agent-world observer and communication surface: live inference, complete agent state, mailbox, UI equivalents for communication tools, per-app settings, and existing confirmation gates—not merely an admin panel or chat client.
 
 ---
 
 ## Requirements
 
 - Flutter 3.47+ (stable) and Dart 3.12+
-- A running Cognithor backend (default `http://localhost:4464`)
+- A running Cogito backend (default `http://localhost:4464`)
 
 ## Quickstart
 
@@ -77,9 +80,9 @@ chosen appearance back.
   It can be searched and filtered by what a model makes (chat, images, video,
   audio) and by its size (flagship, 2nd flagship, Flash, Flash-Lite); one tap
   adds or removes a model. The same list opens wherever an agent gets a model,
-  also from the model's name in Cogito. Programs such as Ollama or LM Studio that
+  also from the model's name in Cursus. Programs such as Ollama or LM Studio that
   run on the backend's computer are found and connected there as well.
-- **Cogito**: a full-screen view of all agents at work, opened with the round
+- **Cursus**: a full-screen view of all agents at work, opened with the round
   button above the agent list. Each agent is a strand twisting around the middle
   of the screen; thickness, brightness and calm follow the size of its model,
   the colour its maker. Once there are more than three or four, up to two of
@@ -94,16 +97,15 @@ chosen appearance back.
   an agent uses one, a line leads to it and it moves in its own way: a picture
   comes out of noise, a voice swings, a model lets light run along its mark.
 
-The name is what is left of **Cog**n**it**h**o**r without the n, the h and the r. In
 Chinese the view is called 星轨.
 
-Cogito with made-up agents, in its two styles:
+Cursus with made-up agents, in its two styles:
 
-![Cogito, strands made of particles](docs/orbit/particles.jpg)
+![Cursus, strands made of particles](docs/orbit/particles.jpg)
 
-![Cogito, strands made of lines](docs/orbit/lines.jpg)
+![Cursus, strands made of lines](docs/orbit/lines.jpg)
 
-Cogito lives in `lib/orbit/`: `orbit_feed.dart` reads the agents and the events of
+Cursus lives in `lib/orbit/`: `orbit_feed.dart` reads the agents and the events of
 their runs, `orbit_trail.dart` and `orbit_words.dart` turn those into plain
 sentences by fixed rules, `orbit_engine.dart` moves everything and
 `orbit_painter.dart` draws it. With **Plain words by a light model** switched on,

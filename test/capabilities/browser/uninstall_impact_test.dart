@@ -1,5 +1,5 @@
-import 'package:cognithor_frontend/capabilities/browser/uninstall_impact.dart';
-import 'package:cognithor_frontend/services/api_service/models.dart';
+import 'package:cardo/capabilities/browser/uninstall_impact.dart';
+import 'package:cardo/services/api_service/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

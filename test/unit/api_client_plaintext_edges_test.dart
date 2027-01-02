@@ -12,7 +12,7 @@
 /// All HTTP stays in-process via [FakeHttp]; no socket or plugin is touched.
 library;
 
-import 'package:cognithor_frontend/services/api_service/api_client.dart';
+import 'package:cardo/services/api_service/api_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 

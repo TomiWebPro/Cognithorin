@@ -1,6 +1,6 @@
-import 'package:cognithor_frontend/dashboard/run_activity_pane.dart';
-import 'package:cognithor_frontend/services/api_service/api_client.dart';
-import 'package:cognithor_frontend/services/cancel_token.dart';
+import 'package:cardo/dashboard/run_activity_pane.dart';
+import 'package:cardo/services/api_service/api_client.dart';
+import 'package:cardo/services/cancel_token.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;

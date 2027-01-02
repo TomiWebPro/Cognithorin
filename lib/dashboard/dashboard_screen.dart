@@ -2069,7 +2069,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
           mainAxisAlignment: MainAxisAlignment.center,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Cognithor'),
+            const Text('Cardo'),
             // The connected backend's identity used to live on the onboarding
             // HomeContent screen, which was retired when this dashboard became
             // the connected home. Since then nothing in the primary connected
@@ -2133,7 +2133,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               OrbitChoices.instance.view == ExperimentalView.orbit)
             IconButton(
               icon: const Icon(Icons.blur_circular),
-              tooltip: tr('Cogito'),
+              tooltip: tr('Cursus'),
               onPressed: _openOrbit,
             ),
           IconButton(
@@ -2328,8 +2328,8 @@ class _PageFooter extends StatelessWidget {
     final version = backendInfo?.version.trim() ?? '';
     final url = backendUrl?.trim() ?? '';
     final label = version.isEmpty
-        ? tr('Connected · Cognithor API')
-        : tr('Connected · Cognithor API v{0}', [version]);
+        ? tr('Connected · Cogito API')
+        : tr('Connected · Cogito API v{0}', [version]);
     final style = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
       fontSize: 12,

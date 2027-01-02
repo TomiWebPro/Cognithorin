@@ -1,10 +1,10 @@
 import 'dart:convert';
 
-import 'package:cognithor_frontend/services/api_service/api_client.dart';
-import 'package:cognithor_frontend/services/api_service/app_service.dart';
-import 'package:cognithor_frontend/services/api_service/models.dart';
-import 'package:cognithor_frontend/services/cache_service.dart';
-import 'package:cognithor_frontend/settings/tabs/apps_tab.dart';
+import 'package:cardo/services/api_service/api_client.dart';
+import 'package:cardo/services/api_service/app_service.dart';
+import 'package:cardo/services/api_service/models.dart';
+import 'package:cardo/services/cache_service.dart';
+import 'package:cardo/settings/tabs/apps_tab.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:cognithor_frontend/services/qr_scanner.dart';
+import 'package:cardo/services/qr_scanner.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import '../helpers/qr_fixture.dart' as qr_fixture;

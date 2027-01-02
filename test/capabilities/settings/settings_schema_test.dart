@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:cognithor_frontend/capabilities/settings/settings_schema.dart';
+import 'package:cardo/capabilities/settings/settings_schema.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 Map<String, dynamic> _fixture(String name) =>

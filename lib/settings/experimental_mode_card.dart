@@ -9,7 +9,7 @@ import '../theme/experimental_mode.dart';
 import '../theme/theme.dart';
 
 /// The settings card that turns [ExperimentalMode] on and off and chooses what
-/// it shows: the 1999 look or the Cogito view.
+/// it shows: the 1999 look or the Cursus view.
 class ExperimentalModeCard extends StatelessWidget {
   const ExperimentalModeCard({super.key, required this.apiClient});
 
@@ -31,7 +31,7 @@ class ExperimentalModeCard extends StatelessWidget {
               SettingsSwitch(
                 label: tr('Experimental mode'),
                 helperText: tr(
-                  'Shows the 1999 look or the Cogito view. Saved on this device only.',
+                  'Shows the 1999 look or the Cursus view. Saved on this device only.',
                 ),
                 icon: Icons.science_outlined,
                 padding: AppSpacing.padding,
@@ -54,7 +54,7 @@ class ExperimentalModeCard extends StatelessWidget {
                         value: choices.view,
                         options: {
                           ExperimentalView.look1999: tr('1999 look'),
-                          ExperimentalView.orbit: tr('Cogito'),
+                          ExperimentalView.orbit: tr('Cursus'),
                         },
                         onChanged: choices.setView,
                       ),
@@ -62,7 +62,7 @@ class ExperimentalModeCard extends StatelessWidget {
                         const SizedBox(height: AppSpacing.sm),
                         Text(
                           tr(
-                            'Cogito shows all agents at work on one full screen. Open it with the round button at the top of the agent list.',
+                            'Cursus shows all agents at work on one full screen. Open it with the round button at the top of the agent list.',
                           ),
                           style: theme.textTheme.bodySmall?.copyWith(
                             color: theme.colorScheme.onSurfaceVariant,

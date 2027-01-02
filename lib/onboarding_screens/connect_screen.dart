@@ -1989,7 +1989,7 @@ class _ConnectContentState extends State<ConnectContent> {
           ),
           const SizedBox(height: 12),
           Text(
-            'Cognithor',
+            'Cardo',
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const SizedBox(height: 4),
@@ -2210,7 +2210,7 @@ class _ConnectContentState extends State<ConnectContent> {
                 controller: _hostController,
                 decoration: InputDecoration(
                   labelText: tr('IP / Host'),
-                  hintText: '192.168.1.100',
+                  hintText: tr('Address the backend printed'),
                   border: OutlineInputBorder(),
                   isDense: true,
                   contentPadding: EdgeInsets.symmetric(

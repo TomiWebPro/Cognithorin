@@ -1,11 +1,11 @@
 /// The card that lets agents answer on a subscription.
 library;
 
-import 'package:cognithor_frontend/models/plans_card.dart';
-import 'package:cognithor_frontend/services/api_service/api_client.dart';
-import 'package:cognithor_frontend/services/api_service/catalog.dart';
-import 'package:cognithor_frontend/services/api_service/models.dart';
-import 'package:cognithor_frontend/services/api_service/provider_service.dart';
+import 'package:cardo/models/plans_card.dart';
+import 'package:cardo/services/api_service/api_client.dart';
+import 'package:cardo/services/api_service/catalog.dart';
+import 'package:cardo/services/api_service/models.dart';
+import 'package:cardo/services/api_service/provider_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

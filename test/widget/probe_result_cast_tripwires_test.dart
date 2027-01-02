@@ -21,13 +21,13 @@
 /// is answered by an in-memory [ProviderService] fake.
 library;
 
-import 'package:cognithor_frontend/services/api_service/api_client.dart';
-import 'package:cognithor_frontend/services/api_service/models.dart';
-import 'package:cognithor_frontend/services/api_service/provider_service.dart';
-import 'package:cognithor_frontend/settings/model_management_screen.dart';
-import 'package:cognithor_frontend/settings/provider_form_screen.dart';
-import 'package:cognithor_frontend/settings/tabs/models_tab.dart';
-import 'package:cognithor_frontend/settings/tabs/providers_tab.dart';
+import 'package:cardo/services/api_service/api_client.dart';
+import 'package:cardo/services/api_service/models.dart';
+import 'package:cardo/services/api_service/provider_service.dart';
+import 'package:cardo/settings/model_management_screen.dart';
+import 'package:cardo/settings/provider_form_screen.dart';
+import 'package:cardo/settings/tabs/models_tab.dart';
+import 'package:cardo/settings/tabs/providers_tab.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

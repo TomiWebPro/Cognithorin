@@ -1,6 +1,6 @@
 {
-    "name": "cognithor_frontend",
-    "short_name": "cognithor_frontend",
+    "name": "Cardo",
+    "short_name": "Cardo",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",

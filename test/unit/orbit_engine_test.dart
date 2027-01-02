@@ -5,10 +5,10 @@ library;
 import 'dart:math' as math;
 import 'dart:ui';
 
-import 'package:cognithor_frontend/orbit/orbit_engine.dart';
-import 'package:cognithor_frontend/orbit/orbit_maker.dart';
-import 'package:cognithor_frontend/orbit/orbit_model.dart';
-import 'package:cognithor_frontend/orbit/orbit_star.dart';
+import 'package:cardo/orbit/orbit_engine.dart';
+import 'package:cardo/orbit/orbit_maker.dart';
+import 'package:cardo/orbit/orbit_model.dart';
+import 'package:cardo/orbit/orbit_star.dart';
 import 'package:flutter/painting.dart' show HSVColor;
 import 'package:flutter_test/flutter_test.dart';
 

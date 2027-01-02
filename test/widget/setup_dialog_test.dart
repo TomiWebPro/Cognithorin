@@ -1,5 +1,5 @@
-import 'package:cognithor_frontend/reuseable_widgets/setup_dialog.dart';
-import 'package:cognithor_frontend/theme/theme.dart';
+import 'package:cardo/reuseable_widgets/setup_dialog.dart';
+import 'package:cardo/theme/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

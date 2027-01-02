@@ -1,9 +1,9 @@
 import 'dart:async';
 
-import 'package:cognithor_frontend/services/api_service/api_client.dart';
-import 'package:cognithor_frontend/services/api_service/models.dart';
-import 'package:cognithor_frontend/services/api_service/provider_service.dart';
-import 'package:cognithor_frontend/settings/tabs/providers_tab.dart';
+import 'package:cardo/services/api_service/api_client.dart';
+import 'package:cardo/services/api_service/models.dart';
+import 'package:cardo/services/api_service/provider_service.dart';
+import 'package:cardo/settings/tabs/providers_tab.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

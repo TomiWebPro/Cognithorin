@@ -9,10 +9,10 @@
 /// services or network.
 library;
 
-import 'package:cognithor_frontend/dashboard/agent_card.dart';
-import 'package:cognithor_frontend/reuseable_widgets/status_indicator.dart';
-import 'package:cognithor_frontend/services/api_service/models.dart';
-import 'package:cognithor_frontend/theme/theme.dart';
+import 'package:cardo/dashboard/agent_card.dart';
+import 'package:cardo/reuseable_widgets/status_indicator.dart';
+import 'package:cardo/services/api_service/models.dart';
+import 'package:cardo/theme/theme.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 

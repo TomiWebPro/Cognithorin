@@ -1,5 +1,5 @@
-import 'package:cognithor_frontend/capabilities/browser/availability_impact.dart';
-import 'package:cognithor_frontend/capabilities/browser/capability_lifecycle.dart';
+import 'package:cardo/capabilities/browser/availability_impact.dart';
+import 'package:cardo/capabilities/browser/capability_lifecycle.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
