@@ -1350,6 +1350,20 @@ class AppSet {
   final List<String> appIds;
 }
 
+/// Apps of one kind, shown as one entry (`GET /app-groups`). Each app keeps its
+/// own id, settings and tabs.
+class AppGroup {
+  const AppGroup({
+    required this.id,
+    required this.name,
+    this.description = '',
+    this.appIds = const [],
+  });
+
+  final String id, name, description;
+  final List<String> appIds;
+}
+
 /// A recent harness action embedded in the agent runtime summaries
 /// (`GET /agents/runtime`, `GET /agents/{agent_id}/runtime`).
 ///
