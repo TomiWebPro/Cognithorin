@@ -280,6 +280,9 @@ const Map<String, String> stringsDe = {
   'Code changing': 'Code ändern',
   'Code checking': 'Code prüfen',
   'Code reading': 'Code lesen',
+  'Cogito': 'Cogito',
+  'Cogito shows all agents at work on one full screen. Open it with the round button at the top of the agent list.':
+      'Cogito zeigt alle arbeitenden Agenten auf einem ganzen Bildschirm. Öffnen Sie es mit der runden Schaltfläche über der Agentenliste.',
   'Collapse sidebar': 'Seitenleiste einklappen',
   'Comma-separated values': 'Kommagetrennte Werte',
   'Communication / mailbox surfaces from enabled capabilities — unavailable: no backend surface API.':
@@ -568,8 +571,8 @@ const Map<String, String> stringsDe = {
   'Go to agent data': 'Zu den Agentendaten',
   'Go to Agents': 'Zu den Agenten',
   'Goal for this agent': 'Ziel für diesen Agenten',
-  'Goes out when this work is done, as long as Orbit stays open.':
-      'Geht hinaus, sobald diese Arbeit fertig ist und solange Orbit offen bleibt.',
+  'Goes out when this work is done, as long as Cogito stays open.':
+      'Geht hinaus, sobald diese Arbeit fertig ist und solange Cogito offen bleibt.',
   'Harness': 'Harness',
   'Has configuration': 'Hat eine Konfiguration',
   'Health check failed: {0}': 'Zustandsprüfung fehlgeschlagen: {0}',
@@ -895,9 +898,6 @@ const Map<String, String> stringsDe = {
   'Optional — derived from the name if left empty':
       'Optional – wird sonst aus dem Namen abgeleitet',
   'options: {0}': 'Optionen: {0}',
-  'Orbit shows all agents at work on one full screen. Open it with the round button at the top of the agent list.':
-      'Orbit zeigt alle arbeitenden Agenten auf einem ganzen Bildschirm. Öffnen Sie es mit der runden Schaltfläche über der Agentenliste.',
-  'Orbit': 'Orbit',
   'Other': 'Andere',
   'Other values': 'Weitere Werte',
   'Output': 'Ausgabe',
@@ -1136,10 +1136,10 @@ const Map<String, String> stringsDe = {
   'Show value': 'Wert anzeigen',
   'Show {0}': '{0} anzeigen',
   'shown': 'sichtbar',
-  'Shown in Orbit, not used by agents yet':
-      'In Orbit zu sehen, von Agenten noch nicht genutzt',
-  'Shows the 1999 look or the Orbit view. Saved on this device only.':
-      'Zeigt den 1999-Look oder die Orbit-Ansicht. Nur auf diesem Gerät gespeichert.',
+  'Shown in Cogito, not used by agents yet':
+      'In Cogito zu sehen, von Agenten noch nicht genutzt',
+  'Shows the 1999 look or the Cogito view. Saved on this device only.':
+      'Zeigt den 1999-Look oder die Cogito-Ansicht. Nur auf diesem Gerät gespeichert.',
   'Sign in there first: {0}': 'Melden Sie sich zuerst dort an: {0}',
   'Sign out': 'Abmelden',
   'Signed in': 'Angemeldet',

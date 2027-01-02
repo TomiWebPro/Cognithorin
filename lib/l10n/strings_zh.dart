@@ -254,6 +254,9 @@ const Map<String, String> stringsZh = {
   'Code changing': '代码修改',
   'Code checking': '代码检查',
   'Code reading': '代码阅读',
+  'Cogito': '星轨',
+  'Cogito shows all agents at work on one full screen. Open it with the round button at the top of the agent list.':
+      '星轨以一整屏呈现工作中的智能体。点智能体列表顶部的圆形按钮，即可进入。',
   'Collapse sidebar': '收起侧栏',
   'Comma-separated values': '用英文逗号分隔',
   'Communication / mailbox surfaces from enabled capabilities — unavailable: no backend surface API.':
@@ -508,7 +511,7 @@ const Map<String, String> stringsZh = {
   'Go to agent data': '前往智能体数据',
   'Go to Agents': '前往智能体',
   'Goal for this agent': '给此智能体的目标',
-  'Goes out when this work is done, as long as Orbit stays open.':
+  'Goes out when this work is done, as long as Cogito stays open.':
       '待它忙完便送出，其间请留在星轨。',
   'Harness': '框架',
   'Has configuration': '有配置',
@@ -809,9 +812,6 @@ const Map<String, String> stringsZh = {
   'Operation Failed': '操作失败',
   'Optional — derived from the name if left empty': '可选，留空则根据名称生成',
   'options: {0}': '选项：{0}',
-  'Orbit shows all agents at work on one full screen. Open it with the round button at the top of the agent list.':
-      '星轨以一整屏呈现工作中的智能体。点智能体列表顶部的圆形按钮，即可进入。',
-  'Orbit': '星轨',
   'Other': '其他',
   'Other values': '其他值',
   'Output': '输出',
@@ -1033,8 +1033,8 @@ const Map<String, String> stringsZh = {
   'Show value': '显示内容',
   'Show {0}': '显示{0}',
   'shown': '显示',
-  'Shown in Orbit, not used by agents yet': '会出现在星轨，智能体暂不调用',
-  'Shows the 1999 look or the Orbit view. Saved on this device only.':
+  'Shown in Cogito, not used by agents yet': '会出现在星轨，智能体暂不调用',
+  'Shows the 1999 look or the Cogito view. Saved on this device only.':
       '显示 1999 风格或星轨画面，仅保存在此设备上。',
   'Sign in there first: {0}': '请先在它里面登录：{0}',
   'Sign out': '退出登录',

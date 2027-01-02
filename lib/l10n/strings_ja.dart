@@ -261,6 +261,9 @@ const Map<String, String> stringsJa = {
   'Code changing': 'コードを変える',
   'Code checking': 'コードを確かめる',
   'Code reading': 'コードを読む',
+  'Cogito': '星軌',
+  'Cogito shows all agents at work on one full screen. Open it with the round button at the top of the agent list.':
+      '星軌は作業中のすべてのエージェントを全画面で表示します。エージェント一覧の上にある丸いボタンから開きます。',
   'Collapse sidebar': 'サイドバーを折りたたむ',
   'Comma-separated values': 'カンマ区切りの値',
   'Communication / mailbox surfaces from enabled capabilities — unavailable: no backend surface API.':
@@ -522,8 +525,8 @@ const Map<String, String> stringsJa = {
   'Go to agent data': 'エージェントのデータへ',
   'Go to Agents': 'エージェントへ',
   'Goal for this agent': 'このエージェントへの目標',
-  'Goes out when this work is done, as long as Orbit stays open.':
-      'この作業が終わると送られます。Orbit は開いたままにしてください。',
+  'Goes out when this work is done, as long as Cogito stays open.':
+      'この作業が終わると送られます。星軌は開いたままにしてください。',
   'Harness': 'ハーネス',
   'Has configuration': '設定あり',
   'Health check failed: {0}': 'ヘルスチェックに失敗しました：{0}',
@@ -829,9 +832,6 @@ const Map<String, String> stringsJa = {
   'Operation Failed': '操作に失敗しました',
   'Optional — derived from the name if left empty': '任意。空欄の場合は名前から作られます',
   'options: {0}': '選択肢：{0}',
-  'Orbit shows all agents at work on one full screen. Open it with the round button at the top of the agent list.':
-      '星軌は作業中のすべてのエージェントを全画面で表示します。エージェント一覧の上にある丸いボタンから開きます。',
-  'Orbit': '星軌',
   'Other': 'その他',
   'Other values': 'その他の値',
   'Output': '出力',
@@ -1055,8 +1055,8 @@ const Map<String, String> stringsJa = {
   'Show value': '値を表示',
   'Show {0}': '{0}を表示',
   'shown': '表示',
-  'Shown in Orbit, not used by agents yet': 'Orbit に表示されます。エージェントはまだ使いません',
-  'Shows the 1999 look or the Orbit view. Saved on this device only.':
+  'Shown in Cogito, not used by agents yet': '星軌に表示されます。エージェントはまだ使いません',
+  'Shows the 1999 look or the Cogito view. Saved on this device only.':
       '1999 の外観または星軌ビューを表示します。この端末にのみ保存されます。',
   'Sign in there first: {0}': '先にそちらでサインインしてください: {0}',
   'Sign out': 'サインアウト',

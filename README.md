@@ -77,9 +77,9 @@ chosen appearance back.
   It can be searched and filtered by what a model makes (chat, images, video,
   audio) and by its size (flagship, 2nd flagship, Flash, Flash-Lite); one tap
   adds or removes a model. The same list opens wherever an agent gets a model,
-  also from the model's name in Orbit. Programs such as Ollama or LM Studio that
+  also from the model's name in Cogito. Programs such as Ollama or LM Studio that
   run on the backend's computer are found and connected there as well.
-- **Orbit**: a full-screen view of all agents at work, opened with the round
+- **Cogito**: a full-screen view of all agents at work, opened with the round
   button above the agent list. Each agent is a strand twisting around the middle
   of the screen; thickness, brightness and calm follow the size of its model,
   the colour its maker. Once there are more than three or four, up to two of
@@ -94,13 +94,16 @@ chosen appearance back.
   an agent uses one, a line leads to it and it moves in its own way: a picture
   comes out of noise, a voice swings, a model lets light run along its mark.
 
-Orbit with made-up agents, in its two styles:
+The name is what is left of **Cog**n**it**h**o**r without the n, the h and the r. In
+Chinese the view is called 星轨.
 
-![Orbit, strands made of particles](docs/orbit/particles.jpg)
+Cogito with made-up agents, in its two styles:
 
-![Orbit, strands made of lines](docs/orbit/lines.jpg)
+![Cogito, strands made of particles](docs/orbit/particles.jpg)
 
-Orbit lives in `lib/orbit/`: `orbit_feed.dart` reads the agents and the events of
+![Cogito, strands made of lines](docs/orbit/lines.jpg)
+
+Cogito lives in `lib/orbit/`: `orbit_feed.dart` reads the agents and the events of
 their runs, `orbit_trail.dart` and `orbit_words.dart` turn those into plain
 sentences by fixed rules, `orbit_engine.dart` moves everything and
 `orbit_painter.dart` draws it. With **Plain words by a light model** switched on,
