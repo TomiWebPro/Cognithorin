@@ -173,32 +173,8 @@ class AppService {
     return AgentAppRecord.fromJson(data);
   }
 
-  /// `POST /agents/{agent_id}/apps/{app_id}/actions/{action}` — the scoped
-  /// human-action gateway (backend issue #354).
-  ///
-  /// Routes a human composer message through the same backend path as agent
-  /// communication (same install/enable gate, same handler `execute`, same
-  /// validation/auth/messaging) instead of a parallel path. Only the
-  /// communication subset is drivable: `agent_mail` (`inbox`, `sent`, `read`,
-  /// `ack`, `send`, `reply`) and `agent_chat` (`poll`, `send`). The backend
-  /// 403s anything else; the composer UI never offers non-allowlisted ops.
-  /// Returns the raw handler result (`success`, `op`, `id`, `thread`,
-  /// `messages`/`message`, `unread_count`/`new_count`, `error`, ...), parsed
-  /// by the composer screen into delivery status and world-change deltas.
-  Future<Map<String, dynamic>> runHumanAction(
-    String agentId,
-    String appId,
-    String action,
-    Map<String, dynamic> params,
-  ) {
-    return _client.post(
-      '/agents/${_pathSegment(agentId)}/apps/${_pathSegment(appId)}/actions/${_pathSegment(action)}',
-      body: {'params': params},
-    );
-  }
-
-  /// `POST /player/apps/{app_id}/actions/{action}` — the same messaging ops as
-  /// [runHumanAction], under the human's own address instead of an agent's.
+  /// `POST /player/apps/{app_id}/actions/{action}` — mail (`inbox`, `sent`,
+  /// `send`, ...) and chat (`poll`, `send`) under the human's own address.
   Future<Map<String, dynamic>> runPlayerAction(
     String appId,
     String action,

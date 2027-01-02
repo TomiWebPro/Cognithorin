@@ -3,8 +3,6 @@ const Map<String, String> stringsDe = {
   '  · triggered': '  · ausgelöst',
   ' and {0} more': ' und {0} weiteren',
   ' | Marked active, not selected': ' | Als aktiv markiert, nicht ausgewählt',
-  ' · (list capped by backend)': ' · (Liste vom Backend gekürzt)',
-  ' · thread {0}': ' · Thread {0}',
   '(no message)': '(keine Nachricht)',
   '(none)': '(keine)',
   '(untitled)': '(ohne Titel)',
@@ -27,7 +25,6 @@ const Map<String, String> stringsDe = {
   'A value was not in the expected format. Please check it and try again.':
       'Ein Wert hatte nicht das erwartete Format. Bitte prüfen Sie ihn und versuchen Sie es noch einmal.',
   'Account': 'Konto',
-  'Acknowledge': 'Bestätigen',
   'Action': 'Aktion',
   'Actions': 'Aktionen',
   'Active': 'Aktiv',
@@ -82,7 +79,6 @@ const Map<String, String> stringsDe = {
   'agent': 'Agenten',
   'Agent can change past actions':
       'Agent darf das Limit für frühere Aktionen ändern',
-  'Agent Chat': 'Agentenchat',
   'Agent clock ratio: {0}': 'Verhältnis der Agentenuhr: {0}',
   'Agent configuration': 'Agentenkonfiguration',
   'Agent configuration from backend snapshot, read only':
@@ -91,9 +87,6 @@ const Map<String, String> stringsDe = {
   'Agent Edit PA': 'Agent ändert Aktionslimit',
   'Agent Epoch': 'Startzeit des Agenten',
   'Agent epoch': 'Startzeit des Agenten',
-  'Agent Mail': 'Agentenmail',
-  'Agent mail and chat through the human-action gateway':
-      'Agentenmail und -chat über den Weg für menschliche Aktionen',
   'Agent messages': 'Nachrichten',
   'Agent override': 'Agent-Überschreibung',
   'Agent paused': 'Agent pausiert',
@@ -224,7 +217,6 @@ const Map<String, String> stringsDe = {
   'Behavior': 'Verhalten',
   'Between 0.5 and 10 minutes':
       'Zwischen 0,5 und 10 Minuten (Eingabe mit Punkt)',
-  'Body': 'Text',
   'Built-in apps are auto-discovered; use + to register a custom app':
       'Integrierte Apps werden automatisch erkannt; mit + registrieren Sie eine eigene App',
   'By names like Flash, Mini or Haiku first, then by price.':
@@ -336,7 +328,6 @@ const Map<String, String> stringsDe = {
   'Context window: {0}': 'Kontextfenster: {0}',
   'Context — {0}': 'Kontext – {0}',
   'Continue with ChatGPT': 'Weiter mit ChatGPT',
-  'Conversation': 'Unterhaltung',
   'Copy': 'Kopieren',
   'Copy Passkey': 'Passkey kopieren',
   'Copy {0}': '{0} kopieren',
@@ -551,7 +542,6 @@ const Map<String, String> stringsDe = {
   'Failed to save: {0}': 'Speichern fehlgeschlagen: {0}',
   'Failed to update tab: {0}': 'Tab konnte nicht aktualisiert werden: {0}',
   'Failed: {0}': 'Fehlgeschlagen: {0}',
-  'Failed{0}': 'Fehlgeschlagen{0}',
   'Filter': 'Filtern',
   'Find models': 'Modelle finden',
   'Find your way in a project before you change it.':
@@ -568,7 +558,6 @@ const Map<String, String> stringsDe = {
   'Force Token Refresh': 'Token-Erneuerung erzwingen',
   'free': 'kostenlos',
   'from {0}': 'von {0}',
-  'from {0}{1}{2}': 'von {0}{1}{2}',
   'General': 'Allgemein',
   'Generating': 'Generierung',
   'Global policy': 'Globale Richtlinie',
@@ -607,7 +596,6 @@ const Map<String, String> stringsDe = {
   'Inactive model — tap to activate':
       'Inaktives Modell – zum Aktivieren tippen',
   'inactive: {0}': 'inaktiv: {0}',
-  'Inbox': 'Eingang',
   'Inference finished': 'Inferenz beendet',
   'Inference started': 'Inferenz gestartet',
   'Info': 'Info',
@@ -724,8 +712,6 @@ const Map<String, String> stringsDe = {
   'Memory': 'Gedächtnis',
   'Memory pane, read only': 'Bereich „Gedächtnis“, schreibgeschützt',
   'Message': 'Nachricht',
-  'Message id (for Read / Ack / Reply)':
-      'Nachrichten-ID (zum Lesen / Bestätigen / Antworten)',
   'Messages': 'Nachrichten',
   'Metric': 'Messwert',
   'Min 8 chars, with upper, lower and digit.':
@@ -763,13 +749,9 @@ const Map<String, String> stringsDe = {
   'Needs configuration: {0}': 'Konfiguration nötig: {0}',
   'Needs you to sign in again': 'Sie müssen sich neu anmelden',
   'Never applies — read-only': 'Gilt nie – schreibgeschützt',
-  'New chat ping': 'Neue Chatnachricht',
   'New Max Interactions': 'Neue max. Interaktionen',
-  'New message': 'Neue Nachricht',
   'New password': 'Neues Passwort',
   'New token expires in': 'Neues Token läuft ab in',
-  'new {0}': 'neu {0}',
-  'new {0} → {1}': 'neu {0} → {1}',
   'No active agents yet. Create or resume one to see it here.':
       'Noch keine aktiven Agenten. Erstellen Sie einen oder setzen Sie einen fort, um ihn hier zu sehen.',
   'No light model could be used here, so fixed rules do the wording.':
@@ -809,7 +791,6 @@ const Map<String, String> stringsDe = {
       'In diesem Bereich sind keine Felder deklariert',
   'No installed apps': 'Keine installierten Apps',
   'No leading/trailing spaces': 'Keine Leerzeichen am Anfang oder Ende',
-  'No messages loaded yet. {0}': 'Noch keine Nachrichten geladen. {0}',
   'No models available yet — add a provider first.':
       'Noch keine Modelle verfügbar – fügen Sie zuerst einen Anbieter hinzu.',
   'No models available yet — add a provider to link models at creation.':
@@ -859,7 +840,6 @@ const Map<String, String> stringsDe = {
   'Notes, diary and past actions — backend excerpts only':
       'Notizen, Tagebuch und frühere Aktionen – nur Auszüge aus dem Backend',
   'Notes: {0}': 'Notizen: {0}',
-  'Nothing here yet.': 'Hier ist noch nichts.',
   'Nothing matches.': 'Nichts passt dazu.',
   'Nothing scheduled for this agent. Tap + to create its first alarm.':
       'Für diesen Agenten ist nichts geplant. Tippen Sie auf +, um den ersten Alarm zu erstellen.',
@@ -889,7 +869,6 @@ const Map<String, String> stringsDe = {
   'One uppercase letter required': 'Mindestens ein Großbuchstabe',
   'Open in Agent World': 'In der Agentenwelt öffnen',
   'Open it again': 'Erneut öffnen',
-  'Open message composer': 'Nachrichten-Editor öffnen',
   'Open Settings': 'Einstellungen öffnen',
   'Open tab {0}, app {1}, {2}, read only':
       'Offener Tab {0}, App {1}, {2}, schreibgeschützt',
@@ -957,8 +936,6 @@ const Map<String, String> stringsDe = {
   'Persistent': 'Dauerhaft',
   'persistent': 'dauerhaft',
   'Pick a date and time': 'Datum und Uhrzeit wählen',
-  'Pick Inbox or Sent to list messages, or compose one above.':
-      'Wählen Sie Eingang oder Gesendet, um Nachrichten zu sehen, oder schreiben Sie oben eine.',
   'Placeholders: \${model}, \${messages_json}, \${temperature}, \${max_tokens}, \${system_prompt} (optional — extracts system messages when present). Escape a literal \$ as \$\$.':
       'Platzhalter: \${model}, \${messages_json}, \${temperature}, \${max_tokens}, \${system_prompt} (optional – übernimmt vorhandene Systemnachrichten). Ein einzelnes \$ als \$\$ schreiben.',
   'Plain groups, blue controls, the system font.':
@@ -971,9 +948,6 @@ const Map<String, String> stringsDe = {
   'Plan, write and describe a change.':
       'Eine Änderung planen, schreiben und beschreiben.',
   'Please stop': 'Bitte anhalten',
-  'Poll': 'Abrufen',
-  'Poll to read new pings, or send one above.':
-      'Rufen Sie neue Nachrichten ab oder senden Sie oben eine.',
   'Port': 'Port',
   'Port must be a number between 1 and 65535':
       'Der Port muss eine Zahl zwischen 1 und 65535 sein',
@@ -996,7 +970,6 @@ const Map<String, String> stringsDe = {
   'Put into plain words by {0}': 'In einfache Worte gefasst von {0}',
   'quarantined — not executable': 'in Quarantäne – nicht ausführbar',
   'Ratio must be greater than 0': 'Das Verhältnis muss größer als 0 sein',
-  'Read': 'Lesen',
   'Read what is not plain text.': 'Lesen, was kein einfacher Text ist.',
   'Read-only': 'Schreibgeschützt',
   'Read-only — backend ignores this field':
@@ -1014,7 +987,6 @@ const Map<String, String> stringsDe = {
   'Reason: {0}': 'Grund: {0}',
   'Recent Actions ({0})': 'Letzte Aktionen ({0})',
   'Recent Activity': 'Letzte Aktivität',
-  'Recipient agent id': 'ID des empfangenden Agenten',
   'Reconnect': 'Neu verbinden',
   'Refresh': 'Aktualisieren',
   'Refresh alarms': 'Alarme aktualisieren',
@@ -1037,7 +1009,6 @@ const Map<String, String> stringsDe = {
   'Renews the note: the interaction counter resets to 0.':
       'Erneuert die Notiz: Der Interaktionszähler beginnt wieder bei 0.',
   'Replaced by: {0}': 'Ersetzt durch: {0}',
-  'Reply with composer body': 'Mit dem Text oben antworten',
   'Request Body Template': 'Vorlage für den Anfragetext',
   'Request every backend period in one call and compare them':
       'Alle Zeiträume des Backends in einem Aufruf abfragen und vergleichen',
@@ -1118,10 +1089,7 @@ const Map<String, String> stringsDe = {
   'Select at most {0} items': 'Wählen Sie höchstens {0} {0|Eintrag|Einträge}',
   'Selected agent': 'Ausgewählter Agent',
   'Send': 'Senden',
-  'Send and read agent mail and chat as this agent, through the same backend path the agent itself uses. Delivery status and the resulting world changes are shown with each message.':
-      'Senden und lesen Sie Mail und Chat als dieser Agent, über denselben Backend-Weg, den der Agent selbst nutzt. Zu jeder Nachricht werden Zustellstatus und die Änderungen in der Welt angezeigt.',
   'Sent a message': 'Nachricht gesendet',
-  'Sent': 'Gesendet',
   'Server returned status {0}': 'Der Server antwortete mit Status {0}',
   'Server Time': 'Serverzeit',
   'Service Name': 'Dienstname',
@@ -1196,7 +1164,6 @@ const Map<String, String> stringsDe = {
   'Stored URL': 'Gespeicherte URL',
   'Strands made of': 'Stränge aus',
   'Streaming': 'Streaming',
-  'Subject': 'Betreff',
   'Success': 'Erfolg',
   'Summarise the open tabs': 'Fasse die offenen Tabs zusammen',
   'Sunset: {0}': 'Auslaufdatum: {0}',
@@ -1342,8 +1309,6 @@ const Map<String, String> stringsDe = {
   'Thought it over. This model keeps its thinking to itself.':
       'Hat nachgedacht. Dieses Modell behält seine Gedanken für sich.',
   'Thoughts': 'Gedanken',
-  'Thread (optional — blank starts a new thread)':
-      'Thread (optional – leer startet einen neuen)',
   'Time': 'Uhrzeit',
   'Time & Alarms': 'Zeit und Alarme',
   'Time and alarms pane, read only':
@@ -1372,7 +1337,6 @@ const Map<String, String> stringsDe = {
   'Timing unknown': 'Zeitpunkt unbekannt',
   'Timing: {0}': 'Zeitpunkt: {0}',
   'Title': 'Titel',
-  'To (agent id)': 'An (Agenten-ID)',
   'Token budget reached': 'Token-Budget erreicht',
   'Token expiry saved': 'Token-Ablaufzeit gespeichert',
   'Token Refresh Time': 'Token-Erneuerungszeit',
@@ -1426,8 +1390,6 @@ const Map<String, String> stringsDe = {
   'Unknown status': 'Unbekannter Status',
   'Unknown time type': 'Unbekannte Zeitart',
   'Unknown {0} field: {1}': '{0}: Unbekanntes Feld {1}',
-  'unread {0}': 'ungelesen {0}',
-  'unread {0} → {1}': 'ungelesen {0} → {1}',
   'Unregister': 'Abmelden',
   'Unregister app': 'App abmelden',
   'Unregister App': 'App abmelden',
@@ -1505,7 +1467,6 @@ const Map<String, String> stringsDe = {
   'Window (e.g. 6h, 30d, 0.5h, all)': 'Zeitraum (z. B. 6h, 30d, 0.5h, all)',
   'Work with rows and databases.': 'Mit Zeilen und Datenbanken arbeiten.',
   'Working with {0}': 'Arbeitet mit {0}',
-  'World changes: {0}{1}': 'Änderungen in der Welt: {0}{1}',
   'World snapshot counts. {0}': 'Anzahlen der Weltmomentaufnahme. {0}',
   'World Status': 'Weltstatus',
   'World status pane, read only': 'Bereich „Weltstatus“, schreibgeschützt',
@@ -1574,7 +1535,6 @@ const Map<String, String> stringsDe = {
       '{0} hat keinen Zugriff erhalten. Geben Sie die Adresse manuell ein, nutzen Sie die andere QR-Option oder fügen Sie einen Passkey ein.',
   '{0} {0|agent|agents} not shown': '{0} {0|Agent|Agenten} nicht gezeigt',
   '{0} {0|model|models}': '{0} {0|Modell|Modelle}',
-  '{0} · via {1}': '{0} · über {1}',
   '{0}. Changed on server: {1}. Review before retrying.':
       '{0}. Auf dem Server geändert: {1}. Bitte vor dem erneuten Versuch prüfen.',
   '{0}. Value preserved: {1}': '{0}. Wert beibehalten: {1}',

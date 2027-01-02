@@ -1,6 +1,6 @@
 {
   "backend": {
-    "commit": "fc489732b89651ff91b1acafe02bd8f06cdbe49f",
+    "commit": "c2724901bd9329adc21ad30c9070528913f1d310",
     "openapi_path_count": 66,
     "route_count": 87
   },
@@ -529,7 +529,7 @@
     }
   ],
   "frontend": {
-    "route_count": 78,
+    "route_count": 77,
     "service_files": [
       "lib/services/api_service/agent_service.dart",
       "lib/services/api_service/alarm_service.dart",
@@ -615,11 +615,6 @@
     {
       "method": "GET",
       "path": "/agents/{}/apps/{}",
-      "service": "app_service.dart"
-    },
-    {
-      "method": "POST",
-      "path": "/agents/{}/apps/{}/actions/{}",
       "service": "app_service.dart"
     },
     {
@@ -938,7 +933,7 @@
       "service": "auth_service.dart"
     }
   ],
-  "generated_at": "2027-01-02T12:11:41Z",
+  "generated_at": "2027-01-02T12:13:52Z",
   "generator": "tool/contract_baseline.py",
   "schema_version": 1
 }

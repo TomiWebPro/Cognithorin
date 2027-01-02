@@ -497,8 +497,7 @@ route addition or removal detectable as a drift in one place.
 | A | PUT | `/agents/{agent_id}/apps/{app_id}/enable` | `AppService.enableApp()` |
 | A | PUT | `/agents/{agent_id}/apps/{app_id}/disable` | `AppService.disableApp()` |
 | A | PUT | `/agents/{agent_id}/apps/{app_id}/config` | `AppService.setAppConfig()` |
-| A | POST | `/agents/{agent_id}/apps/{app_id}/actions/{action}` | `AppService.runHumanAction()` | Body: `params`; #354 human-action gateway (allowlist: `agent_mail` inbox/sent/read/ack/send/reply, `agent_chat` poll/send) |
-| A | POST | `/player/apps/{app_id}/actions/{action}` | `AppService.runPlayerAction()` | Same ops as the gateway above, sent and read as `player` |
+| A | POST | `/player/apps/{app_id}/actions/{action}` | `AppService.runPlayerAction()` | Mail and chat sent and read as `player`: `agent_mail` inbox/sent/read/ack/send/reply, `agent_chat` poll/send |
 | A | GET | `/agents/{agent_id}/run-history` | `AgentHistoryScreen` | Past runs, newest first |
 | A | PATCH | `/tabs/{tab_id}/persist` | `AppService.toggleTabPersistence()` |
 | A | GET | `/tabs` | `AppService.getTabsInfo()` / `getTabsInfoTyped()` |
