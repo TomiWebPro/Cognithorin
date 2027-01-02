@@ -35,13 +35,21 @@ const Map<String, String> stringsJa = {
   'Add {0} {0|app|apps}': '{0} 個のアプリを追加',
   'Added {0} {0|app|apps}': '{0} 個のアプリを追加しました',
   'App sets for {0}': '{0} のアプリセット',
+  'Backend on another computer? Use the "Other devices" address it printed when it started.': 'バックエンドが別のパソコンにある場合は、起動時に表示された「Other devices」のアドレスを入力してください。',
   'Coding': 'コーディング',
   'Everyday': 'ふだん使い',
   'Files, the web, sums and reminders. No command line.':
       'ファイル、ウェブ、計算、リマインダー。コマンドラインは含みません。',
+  'Hello': 'こんにちは',
+  'History': '履歴',
+  'History of {0}': '{0} の履歴',
+  'No messages between you yet': 'まだやり取りはありません',
+  'No runs yet': 'まだ実行はありません',
+  'No thinking was recorded for this turn.': 'このターンの思考は記録されていません。',
   'Read, change and check a project, with Git and the command line.':
       'プロジェクトを読み、直し、確かめます。Git とコマンドライン付き。',
   'Research': 'リサーチ',
+  'Run': '実行',
   'Search, read and weigh sources, then write a report that cites them.':
       '資料を探し、読み比べ、出典付きの報告を書きます。',
   'active': 'アクティブ',
@@ -1369,6 +1377,7 @@ const Map<String, String> stringsJa = {
   'Waiting': '待機',
   'Waiting for the first run event.': '最初の実行イベントを待っています。',
   'Waiting gap': '待機間隔',
+  'Wake the agent now': 'エージェントを今すぐ起こす',
   'Warning': '警告',
   'Warning: {0}': '警告：{0}',
   'Weigh what a search found.': '見つかった資料を見極めます。',
@@ -1384,6 +1393,7 @@ const Map<String, String> stringsJa = {
   'World snapshot counts. {0}': '世界のスナップショットの件数。{0}',
   'World Status': '世界の状態',
   'World status pane, read only': '世界の状態パネル、読み取り専用',
+  'Write as yourself': '自分として書く',
   'Write models by hand': 'モデルを手入力',
   'Write something': 'ひとこと書く',
   'Write to': '書く相手',
@@ -1393,6 +1403,7 @@ const Map<String, String> stringsJa = {
   'Writing with {0}': '{0} で書き込み中',
   'Yes': 'はい',
   'You': 'あなた',
+  'You and {0}': 'あなたと {0}',
   'You are not authorised for this action. Please sign in again.':
       'この操作を行う権限がありません。もう一度ログインしてください。',
   'You become one more strand, in the middle and never a comet. What you say to an agent goes from yours to its own.':

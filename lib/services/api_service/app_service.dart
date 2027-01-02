@@ -197,6 +197,19 @@ class AppService {
     );
   }
 
+  /// `POST /player/apps/{app_id}/actions/{action}` — the same messaging ops as
+  /// [runHumanAction], under the human's own address instead of an agent's.
+  Future<Map<String, dynamic>> runPlayerAction(
+    String appId,
+    String action,
+    Map<String, dynamic> params,
+  ) {
+    return _client.post(
+      '/player/apps/${_pathSegment(appId)}/actions/${_pathSegment(action)}',
+      body: {'params': params},
+    );
+  }
+
   /// `GET /tabs` — informational hint. The backend does not return a tab
   /// list here; callers must use [getAgentTabs] for the actual list.
   Future<Map<String, dynamic>> getTabsInfo() async {

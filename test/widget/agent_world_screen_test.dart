@@ -451,7 +451,11 @@ void main() {
       // The agent picker is a read selector, not a control plane. There are no
       // buttons, text fields or toggles that could open/execute/close a tab or
       // send a command, and no persistence toggle on a tab row.
-      expect(find.byType(IconButton), findsNothing);
+      // The only buttons lead elsewhere: what the agent did, and writing to
+      // it as yourself.
+      expect(find.byType(IconButton), findsNWidgets(2));
+      expect(find.byTooltip('History'), findsOneWidget);
+      expect(find.byTooltip('Write as yourself'), findsOneWidget);
       expect(find.byType(TextField), findsNothing);
       expect(find.byType(Checkbox), findsNothing);
       expect(find.byType(Switch), findsNothing);

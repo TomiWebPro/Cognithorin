@@ -9,6 +9,8 @@ import '../services/api_service/alarm_service.dart';
 import '../services/api_service/api_client.dart';
 import '../services/api_service/app_service.dart';
 import '../services/api_service/diary_service.dart';
+import '../world/agent_history_screen.dart';
+import '../world/player_screen.dart';
 import '../services/api_service/models.dart';
 import '../services/api_service/note_service.dart';
 import '../services/api_service/runtime_service.dart';
@@ -508,6 +510,9 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     }
   }
 
+  void _open(Widget screen) => Navigator.of(context)
+      .push(MaterialPageRoute<void>(builder: (_) => screen));
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -515,6 +520,28 @@ class _AgentWorldScreenState extends State<AgentWorldScreen> {
     return Scaffold(
       appBar: AppBar(
         title: Text(tr('Agent World')),
+        actions: [
+          if (agent != null) ...[
+            IconButton(
+              tooltip: tr('History'),
+              icon: const Icon(Icons.history),
+              onPressed: () => _open(AgentHistoryScreen(
+                apiClient: widget.apiClient,
+                agentId: agent.agentId,
+                agentName: agent.name,
+              )),
+            ),
+            IconButton(
+              tooltip: tr('Write as yourself'),
+              icon: const Icon(Icons.person_outline),
+              onPressed: () => _open(PlayerScreen(
+                apiClient: widget.apiClient,
+                agentId: agent.agentId,
+                agentName: agent.name,
+              )),
+            ),
+          ],
+        ],
       ),
       body: SafeArea(
         child: SingleChildScrollView(

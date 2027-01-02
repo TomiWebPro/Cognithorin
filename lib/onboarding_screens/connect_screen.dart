@@ -2202,6 +2202,11 @@ class _ConnectContentState extends State<ConnectContent> {
           tr('Manual Entry'),
           style: Theme.of(context).textTheme.titleSmall,
         ),
+        const SizedBox(height: 4),
+        Text(
+          tr('Backend on another computer? Use the "Other devices" address it printed when it started.'),
+          style: Theme.of(context).textTheme.bodySmall,
+        ),
         const SizedBox(height: 8),
         Row(
           children: [

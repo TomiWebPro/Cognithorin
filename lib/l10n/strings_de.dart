@@ -35,13 +35,21 @@ const Map<String, String> stringsDe = {
   'Add {0} {0|app|apps}': '{0} {0|App|Apps} hinzufügen',
   'Added {0} {0|app|apps}': '{0} {0|App|Apps} hinzugefügt',
   'App sets for {0}': 'App-Pakete für {0}',
+  'Backend on another computer? Use the "Other devices" address it printed when it started.': 'Backend auf einem anderen Rechner? Die beim Start unter „Other devices“ ausgegebene Adresse eingeben.',
   'Coding': 'Programmieren',
   'Everyday': 'Alltag',
   'Files, the web, sums and reminders. No command line.':
       'Dateien, Web, Rechnen und Erinnerungen. Ohne Befehlszeile.',
+  'Hello': 'Hallo',
+  'History': 'Verlauf',
+  'History of {0}': 'Verlauf von {0}',
+  'No messages between you yet': 'Noch keine Nachrichten zwischen euch',
+  'No runs yet': 'Noch keine Läufe',
+  'No thinking was recorded for this turn.': 'Für diesen Schritt wurde kein Denken aufgezeichnet.',
   'Read, change and check a project, with Git and the command line.':
       'Projekte lesen, ändern und prüfen, mit Git und Befehlszeile.',
   'Research': 'Recherche',
+  'Run': 'Lauf',
   'Search, read and weigh sources, then write a report that cites them.':
       'Quellen suchen, lesen und abwägen, dann einen Bericht mit Belegen schreiben.',
   'active': 'aktiv',
@@ -1487,6 +1495,7 @@ const Map<String, String> stringsDe = {
   'Waiting': 'Warten',
   'Waiting for the first run event.': 'Warten auf das erste Ereignis.',
   'Waiting gap': 'Wartezeit',
+  'Wake the agent now': 'Agent jetzt wecken',
   'Warning': 'Warnung',
   'Warning: {0}': 'Warnung: {0}',
   'Weigh what a search found.': 'Abwägen, was eine Suche gefunden hat.',
@@ -1502,6 +1511,7 @@ const Map<String, String> stringsDe = {
   'World snapshot counts. {0}': 'Anzahlen der Weltmomentaufnahme. {0}',
   'World Status': 'Weltstatus',
   'World status pane, read only': 'Bereich „Weltstatus“, schreibgeschützt',
+  'Write as yourself': 'Als du selbst schreiben',
   'Write models by hand': 'Modelle von Hand eintragen',
   'Write something': 'Etwas schreiben',
   'Write to': 'Schreiben an',
@@ -1511,6 +1521,7 @@ const Map<String, String> stringsDe = {
   'Writing with {0}': 'Schreibt mit {0}',
   'Yes': 'Ja',
   'You': 'Sie',
+  'You and {0}': 'Du und {0}',
   'You are not authorised for this action. Please sign in again.':
       'Sie sind für diese Aktion nicht berechtigt. Bitte melden Sie sich erneut an.',
   'You become one more strand, in the middle and never a comet. What you say to an agent goes from yours to its own.':
