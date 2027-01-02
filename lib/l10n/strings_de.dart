@@ -104,6 +104,7 @@ const Map<String, String> stringsDe = {
   'Agents can speak with it': 'Agenten können damit sprechen',
   'Agents twisting together': 'Gemeinsam verdrehte Agenten',
   'Agents': 'Agenten',
+  'Agents work on your plan': 'Agenten arbeiten über Ihr Abo',
   'Agents: {0}': 'Agenten: {0}',
   'Agents: {0} of {1} active': 'Agenten: {0} von {1} aktiv',
   'Alarm': 'Alarm',
@@ -254,8 +255,11 @@ const Map<String, String> stringsDe = {
   'Change status ({0})': 'Status ändern ({0})',
   'Changed: {0}': 'Geändert: {0}',
   'Chat': 'Chat',
+  'ChatGPT was not allowed to share the plan':
+      'ChatGPT durfte das Abo nicht teilen',
   'Check a change and find out why something fails.':
       'Eine Änderung prüfen und Fehlerursachen finden.',
+  'Check again': 'Erneut prüfen',
   'Check Health': 'Zustand prüfen',
   'Check Liveness (no auth)': 'Erreichbarkeit prüfen (ohne Anmeldung)',
   'Choose a model': 'Modell wählen',
@@ -276,6 +280,9 @@ const Map<String, String> stringsDe = {
   'Code changing': 'Code ändern',
   'Code checking': 'Code prüfen',
   'Code reading': 'Code lesen',
+  'Cogito': 'Cogito',
+  'Cogito shows all agents at work on one full screen. Open it with the round button at the top of the agent list.':
+      'Cogito zeigt alle arbeitenden Agenten auf einem ganzen Bildschirm. Öffnen Sie es mit der runden Schaltfläche über der Agentenliste.',
   'Collapse sidebar': 'Seitenleiste einklappen',
   'Comma-separated values': 'Kommagetrennte Werte',
   'Communication / mailbox surfaces from enabled capabilities — unavailable: no backend surface API.':
@@ -321,6 +328,7 @@ const Map<String, String> stringsDe = {
   'Context window updated': 'Kontextfenster aktualisiert',
   'Context window: {0}': 'Kontextfenster: {0}',
   'Context — {0}': 'Kontext – {0}',
+  'Continue with ChatGPT': 'Weiter mit ChatGPT',
   'Conversation': 'Unterhaltung',
   'Copy': 'Kopieren',
   'Copy Passkey': 'Passkey kopieren',
@@ -541,6 +549,8 @@ const Map<String, String> stringsDe = {
   'Find models': 'Modelle finden',
   'Find your way in a project before you change it.':
       'Sich im Projekt zurechtfinden, bevor Sie etwas ändern.',
+  'Finish signing in in the browser':
+      'Schließen Sie die Anmeldung im Browser ab',
   'Finished': 'Beendet',
   'Fixed at registration': 'Bei der Registrierung festgelegt',
   'Flagship': 'Flaggschiff',
@@ -561,8 +571,8 @@ const Map<String, String> stringsDe = {
   'Go to agent data': 'Zu den Agentendaten',
   'Go to Agents': 'Zu den Agenten',
   'Goal for this agent': 'Ziel für diesen Agenten',
-  'Goes out when this work is done, as long as Orbit stays open.':
-      'Geht hinaus, sobald diese Arbeit fertig ist und solange Orbit offen bleibt.',
+  'Goes out when this work is done, as long as Cogito stays open.':
+      'Geht hinaus, sobald diese Arbeit fertig ist und solange Cogito offen bleibt.',
   'Harness': 'Harness',
   'Has configuration': 'Hat eine Konfiguration',
   'Health check failed: {0}': 'Zustandsprüfung fehlgeschlagen: {0}',
@@ -744,6 +754,7 @@ const Map<String, String> stringsDe = {
   'needs configuration — settings must be valid first':
       'Konfiguration nötig – Einstellungen müssen zuerst gültig sein',
   'Needs configuration: {0}': 'Konfiguration nötig: {0}',
+  'Needs you to sign in again': 'Sie müssen sich neu anmelden',
   'Never applies — read-only': 'Gilt nie – schreibgeschützt',
   'New chat ping': 'Neue Chatnachricht',
   'New Max Interactions': 'Neue max. Interaktionen',
@@ -826,6 +837,7 @@ const Map<String, String> stringsDe = {
   'not a JSON object': 'kein JSON-Objekt',
   'Not configured': 'Nicht eingerichtet',
   'not for agents': 'nicht für Agenten',
+  'Not installed on this computer': 'Auf diesem Computer nicht installiert',
   'not required': 'nicht erforderlich',
   'Not set': 'Nicht gesetzt',
   'not set': 'nicht gesetzt',
@@ -869,6 +881,7 @@ const Map<String, String> stringsDe = {
       'Ein bis zwei Zeichen oder ein einzelnes Emoji',
   'One uppercase letter required': 'Mindestens ein Großbuchstabe',
   'Open in Agent World': 'In der Agentenwelt öffnen',
+  'Open it again': 'Erneut öffnen',
   'Open message composer': 'Nachrichten-Editor öffnen',
   'Open Settings': 'Einstellungen öffnen',
   'Open tab {0}, app {1}, {2}, read only':
@@ -876,6 +889,8 @@ const Map<String, String> stringsDe = {
   'Open Tabs': 'Offene Tabs',
   'Open Tabs ({0})': 'Offene Tabs ({0})',
   'Open tabs could not be checked': 'Offene Tabs konnten nicht geprüft werden',
+  'Open the address in a browser on the computer Cognithor runs on.':
+      'Öffnen Sie die Adresse in einem Browser auf dem Computer, auf dem Cognithor läuft.',
   'Opening camera...': 'Kamera wird geöffnet…',
   'Opening file picker...': 'Dateiauswahl wird geöffnet…',
   'Opening {0}': 'Öffnet {0}',
@@ -883,9 +898,6 @@ const Map<String, String> stringsDe = {
   'Optional — derived from the name if left empty':
       'Optional – wird sonst aus dem Namen abgeleitet',
   'options: {0}': 'Optionen: {0}',
-  'Orbit shows all agents at work on one full screen. Open it with the round button at the top of the agent list.':
-      'Orbit zeigt alle arbeitenden Agenten auf einem ganzen Bildschirm. Öffnen Sie es mit der runden Schaltfläche über der Agentenliste.',
-  'Orbit': 'Orbit',
   'Other': 'Andere',
   'Other values': 'Weitere Werte',
   'Output': 'Ausgabe',
@@ -1124,10 +1136,15 @@ const Map<String, String> stringsDe = {
   'Show value': 'Wert anzeigen',
   'Show {0}': '{0} anzeigen',
   'shown': 'sichtbar',
-  'Shown in Orbit, not used by agents yet':
-      'In Orbit zu sehen, von Agenten noch nicht genutzt',
-  'Shows the 1999 look or the Orbit view. Saved on this device only.':
-      'Zeigt den 1999-Look oder die Orbit-Ansicht. Nur auf diesem Gerät gespeichert.',
+  'Shown in Cogito, not used by agents yet':
+      'In Cogito zu sehen, von Agenten noch nicht genutzt',
+  'Shows the 1999 look or the Cogito view. Saved on this device only.':
+      'Zeigt den 1999-Look oder die Cogito-Ansicht. Nur auf diesem Gerät gespeichert.',
+  'Sign in there first: {0}': 'Melden Sie sich zuerst dort an: {0}',
+  'Sign out': 'Abmelden',
+  'Signed in': 'Angemeldet',
+  'Signed in with an API key, not with a plan':
+      'Mit einem API-Schlüssel angemeldet, nicht mit einem Abo',
   'Simulated Clock': 'Simulierte Uhr',
   'Simulated clock': 'Simulierte Uhr',
   'Simulated clock and owner-scoped alarms':
@@ -1201,6 +1218,7 @@ const Map<String, String> stringsDe = {
   'Testing...': 'Wird getestet…',
   'That changed elsewhere while this screen was open (409). Refresh and try again.':
       'Das wurde anderswo geändert, während diese Ansicht offen war (409). Aktualisieren Sie und versuchen Sie es noch einmal.',
+  'That is another ChatGPT account': 'Das ist ein anderes ChatGPT-Konto',
   'That is too long for one message.': 'Das ist zu lang für eine Nachricht.',
   'The agent has no persisted notes.':
       'Der Agent hat keine gespeicherten Notizen.',
@@ -1254,6 +1272,7 @@ const Map<String, String> stringsDe = {
   'The file picker': 'Die Dateiauswahl',
   'The list of models could not be read.':
       'Die Modellliste konnte nicht gelesen werden.',
+  'The plan is used up for now': 'Das Abo-Kontingent ist vorerst aufgebraucht',
   'The request could not be completed right now. Please try again.':
       'Die Anfrage konnte gerade nicht abgeschlossen werden. Bitte versuchen Sie es noch einmal.',
   'The request could not be completed. Please try again.':
@@ -1270,6 +1289,10 @@ const Map<String, String> stringsDe = {
       'Der Server hatte ein Problem. Bitte versuchen Sie es gleich noch einmal.',
   'The server is not responding. Trying again…':
       'Der Server antwortet nicht. Neuer Versuch …',
+  'The sign-in did not work. Try again.':
+      'Die Anmeldung hat nicht geklappt. Versuchen Sie es noch einmal.',
+  'The sign-in was not finished in time':
+      'Die Anmeldung wurde nicht rechtzeitig abgeschlossen',
   'the stored configuration will be removed':
       'die gespeicherte Konfiguration wird entfernt',
   'The usual purple with lit edges and depth.':
@@ -1436,6 +1459,8 @@ const Map<String, String> stringsDe = {
   'Use dot-separated keys, e.g. choices.0.message.content':
       'Verwenden Sie durch Punkte getrennte Schlüssel, z. B. choices.0.message.content',
   'Use HS256, HS384 or HS512': 'Verwenden Sie HS256, HS384 oder HS512',
+  'Use this account': 'Dieses Konto verwenden',
+  'Use your subscription': 'Ihr Abo verwenden',
   'Use YYYY-MM-DD': 'Verwenden Sie JJJJ-MM-TT, z. B. 2026-01-31',
   'Used by {0}, who cannot work until another model is chosen.':
       'Wird von {0} genutzt. Weiter geht es dort erst mit einem anderen Modell.',
@@ -1495,6 +1520,7 @@ const Map<String, String> stringsDe = {
   'Your own strand': 'Ihr eigener Strang',
   'Your session has expired or was replaced by another sign-in. Reconnect in Settings › Connection, then try again.':
       'Ihre Sitzung ist abgelaufen oder wurde durch eine andere Anmeldung ersetzt. Verbinden Sie sich unter Einstellungen › Verbindung neu und versuchen Sie es noch einmal.',
+  'Your subscription': 'Ihr Abo',
   '{0}  ·  Updated {1}': '{0}  ·  Aktualisiert {1}',
   '{0}  ·  {1} time  ·  {2}': '{0}  ·  {1}zeit  ·  {2}',
   '{0}  ·  {1}/{2} interactions{3}': '{0}  ·  {1}/{2} Interaktionen{3}',

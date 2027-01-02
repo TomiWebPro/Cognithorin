@@ -110,6 +110,10 @@ void main() {
       ('x::minimax-m3', OrbitMaker.miniMax),
       ('x::z-ai/glm-5', OrbitMaker.zhipu),
       ('x::x-ai/grok-5', OrbitMaker.grok),
+      // Agents on the user's subscription.
+      ('chatgpt::gpt-6.2-sol', OrbitMaker.chatGpt),
+      ('claude-code::opus', OrbitMaker.claude),
+      ('claude-code::fable', OrbitMaker.claude),
       // The platform's own name is the last resort.
       ('mistral::some-model', OrbitMaker.mistral),
       // Copies keep their maker, models of their own do not.

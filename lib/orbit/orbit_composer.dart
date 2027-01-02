@@ -139,7 +139,7 @@ class _OrbitComposerState extends State<OrbitComposer>
                       Text(
                         running
                             ? tr(
-                                'Goes out when this work is done, as long as Orbit stays open.',
+                                'Goes out when this work is done, as long as Cogito stays open.',
                               )
                             : tr('On its way…'),
                         style: quiet,

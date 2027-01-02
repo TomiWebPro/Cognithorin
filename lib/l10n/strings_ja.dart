@@ -99,6 +99,7 @@ const Map<String, String> stringsJa = {
   'Agents can speak with it': 'エージェントが音声に使えます',
   'Agents twisting together': '一緒に巻き付くエージェント',
   'Agents': 'エージェント',
+  'Agents work on your plan': 'エージェントがあなたのプランで働きます',
   'Agents: {0}': 'エージェント：{0}',
   'Agents: {0} of {1} active': 'エージェント：{1} 体中 {0} 体がアクティブ',
   'Alarm': 'アラーム',
@@ -237,7 +238,9 @@ const Map<String, String> stringsJa = {
   'Change status ({0})': '状態を変更（{0}）',
   'Changed: {0}': '変更：{0}',
   'Chat': 'チャット',
+  'ChatGPT was not allowed to share the plan': 'ChatGPTのプラン共有が許可されませんでした',
   'Check a change and find out why something fails.': '変更を確認し、失敗の原因を探します。',
+  'Check again': 'もう一度確認',
   'Check Health': 'ヘルスチェック',
   'Check Liveness (no auth)': '死活チェック（認証なし）',
   'Choose a model': 'モデルを選ぶ',
@@ -258,6 +261,9 @@ const Map<String, String> stringsJa = {
   'Code changing': 'コードを変える',
   'Code checking': 'コードを確かめる',
   'Code reading': 'コードを読む',
+  'Cogito': '星軌',
+  'Cogito shows all agents at work on one full screen. Open it with the round button at the top of the agent list.':
+      '星軌は作業中のすべてのエージェントを全画面で表示します。エージェント一覧の上にある丸いボタンから開きます。',
   'Collapse sidebar': 'サイドバーを折りたたむ',
   'Comma-separated values': 'カンマ区切りの値',
   'Communication / mailbox surfaces from enabled capabilities — unavailable: no backend surface API.':
@@ -302,6 +308,7 @@ const Map<String, String> stringsJa = {
   'Context window updated': 'コンテキストウィンドウを更新しました',
   'Context window: {0}': 'コンテキストウィンドウ：{0}',
   'Context — {0}': 'コンテキスト：{0}',
+  'Continue with ChatGPT': 'ChatGPTで続ける',
   'Conversation': '会話',
   'Copy': 'コピー',
   'Copy Passkey': 'パスキーをコピー',
@@ -497,6 +504,7 @@ const Map<String, String> stringsJa = {
   'Filter': '絞り込み',
   'Find models': 'モデルを探す',
   'Find your way in a project before you change it.': '変更の前に、プロジェクトを把握します。',
+  'Finish signing in in the browser': 'ブラウザーでサインインを完了してください',
   'Finished': '終了',
   'Fixed at registration': '登録時に固定',
   'Flagship': 'フラッグシップ',
@@ -517,8 +525,8 @@ const Map<String, String> stringsJa = {
   'Go to agent data': 'エージェントのデータへ',
   'Go to Agents': 'エージェントへ',
   'Goal for this agent': 'このエージェントへの目標',
-  'Goes out when this work is done, as long as Orbit stays open.':
-      'この作業が終わると送られます。Orbit は開いたままにしてください。',
+  'Goes out when this work is done, as long as Cogito stays open.':
+      'この作業が終わると送られます。星軌は開いたままにしてください。',
   'Harness': 'ハーネス',
   'Has configuration': '設定あり',
   'Health check failed: {0}': 'ヘルスチェックに失敗しました：{0}',
@@ -692,6 +700,7 @@ const Map<String, String> stringsJa = {
   'Needs config ({0})': '要設定（{0}）',
   'needs configuration — settings must be valid first': '設定が必要。先に有効な値を入力してください',
   'Needs configuration: {0}': '設定が必要：{0}',
+  'Needs you to sign in again': 'もう一度サインインが必要です',
   'Never applies — read-only': '適用されません（読み取り専用）',
   'New chat ping': '新しいチャット',
   'New Max Interactions': '新しい最大やり取り回数',
@@ -768,6 +777,7 @@ const Map<String, String> stringsJa = {
   'not a JSON object': 'JSON オブジェクトではありません',
   'Not configured': '未設定',
   'not for agents': 'エージェントには使えません',
+  'Not installed on this computer': 'このコンピューターには未インストール',
   'not required': '不要',
   'Not set': '未設定',
   'not set': '未設定',
@@ -807,21 +817,21 @@ const Map<String, String> stringsJa = {
   'One or two characters, or a single emoji': '1～2 文字、または絵文字 1 つ',
   'One uppercase letter required': '大文字を 1 文字以上入れてください',
   'Open in Agent World': 'エージェントの世界で開く',
+  'Open it again': 'もう一度開く',
   'Open message composer': 'メッセージ作成画面を開く',
   'Open Settings': '設定を開く',
   'Open tab {0}, app {1}, {2}, read only': '開いているタブ {0}、アプリ {1}、{2}、読み取り専用',
   'Open Tabs': '開いているタブ',
   'Open Tabs ({0})': '開いているタブ（{0}）',
   'Open tabs could not be checked': '開いているタブを確認できませんでした',
+  'Open the address in a browser on the computer Cognithor runs on.':
+      'Cognithorが動いているコンピューターのブラウザーでこのアドレスを開いてください。',
   'Opening camera...': 'カメラを起動中…',
   'Opening file picker...': 'ファイル選択を開いています…',
   'Opening {0}': '{0} を開いています',
   'Operation Failed': '操作に失敗しました',
   'Optional — derived from the name if left empty': '任意。空欄の場合は名前から作られます',
   'options: {0}': '選択肢：{0}',
-  'Orbit shows all agents at work on one full screen. Open it with the round button at the top of the agent list.':
-      '星軌は作業中のすべてのエージェントを全画面で表示します。エージェント一覧の上にある丸いボタンから開きます。',
-  'Orbit': '星軌',
   'Other': 'その他',
   'Other values': 'その他の値',
   'Output': '出力',
@@ -1045,9 +1055,13 @@ const Map<String, String> stringsJa = {
   'Show value': '値を表示',
   'Show {0}': '{0}を表示',
   'shown': '表示',
-  'Shown in Orbit, not used by agents yet': 'Orbit に表示されます。エージェントはまだ使いません',
-  'Shows the 1999 look or the Orbit view. Saved on this device only.':
+  'Shown in Cogito, not used by agents yet': '星軌に表示されます。エージェントはまだ使いません',
+  'Shows the 1999 look or the Cogito view. Saved on this device only.':
       '1999 の外観または星軌ビューを表示します。この端末にのみ保存されます。',
+  'Sign in there first: {0}': '先にそちらでサインインしてください: {0}',
+  'Sign out': 'サインアウト',
+  'Signed in': 'サインイン済み',
+  'Signed in with an API key, not with a plan': 'プランではなくAPIキーでサインインしています',
   'Simulated Clock': 'シミュレーション時計',
   'Simulated clock': 'シミュレーション時計',
   'Simulated clock and owner-scoped alarms': 'シミュレーション時計とこのエージェントのアラーム',
@@ -1113,6 +1127,7 @@ const Map<String, String> stringsJa = {
   'Testing...': 'テスト中…',
   'That changed elsewhere while this screen was open (409). Refresh and try again.':
       'この画面を開いている間に別の場所で変更されました（409）。更新してからもう一度お試しください。',
+  'That is another ChatGPT account': '別のChatGPTアカウントです',
   'That is too long for one message.': '1 つのメッセージには長すぎます。',
   'The agent has no persisted notes.': 'エージェントに保存済みのノートはありません。',
   'The agent has no scheduled alarms.': 'エージェントに予定されたアラームはありません。',
@@ -1158,6 +1173,7 @@ const Map<String, String> stringsJa = {
   'The camera scanner': 'カメラスキャナー',
   'The file picker': 'ファイル選択',
   'The list of models could not be read.': 'モデルの一覧を読み込めませんでした。',
+  'The plan is used up for now': 'プランの利用枠を使い切りました',
   'The request could not be completed right now. Please try again.':
       '現在リクエストを完了できません。もう一度お試しください。',
   'The request could not be completed. Please try again.':
@@ -1172,6 +1188,8 @@ const Map<String, String> stringsJa = {
   'The server had a problem. Please try again shortly.':
       'サーバーで問題が発生しました。しばらくしてからもう一度お試しください。',
   'The server is not responding. Trying again…': 'サーバーが応答しません。再試行しています…',
+  'The sign-in did not work. Try again.': 'サインインできませんでした。もう一度お試しください。',
+  'The sign-in was not finished in time': '時間内にサインインが完了しませんでした',
   'the stored configuration will be removed': '保存済みの設定は削除されます',
   'The usual purple with lit edges and depth.': 'いつもの紫に、光る縁と奥行きを加えました。',
   'Thinking': '考えています',
@@ -1324,6 +1342,8 @@ const Map<String, String> stringsJa = {
   'Use dot-separated keys, e.g. choices.0.message.content':
       'ドット区切りのキーを使ってください（例：choices.0.message.content）',
   'Use HS256, HS384 or HS512': 'HS256、HS384、HS512 のいずれかにしてください',
+  'Use this account': 'このアカウントを使う',
+  'Use your subscription': 'サブスクリプションを使う',
   'Use YYYY-MM-DD': 'YYYY-MM-DD の形式で入力してください',
   'Used by {0}, who cannot work until another model is chosen.':
       '{0} が使用中です。別のモデルを選ぶまで動けません。',
@@ -1382,6 +1402,7 @@ const Map<String, String> stringsJa = {
   'Your own strand': 'あなたの一本',
   'Your session has expired or was replaced by another sign-in. Reconnect in Settings › Connection, then try again.':
       'セッションの期限が切れたか、別のログインに置き換えられました。「設定 › 接続」で再接続してから、もう一度お試しください。',
+  'Your subscription': 'あなたのサブスクリプション',
   '{0}  ·  Updated {1}': '{0}  ·  更新 {1}',
   '{0}  ·  {1} time  ·  {2}': '{0}  ·  {1}時間  ·  {2}',
   '{0}  ·  {1}/{2} interactions{3}': '{0}  ·  やり取り {1}/{2}{3}',

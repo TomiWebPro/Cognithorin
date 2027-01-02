@@ -235,6 +235,30 @@ void main() {
       expect(trail.steps.last.ok, isFalse);
     });
 
+    test('a used-up plan and a lost sign-in are named', () {
+      for (final (why, line) in [
+        (
+          'The limit of the ChatGPT plan is reached. See https://chatgpt.com',
+          'The plan is used up for now',
+        ),
+        (
+          "Claude Code did not answer: You've hit your limit · resets 3pm",
+          'The plan is used up for now',
+        ),
+        (
+          'The ChatGPT sign-in has ended. Sign in again.',
+          'Needs you to sign in again',
+        ),
+        (
+          'Claude Code did not answer: Not logged in · Please run /login',
+          'Needs you to sign in again',
+        ),
+        ('boom', 'Something went wrong'),
+      ]) {
+        expect(read('error', {'error': why}).single.line, line);
+      }
+    });
+
     test('a model that hides its thinking is described as such', () {
       read('inference_started');
       read('inference_finished', {'reasoning_present': true});

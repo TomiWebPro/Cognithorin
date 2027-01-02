@@ -30,6 +30,22 @@ abstract final class OrbitWords {
     return out.toString();
   }
 
+  static final _usedUp = RegExp(
+    r'limit of the ChatGPT plan|(?:usage|session|weekly|5-hour) limit|hit your limit',
+    caseSensitive: false,
+  );
+  static final _signIn = RegExp(
+    r'sign in (?:again|with)|not logged in|sign-in has ended|run /login',
+    caseSensitive: false,
+  );
+
+  /// What keeps an agent from going on, in a few words.
+  static String trouble(String why) => _usedUp.hasMatch(why)
+      ? tr('The plan is used up for now')
+      : _signIn.hasMatch(why)
+      ? tr('Needs you to sign in again')
+      : tr('Something went wrong');
+
   /// The part of an answer that is meant for people: everything in front of
   /// its first command.
   static String spoken(String content) {

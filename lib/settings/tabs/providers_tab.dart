@@ -184,7 +184,7 @@ class ProvidersTab extends StatelessWidget {
                   ],
                 ),
                 subtitle: Text(
-                  tr('{0}{1}\nAuth: {2} | Models: {3} | Streaming: {4}{5}', [p.baseUrl, p.endpointPath, tr(p.authType), p.models.length, p.isStreaming ? tr('on') : tr('off'), !isActiveRouter && (anyActive || p.isActive) ? tr(' | Marked active, not selected') : '']),
+                  tr('{0}{1}\nAuth: {2} | Models: {3} | Streaming: {4}{5}', [p.baseUrl, p.endpointPath, p.onPlan ? tr('Your subscription') : tr(p.authType), p.models.length, p.isStreaming ? tr('on') : tr('off'), !isActiveRouter && (anyActive || p.isActive) ? tr(' | Marked active, not selected') : '']),
                   style: const TextStyle(fontSize: 12),
                 ),
                 isThreeLine: true,

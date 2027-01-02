@@ -82,6 +82,26 @@ class ProviderService {
       ProviderRecord.fromJson(
           await _client.post('/local-services/${_pathSegment(id)}/connect'));
 
+  /// `GET /plans`: the subscriptions agents can answer on.
+  Future<Plans> getPlans() async => Plans.fromJson(await _client.get('/plans'));
+
+  /// `POST /plans/chatgpt/sign-in`: opens OpenAI's page on the computer the
+  /// backend runs on. Where that has no browser, `opened` is false.
+  Future<({String url, bool opened})> signInToChatGpt({
+    bool otherAccount = false,
+  }) async {
+    final page = await _client.post('/plans/chatgpt/sign-in',
+        body: {'other_account': otherAccount});
+    return (url: '${page['url']}', opened: page['opened'] == true);
+  }
+
+  /// `POST /plans/chatgpt/sign-out`.
+  Future<void> signOutOfChatGpt() => _client.post('/plans/chatgpt/sign-out');
+
+  /// `POST /plans/claude-code/connect`: lets agents answer through Claude Code.
+  Future<ProviderRecord> connectClaudeCode() async => ProviderRecord.fromJson(
+      await _client.post('/plans/claude-code/connect'));
+
   /// `POST /providers/{name}/test`.
   ///
   /// Without [model], the backend runs a provider-level status check and

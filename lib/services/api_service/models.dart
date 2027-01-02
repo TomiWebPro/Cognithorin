@@ -247,6 +247,9 @@ class ProviderRecord {
   final Map<String, bool> activeModels;
   final Map<String, String> headersTemplate;
   final String authType;
+
+  /// Answers come from the user's subscription, so there is no key.
+  bool get onPlan => authType == 'chatgpt_plan' || authType == 'claude_code';
   final String? authHeaderName;
   final String bodyTemplate;
   final String responseContentPath;

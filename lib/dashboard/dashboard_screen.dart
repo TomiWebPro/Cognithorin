@@ -2133,7 +2133,7 @@ class _DashboardScreenState extends State<DashboardScreen> {
               OrbitChoices.instance.view == ExperimentalView.orbit)
             IconButton(
               icon: const Icon(Icons.blur_circular),
-              tooltip: tr('Orbit'),
+              tooltip: tr('Cogito'),
               onPressed: _openOrbit,
             ),
           IconButton(

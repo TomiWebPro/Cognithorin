@@ -746,6 +746,6 @@ class _LocalServicesCardState extends State<LocalServicesCard> {
     }
     if (s.tasks.contains('draw')) return tr('Agents can draw with it');
     if (s.tasks.contains('speak')) return tr('Agents can speak with it');
-    return tr('Shown in Orbit, not used by agents yet');
+    return tr('Shown in Cogito, not used by agents yet');
   }
 }

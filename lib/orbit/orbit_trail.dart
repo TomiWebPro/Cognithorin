@@ -213,7 +213,7 @@ class OrbitTrail {
         _add(
           OrbitStep(
             doing: OrbitDoing.failed,
-            text: tr('Something went wrong'),
+            text: OrbitWords.trouble(why),
             raw: why,
             turn: _turn,
             ok: false,
@@ -221,7 +221,7 @@ class OrbitTrail {
         );
         yield OrbitNews(
           doing: OrbitDoing.failed,
-          line: tr('Something went wrong'),
+          line: OrbitWords.trouble(why),
         );
       case 'cancelled':
         yield* _end(tr('Stopped'), OrbitDoing.failed);
@@ -262,7 +262,7 @@ class OrbitTrail {
     _add(
       OrbitStep(
         doing: OrbitDoing.failed,
-        text: tr('Something went wrong'),
+        text: OrbitWords.trouble(why),
         raw: why,
         turn: _turn,
         ok: false,

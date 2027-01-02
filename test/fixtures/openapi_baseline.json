@@ -1,8 +1,8 @@
 {
   "backend": {
-    "commit": "749bf7084f027dc18bf3ec56eb4b6c43805cde67",
-    "openapi_path_count": 60,
-    "route_count": 81
+    "commit": "a3a0aae778666c7ee1e8f0adf0653137674c78e6",
+    "openapi_path_count": 64,
+    "route_count": 85
   },
   "backend_routes": [
     {
@@ -273,13 +273,13 @@
       "match": "/local-services",
       "method": "GET",
       "path": "/local-services",
-      "source": "providers_router.py:293"
+      "source": "providers_router.py:359"
     },
     {
       "match": "/local-services/{}/connect",
       "method": "POST",
       "path": "/local-services/{service_id}/connect",
-      "source": "providers_router.py:304"
+      "source": "providers_router.py:370"
     },
     {
       "match": "/notes/{}",
@@ -316,6 +316,30 @@
       "method": "GET",
       "path": "/onboarding/passkey.qr",
       "source": "onboarding_router.py:64"
+    },
+    {
+      "match": "/plans",
+      "method": "GET",
+      "path": "/plans",
+      "source": "providers_router.py:296"
+    },
+    {
+      "match": "/plans/chatgpt/sign-in",
+      "method": "POST",
+      "path": "/plans/chatgpt/sign-in",
+      "source": "providers_router.py:336"
+    },
+    {
+      "match": "/plans/chatgpt/sign-out",
+      "method": "POST",
+      "path": "/plans/chatgpt/sign-out",
+      "source": "providers_router.py:351"
+    },
+    {
+      "match": "/plans/claude-code/connect",
+      "method": "POST",
+      "path": "/plans/claude-code/connect",
+      "source": "providers_router.py:319"
     },
     {
       "match": "/providers",
@@ -357,7 +381,7 @@
       "match": "/providers/{}/models",
       "method": "POST",
       "path": "/providers/{name}/models",
-      "source": "providers_router.py:272"
+      "source": "providers_router.py:274"
     },
     {
       "match": "/providers/{}/sync",
@@ -369,13 +393,13 @@
       "match": "/providers/{}/test",
       "method": "POST",
       "path": "/providers/{name}/test",
-      "source": "providers_router.py:330"
+      "source": "providers_router.py:396"
     },
     {
       "match": "/providers/{}/test-model/{}",
       "method": "POST",
       "path": "/providers/{name}/test-model/{model}",
-      "source": "providers_router.py:375"
+      "source": "providers_router.py:441"
     },
     {
       "match": "/settings",
@@ -493,7 +517,7 @@
     }
   ],
   "frontend": {
-    "route_count": 73,
+    "route_count": 77,
     "service_files": [
       "lib/services/api_service/agent_service.dart",
       "lib/services/api_service/alarm_service.dart",
@@ -743,6 +767,26 @@
     },
     {
       "method": "GET",
+      "path": "/plans",
+      "service": "provider_service.dart"
+    },
+    {
+      "method": "POST",
+      "path": "/plans/chatgpt/sign-in",
+      "service": "provider_service.dart"
+    },
+    {
+      "method": "POST",
+      "path": "/plans/chatgpt/sign-out",
+      "service": "provider_service.dart"
+    },
+    {
+      "method": "POST",
+      "path": "/plans/claude-code/connect",
+      "service": "provider_service.dart"
+    },
+    {
+      "method": "GET",
       "path": "/providers",
       "service": "provider_service.dart"
     },
@@ -877,7 +921,7 @@
       "service": "auth_service.dart"
     }
   ],
-  "generated_at": "2027-01-02T06:21:52Z",
+  "generated_at": "2027-01-02T06:28:57Z",
   "generator": "tool/contract_baseline.py",
   "schema_version": 1
 }

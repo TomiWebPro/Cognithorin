@@ -134,7 +134,7 @@ void main() {
     expect(prefs.getBool(ExperimentalMode.prefKey), isTrue);
   });
 
-  testWidgets('choosing Orbit brings the normal look back', (tester) async {
+  testWidgets('choosing Cogito brings the normal look back', (tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{
       ExperimentalMode.prefKey: true,
       OrbitChoices.viewKey: 'orbit',
@@ -150,7 +150,7 @@ void main() {
     expect(filmEnabled(tester), isTrue);
   });
 
-  testWidgets('the card offers Orbit and its choices, and saves them', (
+  testWidgets('the card offers Cogito and its choices, and saves them', (
     tester,
   ) async {
     tester.view
@@ -172,13 +172,13 @@ void main() {
         ),
       ),
     );
-    expect(find.text('Orbit'), findsNothing);
+    expect(find.text('Cogito'), findsNothing);
     await tester.tap(find.byType(Switch));
     await tester.pumpAndSettle();
     expect(find.textContaining('shows the 1999 look. Your'), findsOneWidget);
     expect(find.text('Particles'), findsNothing);
 
-    await tester.tap(find.text('Orbit'));
+    await tester.tap(find.text('Cogito'));
     await tester.pumpAndSettle();
     expect(find.textContaining('shows the 1999 look. Your'), findsNothing);
     await tester.tap(find.text('Lines'));
