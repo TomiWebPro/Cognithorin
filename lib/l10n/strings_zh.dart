@@ -32,6 +32,17 @@ const Map<String, String> stringsZh = {
   'Actions': '动作',
   'Active': '活跃',
   'ACTIVE': '使用中',
+  'Add {0} {0|app|apps}': '添加 {0} 个应用',
+  'Added {0} {0|app|apps}': '已添加 {0} 个应用',
+  'App sets for {0}': '{0} 的应用套装',
+  'Coding': '编程',
+  'Everyday': '常用',
+  'Files, the web, sums and reminders. No command line.': '文件、联网、计算和提醒，不含命令行。',
+  'Read, change and check a project, with Git and the command line.':
+      '阅读、修改和检查项目，含 Git 与命令行。',
+  'Research': '研究',
+  'Search, read and weigh sources, then write a report that cites them.':
+      '搜索、阅读并比较资料，写出带引用的报告。',
   'active': '活跃',
   'Active Alarms': '待响闹钟',
   'Active model — route agent requests to it': '设为当前模型，智能体请求将发给它',

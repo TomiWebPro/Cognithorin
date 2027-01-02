@@ -485,6 +485,8 @@ route addition or removal detectable as a drift in one place.
 | A | GET | `/agents/{agent_id}/apps` | `AppService.getAgentApps()` (`enabledOnly: false`) |
 | A | GET | `/agents/{agent_id}/apps/enabled` | `AppService.getAgentApps(enabledOnly: true)` |
 | A | POST | `/agents/{agent_id}/apps` | `AppService.installApp()` |
+| A | GET | `/app-sets` | `AppService.getAppSets()` |
+| A | POST | `/agents/{agent_id}/app-sets/{set_id}` | `AppService.installAppSet(agentId, setId)` |
 | A | GET | `/agents/{agent_id}/apps/{app_id}` | `AppService.getAgentApp()` |
 | A | DELETE | `/agents/{agent_id}/apps/{app_id}` | `AppService.uninstallApp()` |
 | A | PUT | `/agents/{agent_id}/apps/{app_id}/enable` | `AppService.enableApp()` |

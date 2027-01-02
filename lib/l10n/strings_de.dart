@@ -32,6 +32,18 @@ const Map<String, String> stringsDe = {
   'Actions': 'Aktionen',
   'Active': 'Aktiv',
   'ACTIVE': 'AKTIV',
+  'Add {0} {0|app|apps}': '{0} {0|App|Apps} hinzufügen',
+  'Added {0} {0|app|apps}': '{0} {0|App|Apps} hinzugefügt',
+  'App sets for {0}': 'App-Pakete für {0}',
+  'Coding': 'Programmieren',
+  'Everyday': 'Alltag',
+  'Files, the web, sums and reminders. No command line.':
+      'Dateien, Web, Rechnen und Erinnerungen. Ohne Befehlszeile.',
+  'Read, change and check a project, with Git and the command line.':
+      'Projekte lesen, ändern und prüfen, mit Git und Befehlszeile.',
+  'Research': 'Recherche',
+  'Search, read and weigh sources, then write a report that cites them.':
+      'Quellen suchen, lesen und abwägen, dann einen Bericht mit Belegen schreiben.',
   'active': 'aktiv',
   'Active Alarms': 'Aktive Alarme',
   'Active model — route agent requests to it':

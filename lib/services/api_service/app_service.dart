@@ -100,6 +100,28 @@ class AppService {
     return AgentAppRecord.fromJson(data);
   }
 
+  /// `GET /app-sets`: groups of apps to install together.
+  Future<List<AppSet>> getAppSets() async => [
+        for (final e in await _client.getList('/app-sets'))
+          if (e is Map<String, dynamic> && e['id'] is String && e['name'] is String)
+            AppSet(
+              id: e['id'] as String,
+              name: e['name'] as String,
+              description: '${e['description'] ?? ''}',
+              appIds: _strings(e['app_ids']),
+            ),
+      ];
+
+  /// `POST /agents/{agent_id}/app-sets/{set_id}`: adds the apps of a set that
+  /// the agent lacks and returns their ids. Apps it has stay as they are.
+  Future<List<String>> installAppSet(String agentId, String setId) async =>
+      _strings((await _client.post(
+        '/agents/${_pathSegment(agentId)}/app-sets/${_pathSegment(setId)}',
+      ))['installed']);
+
+  static List<String> _strings(Object? value) =>
+      value is List ? value.whereType<String>().toList() : const [];
+
   Future<AgentAppRecord> getAgentApp(String agentId, String appId) async {
     final data = await _client
         .get('/agents/${_pathSegment(agentId)}/apps/${_pathSegment(appId)}');

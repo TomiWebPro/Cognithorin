@@ -24,6 +24,7 @@ import '../../services/cache_service.dart';
 import '../../reuseable_widgets/shimmer_widget.dart';
 import '../agent_section_nav.dart';
 import '../app_form_screen.dart';
+import '../app_sets_card.dart';
 import '../test_result_format.dart';
 
 class AppsTab extends StatefulWidget {
@@ -69,6 +70,9 @@ class _AppsTabState extends State<AppsTab> {
   Map<String, List<AgentAppRecord>> _agentApps = {};
   bool _loading = true;
   final Set<String> _togglingApps = {};
+
+  /// Counts the app sets that were added, so the list of enabled apps reloads.
+  int _setsAdded = 0;
 
   /// The tab-wide agent selection, shared by the AgentSectionNav bar and the
   /// two agent-scoped cards below it. The cards used to own independent
@@ -122,6 +126,12 @@ class _AppsTabState extends State<AppsTab> {
   void _onAgentChanged(String agentId) {
     if (_selectedAgentId == agentId) return;
     setState(() => _selectedAgentId = agentId);
+  }
+
+  void _onSetAdded(int count) {
+    setState(() => _setsAdded++);
+    _showSuccess(tr('Added {0} {0|app|apps}', [count]));
+    _backgroundRefresh();
   }
 
   void _tryLoadFromCache() {
@@ -928,7 +938,19 @@ class _AppsTabState extends State<AppsTab> {
                     focusToken: widget.focusToken,
                     onAgentChanged: _onAgentChanged,
                   ),
+                  for (final agent in widget.agents)
+                    if (agent.agentId == _selectedAgentId)
+                      AppSetsCard(
+                        service: widget.appService,
+                        agent: agent,
+                        apps: _apps,
+                        installed: _agentApps[agent.agentId]
+                            ?.map((a) => a.appId)
+                            .toSet(),
+                        onAdded: _onSetAdded,
+                      ),
                   _EnabledAppsSection(
+                    key: ValueKey(_setsAdded),
                     appService: widget.appService,
                     agents: widget.agents,
                     allApps: _apps,
@@ -1892,6 +1914,7 @@ class _EnabledAppsSection extends StatefulWidget {
   final void Function(String agentId)? onAgentChanged;
 
   const _EnabledAppsSection({
+    super.key,
     required this.appService,
     required this.agents,
     required this.allApps,
