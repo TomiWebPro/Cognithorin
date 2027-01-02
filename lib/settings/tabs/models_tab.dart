@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../l10n/l10n.dart';
+import '../../models/model_browser.dart';
 import '../../services/api_service/provider_service.dart';
 import '../../services/api_service/models.dart';
 import '../test_result_format.dart';
@@ -20,6 +21,10 @@ class ModelsTab extends StatelessWidget {
   /// the provider record).
   final VoidCallback onOpenProviders;
 
+  /// Opens the list of what the providers offer right now.
+  final VoidCallback? onFindModels;
+  final Future<void> Function(String providerName, String modelName)? onRemove;
+
   const ModelsTab({
     super.key,
     required this.providers,
@@ -28,11 +33,18 @@ class ModelsTab extends StatelessWidget {
     required this.onManageModels,
     required this.onToggleActive,
     required this.onOpenProviders,
+    this.onFindModels,
+    this.onRemove,
   });
 
   @override
   Widget build(BuildContext context) {
     final modelEntries = <_ModelEntry>[];
+    final local = LocalServicesCard(
+      key: const ValueKey('local services'),
+      service: providerService,
+      onChanged: onReload,
+    );
     for (final p in providers) {
       for (final e in p.models.entries) {
         modelEntries.add(_ModelEntry(
@@ -48,6 +60,7 @@ class ModelsTab extends StatelessWidget {
           providerService: providerService,
           onReload: onReload,
           onToggleActive: onToggleActive,
+          onRemove: onRemove,
         ));
       }
     }
@@ -58,37 +71,53 @@ class ModelsTab extends StatelessWidget {
       // the user can create the record models live on.
       final noProviders = providers.isEmpty;
       return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.smart_toy, size: 48, color: Colors.grey),
-            const SizedBox(height: 12),
-            Text(noProviders ? tr('No providers configured') : tr('No models configured')),
-            const SizedBox(height: 4),
-            Text(
-              noProviders
-                  ? tr('Add a provider, then manage its models')
-                  : tr('Add models from a provider'),
-              style: const TextStyle(fontSize: 13, color: Colors.grey),
-            ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              icon: Icon(noProviders ? Icons.add : Icons.tune, size: 18),
-              label: Text(noProviders ? tr('Add Provider') : tr('Manage models')),
-              onPressed: () =>
-                  noProviders ? onOpenProviders() : _pickProvider(context),
-            ),
-          ],
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 520),
+                child: local,
+              ),
+              const Icon(Icons.smart_toy, size: 48, color: Colors.grey),
+              const SizedBox(height: 12),
+              Text(noProviders ? tr('No providers configured') : tr('No models configured')),
+              const SizedBox(height: 4),
+              Text(
+                noProviders
+                    ? tr('Add a provider, then manage its models')
+                    : tr('Add models from a provider'),
+                style: const TextStyle(fontSize: 13, color: Colors.grey),
+              ),
+              const SizedBox(height: 16),
+              if (!noProviders && onFindModels != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: FilledButton.icon(
+                    icon: const Icon(Icons.search, size: 18),
+                    label: Text(tr('Find models')),
+                    onPressed: onFindModels,
+                  ),
+                ),
+              FilledButton.tonalIcon(
+                icon: Icon(noProviders ? Icons.add : Icons.tune, size: 18),
+                label: Text(noProviders ? tr('Add Provider') : tr('Manage models')),
+                onPressed: () =>
+                    noProviders ? onOpenProviders() : _pickProvider(context),
+              ),
+            ],
+          ),
         ),
       );
     }
 
     return Stack(
       children: [
-        ListView.builder(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
-          itemCount: modelEntries.length,
-          itemBuilder: (context, index) => modelEntries[index],
+        _ModelList(
+          entries: modelEntries,
+          local: local,
+          onFindModels: onFindModels,
         ),
         Positioned(
           right: 16,
@@ -138,6 +167,90 @@ class ModelsTab extends StatelessWidget {
   }
 }
 
+/// The models that were added, with a search over them.
+class _ModelList extends StatefulWidget {
+  const _ModelList({
+    required this.entries,
+    required this.local,
+    required this.onFindModels,
+  });
+
+  final List<_ModelEntry> entries;
+  final Widget local;
+  final VoidCallback? onFindModels;
+
+  @override
+  State<_ModelList> createState() => _ModelListState();
+}
+
+class _ModelListState extends State<_ModelList> {
+  final TextEditingController _query = TextEditingController();
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final words = _query.text.toLowerCase().split(RegExp(r'\s+'));
+    final shown = [
+      for (final e in widget.entries)
+        if (words.every(
+          '${e.providerName} ${e.modelName} ${e.modelId}'
+              .toLowerCase()
+              .contains,
+        ))
+          e,
+    ];
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 80),
+      itemCount: shown.length + 1,
+      itemBuilder: (context, index) => index > 0
+          ? shown[index - 1]
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                widget.local,
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: _query,
+                        onChanged: (_) => setState(() {}),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          prefixIcon: const Icon(Icons.search, size: 20),
+                          hintText: tr('Search your models'),
+                          border: const OutlineInputBorder(),
+                        ),
+                      ),
+                    ),
+                    if (widget.onFindModels != null) ...[
+                      const SizedBox(width: 12),
+                      FilledButton(
+                        onPressed: widget.onFindModels,
+                        child: Text(tr('Find models')),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (shown.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Text(
+                      tr('Nothing matches.'),
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+              ],
+            ),
+    );
+  }
+}
+
 class _ModelEntry extends StatefulWidget {
   final String providerName;
   final String modelName;
@@ -150,8 +263,9 @@ class _ModelEntry extends StatefulWidget {
   final VoidCallback onReload;
   final Future<void> Function(String providerName, String modelName, bool active)
       onToggleActive;
+  final Future<void> Function(String providerName, String modelName)? onRemove;
 
-  const _ModelEntry({
+  _ModelEntry({
     required this.providerName,
     required this.modelName,
     required this.modelId,
@@ -160,7 +274,8 @@ class _ModelEntry extends StatefulWidget {
     required this.providerService,
     required this.onReload,
     required this.onToggleActive,
-  });
+    required this.onRemove,
+  }) : super(key: ValueKey((providerName, modelName)));
 
   @override
   State<_ModelEntry> createState() => _ModelEntryState();
@@ -326,13 +441,25 @@ class _ModelEntryState extends State<_ModelEntry> {
           '${widget.providerName}  |  ${widget.modelId}',
           style: const TextStyle(fontSize: 12),
         ),
-        trailing: IconButton(
-          icon: _testing
-              ? const SizedBox(
-                  width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
-              : const Icon(Icons.wifi_find, size: 20),
-          tooltip: tr('Test connection'),
-          onPressed: _testing ? null : _test,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (widget.onRemove != null)
+              IconButton(
+                icon: const Icon(Icons.delete_outline, size: 20),
+                tooltip: tr('Remove {0}', [widget.modelName]),
+                onPressed: () =>
+                    widget.onRemove!(widget.providerName, widget.modelName),
+              ),
+            IconButton(
+              icon: _testing
+                  ? const SizedBox(
+                      width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.wifi_find, size: 20),
+              tooltip: tr('Test connection'),
+              onPressed: _testing ? null : _test,
+            ),
+          ],
         ),
       ),
     );

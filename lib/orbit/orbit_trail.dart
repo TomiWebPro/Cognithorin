@@ -1,5 +1,7 @@
 import '../l10n/l10n.dart';
 import 'orbit_engine.dart' show OrbitDoing;
+import 'orbit_model.dart';
+import 'orbit_star.dart';
 import 'orbit_words.dart';
 
 /// One step of an agent's chain of thought, in plain words.
@@ -8,10 +10,19 @@ class OrbitStep {
     required this.doing,
     required this.text,
     this.raw = '',
+    this.from,
     this.to,
     this.turn = 0,
     this.ok = true,
   });
+
+  /// Words of the person in front of the screen.
+  OrbitStep.said(this.text, {this.doing = OrbitDoing.message})
+    : raw = '',
+      from = OrbitAgent.humanId,
+      to = null,
+      turn = 0,
+      ok = true;
 
   final OrbitDoing doing;
 
@@ -30,12 +41,21 @@ class OrbitStep {
   /// The agent's own words, for those who want to read them.
   String raw;
 
+  /// Who said this to the agent. Null when it comes from the agent itself.
+  final String? from;
+
   /// Receiver of a message.
   final String? to;
   final int turn;
   final bool ok;
 
   String get shown => reworded ?? text;
+
+  /// Whether it belongs to the talk between a person and the agent. It is shown
+  /// in full, as it was written.
+  bool get isTalk =>
+      from == OrbitAgent.humanId || _isAnswer && to == OrbitAgent.humanId;
+  bool _isAnswer = false;
 }
 
 /// What the picture has to react to.
@@ -47,6 +67,7 @@ class OrbitNews {
     this.started = false,
     this.to,
     this.message,
+    this.use,
   });
 
   final OrbitDoing? doing;
@@ -55,6 +76,9 @@ class OrbitNews {
   final bool started;
   final String? to;
   final String? message;
+
+  /// What it begins or stops using.
+  final OrbitUse? use;
 }
 
 /// Reads the events of one run and keeps them as plain steps.
@@ -64,13 +88,32 @@ class OrbitTrail {
     required this.agentId,
     this.goal = '',
     this.running = true,
+    this.said = false,
+    Iterable<OrbitStep> before = const [],
     required this.resolve,
-  });
+  }) {
+    steps.addAll(before);
+    if (said) _add(OrbitStep.said(goal));
+  }
 
   final String runId;
   final String agentId;
   final String goal;
   bool running;
+
+  /// Whether [goal] is what the person in front of the screen said here.
+  final bool said;
+
+  /// Whether the last words of the run were looked up, and how often that was
+  /// tried.
+  bool answered = false;
+  int tries = 0;
+
+  /// Whether it was asked to stop.
+  bool stopping = false;
+
+  /// What the person and the agent said to each other, for the next run.
+  Iterable<OrbitStep> get talk => steps.where((s) => s.isTalk);
 
   /// Turns an agent id or name from a command into an agent id, or null.
   final String? Function(String who) resolve;
@@ -129,6 +172,7 @@ class OrbitTrail {
         _commands = const [];
         _line = tr('Thinking');
         yield OrbitNews(doing: OrbitDoing.thinking, line: _line);
+        yield const OrbitNews(use: OrbitUse(begins: true));
       case 'reasoning_delta':
         _thinking = _join(_thinking, text);
         yield* _think(_thinking, OrbitWords.thought(_thinking, growing: true));
@@ -141,6 +185,12 @@ class OrbitTrail {
         }
       case 'inference_finished':
         _commands = OrbitWords.commands(_content);
+        yield const OrbitNews(use: OrbitUse(begins: false));
+        for (final c in _commands) {
+          if (c['app_id'] case final String app) {
+            yield OrbitNews(use: OrbitUse.of(app, c, begins: true));
+          }
+        }
         final thought = _thought;
         if (thought != null) {
           yield* _think(thought.raw, OrbitWords.thought(thought.raw));
@@ -181,6 +231,43 @@ class OrbitTrail {
         if (steps.lastOrNull?.doing == OrbitDoing.failed && !done) return;
         yield* _end(done ? tr('Done') : tr('Finished'), OrbitDoing.done);
     }
+  }
+
+  /// Takes over the last words of the run. They were read as a thought before,
+  /// because only its end shows that nothing else followed.
+  void conclude(String words) {
+    words = words.trim();
+    if (words.isEmpty) return;
+    final thought = _thought;
+    if (thought != null && thought.raw.trim() == words) steps.remove(thought);
+    final at = steps.lastOrNull?.doing == OrbitDoing.done
+        ? steps.length - 1
+        : steps.length;
+    steps.insert(
+      at,
+      OrbitStep(
+          doing: OrbitDoing.message,
+          text: words,
+          to: said ? OrbitAgent.humanId : null,
+          turn: _turn,
+        )
+        .._isAnswer = said
+        ..live = !catchingUp,
+    );
+  }
+
+  /// Notes that the run broke off without a word about it.
+  void broke(String why) {
+    if (steps.lastOrNull?.doing == OrbitDoing.failed) return;
+    _add(
+      OrbitStep(
+        doing: OrbitDoing.failed,
+        text: tr('Something went wrong'),
+        raw: why,
+        turn: _turn,
+        ok: false,
+      ),
+    );
   }
 
   static String _join(String a, String b) {
@@ -226,6 +313,11 @@ class OrbitTrail {
     }
     if (written != null) _commands = [..._commands]..remove(written);
     app ??= written?['app_id'];
+    if (app is String) {
+      yield OrbitNews(
+        use: OrbitUse.of(app, written ?? const {}, begins: false),
+      );
+    }
 
     final sent = written == null ? null : OrbitWords.sends(written);
     final to = sent == null ? null : resolve(sent.to);

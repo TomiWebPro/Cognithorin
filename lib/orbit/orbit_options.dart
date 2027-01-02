@@ -6,6 +6,7 @@ import '../services/api_service/api_client.dart';
 import '../theme/theme.dart';
 import 'orbit_choices.dart';
 import 'orbit_model_choice.dart';
+import 'orbit_self.dart';
 
 /// The choices of the Orbit view, used in Settings and inside the view.
 class OrbitOptions extends StatelessWidget {
@@ -35,13 +36,25 @@ class OrbitOptions extends StatelessWidget {
           OrbitChoice<int>(
             label: tr('Agents twisting together'),
             help: tr(
-              'Any more fly beside them as comets, the lightest model first.',
+              'Up to two more fly beside them as comets, the lightest models first.',
             ),
             value: choices.maxStrands,
             options: {3: tr('Up to 3'), 4: tr('Up to 4')},
             onChanged: choices.setMaxStrands,
           ),
           const SizedBox(height: AppSpacing.xs),
+          SettingsSwitch(
+            label: tr('Join the strands'),
+            helperText: tr(
+              'You become one more strand, in the middle and never a comet. What you say to an agent goes from yours to its own.',
+            ),
+            value: choices.joined,
+            onChanged: choices.setJoined,
+          ),
+          if (choices.joined) ...[
+            const SizedBox(height: AppSpacing.sm),
+            const OrbitSelf(),
+          ],
           SettingsSwitch(
             label: tr('Plain words by a light model'),
             helperText: tr(

@@ -68,7 +68,7 @@ void main() {
         'backup_model_ref': ?backupModelRef,
       };
 
-  /// One provider exposing two model ids — the picker renders "Acme::<id>".
+  /// One provider exposing two model ids — the picker lists them by name.
   Map<String, dynamic> providerWithModels() => {
         'id': 1,
         'name': 'Acme',
@@ -146,7 +146,7 @@ void main() {
         expect(find.text('Link Backup Model'), findsOneWidget);
         expect(find.text('Link Primary Model'), findsNothing);
 
-        await tester.tap(find.text('Acme::claude'));
+        await tester.tap(find.widgetWithText(ListTile, 'claude'));
         await settle(tester);
 
         expect(fake.callCount('PUT', '/agents/a1'), 1);
@@ -191,7 +191,7 @@ void main() {
         );
 
         await tapChip(tester, 'Backup');
-        await tester.tap(find.text('Acme::claude'));
+        await tester.tap(find.widgetWithText(ListTile, 'claude'));
         await settle(tester);
 
         expect(fake.callCount('PUT', '/agents/a1'), 1);
@@ -226,10 +226,10 @@ void main() {
         expect(find.text('Link Primary Model'), findsOneWidget);
 
         final selected = tester.widget<ListTile>(
-          find.widgetWithText(ListTile, 'Acme::gpt-4o'),
+          find.widgetWithText(ListTile, 'gpt-4o'),
         );
         final other = tester.widget<ListTile>(
-          find.widgetWithText(ListTile, 'Acme::claude'),
+          find.widgetWithText(ListTile, 'claude'),
         );
         expect(selected.selected, isTrue);
         expect(other.selected, isFalse);
@@ -251,10 +251,10 @@ void main() {
         expect(find.text('Link Backup Model'), findsOneWidget);
 
         final selected = tester.widget<ListTile>(
-          find.widgetWithText(ListTile, 'Acme::claude'),
+          find.widgetWithText(ListTile, 'claude'),
         );
         final other = tester.widget<ListTile>(
-          find.widgetWithText(ListTile, 'Acme::gpt-4o'),
+          find.widgetWithText(ListTile, 'gpt-4o'),
         );
         expect(selected.selected, isTrue);
         expect(other.selected, isFalse);

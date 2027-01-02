@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'dart:ui' show Offset, Size;
 
 import 'orbit_model.dart';
+import 'orbit_star.dart';
 
 const double tau = math.pi * 2;
 
@@ -44,10 +45,12 @@ class OrbitFigure {
   /// How many others with nearly the same colour came before it. Each of them
   /// is wound differently, so that they can be told apart.
   int weave = 0;
-  List<int> get rgb => agent.maker.shade(nth);
+  List<int> get rgb => agent.ink ?? agent.maker.shade(nth);
+  bool get isHuman => agent.isHuman;
 
   /// The colour in linear light, its strongest part being 1.
   final Float64List color = Float64List(3);
+  final Float64List _colorTo = Float64List(3);
   OrbitSize get size => agent.size;
 
   OrbitDoing? doing;
@@ -77,6 +80,46 @@ class OrbitFigure {
   /// long as it has something to say or to hear.
   double flyAt = -99, leaveAt = -99, _spokeAt = -99;
   double side = 1, _from = 1, _to = 1;
+}
+
+/// A program on this computer, in its fixed place beside the lower end.
+class OrbitStarFigure {
+  OrbitStarFigure._(this.star, this.slot, this.inAt);
+
+  OrbitStar star;
+
+  /// Fixed for as long as it is on screen.
+  final int slot;
+  final double inAt;
+  double outAt = double.infinity;
+  bool get leaving => outAt.isFinite;
+  double x = 0, y = 0, _xTo = 0, _yTo = 0;
+
+  /// 0..1, following whether somebody uses it, and since when.
+  double work = 0, busyAt = -99;
+
+  /// 0..1: a resting star swells and fades like a slow breath, in a little
+  /// faster than out, and each one at its own moment.
+  double breath(double time) {
+    final t = (time / 5.8 + slot * .29) % 1;
+    return t < .42 ? ease(t / .42) : 1 - ease((t - .42) / .58);
+  }
+
+  /// 0..1: the well-known ones show their mark once when they appear.
+  double intro(double time) => star.mark == null
+      ? 0
+      : unit((time - inAt) / 1.5) * unit((3.9 - time + inAt) / 1.4);
+  final Float64List color = Float64List(3);
+
+  /// The agents that use it, by their ids.
+  final Map<String, OrbitLink> links = {};
+}
+
+/// The line between an agent and a star it uses.
+class OrbitLink {
+  OrbitLink(this.from);
+  final double from;
+  double until = double.infinity;
 }
 
 /// A message between two agents, moving down with the strands.
@@ -114,7 +157,7 @@ class OrbitEngine {
   // World units: the screen is 10 high, the axis of the helix is x = 0 and z
   // points at the viewer.
   static const double high = 10, top = 3.55, camera = 24, born = 3.32;
-  static const double cometY = -1.75, show = 2.5;
+  static const double show = 2.5;
   static const double _flow = .3, _spin = .42, _wind = tau / 5.9;
   // The ball stays between these depths, which are always on the screen.
   static const double runFrom = 4.6, runTo = 7.6, _stride = .62, _rise = 1.6;
@@ -124,9 +167,14 @@ class OrbitEngine {
   static const double _meet = 2.2, _patience = 7;
   static const int maxMessages = 6;
 
+  /// A person comes up from below, where agents come down from above. The line
+  /// takes [climb] to reach the top, and as long as [stay] to be gone again.
+  static const double climb = 3.2, stay = 2.8;
+
   double time = 0, flow = 0, spin = 0, drift = 0, wake = 1;
   final List<OrbitFigure> strands = [];
   final List<OrbitFigure> comets = [];
+  final List<OrbitStarFigure> stars = [];
   final List<OrbitMessage> messages = [];
   final List<_Waiting> _waiting = [];
   ({List<OrbitAgent> strands, List<OrbitAgent> comets}) _cast = (
@@ -140,6 +188,14 @@ class OrbitEngine {
 
   /// Set while something covers the right side: new messages then stand left.
   bool rightCovered = false;
+
+  /// How much of the lower edge is covered, in pixels. The balls turn back
+  /// above it.
+  double floor = 0;
+  double get lowest => math.max(
+    runFrom + 2 * _stride,
+    math.min(runTo, top + 5 - (floor + 20) / scale),
+  );
 
   /// 0..1, following [rightCovered].
   double covered = 0;
@@ -174,6 +230,7 @@ class OrbitEngine {
     thick = tight ? .8 : 1;
     cometX = tight ? .42 * wide : 6.6 * k;
     _place(now: true);
+    _placeStars(now: true);
   }
 
   /// How much larger than usual the reader wants the texts.
@@ -202,8 +259,10 @@ class OrbitEngine {
 
   /// Distance between the upper ends of two neighbouring strands.
   double get headGap {
-    final n = figures.where((f) => !f.isComet && !f.leaving).length;
-    return tight ? (n > 3 ? .26 : .3) * wide : 2.9 * _k;
+    final n = strands.where(_stands).length;
+    return tight
+        ? (n > 4 ? .2 : (n > 3 ? .26 : .3)) * wide
+        : (n > 4 ? 2.3 : 2.9) * _k;
   }
 
   static const _turns = [
@@ -213,11 +272,20 @@ class OrbitEngine {
     // The outer two and the inner two stand opposite each other, so the left
     // half mirrors the right half at every moment.
     [0.0, .25, .75, .5],
+    // Only with a person among them, who takes the middle.
+    [0.0, .2, .4, .8, .6],
   ];
 
+  /// Whether a strand needs its place. The others close up only after a person
+  /// has left.
+  bool _stands(OrbitFigure f) =>
+      !f.leaving || f.isHuman && time < f.outAt + stay;
+
   void _place({bool now = false}) {
-    final standing = strands.where((f) => !f.leaving).toList()
+    final standing = strands.where((f) => _stands(f) && !f.isHuman).toList()
       ..sort((a, b) => a.agent.id.compareTo(b.agent.id));
+    final human = strands.where((f) => _stands(f) && f.isHuman).firstOrNull;
+    if (human != null) standing.insert(standing.length ~/ 2, human);
     final n = standing.length;
     for (var i = 0; i < n; i++) {
       final f = standing[i], place = i - (n - 1) / 2;
@@ -239,16 +307,21 @@ class OrbitEngine {
       done.add(f);
       var most = 0.0;
       for (var c = 0; c < 3; c++) {
-        f.color[c] = math.pow(rgb[c] / 255, 2.2).toDouble();
-        most = math.max(most, f.color[c]);
+        f._colorTo[c] = math.pow(rgb[c] / 255, 2.2).toDouble();
+        most = math.max(most, f._colorTo[c]);
       }
+      final fresh = f.color.every((part) => part == 0);
       for (var c = 0; c < 3; c++) {
-        f.color[c] /= most;
+        f._colorTo[c] /= most;
+        if (fresh || !f.isHuman) f.color[c] = f._colorTo[c];
       }
     }
   }
 
   static int _byWeight(OrbitFigure a, OrbitFigure b) {
+    // A person's colour may be close to an agent's. Then the person's strand
+    // is the one that is wound differently.
+    if (a.isHuman != b.isHuman) return a.isHuman ? 1 : -1;
     final heavy = b.agent.weight - a.agent.weight;
     return heavy != 0 ? heavy : a.agent.id.compareTo(b.agent.id);
   }
@@ -271,7 +344,10 @@ class OrbitEngine {
       for (final f in now) {
         final still = next.where((a) => a.id == f.agent.id).firstOrNull;
         if (still == null) {
-          if (!f.leaving) f.outAt = time;
+          if (f.leaving) continue;
+          f
+            ..outAt = time
+            .._riseFrom = f.ball;
         } else {
           f.agent = still;
         }
@@ -290,7 +366,11 @@ class OrbitEngine {
       for (final agent in next) {
         if (figures.any((f) => f.agent.id == agent.id)) continue;
         final free = [
-          for (var s = 0; s < slots; s++)
+          for (
+            var s = agent.isHuman ? slots : 0;
+            s < (agent.isHuman ? slots + 1 : slots);
+            s++
+          )
             if (now.every((f) => f.slot != s)) s,
         ];
         if (free.isEmpty) continue;
@@ -329,7 +409,7 @@ class OrbitEngine {
       f.lineAt = time;
     }
     if (step) {
-      if (f.ball + f._push + _stride > runTo) _goUp(f);
+      if (f.ball + f._push + _stride > lowest) _goUp(f);
       f._push = math.min(f._push + _stride, 2 * _stride);
       f.hitAt = time;
     }
@@ -347,7 +427,98 @@ class OrbitEngine {
     final f = find(id);
     if (f == null) return;
     f.running = running;
+    if (!running) {
+      for (final s in stars) {
+        final link = s.links[id];
+        if (link != null) _let(link);
+      }
+    }
     if (restart) _goUp(f);
+  }
+
+  /// A line is seen at least this long, however quickly the work is done.
+  static const double _shortest = 2.6;
+
+  void _let(OrbitLink link) {
+    if (link.until.isFinite) return;
+    link.until = math.max(time, link.from + _shortest);
+  }
+
+  /// Puts programs of this computer on screen, at most four.
+  void castStars(List<OrbitStar> cast) {
+    for (final s in stars) {
+      final now = cast.where((c) => c.id == s.star.id).firstOrNull;
+      if (now != null) {
+        s.star = now;
+      } else if (!s.leaving) {
+        s.outAt = time;
+      }
+    }
+    for (final star in cast.take(OrbitStar.most)) {
+      if (stars.any((s) => s.star.id == star.id && !s.leaving)) continue;
+      final taken = {
+        for (final s in stars)
+          if (!s.leaving) s.slot,
+      };
+      var slot = 0;
+      while (taken.contains(slot)) {
+        slot++;
+      }
+      final s = OrbitStarFigure._(star, slot, time);
+      var most = 0.0;
+      for (var c = 0; c < 3; c++) {
+        s.color[c] = math.pow(star.rgb[c] / 255, 2.2).toDouble();
+        most = math.max(most, s.color[c]);
+      }
+      for (var c = 0; c < 3; c++) {
+        s.color[c] /= most;
+      }
+      stars.add(s);
+    }
+    _placeStars(now: false);
+  }
+
+  /// An agent begins to use a star, or is done with it.
+  void useStar(String agent, String star, {required bool begins}) {
+    final s = stars.where((s) => s.star.id == star && !s.leaving).firstOrNull;
+    if (s == null || find(agent) == null) return;
+    final link = s.links[agent];
+    final held = link != null && link.until.isInfinite;
+    if (begins ? !held : link == null || time > link.until) {
+      if (s.work < .1) s.busyAt = time;
+      s.links[agent] = OrbitLink(time);
+    }
+    if (!begins) _let(s.links[agent]!);
+  }
+
+  Set<String> get busyStars => {
+    for (final s in stars)
+      if (s.links.isNotEmpty) s.star.id,
+  };
+
+  /// The stars stand on a wide arc to both sides of the line to write in, the
+  /// inner ones first.
+  void _placeStars({required bool now}) {
+    final low = floor / scale;
+    for (final s in stars) {
+      final side = s.slot.isEven ? 1 : -1, outer = s.slot > 1;
+      if (tight) {
+        s
+          .._xTo = side * wide * (outer ? .42 : .27)
+          // Above the line of text over the place to write, name included.
+          .._yTo = low - 5 + (outer ? 96 : 84) / scale;
+      } else {
+        final inner = math.max(.29 * wide, 280 / scale + .9);
+        s
+          .._xTo = side * math.min(wide * .46, outer ? inner * 1.36 : inner)
+          .._yTo = outer ? -3.45 : -4.05;
+      }
+      if (now || time - s.inAt < .1) {
+        s
+          ..x = s._xTo
+          ..y = s._yTo;
+      }
+    }
   }
 
   void send(String from, String to, String text) {
@@ -453,7 +624,10 @@ class OrbitEngine {
 
   // ---- time ----
   void step(double dt) {
+    final human = strands.where((f) => f.isHuman && f.leaving).firstOrNull;
+    final there = human != null && _stands(human);
     time += dt;
+    if (there && !_stands(human)) _place();
     final busy =
         time < _busyUntil ||
         _waiting.isNotEmpty ||
@@ -474,11 +648,25 @@ class OrbitEngine {
         now + (to - now) * (1 - math.exp(-dt / s));
     covered = toward(covered, rightCovered ? 1 : 0, .12);
     textsLeft = toward(textsLeft, _leftIsFree ? 1 : 0, .3);
+    stars.removeWhere((s) => time - s.outAt > 3);
+    _placeStars(now: false);
+    for (final s in stars) {
+      s.links.removeWhere(
+        (id, link) => time > link.until + 1.3 || find(id) == null,
+      );
+      final busy = !s.leaving && s.links.values.any((l) => time < l.until);
+      s
+        ..work = toward(s.work, busy ? 1 : 0, busy ? .7 : 1)
+        ..x = toward(s.x, s._xTo, .6)
+        ..y = toward(s.y, s._yTo, .6);
+    }
     for (final f in figures) {
       f.lit = toward(f.lit, f.running ? 1 : .62, .8);
       f.focus = toward(
         f.focus,
-        focused == null ? 1 : (focused == f.agent.id ? 1.3 : .1),
+        focused == null
+            ? 1
+            : (focused == f.agent.id ? 1.3 : (f.isHuman ? .8 : .1)),
         .25,
       );
       if (f.isComet) {
@@ -489,6 +677,19 @@ class OrbitEngine {
       }
       f.head = toward(f.head, f._headTo, .9);
       f.turn = toward(f.turn, f._turnTo, 1.2);
+      if (f.isHuman) {
+        for (var c = 0; c < 3; c++) {
+          f.color[c] = toward(f.color[c], f._colorTo[c], .25);
+        }
+        // The ball comes and goes with the end of the line.
+        if (f.leaving || time < f.inAt + climb) {
+          f.ball = f.leaving
+              ? mix(f._riseFrom, .2, ease((time - f.outAt - .2) / 2.2))
+              : mix(10.4, runFrom, ease((time - f.inAt) / climb));
+          f._push = f.rush = 0;
+          continue;
+        }
+      }
       if (time < f.inAt + .85 * show) {
         f.ball = .9;
         f._push = f.rush = 0;
@@ -514,7 +715,7 @@ class OrbitEngine {
         slide = .2 * f.size.speed;
       }
       f.ball = math.min(
-        runTo,
+        lowest,
         f.ball + (slide + 1.1 * math.max(0, runFrom - f.ball)) * dt + shove,
       );
     }
@@ -523,6 +724,15 @@ class OrbitEngine {
   // ---- places ----
   double x = 0, y = 0, z = 0;
 
+  /// 1 while a person's strand still swings wide around the others, 0 once it
+  /// has wound in between them.
+  double _loose(OrbitFigure f) => !f.isHuman
+      ? 0
+      : math.max(
+          1 - ease((time - f.inAt) / (climb + 1.6)),
+          f.leaving ? ease((time - f.outAt) / 2) : 0,
+        );
+
   /// Puts the point at depth [s] of strand [f] into [x], [y], [z].
   void strandAt(OrbitFigure f, double s) {
     final m = ease(s / 3.1), a = f.size.sway, t = drift, i = f.slot;
@@ -530,13 +740,16 @@ class OrbitEngine {
         a *
         (.2 * math.sin(1.15 * s - t * .95 + i * 2.1) +
             .17 * math.sin(t * .43 + i * 1.7));
+    final loose = _loose(f);
     final r =
         radius *
         (1 +
+            (tight ? .25 : .7) * loose +
             a *
                 (.13 * math.sin(.8 * s - t * .7 + i * 2.6) +
                     .07 * math.sin(1.9 * s - t * 1.25 + i)));
-    final th = _wind * (s - flow) - spin + .55 + f.turn * tau + lead;
+    final th =
+        _wind * (s - flow) - spin + .55 + f.turn * tau + lead - 1.4 * loose;
     x = mix(f.head, r * math.sin(th), m);
     y = top - s;
     z = r * math.cos(th) * m;
@@ -550,6 +763,14 @@ class OrbitEngine {
   /// comet began.
   double cometSky(OrbitFigure f) =>
       mix(cometBirth + .1, top, ease((time - f.inAt - .6 * show - 1) / 5));
+
+  /// Where a comet waits: high enough for its name and its line of text to stay
+  /// clear of the stars below, also with large text.
+  double get cometY {
+    final stars = tight ? floor / scale - 5 + 96 / scale + .33 : -2.95;
+    final text = (12 + (tight ? 36 : 59) * textScale) / scale;
+    return math.min(1, math.max(-1.1, stars + text + .35));
+  }
 
   double cometHead(OrbitFigure f) {
     final fall = ease((time - f.inAt - .6 * show) / 3);
@@ -588,6 +809,14 @@ class OrbitEngine {
   }
 
   double depth(OrbitMessage m) => born + flow - m.flow;
+
+  /// 0..1: whether the name above a strand can be read. A person's appears with
+  /// the end of the line and goes with the figure.
+  double nameLight(OrbitFigure f) {
+    final since = time - f.inAt - (f.isHuman ? climb - .3 : 0);
+    final gone = time - f.outAt - (f.isHuman ? stay - .3 : 0);
+    return unit(since / 1.2) * (1 - unit(gone / 1.5));
+  }
 
   Offset toScreen(double x, double y, double z) {
     final f = camera / (camera - z) * scale;

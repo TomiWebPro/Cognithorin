@@ -326,7 +326,7 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
                               child: TextField(
                                 decoration: InputDecoration(
                                   labelText: tr('Model Name'),
-                                  hintText: 'gpt-4o',
+                                  hintText: 'gpt-6.2-sol',
                                   border: OutlineInputBorder(),
                                   isDense: true,
                                   contentPadding: EdgeInsets.symmetric(
@@ -385,7 +385,7 @@ class _ModelManagementScreenState extends State<ModelManagementScreen> {
                         TextField(
                           decoration: InputDecoration(
                             labelText: tr('Model ID'),
-                            hintText: 'gpt-4o-2024-05-13',
+                            hintText: 'openai/gpt-6.2-sol',
                             border: OutlineInputBorder(),
                             isDense: true,
                             contentPadding: EdgeInsets.symmetric(

@@ -471,6 +471,10 @@ route addition or removal detectable as a drift in one place.
 | A | DELETE | `/providers/{name}` | `ProviderService.deleteProvider(name)` |
 | A | POST | `/providers/{name}/test` | `ProviderService.testProvider(name, {model})` / `testProviderStatus()` |
 | A | POST | `/providers/{name}/test-model/{model}` | `ProviderService.testModel(provider, model)` / `testModelStatus()` |
+| A | GET | `/providers/{name}/catalog` | `ProviderService.getCatalog(name)` |
+| A | POST | `/providers/{name}/models` | `ProviderService.changeModels(name, {add, remove})` |
+| A | GET | `/local-services` | `ProviderService.getLocalServices()` |
+| A | POST | `/local-services/{id}/connect` | `ProviderService.connectLocalService(id)` |
 | A | GET | `/apps` | `AppService.getApps()` (`all: false`) |
 | A | GET | `/apps/all` | `AppService.getApps(all: true)` |
 | A | GET | `/apps/{app_id}` | `AppService.getApp(appId)` |
@@ -968,6 +972,10 @@ be removed.
 | DELETE | `/providers/{name}` | `ProviderService.deleteProvider(name)` | Returns `DeleteResult` (`deleted`) |
 | POST | `/providers/{name}/test` | `ProviderService.testProvider(name, {model:})` | Optional `model` body key: without it a provider-level status check runs → `{provider, available, latency_ms, error, last_checked}` (`error` always present, may be null); with it the named model is tested → `{provider, model, available, latency_ms, output_tokens, last_checked}` — `output_tokens` is added but `error` is NOT in the success shape (only added on failure), so it is not simply "the same shape plus model/output_tokens" |
 | POST | `/providers/{name}/test-model/{model}` | `ProviderService.testModel(provider, model)` | → `{provider, model, available, latency_ms, output_tokens, error?, last_checked}`. Both methods return raw maps for callers that read individual keys |
+| GET | `/providers/{name}/catalog` | `ProviderService.getCatalog(name)` | → `ModelCatalog`: what the provider offers right now (admin) |
+| POST | `/providers/{name}/models` | `ProviderService.changeModels(name, add:, remove:)` | Body `{add, remove}` with model ids (admin) |
+| GET | `/local-services` | `ProviderService.getLocalServices()` | → `List<LocalService>`: programs that answer on the backend's computer; entries without a text `id` and `label` are skipped (admin) |
+| POST | `/local-services/{id}/connect` | `ProviderService.connectLocalService(id)` | Makes a local chat program a provider, or adds its new models to the one that already uses it (admin) |
 
 The `{name}` and `{model}` path parameters are percent-encoded with
 `Uri.encodeComponent()` before interpolation. The backend's create route only

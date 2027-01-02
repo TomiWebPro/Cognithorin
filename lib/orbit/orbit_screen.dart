@@ -5,21 +5,33 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 
+import '../dashboard/agent_world_screen.dart';
+import '../dashboard/error_copy.dart';
 import '../l10n/l10n.dart';
+import '../models/model_browser.dart';
+import '../services/api_service/agent_service.dart';
 import '../services/api_service/api_client.dart';
+import '../services/api_service/models.dart';
+import '../services/api_service/provider_service.dart';
+import 'orbit_bar.dart';
 import 'orbit_choices.dart';
+import 'orbit_composer.dart';
 import 'orbit_drawer.dart';
 import 'orbit_engine.dart';
 import 'orbit_feed.dart';
+import 'orbit_model.dart';
 import 'orbit_options.dart';
 import 'orbit_painter.dart';
 import 'orbit_rewriter.dart';
+import 'orbit_self.dart';
+import 'orbit_world.dart';
 
 /// The whole-screen view of all agents at work: each one a strand, twisting
 /// around the middle of the screen, joined by the messages they send.
 ///
 /// Nothing but the picture and its words is on it. A tap on a ball or a name
-/// opens that agent's chain of thought, a tap anywhere else the settings.
+/// opens that agent's chain of thought and the place to write to it, a tap
+/// anywhere else the settings. Whoever likes joins as a strand of their own.
 class OrbitScreen extends StatefulWidget {
   const OrbitScreen({super.key, required this.apiClient});
 
@@ -52,6 +64,13 @@ class _OrbitScreenState extends State<OrbitScreen>
   Timer? _hintTimer;
   late final AppLifecycleListener _life;
 
+  /// What was written to each agent but not sent yet.
+  final Map<String, TextEditingController> _drafts = {};
+  final TextEditingController _line = TextEditingController();
+
+  /// Who the line below the strands writes to.
+  String? _to;
+
   // Lowers the number of grains only while that really helps.
   double _slow = 0, _atFirst = 0;
   int _counted = 0;
@@ -65,12 +84,37 @@ class _OrbitScreenState extends State<OrbitScreen>
     _rewriter.start();
     _ticker.start();
     _life = AppLifecycleListener(
-      onHide: () => _feed.resting = true,
-      onShow: () => _feed.resting = false,
+      onHide: () => _rest(hidden: true),
+      onShow: () => _rest(hidden: false),
     );
     _hintTimer = Timer(const Duration(seconds: 8), () {
       if (mounted) setState(() => _hint = false);
     });
+  }
+
+  bool _hidden = false, _away = false;
+
+  /// Nothing is read or played while nobody can see the view.
+  void _rest({bool? hidden, bool? away}) {
+    _hidden = hidden ?? _hidden;
+    _away = away ?? _away;
+    _feed.resting = _hidden || _away;
+  }
+
+  /// Agent World has what there is no room for here.
+  Future<void> _visitWorld(String id) async {
+    _rest(away: true);
+    await Navigator.push(
+      context,
+      MaterialPageRoute<void>(
+        builder: (_) => AgentWorldScreen(
+          apiClient: widget.apiClient,
+          agents: _feed.agents,
+          initialAgentId: id,
+        ),
+      ),
+    );
+    if (mounted) _rest(away: false);
   }
 
   @override
@@ -89,6 +133,10 @@ class _OrbitScreenState extends State<OrbitScreen>
     _brush.dispose();
     _frame.dispose();
     _focus.dispose();
+    _line.dispose();
+    for (final draft in _drafts.values) {
+      draft.dispose();
+    }
     super.dispose();
   }
 
@@ -134,22 +182,25 @@ class _OrbitScreenState extends State<OrbitScreen>
   void _open(String? id) {
     setState(() {
       _opened = id;
+      if (id != null && id != OrbitAgent.humanId) _to = id;
       _settings = false;
       _hint = false;
-      _engine.focused = id;
       _engine.rightCovered = id != null;
     });
-    _rewriter.open(id);
+    _rewriter.open(id == OrbitAgent.humanId ? null : id);
+    if (id == null) _focus.requestFocus();
   }
 
-  void _showSettings(bool show) => setState(() {
-    _settings = show;
-    _hint = false;
-    _opened = null;
-    _engine.focused = null;
-    _engine.rightCovered = false;
+  void _showSettings(bool show) {
+    setState(() {
+      _settings = show;
+      _hint = false;
+      _opened = null;
+      _engine.rightCovered = false;
+    });
     _rewriter.open(null);
-  });
+    _focus.requestFocus();
+  }
 
   void _tap(TapUpDetails details) {
     final hit = _engine.hit(details.localPosition);
@@ -172,6 +223,7 @@ class _OrbitScreenState extends State<OrbitScreen>
   }
 
   Color _colorOf(String id) {
+    if (id == OrbitAgent.humanId) return OrbitChoices.instance.humanColor;
     final f = _engine.find(id);
     if (f == null) return const Color(0xFFACA89C);
     final rgb = f.rgb;
@@ -194,6 +246,7 @@ class _OrbitScreenState extends State<OrbitScreen>
     );
     return base.copyWith(
       scaffoldBackgroundColor: Colors.black,
+      dialogTheme: const DialogThemeData(backgroundColor: Color(0xFF121213)),
       segmentedButtonTheme: SegmentedButtonThemeData(
         style: SegmentedButton.styleFrom(
           selectedBackgroundColor: const Color(0xFFE6E5E2),
@@ -204,6 +257,37 @@ class _OrbitScreenState extends State<OrbitScreen>
     );
   }();
 
+  /// The agent works with the new model from its next run on, at the latest; its
+  /// strand takes the colour of the new maker.
+  Future<void> _chooseModel(BuildContext context, AgentRecord agent) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    try {
+      final service = ProviderService(widget.apiClient);
+      final providers = await service.getProviders();
+      if (!context.mounted) return;
+      final choice = await showModelBrowser(
+        context,
+        service: service,
+        providers: providers,
+        choose: true,
+        current: agent.modelRef,
+        usedBy: (ref) => [
+          for (final a in _feed.agents)
+            if (a.modelRef == ref) a.name,
+        ],
+      );
+      if (choice == null) return;
+      final holds = choice.context;
+      await AgentService(widget.apiClient).updateAgent(agent.agentId, {
+        'model_ref': choice.ref,
+        if (holds != null && holds < agent.contextWindow)
+          'context_window': holds,
+      });
+    } catch (error) {
+      messenger?.showSnackBar(SnackBar(content: Text(humanErrorCopy(error))));
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Theme(
@@ -213,6 +297,9 @@ class _OrbitScreenState extends State<OrbitScreen>
         autofocus: true,
         onKeyEvent: _key,
         child: Scaffold(
+          // The helix stays where it is; only the drawer makes room for a
+          // keyboard.
+          resizeToAvoidBottomInset: false,
           body: ListenableBuilder(
             listenable: Listenable.merge([
               _feed,
@@ -223,8 +310,16 @@ class _OrbitScreenState extends State<OrbitScreen>
               builder: (context, box) {
                 final size = box.biggest;
                 _brush.ratio = MediaQuery.devicePixelRatioOf(context);
+                final watching =
+                    _opened == OrbitAgent.humanId &&
+                    !OrbitChoices.instance.joined;
                 _engine
+                  ..focused = watching ? null : _opened
                   ..textScale = MediaQuery.textScalerOf(context).scale(1)
+                  ..floor = _feed.agents.isEmpty
+                      ? 0
+                      : OrbitBar.roomFor(_engine.textScale) +
+                            MediaQuery.paddingOf(context).bottom
                   ..layout(size);
                 return Stack(
                   fit: StackFit.expand,
@@ -268,7 +363,7 @@ class _OrbitScreenState extends State<OrbitScreen>
                         onOpen: _open,
                       ),
                     ),
-                    _footer(context),
+                    _footer(context, size),
                     _drawer(size),
                     if (_settings) _settingsPanel(context),
                   ],
@@ -281,7 +376,16 @@ class _OrbitScreenState extends State<OrbitScreen>
     );
   }
 
-  Widget _footer(BuildContext context) {
+  /// How wide the drawer is. Beside the helix, never over it.
+  double _drawerWidth(Size size) => _engine.tight
+      ? size.width
+      : (size.width / 2 - _engine.radius * 1.25 * _engine.scale - 24).clamp(
+          280.0,
+          400.0,
+        );
+
+  /// The line to write in, and above it what there is to know.
+  Widget _footer(BuildContext context, Size size) {
     final String text;
     if (_feed.offline) {
       text = tr('The server is not responding. Trying again…');
@@ -289,53 +393,86 @@ class _OrbitScreenState extends State<OrbitScreen>
       text = tr('No active agents yet. Create or resume one to see it here.');
     } else if (_hint) {
       text = tr(
-        'Tap a ball to follow its thinking. Tap anywhere else for settings and the way back.',
+        'Tap a ball to follow its thinking or to write to it. Tap anywhere else for settings and the way back.',
       );
     } else if (_feed.hidden > 0) {
       text = tr('{0} {0|agent|agents} not shown', [_feed.hidden]);
     } else {
       text = '';
     }
-    return Positioned(
-      left: 24,
-      right: 24,
-      bottom: 18 + MediaQuery.paddingOf(context).bottom,
-      child: IgnorePointer(
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 500),
-          child: Text(
-            text,
-            key: ValueKey(text),
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Color(0xFFB9B8B5),
-              fontSize: 12.5,
-              shadows: [Shadow(blurRadius: 8), Shadow(blurRadius: 14)],
+    final agents = _feed.agents;
+    final to =
+        agents.where((a) => a.agentId == _to).firstOrNull ?? agents.firstOrNull;
+    // It stays below the middle of the helix, also beside an open drawer, and
+    // gives way where there is no room beside it.
+    final usual = math.max(_engine.tight ? 12.0 : 24.0, (size.width - 560) / 2);
+    final beside = _opened == null
+        ? usual
+        : math.max(usual, _drawerWidth(size) + 16);
+    final fits = size.width - 2 * beside >= 240;
+    final side = fits ? beside : usual;
+    final keys = MediaQuery.viewInsetsOf(context).bottom;
+    final free = math.max(keys, MediaQuery.paddingOf(context).bottom);
+    return AnimatedPositioned(
+      duration: Duration(milliseconds: _still ? 0 : 320),
+      curve: Curves.easeOutCubic,
+      left: side,
+      right: side,
+      bottom: free + 14,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IgnorePointer(
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 500),
+              child: Text(
+                text,
+                key: ValueKey(text),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Color(0xFFB9B8B5),
+                  fontSize: 12.5,
+                  shadows: [Shadow(blurRadius: 8), Shadow(blurRadius: 14)],
+                ),
+              ),
             ),
           ),
-        ),
+          if (to != null && fits) ...[
+            if (text.isNotEmpty) const SizedBox(height: 10),
+            OrbitBar(
+              feed: _feed,
+              to: to,
+              draft: _line,
+              opened: _opened == to.agentId,
+              colorOf: _colorOf,
+              onChoose: (id) => setState(() => _to = id),
+              onOpen: _open,
+              onLeave: _focus.requestFocus,
+            ),
+          ],
+        ],
       ),
     );
   }
 
   Widget _drawer(Size size) {
     final low = _engine.tight;
-    // Beside the helix, never over it.
-    final beside = size.width / 2 - _engine.radius * 1.25 * _engine.scale - 24;
-    final wide = low ? size.width : beside.clamp(280.0, 400.0);
-    final high = low ? size.height * .56 : size.height;
-    final id = _opened;
+    final wide = _drawerWidth(size);
+    final keys = MediaQuery.viewInsetsOf(context).bottom;
+    final room = size.height - keys;
+    final high = low ? math.min(size.height * .6, room - 24) : room;
+    final id = _opened, self = id == OrbitAgent.humanId;
     final agent = id == null
         ? null
         : _feed.agents.where((a) => a.agentId == id).firstOrNull;
     return AnimatedPositioned(
       duration: Duration(milliseconds: _still ? 0 : 320),
       curve: Curves.easeOutCubic,
-      right: agent == null && !low ? -wide : 0,
-      bottom: agent == null && low ? -high : 0,
+      right: agent == null && !self && !low ? -wide : 0,
+      bottom: agent == null && !self && low ? -high : keys,
       width: wide,
-      height: high,
-      child: agent == null
+      height: math.max(0, high),
+      child: agent == null && !self
           ? const SizedBox.shrink()
           : Material(
               color: const Color(0xFF0B0B0C),
@@ -350,20 +487,42 @@ class _OrbitScreenState extends State<OrbitScreen>
               child: SafeArea(
                 top: !low,
                 left: false,
-                child: OrbitDrawer(
-                  key: ValueKey(id),
-                  name: agent.name,
-                  model: (agent.modelRef ?? '').split('::').last,
-                  color: _colorOf(agent.agentId),
-                  trail: _feed.trail(agent.agentId),
-                  nameOf: _feed.nameOf,
-                  colorOf: _colorOf,
-                  rewordedBy: !OrbitChoices.instance.plainWords
-                      ? null
-                      : _rewriter.modelOf(agent.agentId)?.split('::').last,
-                  withoutModel: _rewriter.isWithout(agent.agentId),
-                  onClose: () => _open(null),
-                ),
+                child: agent == null
+                    ? OrbitSelfDrawer(
+                        feed: _feed,
+                        colorOf: _colorOf,
+                        onOpen: _open,
+                        onClose: () => _open(null),
+                      )
+                    : OrbitDrawer(
+                        key: ValueKey(id),
+                        name: agent.name,
+                        model: (agent.modelRef ?? '').split('::').last,
+                        onModel: (context) => _chooseModel(context, agent),
+                        color: _colorOf(agent.agentId),
+                        trail: _feed.trail(agent.agentId),
+                        nameOf: _feed.nameOf,
+                        colorOf: _colorOf,
+                        rewordedBy: !OrbitChoices.instance.plainWords
+                            ? null
+                            : _rewriter
+                                  .modelOf(agent.agentId)
+                                  ?.split('::')
+                                  .last,
+                        withoutModel: _rewriter.isWithout(agent.agentId),
+                        onClose: () => _open(null),
+                        world: OrbitWorld(
+                          runtime: _feed.runtime(agent.agentId)!,
+                          onOpen: () => _visitWorld(agent.agentId),
+                        ),
+                        composer: OrbitComposer(
+                          feed: _feed,
+                          id: agent.agentId,
+                          draft: _drafts[agent.agentId] ??=
+                              TextEditingController(),
+                          onSelf: () => _open(OrbitAgent.humanId),
+                        ),
+                      ),
               ),
             ),
     );
@@ -378,7 +537,11 @@ class _OrbitScreenState extends State<OrbitScreen>
         color: const Color(0xB3000000),
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(20),
+            padding:
+                const EdgeInsets.all(20) +
+                EdgeInsets.only(
+                  bottom: MediaQuery.viewInsetsOf(context).bottom,
+                ),
             child: GestureDetector(
               onTap: () {},
               child: ConstrainedBox(
@@ -455,6 +618,7 @@ class _Words extends StatelessWidget {
       fit: StackFit.expand,
       children: [
         for (final m in e.messages) _message(m),
+        for (final s in e.stars) _starName(s),
         for (final f in e.figures)
           if (e.time >= f.inAt) _name(f),
       ],
@@ -471,7 +635,7 @@ class _Words extends StatelessWidget {
           1,
           math.exp(-math.pow(math.max(0, age - 3.5) / 9, 1.2).toDouble()),
         ) *
-        unit((size.height - 24 - y) / 90) *
+        unit((size.height - math.max(24, e.floor + 24) - y) / 90) *
         mix(.3, 1, e.wake) *
         math.max(m.from.focus, m.to.focus) *
         (e.tight ? (2 * e.textsLeft - 1).abs() : 1) *
@@ -540,6 +704,43 @@ class _Words extends StatelessWidget {
     );
   }
 
+  /// On a phone only the star at work is named; there is no room for more.
+  Widget _starName(OrbitStarFigure s) {
+    final e = engine, at = e.toScreen(s.x, s.y, 0);
+    final there =
+        unit((e.time - s.inAt - .6) / 1.2) *
+        (1 - unit((e.time - s.outAt) / 1.2)) *
+        mix(e.tight ? 0 : .42, 1, s.work) *
+        (s.x > 0 ? 1 - e.covered : 1);
+    final width = e.tight ? 76.0 : 130.0;
+    return Positioned(
+      key: ValueKey(('star', s.star.id, s.inAt)),
+      left:
+          unit((at.dx - width / 2) / (size.width - width)) *
+          (size.width - width),
+      // The name makes room for what the star becomes at work.
+      top: at.dy + 13 + 31 * ease(math.max(s.work, s.intro(e.time))),
+      width: width,
+      child: IgnorePointer(
+        child: Visibility(
+          visible: there > .01,
+          child: Text(
+            s.star.label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: const Color(
+                0xFFC9C8C4,
+              ).withValues(alpha: (there * 64).round() / 64),
+              fontSize: 11,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _name(OrbitFigure f) {
     final e = engine, comet = f.isComet;
     final space = e.headGap * e.scale - 14;
@@ -548,11 +749,7 @@ class _Words extends StatelessWidget {
     final at = comet
         ? e.toScreen(f.side * e.cometX, head, 0)
         : e.toScreen(f.head, OrbitEngine.top, 0);
-    var seen =
-        unit((e.time - f.inAt) / 1.2) *
-        mix(.5, 1, e.wake) *
-        mix(.3, 1, f.focus) *
-        (f.leaving ? 1 - unit((e.time - f.outAt) / 1.5) : 1);
+    var seen = e.nameLight(f) * mix(.5, 1, e.wake) * mix(.3, 1, f.focus);
     if (comet) {
       // Its name stands below the head, where the mark of its maker was.
       seen *= unit(1 - e.wound(f) * 8) * e.cometLight(f);
@@ -582,7 +779,7 @@ class _Words extends StatelessWidget {
           ),
         ),
         Text(
-          f.agent.model,
+          f.isHuman ? tr('You') : f.agent.model,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
@@ -646,7 +843,9 @@ class _Words extends StatelessWidget {
         visible: seen > .004,
         child: Semantics(
           button: true,
-          label: tr('Show the thinking of {0}', [f.agent.name]),
+          label: f.isHuman
+              ? tr('Your own strand')
+              : tr('Show the thinking of {0}', [f.agent.name]),
           child: InkWell(
             onTap: () => onOpen(f.agent.id),
             borderRadius: BorderRadius.circular(4),

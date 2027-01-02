@@ -77,15 +77,28 @@ enum OrbitSize {
   }
 }
 
-/// An agent as the picture needs it.
+/// An agent as the picture needs it, or the person who joined them.
 class OrbitAgent {
-  const OrbitAgent({required this.id, required this.name, this.modelRef});
+  const OrbitAgent({required this.id, required this.name, this.modelRef})
+    : ink = null;
+
+  /// The person in front of the screen, as one more strand of the colour [ink].
+  const OrbitAgent.human({required this.name, required List<int> this.ink})
+    : id = humanId,
+      modelRef = null;
+
+  /// No agent has an id like this: theirs are letters and digits.
+  static const String humanId = '~human';
+  bool get isHuman => id == humanId;
 
   final String id;
   final String name;
 
   /// `provider::model`, as stored by the backend.
   final String? modelRef;
+
+  /// The colour a person chose. An agent's comes from its [maker].
+  final List<int>? ink;
 
   OrbitMaker get maker => OrbitMaker.of(modelRef);
   OrbitSize get size => OrbitSize.of(modelRef);
@@ -94,6 +107,10 @@ class OrbitAgent {
   /// The model as written in settings, without its provider and owner.
   String get model => (modelRef ?? '').split('::').last.split('/').last;
 }
+
+/// At most this many agents fly as comets. With four strands that makes six
+/// agents on screen, with three it makes five; the person comes on top.
+const int mostComets = 2;
 
 /// Chooses who twists together and who flies beside them as a comet.
 ///

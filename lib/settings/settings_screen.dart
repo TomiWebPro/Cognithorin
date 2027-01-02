@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show KeyDownEvent, LogicalKeyboardKey;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../l10n/l10n.dart';
+import '../models/model_browser.dart';
 import '../services/api_service/api_client.dart';
 import '../services/api_service/provider_service.dart';
 import '../services/api_service/agent_service.dart';
@@ -636,17 +637,8 @@ class _SettingsScreenState extends State<SettingsScreen>
     // intentionally left out of the payload and the backend applies defaults.)
     final formKey = GlobalKey<FormState>();
     final nameCtrl = TextEditingController();
-    final cwCtrl = TextEditingController(text: '4096');
+    final cwCtrl = TextEditingController(text: '$_defaultContext');
     final paCtrl = TextEditingController(text: '15');
-
-    // Reuse the same "provider::model" refs the link dialog builds, so a model
-    // picked here is exactly what the Agents tab would have stored later.
-    final modelRefs = <String>[];
-    for (final p in _providers) {
-      for (final m in p.models.keys) {
-        modelRefs.add('${p.name}::$m');
-      }
-    }
 
     // Local dialog state — StatefulBuilder rebuilds only this dialog subtree.
     String primaryModel = '';
@@ -725,65 +717,27 @@ class _SettingsScreenState extends State<SettingsScreen>
                         return null;
                       },
                     ),
-                    if (modelRefs.isNotEmpty) ...[
+                    if (_providers.isNotEmpty) ...[
                       const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
-                        initialValue: primaryModel,
-                        // Without isExpanded the closed field lays its selected
-                        // item out at intrinsic width inside an unconstrained
-                        // Row, so a long `provider::model` ref overflows the
-                        // dialog at narrow widths / large OS text scaling.
-                        // Expanding constrains the value to the field width.
-                        isExpanded: true,
-                        decoration: InputDecoration(
-                          labelText: tr('Primary Model'),
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                        items: [
-                          DropdownMenuItem<String>(
-                            value: '',
-                            child: Text(tr('(none)')),
-                          ),
-                          for (final ref in modelRefs)
-                            DropdownMenuItem<String>(
-                              value: ref,
-                              child: Text(
-                                ref,
-                                style: Theme.of(ctx).textTheme.bodyMedium,
-                              ),
-                            ),
-                        ],
-                        onChanged: (v) =>
-                            setDialogState(() => primaryModel = v ?? ''),
+                      _modelField(
+                        ctx,
+                        label: tr('Primary Model'),
+                        ref: primaryModel,
+                        onChoice: (choice) => setDialogState(() {
+                          primaryModel = choice.ref;
+                          // What it can hold is the best start; whoever wants
+                          // less writes less.
+                          final holds = choice.context;
+                          if (holds != null) cwCtrl.text = '$holds';
+                        }),
                       ),
                       const SizedBox(height: 12),
-                      DropdownButtonFormField<String>(
-                        initialValue: backupModel,
-                        // See the Primary Model field above: keep a long
-                        // selected ref inside the field instead of overflowing.
-                        isExpanded: true,
-                        decoration: InputDecoration(
-                          labelText: tr('Backup Model'),
-                          border: OutlineInputBorder(),
-                          isDense: true,
-                        ),
-                        items: [
-                          DropdownMenuItem<String>(
-                            value: '',
-                            child: Text(tr('(none)')),
-                          ),
-                          for (final ref in modelRefs)
-                            DropdownMenuItem<String>(
-                              value: ref,
-                              child: Text(
-                                ref,
-                                style: Theme.of(ctx).textTheme.bodyMedium,
-                              ),
-                            ),
-                        ],
-                        onChanged: (v) =>
-                            setDialogState(() => backupModel = v ?? ''),
+                      _modelField(
+                        ctx,
+                        label: tr('Backup Model'),
+                        ref: backupModel,
+                        onChoice: (choice) =>
+                            setDialogState(() => backupModel = choice.ref),
                       ),
                     ] else
                       Padding(
@@ -839,7 +793,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     : () async {
                         if (!formKey.currentState!.validate()) return;
                         final name = nameCtrl.text.trim();
-                        final cw = int.tryParse(cwCtrl.text.trim()) ?? 4096;
+                        final cw = int.tryParse(cwCtrl.text.trim()) ?? _defaultContext;
                         final pa = int.tryParse(paCtrl.text.trim()) ?? 15;
                         final primaryRef = primaryModel.isEmpty
                             ? null
@@ -1248,71 +1202,114 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
+  /// What a new agent gets when its model does not say how much it can hold; the
+  /// backend's own default.
+  static const int _defaultContext = 1000000;
+
+  List<String> _agentsUsing(String ref) => [
+    for (final a in _agents)
+      if (a.modelRef == ref || a.backupModelRef == ref) a.name,
+  ];
+
+  /// Opens the live list of models, to add and remove them or to [choose] one.
+  Future<ModelChoice?> _browseModels({
+    bool choose = false,
+    String? title,
+    String? current,
+  }) async {
+    var changed = false;
+    final choice = await showModelBrowser(
+      context,
+      service: _providerService,
+      providers: _providers,
+      provider: choose
+          ? null
+          : (_providers.where((p) => p.isActive).firstOrNull ??
+                    _providers.firstOrNull)
+                ?.name,
+      choose: choose,
+      title: title,
+      current: current,
+      // PUT /agents/{id} keeps a link on null and clears it on an empty text.
+      canUnlink: choose && (current ?? '').isNotEmpty,
+      usedBy: _agentsUsing,
+      onChanged: (_) => changed = true,
+      onManual: _manageModels,
+    );
+    if (changed && mounted) await _loadProviders();
+    return choice;
+  }
+
+  Future<void> _removeModel(String provider, String model) async {
+    final users = _agentsUsing('$provider::$model');
+    if (!await confirmModelRemoval(context, model, users)) return;
+    try {
+      await _providerService.changeModels(provider, remove: [model]);
+      if (mounted) await _loadProviders();
+    } catch (e) {
+      if (mounted) _showError(_friendlyError(e));
+    }
+  }
+
+  /// A field that opens the list of models instead of a long menu.
+  Widget _modelField(
+    BuildContext ctx, {
+    required String label,
+    required String ref,
+    required ValueChanged<ModelChoice> onChoice,
+  }) => Semantics(
+    button: true,
+    child: InkWell(
+      borderRadius: BorderRadius.circular(4),
+      onTap: () async {
+        final choice = await _browseModels(choose: true, current: ref);
+        if (choice != null && ctx.mounted) onChoice(choice);
+      },
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: label,
+          border: const OutlineInputBorder(),
+          isDense: true,
+          suffixIcon: const Icon(Icons.unfold_more, size: 18),
+        ),
+        child: Text(
+          ref.isEmpty ? tr('(none)') : AppDisplayLabel.modelRef(ref),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: Theme.of(ctx).textTheme.bodyMedium,
+        ),
+      ),
+    ),
+  );
+
   Future<void> _linkModel(AgentRecord agent, {required bool backup}) async {
     agent = await _freshAgentForEdit(agent);
     if (!mounted) return;
-    final modelRefs = <String>[];
-    for (final p in _providers) {
-      for (final m in p.models.keys) {
-        modelRefs.add('${p.name}::$m');
-      }
-    }
-    final field = backup ? 'backup_model_ref' : 'model_ref';
     final current = backup ? agent.backupModelRef : agent.modelRef;
-    // PUT /agents/{id} persists these refs with COALESCE(?, model_ref): a null
-    // keeps the existing link, while an empty string clears it. Expose the
-    // clear case explicitly so a linked model can be unlinked from the UI.
-    final canUnlink = current != null && current.isNotEmpty;
-    if (modelRefs.isEmpty && !canUnlink) {
+    if (_providers.isEmpty && (current ?? '').isEmpty) {
       _showNoModelsHint();
       return;
     }
-    showDialog(
-      context: context,
-      builder: (ctx) => SimpleDialog(
-        title: Text(backup ? tr('Link Backup Model') : tr('Link Primary Model')),
-        children: [
-          if (canUnlink)
-            ListTile(
-              dense: true,
-              leading: const Icon(Icons.link_off, size: 18),
-              title: Text(
-                tr('None (unlink)'),
-                style: Theme.of(ctx).textTheme.bodyMedium,
-              ),
-              selected: false,
-              onTap: () async {
-                Navigator.pop(ctx);
-                final ok = await _updateAgentField(agent.agentId, {field: ''});
-                if (ok) _showSuccess(tr('Model unlinked'));
-              },
-            ),
-          if (canUnlink && modelRefs.isNotEmpty) const Divider(height: 1),
-          if (modelRefs.isNotEmpty)
-            SizedBox(
-              height: 300,
-              width: double.maxFinite,
-              child: ListView.builder(
-                itemCount: modelRefs.length,
-                itemBuilder: (ctx, i) => ListTile(
-                  dense: true,
-                  title: Text(
-                    modelRefs[i],
-                    style: Theme.of(ctx).textTheme.bodyMedium,
-                  ),
-                  selected: current == modelRefs[i],
-                  onTap: () async {
-                    Navigator.pop(ctx);
-                    final ok = await _updateAgentField(agent.agentId, {
-                      field: modelRefs[i],
-                    });
-                    if (ok) _showSuccess(tr('Model linked'));
-                  },
-                ),
-              ),
-            ),
-        ],
-      ),
+    final choice = await _browseModels(
+      choose: true,
+      title: backup ? tr('Link Backup Model') : tr('Link Primary Model'),
+      current: current,
+    );
+    if (choice == null || !mounted) return;
+    // A model that holds less than the agent was given would refuse its turns.
+    final holds = choice.context;
+    final less = !backup && holds != null && holds < agent.contextWindow;
+    final ok = await _updateAgentField(agent.agentId, {
+      backup ? 'backup_model_ref' : 'model_ref': choice.ref,
+      if (less) 'context_window': holds,
+    });
+    if (!ok) return;
+    _showSuccess(
+      choice.ref.isEmpty
+          ? tr('Model unlinked')
+          : less
+          ? tr('Model linked, context set to {0}', [shortCount(holds)])
+          : tr('Model linked'),
     );
   }
 
@@ -2328,6 +2325,8 @@ class _SettingsScreenState extends State<SettingsScreen>
       onManageModels: _manageModels,
       onToggleActive: _toggleModelActive,
       onOpenProviders: () => _goToTab(1),
+      onFindModels: _browseModels,
+      onRemove: _removeModel,
     ),
     3 => AgentsTab(
       agents: _agents,

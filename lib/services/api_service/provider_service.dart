@@ -1,4 +1,5 @@
 import 'api_client.dart';
+import 'catalog.dart';
 import 'models.dart';
 
 /// Percent-encode a value that occupies a single path segment.
@@ -50,6 +51,36 @@ class ProviderService {
   Future<DeleteResult> deleteProvider(String name) async =>
       DeleteResult.fromJson(
           await _client.delete('/providers/${_pathSegment(name)}'));
+
+  /// `GET /providers/{name}/catalog`: what the provider offers right now.
+  Future<ModelCatalog> getCatalog(String name) async => ModelCatalog.fromJson(
+      await _client.get('/providers/${_pathSegment(name)}/catalog'));
+
+  /// `POST /providers/{name}/models`: adds and removes single models. All the
+  /// others, the key and the address stay as they are.
+  Future<ProviderRecord> changeModels(
+    String name, {
+    List<String> add = const [],
+    List<String> remove = const [],
+  }) async =>
+      ProviderRecord.fromJson(await _client.post(
+        '/providers/${_pathSegment(name)}/models',
+        body: {'add': add, 'remove': remove},
+      ));
+
+  /// `GET /local-services`: programs for models, pictures and voices that run
+  /// on the same computer as the backend.
+  Future<List<LocalService>> getLocalServices() async => [
+        for (final e in await _client.getList('/local-services'))
+          if (e is Map<String, dynamic> && e['id'] is String && e['label'] is String)
+            LocalService.fromJson(e),
+      ];
+
+  /// `POST /local-services/{id}/connect`: makes one of them a provider, or adds
+  /// the models it has got since.
+  Future<ProviderRecord> connectLocalService(String id) async =>
+      ProviderRecord.fromJson(
+          await _client.post('/local-services/${_pathSegment(id)}/connect'));
 
   /// `POST /providers/{name}/test`.
   ///
