@@ -129,3 +129,64 @@ class LocalService {
   /// Whether its models can answer agents.
   final bool connectable;
 }
+
+/// A subscription agents can answer on, and how far it is set up.
+class PlanStatus {
+  const PlanStatus({
+    this.installed = true,
+    this.signedIn = false,
+    this.allowed = false,
+    this.onPlan = false,
+    this.waiting = false,
+    this.account,
+    this.problem,
+    this.provider,
+  });
+
+  PlanStatus.fromJson(Map<String, dynamic> json)
+    : installed = json['installed'] != false,
+      signedIn = json['signed_in'] == true,
+      allowed = json['allowed'] == true,
+      onPlan = json['on_plan'] == true,
+      waiting = json['waiting'] == true,
+      account = _text(json['account']),
+      problem = _text(json['problem']),
+      provider = _text(json['provider']);
+
+  /// Whether the program that answers is on the server's computer.
+  final bool installed;
+  final bool signedIn;
+
+  /// Whether the user let Cognithor use the plan.
+  final bool allowed;
+
+  /// Whether the plan pays, and not an API key.
+  final bool onPlan;
+
+  /// Whether a sign-in is under way in the browser.
+  final bool waiting;
+  final String? account, problem;
+
+  /// The provider agents choose it by.
+  final String? provider;
+
+  bool get ready => signedIn && allowed;
+  bool get otherAccount => (problem ?? '').contains('another ChatGPT account');
+}
+
+/// The answer of `GET /plans`.
+class Plans {
+  const Plans({
+    this.chatGpt = const PlanStatus(),
+    this.claudeCode = const PlanStatus(installed: false),
+  });
+
+  Plans.fromJson(Map<String, dynamic> json)
+    : chatGpt = PlanStatus.fromJson(_map(json['chatgpt'])),
+      claudeCode = PlanStatus.fromJson(_map(json['claude_code']));
+
+  static Map<String, dynamic> _map(Object? value) =>
+      value is Map<String, dynamic> ? value : const {};
+
+  final PlanStatus chatGpt, claudeCode;
+}

@@ -57,6 +57,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
   bool _testing = false;
   late final bool _hasStoredKey;
   bool get _isNew => widget.existing == null;
+  bool get _onPlan => widget.existing?.onPlan ?? false;
 
   @override
   void initState() {
@@ -108,7 +109,8 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
     // behaves exactly like `none`. DropdownButtonFormField asserts when its
     // initialValue is absent from `items`, so normalise any stale value to
     // `none` (preserving the real-world behaviour) instead of crashing on edit.
-    _authType = _supportedAuthTypes.contains(storedAuthType)
+    // A subscription has no key to choose, so it stays what it is.
+    _authType = _supportedAuthTypes.contains(storedAuthType) || _onPlan
         ? storedAuthType
         : 'none';
     _isStreaming = e?.isStreaming ?? false;
@@ -546,7 +548,7 @@ class _ProviderFormScreenState extends State<ProviderFormScreen> {
               ),
             ]),
             _section(tr('Authentication'), [
-              DropdownButtonFormField<String>(
+              if (_onPlan) Text(tr('Your subscription')) else DropdownButtonFormField<String>(
                 initialValue: _authType,
                 decoration: InputDecoration(labelText: tr('Auth Type')),
                 items: [

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../l10n/l10n.dart';
 import '../../models/model_browser.dart';
+import '../../models/plans_card.dart';
 import '../../services/api_service/provider_service.dart';
 import '../../services/api_service/models.dart';
 import '../test_result_format.dart';
@@ -40,10 +41,13 @@ class ModelsTab extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final modelEntries = <_ModelEntry>[];
-    final local = LocalServicesCard(
+    final local = Column(
       key: const ValueKey('local services'),
-      service: providerService,
-      onChanged: onReload,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        PlansCard(service: providerService, onChanged: onReload),
+        LocalServicesCard(service: providerService, onChanged: onReload),
+      ],
     );
     for (final p in providers) {
       for (final e in p.models.entries) {

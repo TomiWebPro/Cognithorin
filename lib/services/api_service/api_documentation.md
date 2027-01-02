@@ -473,8 +473,16 @@ route addition or removal detectable as a drift in one place.
 | A | POST | `/providers/{name}/test-model/{model}` | `ProviderService.testModel(provider, model)` / `testModelStatus()` |
 | A | GET | `/providers/{name}/catalog` | `ProviderService.getCatalog(name)` |
 | A | POST | `/providers/{name}/models` | `ProviderService.changeModels(name, {add, remove})` |
-| A | GET | `/local-services` | `ProviderService.getLocalServices()` |
+| A | GET | `/plans` | `ProviderService.getPlans()` | → `Plans`: the subscriptions agents can work on, and how far each is set up; never a token (admin) |
+| POST | `/plans/chatgpt/sign-in` | `ProviderService.signInToChatGpt(otherAccount:)` | Opens OpenAI's page on the backend's computer → `{url, opened}`; then ask `getPlans()` until `waiting` is over (admin) |
+| POST | `/plans/chatgpt/sign-out` | `ProviderService.signOutOfChatGpt()` | Ends the sign-in (admin) |
+| POST | `/plans/claude-code/connect` | `ProviderService.connectClaudeCode()` | Makes the installed, signed-in Claude Code a provider (admin) |
+| GET | `/local-services` | `ProviderService.getLocalServices()` |
 | A | POST | `/local-services/{id}/connect` | `ProviderService.connectLocalService(id)` |
+| A | GET | `/plans` | `ProviderService.getPlans()` |
+| A | POST | `/plans/chatgpt/sign-in` | `ProviderService.signInToChatGpt({otherAccount})` |
+| A | POST | `/plans/chatgpt/sign-out` | `ProviderService.signOutOfChatGpt()` |
+| A | POST | `/plans/claude-code/connect` | `ProviderService.connectClaudeCode()` |
 | A | GET | `/apps` | `AppService.getApps()` (`all: false`) |
 | A | GET | `/apps/all` | `AppService.getApps(all: true)` |
 | A | GET | `/apps/{app_id}` | `AppService.getApp(appId)` |

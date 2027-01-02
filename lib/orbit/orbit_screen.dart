@@ -9,6 +9,7 @@ import '../dashboard/agent_world_screen.dart';
 import '../dashboard/error_copy.dart';
 import '../l10n/l10n.dart';
 import '../models/model_browser.dart';
+import '../models/plans_card.dart';
 import '../services/api_service/agent_service.dart';
 import '../services/api_service/api_client.dart';
 import '../services/api_service/models.dart';
@@ -568,6 +569,10 @@ class _OrbitScreenState extends State<OrbitScreen>
                         const SizedBox(height: 20),
                         OrbitOptions(apiClient: widget.apiClient),
                         const SizedBox(height: 20),
+                        PlansCard(
+                          service: ProviderService(widget.apiClient),
+                          onChanged: () {},
+                        ),
                         Wrap(
                           alignment: WrapAlignment.end,
                           spacing: 8,
