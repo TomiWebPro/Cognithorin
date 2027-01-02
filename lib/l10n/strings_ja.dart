@@ -238,12 +238,9 @@ const Map<String, String> stringsJa = {
   'Change status ({0})': '状態を変更（{0}）',
   'Changed: {0}': '変更：{0}',
   'Chat': 'チャット',
-<<<<<<< HEAD
   'ChatGPT was not allowed to share the plan': 'ChatGPTのプラン共有が許可されませんでした',
-  'Check again': 'もう一度確認',
-=======
   'Check a change and find out why something fails.': '変更を確認し、失敗の原因を探します。',
->>>>>>> feat/app-groups
+  'Check again': 'もう一度確認',
   'Check Health': 'ヘルスチェック',
   'Check Liveness (no auth)': '死活チェック（認証なし）',
   'Choose a model': 'モデルを選ぶ',
@@ -503,11 +500,8 @@ const Map<String, String> stringsJa = {
   'Failed{0}': '失敗{0}',
   'Filter': '絞り込み',
   'Find models': 'モデルを探す',
-<<<<<<< HEAD
-  'Finish signing in in the browser': 'ブラウザーでサインインを完了してください',
-=======
   'Find your way in a project before you change it.': '変更の前に、プロジェクトを把握します。',
->>>>>>> feat/app-groups
+  'Finish signing in in the browser': 'ブラウザーでサインインを完了してください',
   'Finished': '終了',
   'Fixed at registration': '登録時に固定',
   'Flagship': 'フラッグシップ',

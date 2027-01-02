@@ -255,14 +255,11 @@ const Map<String, String> stringsDe = {
   'Change status ({0})': 'Status ändern ({0})',
   'Changed: {0}': 'Geändert: {0}',
   'Chat': 'Chat',
-<<<<<<< HEAD
   'ChatGPT was not allowed to share the plan':
       'ChatGPT durfte das Abo nicht teilen',
-  'Check again': 'Erneut prüfen',
-=======
   'Check a change and find out why something fails.':
       'Eine Änderung prüfen und Fehlerursachen finden.',
->>>>>>> feat/app-groups
+  'Check again': 'Erneut prüfen',
   'Check Health': 'Zustand prüfen',
   'Check Liveness (no auth)': 'Erreichbarkeit prüfen (ohne Anmeldung)',
   'Choose a model': 'Modell wählen',
@@ -547,13 +544,10 @@ const Map<String, String> stringsDe = {
   'Failed{0}': 'Fehlgeschlagen{0}',
   'Filter': 'Filtern',
   'Find models': 'Modelle finden',
-<<<<<<< HEAD
-  'Finish signing in in the browser':
-      'Schließen Sie die Anmeldung im Browser ab',
-=======
   'Find your way in a project before you change it.':
       'Sich im Projekt zurechtfinden, bevor Sie etwas ändern.',
->>>>>>> feat/app-groups
+  'Finish signing in in the browser':
+      'Schließen Sie die Anmeldung im Browser ab',
   'Finished': 'Beendet',
   'Fixed at registration': 'Bei der Registrierung festgelegt',
   'Flagship': 'Flaggschiff',

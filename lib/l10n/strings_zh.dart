@@ -231,12 +231,9 @@ const Map<String, String> stringsZh = {
   'Change status ({0})': '更改状态（{0}）',
   'Changed: {0}': '更改时间：{0}',
   'Chat': '聊天',
-<<<<<<< HEAD
   'ChatGPT was not allowed to share the plan': 'ChatGPT 没有得到共享订阅的许可',
-  'Check again': '再查一次',
-=======
   'Check a change and find out why something fails.': '检查改动，找出失败的原因。',
->>>>>>> feat/app-groups
+  'Check again': '再查一次',
   'Check Health': '检查健康状态',
   'Check Liveness (no auth)': '检查存活（无需验证）',
   'Choose a model': '选择模型',
@@ -489,11 +486,8 @@ const Map<String, String> stringsZh = {
   'Failed{0}': '失败{0}',
   'Filter': '筛选',
   'Find models': '查找模型',
-<<<<<<< HEAD
-  'Finish signing in in the browser': '请在浏览器里完成登录',
-=======
   'Find your way in a project before you change it.': '改动之前，先看懂项目。',
->>>>>>> feat/app-groups
+  'Finish signing in in the browser': '请在浏览器里完成登录',
   'Finished': '已结束',
   'Fixed at registration': '注册时确定，不可更改',
   'Flagship': '旗舰',
