@@ -1989,7 +1989,7 @@ class _ConnectContentState extends State<ConnectContent> {
           ),
           const SizedBox(height: 12),
           Text(
-            'Cognithor',
+            'Cardo',
             style: Theme.of(context).textTheme.titleLarge,
           ),
           const SizedBox(height: 4),

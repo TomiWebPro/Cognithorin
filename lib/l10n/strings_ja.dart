@@ -34,14 +34,23 @@ const Map<String, String> stringsJa = {
   'Address the backend printed': 'バックエンドが表示したアドレス',
   'App sets for {0}': '{0} のアプリセット',
   'Coding': 'コーディング',
+  'Connected · Cogito API': '接続済み · Cogito API',
+  'Connected · Cogito API v{0}': '接続済み · Cogito API v{0}',
+  'Cursus': '星軌',
+  'Cursus shows all agents at work on one full screen. Open it with the round button at the top of the agent list.':
+      '星軌は作業中のすべてのエージェントを全画面で表示します。エージェント一覧の上にある丸いボタンから開きます。',
   'Everyday': 'ふだん使い',
   'Files, the web, sums and reminders. No command line.':
       'ファイル、ウェブ、計算、リマインダー。コマンドラインは含みません。',
+  'Goes out when this work is done, as long as Cursus stays open.':
+      'この作業が終わると送られます。星軌は開いたままにしてください。',
   'History': '履歴',
   'History of {0}': '{0} の履歴',
   'No messages between you yet': 'まだやり取りはありません',
   'No runs yet': 'まだ実行はありません',
   'No thinking was recorded for this turn.': 'このターンの思考は記録されていません。',
+  'Open the address in a browser on the computer Cogito runs on.':
+      'Cogitoが動いているコンピューターのブラウザーでこのアドレスを開いてください。',
   'Read, change and check a project, with Git and the command line.':
       'プロジェクトを読み、直し、確かめます。Git とコマンドライン付き。',
   'Research': 'リサーチ',
@@ -260,9 +269,6 @@ const Map<String, String> stringsJa = {
   'Code changing': 'コードを変える',
   'Code checking': 'コードを確かめる',
   'Code reading': 'コードを読む',
-  'Cogito': '星軌',
-  'Cogito shows all agents at work on one full screen. Open it with the round button at the top of the agent list.':
-      '星軌は作業中のすべてのエージェントを全画面で表示します。エージェント一覧の上にある丸いボタンから開きます。',
   'Collapse sidebar': 'サイドバーを折りたたむ',
   'Comma-separated values': 'カンマ区切りの値',
   'Communication / mailbox surfaces from enabled capabilities — unavailable: no backend surface API.':
@@ -283,8 +289,6 @@ const Map<String, String> stringsJa = {
   'Connect manually instead': '手動で接続する',
   'Connect to your backend': 'バックエンドに接続',
   'Connected': '接続済み',
-  'Connected · Cognithor API': '接続済み · Cognithor API',
-  'Connected · Cognithor API v{0}': '接続済み · Cognithor API v{0}',
   'Connecting...': '接続中…',
   'Connection': '接続',
   'Connection changed while loading agents. Tap Retry to load the current session.':
@@ -521,8 +525,6 @@ const Map<String, String> stringsJa = {
   'Go to agent data': 'エージェントのデータへ',
   'Go to Agents': 'エージェントへ',
   'Goal for this agent': 'このエージェントへの目標',
-  'Goes out when this work is done, as long as Cogito stays open.':
-      'この作業が終わると送られます。星軌は開いたままにしてください。',
   'Harness': 'ハーネス',
   'Has configuration': '設定あり',
   'Health check failed: {0}': 'ヘルスチェックに失敗しました：{0}',
@@ -811,8 +813,6 @@ const Map<String, String> stringsJa = {
   'Open Tabs': '開いているタブ',
   'Open Tabs ({0})': '開いているタブ（{0}）',
   'Open tabs could not be checked': '開いているタブを確認できませんでした',
-  'Open the address in a browser on the computer Cognithor runs on.':
-      'Cognithorが動いているコンピューターのブラウザーでこのアドレスを開いてください。',
   'Opening camera...': 'カメラを起動中…',
   'Opening file picker...': 'ファイル選択を開いています…',
   'Opening {0}': '{0} を開いています',
@@ -1032,8 +1032,8 @@ const Map<String, String> stringsJa = {
   'Show value': '値を表示',
   'Show {0}': '{0}を表示',
   'shown': '表示',
-  'Shown in Cogito, not used by agents yet': '星軌に表示されます。エージェントはまだ使いません',
-  'Shows the 1999 look or the Cogito view. Saved on this device only.':
+  'Shown in Cursus, not used by agents yet': '星軌に表示されます。エージェントはまだ使いません',
+  'Shows the 1999 look or the Cursus view. Saved on this device only.':
       '1999 の外観または星軌ビューを表示します。この端末にのみ保存されます。',
   'Sign in there first: {0}': '先にそちらでサインインしてください: {0}',
   'Sign out': 'サインアウト',

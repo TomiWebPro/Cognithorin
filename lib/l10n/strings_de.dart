@@ -34,14 +34,23 @@ const Map<String, String> stringsDe = {
   'Address the backend printed': 'Vom Backend ausgegebene Adresse',
   'App sets for {0}': 'App-Pakete für {0}',
   'Coding': 'Programmieren',
+  'Connected · Cogito API': 'Verbunden · Cogito API',
+  'Connected · Cogito API v{0}': 'Verbunden · Cogito API v{0}',
+  'Cursus': 'Cursus',
+  'Cursus shows all agents at work on one full screen. Open it with the round button at the top of the agent list.':
+      'Cursus zeigt alle arbeitenden Agenten auf einem ganzen Bildschirm. Öffnen Sie es mit der runden Schaltfläche über der Agentenliste.',
   'Everyday': 'Alltag',
   'Files, the web, sums and reminders. No command line.':
       'Dateien, Web, Rechnen und Erinnerungen. Ohne Befehlszeile.',
+  'Goes out when this work is done, as long as Cursus stays open.':
+      'Geht hinaus, sobald diese Arbeit fertig ist und solange Cursus offen bleibt.',
   'History': 'Verlauf',
   'History of {0}': 'Verlauf von {0}',
   'No messages between you yet': 'Noch keine Nachrichten zwischen euch',
   'No runs yet': 'Noch keine Läufe',
   'No thinking was recorded for this turn.': 'Für diesen Schritt wurde kein Denken aufgezeichnet.',
+  'Open the address in a browser on the computer Cogito runs on.':
+      'Öffnen Sie die Adresse in einem Browser auf dem Computer, auf dem Cogito läuft.',
   'Read, change and check a project, with Git and the command line.':
       'Projekte lesen, ändern und prüfen, mit Git und Befehlszeile.',
   'Research': 'Recherche',
@@ -279,9 +288,6 @@ const Map<String, String> stringsDe = {
   'Code changing': 'Code ändern',
   'Code checking': 'Code prüfen',
   'Code reading': 'Code lesen',
-  'Cogito': 'Cogito',
-  'Cogito shows all agents at work on one full screen. Open it with the round button at the top of the agent list.':
-      'Cogito zeigt alle arbeitenden Agenten auf einem ganzen Bildschirm. Öffnen Sie es mit der runden Schaltfläche über der Agentenliste.',
   'Collapse sidebar': 'Seitenleiste einklappen',
   'Comma-separated values': 'Kommagetrennte Werte',
   'Communication / mailbox surfaces from enabled capabilities — unavailable: no backend surface API.':
@@ -303,8 +309,6 @@ const Map<String, String> stringsDe = {
   'Connect manually instead': 'Stattdessen manuell verbinden',
   'Connect to your backend': 'Mit Ihrem Backend verbinden',
   'Connected': 'Verbunden',
-  'Connected · Cognithor API': 'Verbunden · Cognithor API',
-  'Connected · Cognithor API v{0}': 'Verbunden · Cognithor API v{0}',
   'Connecting...': 'Verbindung wird hergestellt…',
   'Connection': 'Verbindung',
   'Connection changed while loading agents. Tap Retry to load the current session.':
@@ -567,8 +571,6 @@ const Map<String, String> stringsDe = {
   'Go to agent data': 'Zu den Agentendaten',
   'Go to Agents': 'Zu den Agenten',
   'Goal for this agent': 'Ziel für diesen Agenten',
-  'Goes out when this work is done, as long as Cogito stays open.':
-      'Geht hinaus, sobald diese Arbeit fertig ist und solange Cogito offen bleibt.',
   'Harness': 'Harness',
   'Has configuration': 'Hat eine Konfiguration',
   'Health check failed: {0}': 'Zustandsprüfung fehlgeschlagen: {0}',
@@ -875,8 +877,6 @@ const Map<String, String> stringsDe = {
   'Open Tabs': 'Offene Tabs',
   'Open Tabs ({0})': 'Offene Tabs ({0})',
   'Open tabs could not be checked': 'Offene Tabs konnten nicht geprüft werden',
-  'Open the address in a browser on the computer Cognithor runs on.':
-      'Öffnen Sie die Adresse in einem Browser auf dem Computer, auf dem Cognithor läuft.',
   'Opening camera...': 'Kamera wird geöffnet…',
   'Opening file picker...': 'Dateiauswahl wird geöffnet…',
   'Opening {0}': 'Öffnet {0}',
@@ -1111,10 +1111,10 @@ const Map<String, String> stringsDe = {
   'Show value': 'Wert anzeigen',
   'Show {0}': '{0} anzeigen',
   'shown': 'sichtbar',
-  'Shown in Cogito, not used by agents yet':
-      'In Cogito zu sehen, von Agenten noch nicht genutzt',
-  'Shows the 1999 look or the Cogito view. Saved on this device only.':
-      'Zeigt den 1999-Look oder die Cogito-Ansicht. Nur auf diesem Gerät gespeichert.',
+  'Shown in Cursus, not used by agents yet':
+      'In Cursus zu sehen, von Agenten noch nicht genutzt',
+  'Shows the 1999 look or the Cursus view. Saved on this device only.':
+      'Zeigt den 1999-Look oder die Cursus-Ansicht. Nur auf diesem Gerät gespeichert.',
   'Sign in there first: {0}': 'Melden Sie sich zuerst dort an: {0}',
   'Sign out': 'Abmelden',
   'Signed in': 'Angemeldet',

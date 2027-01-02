@@ -634,7 +634,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
         OrbitChoices.instance.view == ExperimentalView.look1999;
     final look = AppLookChoice.instance.value;
     return MaterialApp(
-      title: 'Cognithor',
+      title: 'Cardo',
       locale: AppLanguageChoice.instance.current.locale,
       supportedLocales: [
         for (final language in AppLanguage.values) language.locale,

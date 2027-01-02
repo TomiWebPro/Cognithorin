@@ -562,7 +562,7 @@ class _OrbitScreenState extends State<OrbitScreen>
                         Semantics(
                           header: true,
                           child: Text(
-                            tr('Cogito'),
+                            tr('Cursus'),
                             style: theme.textTheme.headlineSmall,
                           ),
                         ),

@@ -75,7 +75,7 @@ void main() {
       'system brightness', (tester) async {
     final app = await pumpApp(tester);
 
-    expect(app.title, 'Cognithor');
+    expect(app.title, 'Cardo');
     expect(app.debugShowCheckedModeBanner, isFalse);
     expect(app.themeMode, ThemeMode.system);
     expect(app.theme, isNotNull);

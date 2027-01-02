@@ -34,13 +34,22 @@ const Map<String, String> stringsZh = {
   'Address the backend printed': '后端启动时打印的地址',
   'App sets for {0}': '{0} 的应用套装',
   'Coding': '编程',
+  'Connected · Cogito API': '已连接 · Cogito API',
+  'Connected · Cogito API v{0}': '已连接 · Cogito API v{0}',
+  'Cursus': '星轨',
+  'Cursus shows all agents at work on one full screen. Open it with the round button at the top of the agent list.':
+      '星轨以一整屏呈现工作中的智能体。点智能体列表顶部的圆形按钮，即可进入。',
   'Everyday': '常用',
   'Files, the web, sums and reminders. No command line.': '文件、联网、计算和提醒，不含命令行。',
+  'Goes out when this work is done, as long as Cursus stays open.':
+      '待它忙完便送出，其间请留在星轨。',
   'History': '历史记录',
   'History of {0}': '{0} 的历史记录',
   'No messages between you yet': '你们之间还没有消息',
   'No runs yet': '还没有运行记录',
   'No thinking was recorded for this turn.': '这一轮没有记录到思考内容。',
+  'Open the address in a browser on the computer Cogito runs on.':
+      '请在运行 Cogito 的电脑上用浏览器打开这个地址。',
   'Read, change and check a project, with Git and the command line.':
       '阅读、修改和检查项目，含 Git 与命令行。',
   'Research': '研究',
@@ -254,9 +263,6 @@ const Map<String, String> stringsZh = {
   'Code changing': '代码修改',
   'Code checking': '代码检查',
   'Code reading': '代码阅读',
-  'Cogito': '星轨',
-  'Cogito shows all agents at work on one full screen. Open it with the round button at the top of the agent list.':
-      '星轨以一整屏呈现工作中的智能体。点智能体列表顶部的圆形按钮，即可进入。',
   'Collapse sidebar': '收起侧栏',
   'Comma-separated values': '用英文逗号分隔',
   'Communication / mailbox surfaces from enabled capabilities — unavailable: no backend surface API.':
@@ -277,8 +283,6 @@ const Map<String, String> stringsZh = {
   'Connect manually instead': '改为手动连接',
   'Connect to your backend': '连接你的后端',
   'Connected': '已连接',
-  'Connected · Cognithor API': '已连接 · Cognithor API',
-  'Connected · Cognithor API v{0}': '已连接 · Cognithor API v{0}',
   'Connecting...': '正在连接…',
   'Connection': '连接',
   'Connection changed while loading agents. Tap Retry to load the current session.':
@@ -508,8 +512,6 @@ const Map<String, String> stringsZh = {
   'Go to agent data': '前往智能体数据',
   'Go to Agents': '前往智能体',
   'Goal for this agent': '给此智能体的目标',
-  'Goes out when this work is done, as long as Cogito stays open.':
-      '待它忙完便送出，其间请留在星轨。',
   'Harness': '框架',
   'Has configuration': '有配置',
   'Health check failed: {0}': '健康检查失败：{0}',
@@ -792,8 +794,6 @@ const Map<String, String> stringsZh = {
   'Open Tabs': '打开的标签页',
   'Open Tabs ({0})': '打开的标签页（{0}）',
   'Open tabs could not be checked': '无法检查已打开的标签页',
-  'Open the address in a browser on the computer Cognithor runs on.':
-      '请在运行 Cognithor 的电脑上用浏览器打开这个地址。',
   'Opening camera...': '正在打开相机…',
   'Opening file picker...': '正在打开文件选择器…',
   'Opening {0}': '正在打开 {0}',
@@ -1011,8 +1011,8 @@ const Map<String, String> stringsZh = {
   'Show value': '显示内容',
   'Show {0}': '显示{0}',
   'shown': '显示',
-  'Shown in Cogito, not used by agents yet': '会出现在星轨，智能体暂不调用',
-  'Shows the 1999 look or the Cogito view. Saved on this device only.':
+  'Shown in Cursus, not used by agents yet': '会出现在星轨，智能体暂不调用',
+  'Shows the 1999 look or the Cursus view. Saved on this device only.':
       '显示 1999 风格或星轨画面，仅保存在此设备上。',
   'Sign in there first: {0}': '请先在它里面登录：{0}',
   'Sign out': '退出登录',

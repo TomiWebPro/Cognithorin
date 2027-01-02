@@ -68,7 +68,7 @@ void main() {
     // The production root, not a widget the test mounted itself, is present.
     expect(find.byType(app.MyApp), findsOneWidget);
     final materialApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
-    expect(materialApp.title, 'Cognithor');
+    expect(materialApp.title, 'Cardo');
     expect(materialApp.debugShowCheckedModeBanner, isFalse);
 
     // And it took the documented cold-start route: onboarding, not dashboard.

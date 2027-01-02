@@ -151,7 +151,7 @@ class _PlansCardState extends State<PlansCard> {
                 children: [
                   Text(
                     tr(
-                      'Open the address in a browser on the computer Cognithor runs on.',
+                      'Open the address in a browser on the computer Cogito runs on.',
                     ),
                     style: quiet,
                   ),
